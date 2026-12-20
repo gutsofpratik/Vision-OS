@@ -1130,15 +1130,15 @@ GlassWindow {
         Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
             Row { id: cardRow; width: parent.width
                   height: win.detailVisible ? 104 : 112; spacing: 18
-                Column { width: 220; anchors.verticalCenter: parent.verticalCenter
+                Column { width: 196; anchors.verticalCenter: parent.verticalCenter
                     Repeater { model: win.stats().slice(0, 3)
                         delegate: StatRow { required property var modelData
-                            width: 220
+                            width: 196
                             label: modelData.l; value: modelData.v } } }
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
-                Column { width: cardRow.width - 220 - 220 - 18 * 4 - 2
+                Column { width: cardRow.width - 196 - 244 - 18 * 4 - 2
                          anchors.verticalCenter: parent.verticalCenter
                          spacing: 5
                     Item { width: parent.width; height: 18
@@ -1199,12 +1199,16 @@ GlassWindow {
                             for (var i = 0; i < h.length; i++)
                                 i === 0 ? ctx.moveTo(px(i), py(h[i]))
                                         : ctx.lineTo(px(i), py(h[i]))
-                            ctx.strokeStyle = Theme.accentText; ctx.lineWidth = 2
+                            ctx.strokeStyle = Theme.accentText; ctx.lineWidth = 2.5
                             ctx.lineJoin = "round"; ctx.stroke()
                             ctx.lineTo(px(h.length - 1), height)
                             ctx.lineTo(px(0), height); ctx.closePath()
                             ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g,
-                                                    Theme.accent.b, 0.14); ctx.fill() } }
+                                                    Theme.accent.b, 0.20); ctx.fill()
+                            ctx.beginPath()
+                            ctx.arc(px(h.length - 1), py(h[h.length - 1]),
+                                    3, 0, Math.PI * 2)
+                            ctx.fillStyle = Theme.accentText; ctx.fill() } }
                     Item { width: parent.width; height: 18
                         Text { anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter
@@ -1247,19 +1251,19 @@ GlassWindow {
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
-                Column { width: 220; anchors.verticalCenter: parent.verticalCenter
+                Column { width: 244; anchors.verticalCenter: parent.verticalCenter
                     // CPU: Threads / Processes lead, load + uptime follow.
-                    StatRow { visible: win.tab === "cpu"; width: 220; strong: true
+                    StatRow { visible: win.tab === "cpu"; width: 244; strong: true
                               label: qsTr("Threads"); value: String(Mon.threadCount) }
-                    StatRow { visible: win.tab === "cpu"; width: 220; strong: true
+                    StatRow { visible: win.tab === "cpu"; width: 244; strong: true
                               label: qsTr("Processes"); value: String(Mon.processCount) }
-                    StatRow { visible: win.tab === "cpu"; width: 220
+                    StatRow { visible: win.tab === "cpu"; width: 244
                               label: qsTr("Load Average"); value: Mon.loadAverage }
-                    StatRow { visible: win.tab === "cpu"; width: 220
+                    StatRow { visible: win.tab === "cpu"; width: 244
                               label: qsTr("Uptime"); value: Mon.uptime }
                     Repeater { model: win.tab === "cpu" ? [] : win.stats().slice(3)
                         delegate: StatRow { required property var modelData
-                            width: 220
+                            width: 244
                             label: modelData.l; value: modelData.v } } } }
             // ---- Detail strip: memory breakdown / energy / volumes --
             Rectangle { visible: win.detailVisible; width: parent.width
@@ -1489,7 +1493,7 @@ GlassWindow {
                     ctx.beginPath()
                     for (var i = 0; i < h.length; i++)
                         i === 0 ? ctx.moveTo(px(i), py(h[i])) : ctx.lineTo(px(i), py(h[i]))
-                    ctx.strokeStyle = Theme.accentText; ctx.lineWidth = 2
+                    ctx.strokeStyle = Theme.accentText; ctx.lineWidth = 2.5
                     ctx.lineJoin = "round"; ctx.stroke()
                     ctx.lineTo(px(h.length - 1), height); ctx.lineTo(px(0), height)
                     ctx.closePath()

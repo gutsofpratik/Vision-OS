@@ -1409,43 +1409,7 @@ GlassWindow {
                            labelColor: win.calRedText; selected: true
                            checked: win.showCalendar
                            onToggled: win.showCalendar = !win.showCalendar }
-                // Event colours keep their show/hide, compactly.
-                Row { leftPadding: 30; spacing: 6; height: 24
-                    Repeater { model: win.calendars
-                        Rectangle { id: csw; required property var modelData
-                            width: 16; height: 16; radius: 8; y: 4
-                            color: csw.modelData.hex
-                            opacity: win.hiddenColors[csw.modelData.key] ? 0.25 : 1
-                            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-                            border.color: csw.activeFocus ? Theme.text
-                                          : cswArea.containsMouse
-                                          ? Theme.focusRing : Theme.hairline
-                            border.width: cswArea.containsMouse
-                                          || csw.activeFocus ? 2 : 1
-                            objectName: "localFocus"; activeFocusOnTab: true
-                            function toggle() {
-                                var h = win.hiddenColors
-                                h[csw.modelData.key] = !h[csw.modelData.key]
-                                win.hiddenColors = h
-                                win.rev = Calendar.events }
-                            Keys.onSpacePressed: csw.toggle()
-                            Keys.onReturnPressed: csw.toggle()
-                            Keys.onEnterPressed: csw.toggle()
-                            MouseArea { id: cswArea; anchors.fill: parent
-                                anchors.margins: -3; hoverEnabled: true
-                                onClicked: { csw.forceActiveFocus()
-                                             csw.toggle() } }
-                            GlassIcon { visible: !!win.hiddenColors[csw.modelData.key]
-                                anchors.centerIn: parent; name: "x"
-                                width: 9; height: 9
-                                color: (0.299 * Qt.color(csw.modelData.hex).r
-                                        + 0.587 * Qt.color(csw.modelData.hex).g
-                                        + 0.114 * Qt.color(csw.modelData.hex).b)
-                                       > 0.62 ? "#1c1c20" : "white" }
-                            Accessible.role: Accessible.CheckBox
-                            Accessible.name: csw.modelData.name
-                            Accessible.checked: !win.hiddenColors[csw.modelData.key]
-                            Accessible.onPressAction: csw.toggle() } } } }
+            }
             Column { width: parent.width; spacing: 2
                 SectionLabel { text: qsTr("Other"); leftPadding: 8
                                bottomPadding: 4 }
@@ -1453,8 +1417,10 @@ GlassWindow {
                            checkColor: "#0a84ff"; checked: win.showReminders
                            onToggled: win.showReminders = !win.showReminders }
             }
-            // CalDAV account: discovered calendars + sync state.
+            // CalDAV account: only once configured (no invented
+            // Account/Add Account block; setup via Ctrl+,).
             Column { width: parent.width; spacing: 2
+                     visible: Calendar.accountConfigured
                 SectionLabel { text: Calendar.accountConfigured
                                      ? qsTr("CalDAV Account")
                                      : qsTr("Account")

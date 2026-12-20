@@ -250,16 +250,18 @@ Window {
         // arrows/Enter/Escape live in the search field.
         MouseArea { anchors.fill: parent; z: -1
                     onClicked: field.forceActiveFocus() }
-        // Dark legibility scrim: white labels must survive a
-        // bright wallpaper band behind Clear glass.
-        Rectangle { anchors.fill: parent; radius: panel.radius
-            visible: !Theme.light
-            color: Qt.rgba(0, 0, 0, 0.06) }
+        // No dark veil/scrim slab: Clear glass carries the
+        // wallpaper colour (video Applications panel, f-0208);
+        // legibility comes from the panel blur backdrop.
         Column { anchors.fill: parent; anchors.margins: 28; spacing: 14
             Row { width: parent.width; spacing: 10
-                GlassUI.GlassIcon { name: "grid"; width: 22; height: 22
+                // Video header glyph: small "A" (Applications
+                // mode), not a grid icon / title.
+                Text { text: "A"; width: 22
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.text }
+                    horizontalAlignment: Text.AlignHCenter
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: 17; font.bold: true }
                 // Category token inside the header field area.
                 Rectangle { visible: win.category !== ""
                     anchors.verticalCenter: parent.verticalCenter
@@ -328,15 +330,16 @@ Window {
             }
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
-            // Category chips (all-view only; token replaces them).
-            Row { id: chipRow; spacing: 4
-                anchors.horizontalCenter: parent.horizontalCenter
+            // Category chips (all-view only; token replaces
+            // them): video f-0208 six frosted pills dividing
+            // the full panel width, not centred text chips.
+            Row { id: chipRow; spacing: 4; width: parent.width
                 visible: win.category === ""
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
-                        width: catText.implicitWidth + 20; height: 24
-                        radius: 7; color: catHover.hovered
+                        width: (chipRow.width - 20) / 6; height: 26
+                        radius: 13; color: catHover.hovered
                             ? Theme.cardHover : Theme.card
                         border.color: catChip.activeFocus
                             ? Theme.focusRing : Theme.hairline
@@ -351,6 +354,9 @@ Window {
                         Keys.onReturnPressed:
                             win.category = catChip.modelData
                         Text { id: catText; anchors.centerIn: parent
+                            width: parent.width - 12
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: catChip.modelData; color: Theme.text
                             font.family: Theme.font
                             font.pixelSize: Theme.subhead }

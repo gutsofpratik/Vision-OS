@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QStringList>
 #include <QHash>
+#include <QSet>
 #include <QVariantList>
 // List / extract / create via the real tools (unzip+zip, tar, 7z).
 // Contents are parsed into table rows (name / kind / size) from each
@@ -17,6 +18,19 @@
 // entries cannot be verified, and entries whose destination
 // parent is a pre-existing symlink. Tar extracts
 // with --no-same-owner/--no-same-permissions (the Files rule).
+// Zip-bomb limits (the Files a27d990 rule): the scoped raw
+// listing (duplicates counted) is judged before writing against
+// entry-count / total / per-file / expansion-ratio / free-space
+// caps, the tree landing on disk is size-monitored while the
+// tool runs and re-judged after (declared sizes can lie), and a
+// failed, cancelled or limit-breaking extract removes the
+// partial files it wrote (a fresh destination folder goes
+// whole; pre-existing items the user kept are never removed).
+// Tool-option environment (UNZIP/UNZIPOPT/ZIPINFO/ZIPINFOOPT/
+// ZIPOPT/TAR_OPTIONS) is scrubbed from every child: the
+// argument list is the whole extraction policy. GNU tar also
+// gets --no-acls/--no-xattrs, and a restored
+// security.capability xattr is stripped with the special bits.
 // Extracted items never keep setuid/setgid/sticky or world-writable
 // bits (tar as root would restore them, and a world-writable
 // extracted file/folder lets any local account modify it): after
@@ -31,8 +45,9 @@
 // (extractConflicts) until the user picks Replace, Skip Existing or
 // Cancel via resolveExtractConflict()/cancelExtractConflict().
 // Jobs are async with line/percent progress and a real cancel; a failed
-// or cancelled create removes its partial archive, a failed extract
-// says partial files may remain. The extract safety/conflict probe
+// or cancelled create removes its partial archive, a failed or
+// cancelled extract removes the partial files it wrote. The
+// extract safety/conflict probe
 // (listing, plus the zip symlink/encryption checks and the 7z
 // symlink-target reads) is async too: it
 // runs as a child process off the UI thread with busy/probing set, a
@@ -220,6 +235,19 @@ private:
     // Returns the status-line note ("" when nothing carried the
     // bits) and clears the job list.
     QString stripExtractedSpecialBits();
+    // Zip-bomb pre-check on the scoped raw rows (duplicates
+    // counted): "" when within limits, else the refusal detail.
+    QString bombRefusal(const QVariantList& rows,
+                        const QString& archivePath,
+                        const QString& dest) const;
+    // Judge the bytes actually landing (monitor + post-check):
+    // only paths this job wrote or created count, never the
+    // destination's pre-existing contents.
+    bool extractTreeWithinLimits(QString* why) const;
+    // Remove the partial files this job wrote/created (never a
+    // pre-existing folder or a skipped item). Returns the
+    // status note; clears nothing (the strip sweep follows).
+    QString cleanupPartialExtract();
     // Async extract probe. startProbeStage runs one stage (30 s
     // timeout, same as the old blocking wait); finishProbeStage
     // advances or ends it; finishProbeChecks applies the parsed
@@ -295,6 +323,17 @@ private:
     // zero umask), so the strip covers them too. A parent that
     // already existed is the user's own folder, never listed.
     QStringList m_jobImplicitParents;
+    // Pre-extract destination snapshot (relative path -> was a
+    // real folder) so the size monitor and partial cleanup can
+    // tell this job's writes from the user's own files, and
+    // catch entries the listing never named. Truncated (huge
+    // destination) falls back to written-name scoping.
+    QHash<QString, bool> m_jobPreExisting;
+    bool m_jobSnapshotTruncated = false;
+    QSet<QString> m_jobExtractNameSet;
+    QTimer m_extractMonitor;
+    bool m_limitTripped = false;
+    QString m_limitWhy;
     QString m_pwPath, m_passwordError;
     QHash<QString, QString> m_passwords;
     int m_progressLines = 0, m_progressPercent = -1, m_unsafeCount = 0;
@@ -313,6 +352,7 @@ private:
     QString m_probePath, m_probeDest, m_probeExe;
     QByteArray m_probeOut, m_probeErr;
     QVariantList m_probeRows; // parsed listing, kept across stages
+    int m_probeRawRows = 0; // rows before selection scoping
     // 7z symbolic links still to verify, and the one being read.
     QStringList m_probeLinkNames;
     int m_probeLinkIndex = 0;

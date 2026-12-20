@@ -3620,9 +3620,7 @@ QVariantList FilesModel::volumes() const {
         const QString fs = QString::fromLocal8Bit(v.fileSystemType());
         const bool removableArea =
             root.startsWith(QStringLiteral("/media/"))
-            || root.startsWith(QStringLiteral("/run/media/"))
-            || (root.startsWith(QStringLiteral("/mnt/"))
-                && device.startsWith(QStringLiteral("/dev/")));
+            || root.startsWith(QStringLiteral("/run/media/"));
         if (!v.isRoot() && !removableArea) continue;
         if (!v.isRoot() && pseudoFs.contains(fs)) continue;
         seenMounts.insert(root);

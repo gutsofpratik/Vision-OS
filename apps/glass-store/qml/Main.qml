@@ -62,11 +62,17 @@ GlassWindow {
         : page === "updates" ? qsTr("All app updates — Arch + Flatpak")
         : page === "system" ? qsTr("All Arch system updates — snapshot first, no forced reboot")
         : page === "sources" ? qsTr("Where apps come from — you control this list")
-        : qsTr("Will it run on Vision?")
+        : ""
     // Results, optionally re-sorted client-side; the data itself is
     // exactly what the remote returned.
     readonly property var displayResults: {
-        const rows = Store.results.slice()
+        // Discover shows real AppStream catalogue rows until a
+        // search/category result lands — never zero rows/Get
+        // (batch5: seeded search returns nothing without a
+        // remote/pacman, catalogue is local and real).
+        const rows = (win.page === "discover"
+                      && Store.results.length === 0
+                      ? Store.discoverRows : Store.results).slice()
         if (win.sortMode === "version")
             rows.sort((a, b) => String(b.version).localeCompare(String(a.version)))
         else
@@ -79,9 +85,12 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+        // Seed Discover from the Connections handler once the
+        // installed-list refresh finishes: calling browseCategory
+        // here raced it, the browse was dropped as busy, and
+        // Discover stayed at zero rows. The backend also queues
+        // catalog requests made while busy as a second guard.
         Store.refresh()
-        win.discoverSeeded = true
-        Store.browseCategory("Create")
     }
     function laneColor(lane) {
         return lane === "Linux" ? "#2f9e6e" : lane === "Windows" ? "#2f7fd0"
@@ -249,32 +258,6 @@ GlassWindow {
                     anchors.left: parent.left; anchors.leftMargin: 14
                     anchors.right: parent.right; height: 1; color: Theme.separator }
     }
-    // Floating original tile shape for the hero artwork.
-    component HeroTile: Rectangle {
-        id: heroTile
-        property string icon: "star"
-        property color from: "#5e5ce6"
-        property color to: "#64d2ff"
-        width: 72; height: 72; radius: 18; clip: true
-        gradient: Gradient { orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: heroTile.from }
-            GradientStop { position: 1; color: heroTile.to } }
-        Rectangle { anchors.top: parent.top; anchors.left: parent.left
-                    anchors.right: parent.right; height: parent.height / 2
-                    color: Qt.rgba(1, 1, 1, 0.16) }
-        Rectangle { anchors.fill: parent; radius: parent.radius
-                    color: "transparent"; border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.35) }
-        GlassIcon { anchors.centerIn: parent; name: parent.icon
-                    width: 32; height: 32
-                    // Pale pairs (cyan/green, pink/orange) wash a
-                    // white glyph out -- dark ink there, as AppTile.
-                    color: (heroTile.from === "#64d2ff"
-                            || heroTile.to === "#64d2ff"
-                            || heroTile.to === "#ff9f0a")
-                           ? "#1c1c20" : "white" }
-    }
-
     // ---- Content ground: white in light, near-black in dark ----
     Rectangle { anchors.fill: parent; color: Theme.contentGlass
                 radius: win.chromeActive ? Theme.windowRadius : 0 }
@@ -402,10 +385,7 @@ GlassWindow {
             Item { width: 1; height: 10 }
             // Quiet group
             Repeater { model: [
-                    { id: "installed", label: qsTr("Installed"), icon: "check" },
-                    { id: "system", label: qsTr("System Update"), icon: "refresh" },
-                    { id: "sources", label: qsTr("Sources"), icon: "globe" },
-                    { id: "compat", label: qsTr("Compatibility"), icon: "shield" } ]
+                    { id: "installed", label: qsTr("Installed"), icon: "check" } ]
                 delegate: SidebarItem { id: quietItem; required property var modelData
                     label: quietItem.modelData.label
                     icon: quietItem.modelData.icon
@@ -419,36 +399,6 @@ GlassWindow {
                         if (quietItem.modelData.id === "sources") Store.refreshRemotes()
                         if (quietItem.modelData.id === "system") Store.checkSystemUpdates()
                     } } }
-            Item { width: parent.width
-                   // Fixed rows + spacing + account row total
-                   // 528: 524 overflowed the column by 4px at
-                   // minimum height, clipping the account row.
-                   height: Math.max(8, parent.height - 528) }
-            Rectangle { width: parent.width - 16; x: 8; height: 1
-                        color: Theme.separator }
-            Item { width: 1; height: 6 }
-            // Account row — honest local user, no store account exists.
-            Row { width: parent.width; spacing: 10; leftPadding: 8
-                Rectangle { width: 34; height: 34; radius: 17; clip: true
-                            anchors.verticalCenter: parent.verticalCenter
-                    gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#48484e" }
-                        GradientStop { position: 1; color: "#2c2c30" } }
-                    Rectangle { width: 12; height: 12; radius: 6; color: "white"
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 7 }
-                    Rectangle { width: 22; height: 14; radius: 7; color: "white"
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 22 } }
-                Column { anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                    Text { text: qsTr("Local user"); color: Theme.text
-                           width: 150; elide: Text.ElideRight
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize
-                           font.weight: Font.DemiBold }
-                    Text { text: qsTr("No account needed")
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead; width: 150
-                           elide: Text.ElideRight } } }
         }
     }
 
@@ -571,87 +521,6 @@ GlassWindow {
                             from: 0; to: 0; duration: Theme.springMs
                             easing.type: Easing.OutCubic } } }
 
-                // ---------- Discover hero ----------
-                Rectangle { id: hero; visible: win.page === "discover"
-                    width: parent.width; height: 186; radius: Theme.radiusPanel; clip: true
-                    gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#2b1055" }
-                        GradientStop { position: 0.55; color: "#93385f" }
-                        GradientStop { position: 1; color: "#e86a4e" } }
-                    Rectangle { width: 340; height: 340; radius: 170
-                                x: parent.width - 210; y: -150
-                                color: Qt.rgba(1, 1, 1, 0.07) }
-                    Rectangle { width: 220; height: 220; radius: 110
-                                x: parent.width - 330; y: 150
-                                color: Qt.rgba(1, 1, 1, 0.05) }
-                    HeroTile { icon: "edit"; from: "#ff6482"; to: "#ff9f0a"
-                               x: parent.width - 300; y: 26; rotation: -8 }
-                    HeroTile { icon: "play"; from: "#30d158"; to: "#64d2ff"
-                               width: 88; height: 88; radius: 22
-                               x: parent.width - 196; y: 58; rotation: 6 }
-                    HeroTile { icon: "terminal"; from: "#0a84ff"; to: "#5e5ce6"
-                               width: 60; height: 60; radius: 15
-                               x: parent.width - 318; y: 112; rotation: 10 }
-                    HeroTile { icon: "globe"; from: "#bf5af2"; to: "#ff6482"
-                               width: 54; height: 54; radius: 14
-                               x: parent.width - 110; y: 20; rotation: -12 }
-                    HeroTile { icon: "store"; from: "#64d2ff"; to: "#30d158"
-                               width: 48; height: 48; radius: Theme.radiusMedia
-                               x: parent.width - 92; y: 124; rotation: 8 }
-                    Column { x: 32; anchors.verticalCenter: parent.verticalCenter
-                             width: Math.min(460, parent.width - 400); spacing: 8
-                        Text { text: qsTr("STORE")
-                               color: Qt.rgba(1, 1, 1, 0.82); font.family: Theme.font
-                               font.pixelSize: Theme.subhead; font.weight: Font.Bold
-                               font.letterSpacing: 1.6 }
-                        Text { width: parent.width; wrapMode: Text.Wrap
-                               text: qsTr("Every app your computer can run.")
-                               color: "white"; font.family: Theme.font
-                               font.pixelSize: 26; font.weight: Font.Bold
-                               lineHeight: 1.12 }
-                        Text { width: parent.width; wrapMode: Text.Wrap
-                               text: qsTr("Linux native, plus Windows, Android and macOS through compatibility lanes — checked before anything installs.")
-                               color: Qt.rgba(1, 1, 1, 0.78); font.family: Theme.font
-                               font.pixelSize: Theme.title3; lineHeight: 1.35 }
-                        Item { width: 1; height: 6 }
-                        Rectangle { id: heroBrowseBtn
-                                    width: heroBtn.implicitWidth + 32; height: 32
-                                    radius: Theme.radiusCapsule
-                                    color: heroArea.containsMouse
-                                           ? Qt.rgba(1, 1, 1, 0.88) : "white"
-                                    Behavior on color { ColorAnimation {
-                                        duration: Theme.hoverMs } }
-                                    scale: heroArea.pressed
-                                           && !Theme.reduceMotion
-                                           ? Theme.pressScale : 1
-                                    Behavior on scale { NumberAnimation {
-                                        duration: Theme.reduceMotion ? 0
-                                                  : Theme.pressMs
-                                        easing.type: Easing.OutCubic } }
-                                    objectName: "localFocus"
-                                    activeFocusOnTab: true
-                                    Keys.onSpacePressed: win.page = "categories"
-                                    Keys.onReturnPressed: win.page = "categories"
-                                    Keys.onEnterPressed: win.page = "categories"
-                                    border.width: heroBrowseBtn.activeFocus ? 1 : 0
-                                    // White pill on the dark hero:
-                                    // ring in the pill's own ink,
-                                    // accentText lightens in dark
-                                    // theme and vanishes on white.
-                                    border.color: "#141416"
-                            Text { id: heroBtn; anchors.centerIn: parent
-                                   text: qsTr("Browse categories"); color: "#141416"
-                                   font.family: Theme.font
-                                   font.pixelSize: Theme.fontSize
-                                   font.weight: Font.DemiBold }
-                            MouseArea { id: heroArea; anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: win.page = "categories" }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: heroBtn.text
-                            Accessible.focusable: true
-                            Accessible.onPressAction: win.page = "categories" } } }
-
                 // ---------- Categories chips ----------
                 Flow { visible: win.page === "categories"
                        width: parent.width; spacing: 8
@@ -682,7 +551,7 @@ GlassWindow {
                         Column { width: parent.width - 190; spacing: 2
                             Text { width: parent.width; elide: Text.ElideRight
                                    text: win.page === "discover"
-                                         ? qsTr("From Arch + your remotes")
+                                         ? qsTr("Apps")
                                          : (win.currentCategory
                                             ? win.currentCategory + qsTr(" apps")
                                             : qsTr("Pick a category"))
@@ -690,12 +559,17 @@ GlassWindow {
                                    font.pixelSize: Theme.title2
                                    font.weight: Font.Bold }
                             Text { width: parent.width; elide: Text.ElideRight
-                                   text: Store.results.length > 0
-                                         ? qsTr("%1 real results — review size, runtime and permissions before installing.").arg(Store.results.length)
-                                         : qsTr("Nothing to show yet — search or pick a category.")
+                                   text: win.displayResults.length > 0
+                                         ? qsTr("%1 apps").arg(win.displayResults.length)
+                                         : Store.busy ? qsTr("Loading…")
+                                         : !Store.pacmanAvailable && !Store.flatpakAvailable
+                                           ? qsTr("No package source on this computer — pacman and flatpak are not installed, so there is nothing to show.")
+                                           : Store.connectivityKnown && !Store.online
+                                             ? qsTr("You're offline — no cached results for this view. Search still checks the local Arch database when pacman is present.")
+                                             : qsTr("No apps found")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout } }
-                        GlassSegmented { visible: Store.results.length > 0
+                        GlassSegmented { visible: win.displayResults.length > 0
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("Name"), value: "name" },
                                       { label: qsTr("Version"), value: "version" }]

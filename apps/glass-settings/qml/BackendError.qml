@@ -21,7 +21,8 @@ Rectangle {
         var m = root.message.toLowerCase()
         var tools = ["nmcli", "networkmanager", "bluetoothctl", "bluez",
                      "wpctl", "pipewire", "pactl", "pkexec", "busctl",
-                     "systemctl", "is not installed",
+                     "systemctl", "is not installed", "connect to bus",
+                     "no such file or directory", "dbus",
                      "could not be started", "did not answer within"]
         for (var i = 0; i < tools.length; i++)
             if (m.indexOf(tools[i]) >= 0) return true

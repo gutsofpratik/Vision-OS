@@ -4,14 +4,17 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <QUrl>
 #include <QVariantMap>
 #include <QSet>
 #include <algorithm>
 #include <cerrno>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 namespace {
@@ -187,6 +190,50 @@ bool attrsSayLink(const QString& attrs) {
     }
     return false;
 }
+// Tool-option environment must not widen extraction: $UNZIP
+// could carry -K (keep setuid bits) or -j (flatten paths),
+// $TAR_OPTIONS --absolute-names/--xattrs/--strip-components.
+// The argument list is the whole extraction policy (the Files
+// a27d990 rule), for listing and create children too.
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const char* name : {"UNZIP", "UNZIPOPT", "ZIPINFO",
+                             "ZIPINFOOPT", "ZIPOPT",
+                             "TAR_OPTIONS"})
+        env.remove(QString::fromLatin1(name));
+    return env;
+}
+// Zip-bomb limits, identical to Files: declared sizes are
+// judged before extracting (raw scoped entries, duplicates
+// counted: they extract repeatedly), and the bytes actually
+// landing are judged again while/after the tool runs, because
+// declared sizes can lie in both headers at once. The ratio
+// rule only bites once the payload is big enough to matter;
+// the absolute caps and free space bound everything else.
+struct ExtractLimits {
+    qint64 maxEntries = 100000;
+    qint64 maxTotalBytes = qint64(16) * 1024 * 1024 * 1024;
+    qint64 maxFileBytes = qint64(8) * 1024 * 1024 * 1024;
+    qint64 maxRatio = 100; // uncompressed : archive bytes
+    qint64 ratioFloorBytes = qint64(64) * 1024 * 1024;
+};
+ExtractLimits extractLimits() {
+    ExtractLimits limits;
+    // Test hooks: the environment may only LOWER a cap (so the
+    // monitor / count rule can be exercised with a small
+    // crafted archive); it can never raise a limit.
+    bool ok = false;
+    qint64 lowered = qEnvironmentVariable(
+        "GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES").toLongLong(&ok);
+    if (ok && lowered > 0)
+        limits.maxTotalBytes = qMin(limits.maxTotalBytes, lowered);
+    lowered = qEnvironmentVariable(
+        "GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES").toLongLong(&ok);
+    if (ok && lowered > 0)
+        limits.maxEntries = qMin(limits.maxEntries, lowered);
+    return limits;
+}
 // Deepest folder containing every path in `dirs` (absolute, cleaned).
 // Create runs zip/7z from here with relative source paths so entries
 // never embed absolute home paths; sources from one folder store as
@@ -231,7 +278,25 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
         QString err = m_errBuffer.trimmed();
         Job job = m_jobKind;
         m_jobKind = Job::None;
-        if (m_cancelled) {
+        m_extractMonitor.stop();
+        // Post-check the landed tree even on a clean exit: a
+        // fast bomb (declared sizes lying in both headers) can
+        // finish between monitor scans. A limit break outranks
+        // the tool's own exit story; the partial tree goes.
+        QString limitWhy = m_limitWhy;
+        const bool limitBroken = job == Job::Extract
+            && !m_cancelled
+            && (m_limitTripped
+                || !extractTreeWithinLimits(&limitWhy));
+        m_limitTripped = false;
+        m_limitWhy.clear();
+        if (limitBroken) {
+            QString note = cleanupPartialExtract();
+            note += stripExtractedSpecialBits();
+            setStatus(QStringLiteral("Refused: %1 broke the extraction limits while extracting (%2) — zip-bomb protection.%3")
+                          .arg(QFileInfo(m_jobArchivePath).fileName(),
+                               limitWhy, note), true);
+        } else if (m_cancelled) {
             m_cancelled = false;
             if (job == Job::Create && !m_partialPath.isEmpty()) {
                 QFile::remove(m_partialPath);
@@ -239,9 +304,10 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                 setStatus(QStringLiteral("%1 cancelled — the partial archive was removed.")
                               .arg(m_job), false);
             } else if (job == Job::Extract) {
-                setStatus(QStringLiteral("%1 cancelled — files already written remain in the destination folder.")
-                              .arg(m_job)
-                              + stripExtractedSpecialBits(), true);
+                QString note = cleanupPartialExtract();
+                note += stripExtractedSpecialBits();
+                setStatus(QStringLiteral("%1 cancelled.")
+                              .arg(m_job) + note, true);
             } else {
                 setStatus(QStringLiteral("%1 cancelled.").arg(m_job), false);
             }
@@ -257,6 +323,12 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                     : job == Job::Verify ? PwAction::Verify
                                          : PwAction::Extract;
                 const bool wrong = m_jobHadPassword;
+                if (job == Job::Extract) {
+                    // Wrong-password partial garbage never
+                    // survives into the retry.
+                    cleanupPartialExtract();
+                    stripExtractedSpecialBits();
+                }
                 m_passwords.remove(m_jobArchivePath);
                 if (job == Job::List) {
                     m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
@@ -274,9 +346,10 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                 if (QFile::remove(m_partialPath))
                     detail += QStringLiteral(" The partial archive was removed.");
             }
-            if (job == Job::Extract)
-                detail += QStringLiteral(" Files already written remain in the destination folder.")
-                    + stripExtractedSpecialBits();
+            if (job == Job::Extract) {
+                detail += cleanupPartialExtract();
+                detail += stripExtractedSpecialBits();
+            }
             if (job == Job::List) { m_rows.clear(); m_entries.clear(); m_unsafeCount = 0; }
             setStatus(QStringLiteral("%1 failed (exit %2)%3")
                           .arg(m_job).arg(code).arg(detail), true);
@@ -338,7 +411,13 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
     connect(&m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) {
-            m_busy = false; m_jobKind = Job::None;
+            m_busy = false;
+            m_extractMonitor.stop();
+            if (m_jobKind == Job::Extract) {
+                cleanupPartialExtract();
+                stripExtractedSpecialBits();
+            }
+            m_jobKind = Job::None;
             setStatus(QStringLiteral("Could not start archive tool: ")
                       + m_proc.errorString(), true);
             emit changed();
@@ -369,6 +448,21 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                              QProcess::CrashExit);
         else
             m_probeProc.kill();
+    });
+    // Extraction size monitor: declared sizes can lie, so the
+    // tree landing on disk is judged as it lands (250 ms scans,
+    // the Files cadence) and the tool is killed the moment a
+    // limit breaks; the finished handler re-judges and removes
+    // the partial tree.
+    m_extractMonitor.setInterval(250);
+    connect(&m_extractMonitor, &QTimer::timeout, this, [this] {
+        if (m_jobKind != Job::Extract || m_limitTripped) return;
+        QString why;
+        if (!extractTreeWithinLimits(&why)) {
+            m_limitTripped = true;
+            m_limitWhy = why;
+            m_proc.kill();
+        }
     });
 }
 void ArchiveBackend::setStatus(const QString& text, bool error) {
@@ -473,8 +567,15 @@ bool ArchiveBackend::toolFor(const QString& path, QString& exe,
         // a zero umask for other-write) restored anyway.
         extractArgs = {QStringLiteral("-xvf"), path,
                        QStringLiteral("--no-same-owner"),
-                       QStringLiteral("--no-same-permissions"),
-                       QStringLiteral("-C"), dest};
+                       QStringLiteral("--no-same-permissions")};
+        // GNU tar spellings (the Files rule); bsdtar restores
+        // neither ACLs nor xattrs unless asked, and the sweep
+        // strips a capability xattr regardless.
+        if (QFileInfo(exe).fileName()
+                != QStringLiteral("bsdtar"))
+            extractArgs += {QStringLiteral("--no-acls"),
+                            QStringLiteral("--no-xattrs")};
+        extractArgs += {QStringLiteral("-C"), dest};
         if (skipExisting)
             extractArgs << QStringLiteral("--skip-old-files");
     } else {
@@ -770,6 +871,39 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
             }
         }
     }
+    // Destination snapshot for the size monitor / partial
+    // cleanup: what was already there is the user's, everything
+    // else that appears is this job's (including entries the
+    // listing never named). Capped: a huge destination falls
+    // back to written-name scoping in both judges.
+    m_jobPreExisting.clear();
+    m_jobSnapshotTruncated = false;
+    m_jobExtractNameSet.clear();
+    for (const QString& name : m_jobExtractNames)
+        m_jobExtractNameSet.insert(normalisedEntryPath(name));
+    m_limitTripped = false;
+    m_limitWhy.clear();
+    if (QFileInfo(dest).isDir()) {
+        QDirIterator it(dest,
+                        QDir::AllEntries | QDir::NoDotAndDotDot
+                            | QDir::Hidden | QDir::System,
+                        QDirIterator::Subdirectories);
+        const QDir destDir(dest);
+        while (it.hasNext()) {
+            it.next();
+            struct stat st {};
+            const bool isDir = ::lstat(
+                QFile::encodeName(it.filePath()).constData(),
+                &st) == 0 && S_ISDIR(st.st_mode);
+            m_jobPreExisting.insert(
+                destDir.relativeFilePath(it.filePath()), isDir);
+            if (m_jobPreExisting.size() > 200000) {
+                m_jobSnapshotTruncated = true;
+                m_jobPreExisting.clear();
+                break;
+            }
+        }
+    }
     runJob(Job::Extract, exe, ea,
            QStringLiteral("Extracting %1")
                .arg(selection.isEmpty() ? QFileInfo(full).fileName()
@@ -777,6 +911,7 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
            success, QString(),
            havePassword ? passwordStdin(m_passwords.value(full))
                         : QString());
+    if (m_busy) m_extractMonitor.start();
 }
 QString ArchiveBackend::stripExtractedSpecialBits() {
     const QString dest = m_jobExtractDest;
@@ -785,6 +920,9 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     m_jobExtractDest.clear();
     m_jobExtractNames.clear();
     m_jobImplicitParents.clear();
+    m_jobPreExisting.clear();
+    m_jobSnapshotTruncated = false;
+    m_jobExtractNameSet.clear();
     int stripped = 0, worldWritable = 0, failed = 0;
     int implicitStripped = 0, specialRemoved = 0;
     // Written entries first, then the implicit parent folders
@@ -821,6 +959,11 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
             continue;
         }
         if (implicit && !S_ISDIR(st.st_mode)) continue;
+        // A restored security.capability xattr is setuid by
+        // another name. Extraction never asks for xattrs, but
+        // strip it if a tool restored one anyway.
+        ::lremovexattr(QFile::encodeName(path).constData(),
+                       "security.capability");
         const bool special = st.st_mode & mode_t(07000);
         const bool otherWrite = st.st_mode & S_IWOTH;
         if (!special && !otherWrite) continue;
@@ -857,6 +1000,227 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
                     .arg(failed);
     return note;
 }
+
+QString ArchiveBackend::bombRefusal(const QVariantList& rows,
+                                    const QString& archivePath,
+                                    const QString& dest) const {
+    // Raw scoped totals: rows keep duplicate entries (they
+    // extract repeatedly, however innocent a deduped listing
+    // looks) and folder rows count as stored entries. Totals
+    // saturate instead of wrapping.
+    const ExtractLimits limits = extractLimits();
+    qint64 total = 0, maxEntry = 0;
+    for (const QVariant& rv : rows) {
+        const QVariantMap row = rv.toMap();
+        if (row.value(QStringLiteral("folder")).toBool())
+            continue;
+        const qint64 size =
+            row.value(QStringLiteral("size")).toLongLong();
+        if (size > maxEntry) maxEntry = size;
+        total = size > limits.maxTotalBytes - total
+            ? limits.maxTotalBytes + 1 : total + size;
+    }
+    const QString name = QFileInfo(archivePath).fileName();
+    const auto refuse = [&name](const QString& detail) {
+        return QStringLiteral(
+                   "Refused: %1 %2 — extracting it could fill "
+                   "the disk (zip-bomb protection). "
+                   "Nothing extracted.")
+            .arg(name, detail);
+    };
+    if (rows.size() > limits.maxEntries)
+        return refuse(QStringLiteral("contains %1 entries "
+                                     "(limit %2)")
+                          .arg(rows.size())
+                          .arg(limits.maxEntries));
+    if (maxEntry > limits.maxFileBytes)
+        return refuse(QStringLiteral("contains a %1 file "
+                                     "(limit %2)")
+                          .arg(formatBytes(maxEntry),
+                               formatBytes(limits.maxFileBytes)));
+    if (total > limits.maxTotalBytes)
+        return refuse(QStringLiteral("expands to %1 (limit %2)")
+                          .arg(formatBytes(total),
+                               formatBytes(limits.maxTotalBytes)));
+    const QString freeAt = QFileInfo(dest).isDir()
+        ? dest : QFileInfo(dest).absolutePath();
+    const qint64 freeBytes =
+        QStorageInfo(freeAt).bytesAvailable();
+    if (freeBytes > 0 && total > freeBytes)
+        return refuse(QStringLiteral("expands to %1 but only "
+                                     "%2 is free")
+                          .arg(formatBytes(total),
+                               formatBytes(freeBytes)));
+    const qint64 archiveSize = QFileInfo(archivePath).size();
+    if (total >= limits.ratioFloorBytes && archiveSize > 0
+            && total / archiveSize > limits.maxRatio)
+        return refuse(QStringLiteral("expands %1x its own "
+                                     "size (limit %2x)")
+                          .arg(total / archiveSize)
+                          .arg(limits.maxRatio));
+    return QString();
+}
+bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
+    const QString dest = m_jobExtractDest;
+    if (dest.isEmpty()) return true;
+    struct stat dst {};
+    if (::lstat(QFile::encodeName(dest).constData(), &dst) != 0)
+        return true; // not created yet / already cleaned
+    if (!S_ISDIR(dst.st_mode)) {
+        if (why) *why = QStringLiteral("destination replaced");
+        return false;
+    }
+    const ExtractLimits limits = extractLimits();
+    qint64 total = 0, count = 0;
+    QSet<QString> countedInodes; // hard links share one payload
+    QDirIterator it(dest,
+                    QDir::AllEntries | QDir::NoDotAndDotDot
+                        | QDir::Hidden | QDir::System,
+                    QDirIterator::Subdirectories);
+    const QDir destDir(dest);
+    while (it.hasNext()) {
+        it.next();
+        const QString rel =
+            destDir.relativeFilePath(it.filePath());
+        const bool written =
+            m_jobExtractNameSet.contains(rel)
+            || m_jobImplicitParents.contains(rel);
+        bool counted = written
+            || !m_jobPreExisting.contains(rel);
+        if (m_jobSnapshotTruncated && !counted) {
+            // No snapshot to diff against: only the written
+            // names and anything under a written folder count.
+            for (const QString& name : m_jobExtractNameSet)
+                if (rel.startsWith(name + QLatin1Char('/'))) {
+                    counted = true;
+                    break;
+                }
+        }
+        if (!counted) continue; // the user's own file
+        struct stat st {};
+        if (::lstat(QFile::encodeName(it.filePath()).constData(),
+                    &st) != 0)
+            continue; // vanished mid-scan; re-judged after
+        if (S_ISLNK(st.st_mode)) {
+            // A listed link was verified inside the destination
+            // by the probe; a link the listing never named
+            // means the archive diverged from its listing.
+            if (written) continue;
+            if (why)
+                *why = QStringLiteral("unlisted link entry");
+            return false;
+        }
+        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
+            if (why)
+                *why = QStringLiteral("special entry");
+            return false;
+        }
+        if (S_ISREG(st.st_mode)) {
+            // Files only: implicit parent folders the tool
+            // synthesised are not stored entries.
+            if (++count > limits.maxEntries) {
+                if (why)
+                    *why = QStringLiteral("too many entries");
+                return false;
+            }
+            if (st.st_nlink > 1) {
+                const QString inode = QStringLiteral("%1:%2")
+                    .arg(qulonglong(st.st_dev))
+                    .arg(qulonglong(st.st_ino));
+                if (countedInodes.contains(inode))
+                    continue; // same payload, already judged
+                countedInodes.insert(inode);
+            }
+            if (st.st_size > limits.maxFileBytes) {
+                if (why)
+                    *why = QStringLiteral("single file too large");
+                return false;
+            }
+            total += st.st_size;
+            if (total > limits.maxTotalBytes) {
+                if (why)
+                    *why = QStringLiteral("extracted size limit");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+QString ArchiveBackend::cleanupPartialExtract() {
+    const QString dest = m_jobExtractDest;
+    if (dest.isEmpty()) return QString();
+    // Collect this job's paths (written names + anything new
+    // since the snapshot), deepest first, and unlink/rmdir
+    // them without ever following a link. A folder that was
+    // already there (merged into) stays, as does every
+    // pre-existing item the user chose to skip.
+    QStringList mine;
+    if (QFileInfo(dest).isDir()) {
+        QDirIterator it(dest,
+                        QDir::AllEntries | QDir::NoDotAndDotDot
+                            | QDir::Hidden | QDir::System,
+                        QDirIterator::Subdirectories);
+        const QDir destDir(dest);
+        while (it.hasNext()) {
+            it.next();
+            const QString rel =
+                destDir.relativeFilePath(it.filePath());
+            const bool written =
+                m_jobExtractNameSet.contains(rel)
+                || m_jobImplicitParents.contains(rel);
+            if (written || !m_jobPreExisting.contains(rel))
+                mine << rel;
+        }
+    }
+    if (m_jobSnapshotTruncated) {
+        // No diff available: the written names are the scope.
+        mine.clear();
+        for (const QString& name : m_jobExtractNameSet)
+            mine << name;
+        for (const QString& parent : m_jobImplicitParents)
+            if (!mine.contains(parent)) mine << parent;
+    }
+    std::sort(mine.begin(), mine.end(),
+              [](const QString& a, const QString& b) {
+                  return a.count(QLatin1Char('/'))
+                      > b.count(QLatin1Char('/'));
+              });
+    int removed = 0, kept = 0;
+    for (const QString& rel : mine) {
+        const QString path = dest + QLatin1Char('/') + rel;
+        struct stat st {};
+        if (::lstat(QFile::encodeName(path).constData(), &st)
+                != 0)
+            continue; // never landed
+        if (S_ISDIR(st.st_mode)
+                && m_jobPreExisting.value(rel, false)
+                && !m_jobSnapshotTruncated)
+            continue; // merged into the user's own folder
+        if (S_ISDIR(st.st_mode) && m_jobSnapshotTruncated
+                && !m_jobImplicitParents.contains(rel))
+            continue; // may be merged; children already judged
+        const bool ok = S_ISDIR(st.st_mode)
+            ? ::rmdir(QFile::encodeName(path).constData()) == 0
+            : ::unlink(QFile::encodeName(path).constData()) == 0;
+        if (ok) ++removed; else ++kept;
+    }
+    // A fresh destination folder this job created goes whole
+    // once emptied; a pre-existing destination stays.
+    if (m_jobIntoNewFolder)
+        ::rmdir(QFile::encodeName(dest).constData());
+    m_jobPreExisting.clear();
+    m_jobSnapshotTruncated = false;
+    m_jobExtractNameSet.clear();
+    if (kept > 0)
+        return QStringLiteral(" Removed %1 partial item(s); "
+                              "%2 could not be removed — "
+                              "check %3 before using anything "
+                              "in it.")
+            .arg(removed).arg(kept).arg(dest);
+    if (removed > 0)
+        return QStringLiteral(" The partial files were removed.");
+    return QString();
+}
 void ArchiveBackend::resolveExtractConflict(bool replace) {
     if (!m_conflictPending) return;
     QString full = m_pendingExtractPath, dest = m_pendingDest;
@@ -867,6 +1231,14 @@ void ArchiveBackend::resolveExtractConflict(bool replace) {
     for (const QVariant& rv : m_pendingRows)
         exactNames << rv.toMap()
                           .value(QStringLiteral("name")).toString();
+    // The pause can last as long as the user takes: re-judge
+    // the bomb limits (free space above all) before writing.
+    const QString bomb = bombRefusal(m_pendingRows, full, dest);
+    if (!bomb.isEmpty()) {
+        clearConflict();
+        setStatus(bomb, true);
+        emit changed(); return;
+    }
     startExtract(full, dest, intoNewFolder, entries, !replace, conflicts,
                  rowNames(m_pendingRows),
                  replace ? QStringList() : m_extractConflicts,
@@ -1093,6 +1465,7 @@ void ArchiveBackend::runJob(Job job, const QString& exe,
     // Empty resets to this process's directory (QProcess semantics), so
     // a create job's folder never leaks into a later list/extract job.
     m_proc.setWorkingDirectory(workingDirectory);
+    m_proc.setProcessEnvironment(scrubbedEnvironment());
     m_proc.start(exe, args);
     if (!stdinData.isEmpty()) {
         m_proc.write(stdinData.toUtf8());
@@ -1277,6 +1650,7 @@ void ArchiveBackend::startProbeStage(ProbeStage stage, const QString& exe,
     else
         m_probeProc.setStandardInputFile(QString());
     m_probeProc.setWorkingDirectory(QString());
+    m_probeProc.setProcessEnvironment(scrubbedEnvironment());
     m_probeTimer.start();
     m_probeProc.start(exe, args);
     if (!stdinData.isEmpty()) {
@@ -1368,6 +1742,7 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
         QStringList names; qint64 total = 0;
         parseListing(formatOf(full), QString::fromUtf8(m_probeOut),
                      m_probeRows, names, total);
+        m_probeRawRows = m_probeRows.size();
         if (!m_probeSelection.isEmpty()) {
             // Scope every later check (links, encryption,
             // conflicts, strip) to what would be written: each
@@ -1494,28 +1869,49 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
             // would write (the scoped probe rows) can refuse;
             // an unparseable name refuses conservatively.
             static const QRegularExpression zline(QStringLiteral(
-                "^([bcdlps-])[rwxStTs-]{9}\\s+\\S+\\s+\\S+\\s+\\d+\\s+\\S+\\s+\\d+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.*\\S)\\s*$"));
+                "^([bcdlps?-])[rwxStTs-]{9}\\s+\\S+\\s+\\S+\\s+\\d+\\s+\\S+\\s+\\d+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.*\\S)\\s*$"));
             QSet<QString> scoped;
             for (const QVariant& rv : m_probeRows)
                 scoped.insert(normalisedEntryPath(rv.toMap()
                     .value(QStringLiteral("name")).toString()));
             const QStringList zlines = QString::fromUtf8(m_probeOut)
                                            .split(QLatin1Char('\n'));
+            int parsedEntries = 0;
             for (const QString& line : zlines) {
                 const auto m = zline.match(line);
                 if (!m.hasMatch()) continue;
+                ++parsedEntries;
                 const QChar type = m.captured(1).at(0);
                 if (type == QLatin1Char('-')
-                        || type == QLatin1Char('d'))
+                        || type == QLatin1Char('d')
+                        || type == QLatin1Char('?'))
                     continue;
-                if (!scoped.contains(
-                        normalisedEntryPath(m.captured(2))))
+                // Whole-archive extract writes every record
+                // the tool scans, listed or not (an EOCD count
+                // lie hides a record from a count-trusting
+                // listing, never from the extractor): any
+                // link/special record refuses. A selection
+                // names its members, so only a selected name
+                // can refuse there.
+                if (!m_probeSelection.isEmpty()
+                        && !scoped.contains(
+                            normalisedEntryPath(m.captured(2))))
                     continue;
                 endProbe();
                 setStatus(type == QLatin1Char('l')
                     ? QStringLiteral("Refused: archive contains a symbolic link entry, whose target cannot be verified from a zip listing. Nothing extracted.")
                     : QStringLiteral("Refused: archive contains a special file entry ('%1'), which Archive will not extract. Nothing extracted.")
                           .arg(m.captured(2)), true);
+                emit changed(); return;
+            }
+            // The typed listing and the plain listing must
+            // agree on how many records exist; divergence
+            // (count lie, newline-bearing names) is
+            // unverifiable and refuses.
+            if (parsedEntries != m_probeRawRows) {
+                endProbe();
+                setStatus(QStringLiteral("Refused: %1 could not be verified for link entries before extracting. Nothing extracted.")
+                              .arg(QFileInfo(full).fileName()), true);
                 emit changed(); return;
             }
         }
@@ -1644,6 +2040,15 @@ void ArchiveBackend::finishProbeChecks() {
     QString reason = unsafeReason(rows);
     if (!reason.isEmpty()) {
         setStatus(QStringLiteral("Refused: %1. Nothing extracted.").arg(reason), true);
+        emit changed(); return;
+    }
+    // Zip-bomb pre-check on the declared scoped totals (the
+    // runtime monitor re-judges the actual bytes, because
+    // declared sizes can lie). Before the conflict pause: a
+    // bomb is refused, never offered Replace/Skip.
+    const QString bomb = bombRefusal(rows, full, dest);
+    if (!bomb.isEmpty()) {
+        setStatus(bomb, true);
         emit changed(); return;
     }
     // A pre-existing symlink where an entry's parent folder

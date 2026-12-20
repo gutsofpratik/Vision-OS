@@ -1129,26 +1129,6 @@ GlassWindow {
                             onClicked: win.setSection("album", albumRow.modelData.path)
                         }
                     }
-                    Item { width: 1; height: 14 }
-                    Text { text: qsTr("Utilities"); color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold
-                           leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("Imports"); iconKind: "import"
-                              active: win.section === "imports"
-                              onClicked: win.setSection("imports", "recents") }
-                    SideRow { label: qsTr("Duplicates")
-                              iconKind: "duplicates"
-                              active: win.section === "duplicates"
-                              onClicked: win.setSection("duplicates", "") }
-                    Item { width: 1; height: 14 }
-                    Text { text: qsTr("Projects"); color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold
-                           leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("All Projects"); iconKind: "folder"
-                              active: win.section === "projects"
-                              onClicked: win.setSection("projects", "") }
                 }
             }
     }

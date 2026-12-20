@@ -1,4 +1,5 @@
 #include "appstream.h"
+#include <algorithm>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -970,6 +971,59 @@ QList<int> AppStreamIndex::candidatesFor(const QVariantMap& row) const {
     return out;
 }
 
+QVariantList AppStreamIndex::catalogRows(int limit) const {
+    QList<const Component*> rows;
+    QSet<QString> seen;
+    for (const Component& c : m_components) {
+        if (c.name.isEmpty() || c.summary.isEmpty() || c.id.isEmpty())
+            continue;
+        if (!c.type.isEmpty()
+            && c.type != QStringLiteral("desktop-application")
+            && c.type != QStringLiteral("gui-application")
+            && c.type != QStringLiteral("application"))
+            continue;
+        if (seen.contains(c.id)) continue;
+        seen.insert(c.id);
+        rows.append(&c);
+    }
+    std::sort(rows.begin(), rows.end(),
+              [](const Component* a, const Component* b) {
+        if (a->fromCatalog != b->fromCatalog) return a->fromCatalog;
+        const bool ai = !a->iconSource.isEmpty();
+        const bool bi = !b->iconSource.isEmpty();
+        if (ai != bi) return ai;
+        return a->name.localeAwareCompare(b->name) < 0;
+    });
+    QVariantList out;
+    for (const Component* cp : rows) {
+        if (limit > 0 && out.size() >= limit) break;
+        const Component& c = *cp;
+        const bool arch = !c.fromCatalog && !c.pkgname.isEmpty();
+        QVariantMap row{
+            {QStringLiteral("name"), c.name},
+            {QStringLiteral("appId"), arch ? c.pkgname : c.id},
+            {QStringLiteral("version"), c.releaseVersion},
+            {QStringLiteral("remotes"), c.fromCatalog ? c.origin
+                                                       : QString()},
+            {QStringLiteral("description"), c.summary},
+            {QStringLiteral("source"), arch ? QStringLiteral("Arch")
+                                            : QStringLiteral("Flatpak")},
+            {QStringLiteral("lane"), QStringLiteral("Linux")},
+            {QStringLiteral("hasAppStream"), true},
+            {QStringLiteral("appstreamId"), c.id},
+            {QStringLiteral("summary"), c.summary},
+            {QStringLiteral("longDescription"), c.description},
+            {QStringLiteral("developer"), c.developer},
+            {QStringLiteral("license"), c.license},
+            {QStringLiteral("homepage"), c.homepage},
+            {QStringLiteral("categories"), c.categories},
+            {QStringLiteral("iconSource"), c.iconSource},
+            {QStringLiteral("iconName"), c.iconName},
+        };
+        out.append(row);
+    }
+    return out;
+}
 QVariantMap AppStreamIndex::enrich(const QVariantMap& row) const {
     QVariantMap out = row;
     const QString source = row.value(QStringLiteral("source")).toString();

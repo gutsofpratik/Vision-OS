@@ -726,7 +726,14 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         m_pendingJobKind.clear();
         auto chainFlatpak = [&](const QStringList& args, const QString& what) {
             m_chainQuery = QString(); m_appendStage = true;
-            QTimer::singleShot(0, this, [this, args, what] { run(args, what); });
+            // Mark the gap between stages busy-for-catalog: a
+            // Discover seed landing here used to start its search
+            // and the chained stage was then dropped as "busy".
+            m_chainPending = true;
+            QTimer::singleShot(0, this, [this, args, what] {
+                m_chainPending = false; run(args, what);
+                schedulePendingChecks();
+            });
         };
         if (m_job == QStringLiteral("arch installed")) {
             m_installed = enrichRows(parseArchInstalled(out)); m_output.clear();
@@ -1367,6 +1374,16 @@ void StoreBackend::refreshFamilyShared() {
     m_familyShared = out;
 }
 void StoreBackend::refresh() {
+    if (m_pacman.isEmpty() && m_exe.isEmpty()) {
+        m_status = QStringLiteral("Neither pacman nor flatpak is installed here; "
+            "the installed list is unavailable, nothing invented.");
+        emit changed(); return;
+    }
+    if (m_busy || m_chainPending) {
+        m_pendingCatalogKind = QStringLiteral("refresh");
+        m_pendingCatalogArg.clear();
+        schedulePendingChecks(); return;
+    }
     refreshFamilyShared();
     m_appendStage = false; m_chainQuery = QStringLiteral("");
     if (!m_pacman.isEmpty()) {
@@ -1387,6 +1404,20 @@ void StoreBackend::search(const QString& query) {
             m_status = QStringLiteral("search terms may not start with '-'");
             emit changed(); return;
         }
+    if (m_pacman.isEmpty() && m_exe.isEmpty() && !q.startsWith(QStringLiteral("aur:"))) {
+        m_status = QStringLiteral("Neither pacman nor flatpak is installed here; "
+            "search is unavailable, nothing invented.");
+        emit changed(); return;
+    }
+    if (m_busy || m_chainPending) {
+        // Latest request wins; it runs when the current job ends
+        // instead of being dropped as "busy" (zero-row Discover).
+        m_pendingCatalogKind = QStringLiteral("search");
+        m_pendingCatalogArg = q;
+        m_status = QStringLiteral("Search for \u201c%1\u201d queued — runs when %2 finishes.")
+                       .arg(q, m_job);
+        schedulePendingChecks(); emit changed(); return;
+    }
     QSettings st(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
     QStringList recent = st.value(QStringLiteral("recentSearches")).toStringList();
     recent.removeAll(q); recent.prepend(q);
@@ -1425,6 +1456,18 @@ void StoreBackend::browseCategory(const QString& category) {
     for (const QVariant& v : categories()) {
         const QVariantMap c = v.toMap();
         if (c.value(QStringLiteral("name")).toString() == category) {
+            if (m_pacman.isEmpty() && m_exe.isEmpty()) {
+                m_status = QStringLiteral("Neither pacman nor flatpak is installed "
+                    "here; categories are unavailable, nothing invented.");
+                emit changed(); return;
+            }
+            if (m_busy || m_chainPending) {
+                m_pendingCatalogKind = QStringLiteral("category");
+                m_pendingCatalogArg = category;
+                m_status = QStringLiteral("%1 queued — loads when %2 finishes.")
+                               .arg(category, m_job);
+                schedulePendingChecks(); emit changed(); return;
+            }
             const QString q = c.value(QStringLiteral("query")).toString();
             m_currentSearchKey = QStringLiteral("category:") + category.toLower();
             m_currentSearchLabel = category + QStringLiteral(" category");
@@ -1742,6 +1785,11 @@ void StoreBackend::clearRecentSearches() {
     emit changed();
 }
 void StoreBackend::refreshRemotes() {
+    if (m_busy || m_chainPending) {
+        m_pendingCatalogKind = QStringLiteral("remotes");
+        m_pendingCatalogArg.clear();
+        schedulePendingChecks(); return;
+    }
     run({QStringLiteral("remotes"), QStringLiteral("--user"),
          QStringLiteral("--columns=name,url")}, QStringLiteral("sources list"));
 }
@@ -1846,6 +1894,10 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
         emit changed();
         return;
     }
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; Arch installs are unavailable, nothing faked.");
+        emit changed(); return;
+    }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
         m_status = QStringLiteral("pkexec is not installed; Arch installs need admin authorisation, nothing faked.");
@@ -1875,6 +1927,10 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
 void StoreBackend::removeApp(const QString& source, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { uninstall(appId); return; }
     if (!safeId(appId)) { m_status = QStringLiteral("refused: unsafe package name"); emit changed(); return; }
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; Arch removal is unavailable, nothing faked.");
+        emit changed(); return;
+    }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
         m_status = QStringLiteral("pkexec is not installed; Arch removal needs admin authorisation, nothing faked.");
@@ -2094,6 +2150,10 @@ void StoreBackend::finishResults(bool cache) {
         m_status += QStringLiteral(" You appear to be offline, so remote "
                                    "catalogues may be stale or missing.");
     if (cache) saveResultsCache();
+}
+QVariantList StoreBackend::discoverRows() {
+    m_appStream.load(); // lazy, once
+    return m_appStream.catalogRows(24);
 }
 void StoreBackend::refreshAppStream() {
     m_appStream.load(true);
@@ -2648,12 +2708,24 @@ void StoreBackend::pruneUpdateRows(const QString& source, const QString& appId) 
 // branch the previous job ended through.
 void StoreBackend::schedulePendingChecks() {
     if (m_pendingCheckTimer) return;
-    if (!m_pendingSystemCheck && !m_pendingUpdateCheck) return;
+    if (!m_pendingSystemCheck && !m_pendingUpdateCheck
+        && m_pendingCatalogKind.isEmpty()) return;
     m_pendingCheckTimer = true;
     QTimer::singleShot(60, this, [this] {
         m_pendingCheckTimer = false;
-        if (m_busy) { schedulePendingChecks(); return; }
-        if (m_pendingSystemCheck) {
+        if (m_busy || m_chainPending) { schedulePendingChecks(); return; }
+        // Catalog first: it is what the user is looking at
+        // (Discover seeding behind the startup installed-list
+        // refresh was dropped as "busy" and never retried).
+        if (!m_pendingCatalogKind.isEmpty()) {
+            const QString kind = m_pendingCatalogKind;
+            const QString arg = m_pendingCatalogArg;
+            m_pendingCatalogKind.clear(); m_pendingCatalogArg.clear();
+            if (kind == QStringLiteral("refresh")) refresh();
+            else if (kind == QStringLiteral("remotes")) refreshRemotes();
+            else if (kind == QStringLiteral("search")) search(arg);
+            else browseCategory(arg);
+        } else if (m_pendingSystemCheck) {
             m_pendingSystemCheck = false;
             m_forceSystemCheck = true;
             checkSystemUpdates();

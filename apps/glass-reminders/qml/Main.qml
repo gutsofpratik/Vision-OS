@@ -1435,21 +1435,14 @@ GlassWindow {
             Row { visible: win.mode !== "completed"
                   x: Theme.margin; width: parent.width - Theme.margin * 2
                   height: 44; spacing: 10
-                Rectangle { width: 22; height: 22; radius: 11
+                GlassIcon { name: "plus"; width: 16; height: 16
                             anchors.verticalCenter: parent.verticalCenter
-                            color: "transparent"
-                            // titleColor step: raw yellow list colour
-                            // vanished on the light body.
-                            border.color: win.titleColor(); border.width: 2 }
+                            color: Theme.muted }
                 GlassTextField { id: quickField
                                  color: "transparent"; border.color: "transparent"
                                  width: parent.width - 32
                                  anchors.verticalCenter: parent.verticalCenter
-                                 placeholder: win.mode === "today"
-                                     ? qsTr("New reminder due today")
-                                     : win.mode === "flagged"
-                                       ? qsTr("New flagged reminder")
-                                       : qsTr("New reminder — try “Buy milk tomorrow 9am”")
+                                 placeholder: qsTr("New Reminder")
                                  onAccepted: win.quickAdd() } }
             // Live natural-language preview: exactly what Enter will
             // create, so a stripped date phrase is never a surprise.

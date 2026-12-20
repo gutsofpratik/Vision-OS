@@ -290,6 +290,21 @@ check("A1 setuid sweep strips 07000 + removes specials",
 check("A1 unzip never keeps setuid/owner (-K/-X absent)",
       'QStringLiteral("-K")' not in archive
       and 'QStringLiteral("-X")' not in archive)
+check("A1 zip-bomb limits (count/total/per-file/ratio/free)",
+      "ExtractLimits" in archive and "bombRefusal" in archive
+      and "maxRatio" in archive and "bytesAvailable" in archive)
+check("A1 extraction size monitor + partial cleanup",
+      "extractTreeWithinLimits" in archive
+      and "cleanupPartialExtract" in archive
+      and "m_extractMonitor" in archive)
+check("A1 tool option env scrubbed (UNZIP/TAR_OPTIONS)",
+      'env.remove(QString::fromLatin1(name))' in archive
+      and '"UNZIP"' in archive and '"TAR_OPTIONS"' in archive
+      and "scrubbedEnvironment()" in archive)
+check("A1 tar no-acls/no-xattrs + capability strip",
+      'QStringLiteral("--no-acls")' in archive
+      and 'QStringLiteral("--no-xattrs")' in archive
+      and "security.capability" in archive)
 
 # --- D1 idle autolock ---------------------------------------------------------
 check("D1 shell reads Autolock/Timeout/LockGrace",
