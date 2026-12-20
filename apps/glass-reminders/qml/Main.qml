@@ -1340,6 +1340,7 @@ GlassWindow {
                            font.pixelSize: Theme.title1
                            font.weight: Font.DemiBold }
                     Text { text: {
+                               Reminders.items.length
                                var rows = win.visibleRows()
                                var n = rows.length
                                var doneN = 0, overdueN = 0

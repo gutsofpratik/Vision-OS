@@ -158,6 +158,7 @@ GlassWindow {
         for (var i = 0; i < a.length; ++i) if (a[i] === "Graph") ++n
         return n
     }
+    function refocusKeys() { keyCatcher.forceActiveFocus() }
     function setMode(m) {
         if (m !== win.mode && !Theme.reduceMotion) modeFade.restart()
         win.mode = m
@@ -166,7 +167,7 @@ GlassWindow {
         win.applySize(); win.savePrefs()
         if (m === "convert") convertInput.forceActiveFocus()
         else if (m === "notes") notesEdit.forceActiveFocus()
-        else keyCatcher.forceActiveFocus()
+        else win.refocusKeys()
     }
     function openMenu() {
         modeMenu.model = [
@@ -252,7 +253,7 @@ GlassWindow {
         if (win.menuOpen) win.openMenu()
         if (win.mode === "convert") convertInput.forceActiveFocus()
         else if (win.mode === "notes") notesEdit.forceActiveFocus()
-        else keyCatcher.forceActiveFocus()
+        else win.refocusKeys()
     }
 
     // ================= converter =================
@@ -959,7 +960,7 @@ GlassWindow {
             if (!cap.returnFocus) return
             if (win.mode === "convert") convertInput.forceActiveFocus()
             else if (win.mode === "notes") notesEdit.forceActiveFocus()
-            else keyCatcher.forceActiveFocus()
+            else win.refocusKeys()
         }
         scale: capArea.pressed && cap.enabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
@@ -1128,7 +1129,7 @@ GlassWindow {
                                         .replace(/,/g, "").replace(/ [^0-9.]+$/, "")
                                     win.justEvaluated = false
                                     win.refreshPreview()
-                                    keyCatcher.forceActiveFocus() }
+                                    win.refocusKeys() }
                                 Keys.onSpacePressed: tapeRow.activate()
                                 Keys.onReturnPressed: tapeRow.activate()
                                 Keys.onEnterPressed: tapeRow.activate()
@@ -1389,7 +1390,9 @@ GlassWindow {
                 }
 
                 // Keypad
-                Column { spacing: calcCol.gap
+                Column { id: keypadCol; spacing: calcCol.gap
+                    signal keyTapped(string a)
+                    onKeyTapped: function(a) { win.press(a); win.refocusKeys() }
                     Repeater {
                         model: win.mode === "scientific" ? win.sciRows()
                              : win.mode === "programmer" ? win.progRows()
@@ -1415,7 +1418,7 @@ GlassWindow {
                                               && !(modelData.a === "ff"
                                                    && win.progBase !== 16))
                                       onTapped: function(a) {
-                                          win.press(a); keyCatcher.forceActiveFocus() } } } } }
+                                          parent.parent.keyTapped(a) } } } } }
                 }
                 Item { width: 1; height: 1 }
             }
@@ -2007,7 +2010,7 @@ GlassWindow {
     }
     GlassContextMenu {
         id: modeMenu
-        onDismissed: { win.menuOpen = false; keyCatcher.forceActiveFocus() }
+        onDismissed: { win.menuOpen = false; win.refocusKeys() }
         onTriggered: (index, id) => {
             win.menuOpen = false
             if (id === "rpn") {
@@ -2017,12 +2020,12 @@ GlassWindow {
                 // out of modes that have no RPN keypad.
                 if (win.rpn && win.mode !== "basic"
                         && win.mode !== "scientific") win.setMode("basic")
-                else keyCatcher.forceActiveFocus()
+                else win.refocusKeys()
             } else if (id === "tape") { win.toggleTape()
-                                         keyCatcher.forceActiveFocus() }
+                                         win.refocusKeys() }
             else if (id === "separators") {
                 win.showSeparators = !win.showSeparators; win.savePrefs()
-                keyCatcher.forceActiveFocus()
+                win.refocusKeys()
             } else win.setMode(id)
         }
     }

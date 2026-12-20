@@ -1225,7 +1225,7 @@ GlassWindow {
                     icon: "list"; title: qsTr("No playlists yet")
                     detail: qsTr("Use + beside Playlists in the sidebar to create one.") }
                 Column { anchors.centerIn: parent; spacing: 14
-                    visible: Music.tracks.length === 0 && win.view !== "home"
+                    visible: Music.tracks.length === 0
                              && win.view !== "radio"
                              && win.view !== "allplaylists"
                     EmptyState { width: Math.min(340, mainArea.width - 24)

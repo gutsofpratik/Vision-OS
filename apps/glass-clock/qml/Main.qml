@@ -1082,6 +1082,9 @@ GlassWindow {
                             contentHeight: suggCol.implicitHeight
                             boundsBehavior: Flickable.StopAtBounds
                 Column { id: suggCol; width: parent.width; spacing: 2
+                    signal cityPicked()
+                    onCityPicked: { zoneSearch.text = ""
+                                    win.addCityOpen = false }
                     Text { visible: zoneSearch.text.trim().length >= 2
                                    && suggRepeater.count === 0
                            text: qsTr("No matching city")
@@ -1130,8 +1133,7 @@ GlassWindow {
                                         enabled: !parent.modelData.added
                                         onClicked: {
                                             Clock.addZone(parent.modelData.id)
-                                            zoneSearch.text = ""
-                                            win.addCityOpen = false } }
+                                            parent.parent.cityPicked() } }
                             Accessible.role: Accessible.Button
                             Accessible.name: suggRow.modelData.city
                                 + (suggRow.modelData.added

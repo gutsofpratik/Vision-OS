@@ -580,6 +580,7 @@ Item {
                                  && row._glyph.length > 0
                         x: root._labelX - 28; width: 24
                         anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
                         text: row._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
