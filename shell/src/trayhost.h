@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QSet>
 #include <QDBusContext>
+class QDBusServiceWatcher;
 
 // StatusNotifier (tray) host for the compat layer: foreign apps
 // (Linux/Wine/Waydroid bridges) that park a tray icon get a real
@@ -85,10 +86,22 @@ private:
                       quint64 generation);
     void disconnectItem(const QString& service, const QString& path);
     void fetchItem(const QString& service, const QString& path);
+    // Map a change signal's authenticated unique sender back to
+    // the registered key(s) it owns (batch 17 LOW: well-known-name
+    // items are keyed by that name, signals arrive from the unique
+    // name, so sender != key).
+    void fetchFromSender();
+    // Remove items keyed by `service` (unregistration), or only
+    // those whose authenticated owner is not `keepOwner` (name
+    // transferred to keepOwner). Also prunes the service watcher's
+    // watched list to names still referenced.
+    void pruneItems(const QString& service,
+                    const QString& keepOwner);
     void rebuild();
     QStringList m_registered; // "service/path" strings for the watcher API
     QHash<QString, QVariantMap> m_byKey; // service\npath -> item map
     QVariantList m_items;
+    QDBusServiceWatcher* m_watcher = nullptr;
     bool m_hostRegistered = false;
     bool m_ownsWatcher = false;
     // One property-fetch round in flight per item; signals during

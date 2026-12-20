@@ -45,15 +45,65 @@ static QString cleanTrayString(const QString& in,
 
 // System-indicator glyphs are reserved for the shell's own right
 // cluster (MenuBar.qml: vpn/focus/wifi/bluetooth/sound/battery/
-// mic/camera + lock/shield privacy states). A tray item asking
-// for one -- in Vision name, freedesktop -symbolic name, or a
-// variant (wifi-off, battery-low, network-wireless-*) -- renders
-// the generic app glyph instead, so no same-uid app can park an
-// indistinguishable fake system indicator beside the real ones.
-static bool isReservedSystemGlyph(const QString& icon) {
+// mic/camera + lock/shield privacy states, search/control-centre/
+// nearby/power). A tray item asking for one -- in Vision name,
+// freedesktop -symbolic name, or a variant (wifi-off, battery-low,
+// network-wireless-*) -- renders the generic app glyph instead, so
+// no same-uid app can park an indistinguishable fake system
+// indicator beside the real ones.
+//
+// Batch 17 MEDIUM: the check must run on the RESOLVED glyph, not
+// the requested name. Rendering resolves through IconMap.js
+// aliases, so "bell" drew the exact notifications glyph, "key"
+// dialog-password, "lightning"/"plug" battery-full-charging,
+// "mute" audio-volume-muted, "night" the weather-clear-night SVG
+// the Focus indicator uses, "video" camera-video, "record"
+// media-record, "power" system-shutdown, "nearby" airdrop and
+// "control-centre"/"search"/"gear" the shell glyphs -- none of
+// which the old name-only list caught. Resolve Vision alias ->
+// IconMap target first (table below: every IconMap entry whose
+// target is a reserved system glyph and whose own name is not
+// already reserved; keep in sync with apps/glass-ui/qml/
+// IconMap.js), then judge the target. Direct freedesktop target
+// names (notifications-symbolic, audio-volume-muted, ...) are
+// judged as themselves.
+static QString resolvedTrayGlyph(const QString& icon) {
     QString name = icon.toLower();
     if (name.endsWith(QLatin1String("-symbolic")))
         name.chop(9);
+    static const struct { const char* alias; const char* target; }
+    kAliases[] = {
+        {"bell", "notifications"},
+        {"bell-off", "notifications-disabled"},
+        {"control-centre", "gnome-control-center"},
+        {"gear", "preferences-system"},
+        {"gear-six", "preferences-system"},
+        {"key", "dialog-password"},
+        {"lightning", "battery-full-charging"},
+        {"mute", "audio-volume-muted"},
+        {"nearby", "airdrop"},
+        {"night", "weather-clear-night"},
+        {"plug", "battery-full-charging"},
+        {"power", "system-shutdown"},
+        {"record", "media-record"},
+        {"screenshot", "camera-photo"},
+        {"search", "system-search"},
+        {"video", "camera-video"},
+    };
+    for (const auto& a : kAliases)
+        if (name == QLatin1String(a.alias))
+            return QString::fromLatin1(a.target);
+    return name;
+}
+
+static bool isReservedSystemGlyph(const QString& icon) {
+    // Judge both the requested name (Vision names like "vpn"/
+    // "focus"/"wifi-off" are reserved as names) and its resolved
+    // IconMap target (aliases + direct freedesktop names).
+    QString name = icon.toLower();
+    if (name.endsWith(QLatin1String("-symbolic")))
+        name.chop(9);
+    const QString glyph = resolvedTrayGlyph(icon);
     static const char* const kReservedExact[] = {
         "vpn", "lock", "unlock", "shield", "focus", "privacy",
         "capslock", "airplane", "airplane-mode", "warning",
@@ -61,16 +111,24 @@ static bool isReservedSystemGlyph(const QString& icon) {
         "security-medium", "security-low", "changes-allow",
         "system-lock-screen", "input-keyboard-capslock",
         "notifications", "notifications-disabled",
+        "weather-clear-night", "camera-photo", "camera-video",
+        "media-record", "system-shutdown", "airdrop",
+        "gnome-control-center", "system-search",
+        "preferences-system",
     };
-    for (const char* exact : kReservedExact)
-        if (name == QLatin1String(exact)) return true;
     static const char* const kReservedPrefix[] = {
         "wifi", "network-wireless", "network-vpn", "battery",
         "bluetooth", "mic", "audio-input-microphone", "camera",
         "sound", "audio-volume", "lock-", "shield-",
+        "notifications-", "security-",
     };
-    for (const char* prefix : kReservedPrefix)
-        if (name.startsWith(QLatin1String(prefix))) return true;
+    for (const QString& candidate : {name, glyph}) {
+        for (const char* exact : kReservedExact)
+            if (candidate == QLatin1String(exact)) return true;
+        for (const char* prefix : kReservedPrefix)
+            if (candidate.startsWith(QLatin1String(prefix)))
+                return true;
+    }
     return false;
 }
 
@@ -144,31 +202,76 @@ TrayHost::TrayHost(QObject* parent) : QObject(parent) {
         bus.registerService(QStringLiteral("org.kde.StatusNotifierHost-glass"));
         m_hostRegistered = true;
     }
-    auto* watcher = new QDBusServiceWatcher(
-        QString(), bus, QDBusServiceWatcher::WatchForUnregistration, this);
-    connect(watcher, &QDBusServiceWatcher::serviceUnregistered, this,
-            [this](const QString& service) {
-        bool any = false;
-        for (auto it = m_byKey.begin(); it != m_byKey.end();) {
-            if (it.key().section(QLatin1Char('\n'), 0, 0) == service) {
-                const QString path = it.key().section(QLatin1Char('\n'), 1);
-                // Disconnect before erasing: re-registering the
-                // same service+path later must not stack a second
-                // set of match rules on top of these (batch 10 LOW).
-                disconnectItem(service, path);
-                m_fetchInFlight.remove(it.key());
-                m_fetchDirty.remove(it.key());
-                // In-flight completions from this registration now
-                // mismatch (no generation) and write nothing, even
-                // if the same service+path re-registers first.
-                m_generation.remove(it.key());
-                m_registered.removeAll(service + path);
-                emit StatusNotifierItemUnregistered(service + path);
-                it = m_byKey.erase(it); any = true;
-            } else ++it;
+    // Watch each registered service by name. An empty watched
+    // service watches NOTHING (verified live: a well-known-name
+    // item survived its name being released), so the old
+    // QDBusServiceWatcher(QString(), ...) never removed any item
+    // on unregister. registerItem adds the service (+ owner) to
+    // the watched list; pruneItems drops names nothing uses.
+    // Owner-change is watched too (batch 17 INFO): if a well-known
+    // name transfers to a different connection, the item bound to
+    // the old authenticated owner is removed instead of lingering
+    // under provenance the new owner never earned.
+    m_watcher = new QDBusServiceWatcher(
+        QString(), bus,
+        QDBusServiceWatcher::WatchForUnregistration
+                 | QDBusServiceWatcher::WatchForOwnerChange,
+        this);
+    connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered,
+            this, [this](const QString& service) {
+                pruneItems(service, QString());
+            });
+    connect(m_watcher, &QDBusServiceWatcher::serviceOwnerChanged,
+            this, [this](const QString& service,
+                         const QString& /*oldOwner*/,
+                         const QString& newOwner) {
+                if (!newOwner.isEmpty())
+                    pruneItems(service, newOwner);
+            });
+}
+
+void TrayHost::pruneItems(const QString& service,
+                          const QString& keepOwner) {
+    bool any = false;
+    for (auto it = m_byKey.begin(); it != m_byKey.end();) {
+        const QString keyService =
+            it.key().section(QLatin1Char('\n'), 0, 0);
+        const bool match = keyService == service
+            && (keepOwner.isEmpty()
+                || it->value(QStringLiteral("ownerService"))
+                           .toString() != keepOwner);
+        if (match) {
+            const QString path = it.key().section(QLatin1Char('\n'), 1);
+            // Disconnect before erasing: re-registering the
+            // same service+path later must not stack a second
+            // set of match rules on top of these (batch 10 LOW).
+            disconnectItem(service, path);
+            m_fetchInFlight.remove(it.key());
+            m_fetchDirty.remove(it.key());
+            // In-flight completions from this registration now
+            // mismatch (no generation) and write nothing, even
+            // if the same service+path re-registers first.
+            m_generation.remove(it.key());
+            m_registered.removeAll(service + path);
+            emit StatusNotifierItemUnregistered(service + path);
+            it = m_byKey.erase(it); any = true;
+        } else ++it;
+    }
+    if (any) rebuild();
+    // Stop watching names no remaining item references, so the
+    // watched list stays bounded by the item caps.
+    if (m_watcher) {
+        for (const QString& watched : m_watcher->watchedServices()) {
+            bool used = false;
+            for (auto it = m_byKey.constBegin();
+                 it != m_byKey.constEnd() && !used; ++it)
+                used = it.key().section(QLatin1Char('\n'), 0, 0)
+                           == watched
+                    || it->value(QStringLiteral("ownerService"))
+                               .toString() == watched;
+            if (!used) m_watcher->removeWatchedService(watched);
         }
-        if (any) rebuild();
-    });
+    }
 }
 
 void TrayHost::disconnectItem(const QString& service, const QString& path) {
@@ -269,6 +372,11 @@ bool TrayHost::registerItem(const QString& service, const QString& path,
         const quint64 generation = ++m_nextGeneration;
         m_generation.insert(key, generation);
         m_byKey.insert(key, item);
+        if (m_watcher) {
+            m_watcher->addWatchedService(service);
+            if (!caller.isEmpty() && caller != service)
+                m_watcher->addWatchedService(caller);
+        }
         m_registered << service + path;
         emit StatusNotifierItemRegistered(service + path);
         // Live updates: the item's own change signals. Connected
@@ -376,10 +484,16 @@ void TrayHost::fetchItem(const QString& service, const QString& path) {
     auto round = std::make_shared<FetchRound>();
     static const char* const kProps[] = {"Title", "Id", "IconName",
                                          "Status", "Menu"};
+    // Fetch from the authenticated owner connection, not the
+    // well-known name (batch 17 INFO): provenance and target are
+    // then the same connection by construction, and a name
+    // transfer cannot redirect fetches to a new owner.
+    const QString target = ownerService.isEmpty() ? service
+                                                  : ownerService;
     for (const char* propName : kProps) {
         ++round->remaining;
         QDBusMessage msg = QDBusMessage::createMethodCall(
-            service, path,
+            target, path,
             QStringLiteral("org.freedesktop.DBus.Properties"),
             QStringLiteral("Get"));
         msg << QStringLiteral("org.kde.StatusNotifierItem")
@@ -413,24 +527,37 @@ void TrayHost::fetchItem(const QString& service, const QString& path) {
                            .toString() == ownerService) {
                 const QVariantMap& props = round->props;
                 QVariantMap item = it.value();
-                item[QStringLiteral("title")] = cleanTrayString(
-                    props.value(QStringLiteral("Title")).toString());
-                item[QStringLiteral("id")] = cleanTrayString(
-                    props.value(QStringLiteral("Id")).toString());
-                item[QStringLiteral("icon")] = sanitizeTrayIcon(
-                    props.value(QStringLiteral("IconName"))
-                        .toString());
-                item[QStringLiteral("status")] = sanitizeTrayStatus(
-                    props.value(QStringLiteral("Status"),
-                                QStringLiteral("Active"))
-                        .toString());
-                const QString menuPath =
-                    props.value(QStringLiteral("Menu"))
-                        .value<QDBusObjectPath>().path();
-                item[QStringLiteral("menuPath")] =
-                    menuPath.size() <= 256
-                        && !QDBusObjectPath(menuPath).path().isEmpty()
-                        ? menuPath : QString();
+                // Batch 18 LOW: only overwrite fields whose Get
+                // succeeded this round. A flaky Status Get must
+                // not flip Passive -> Active (sanitize default)
+                // and surface a hidden item, nor a failed
+                // IconName/Menu/Title Get blank the prior value.
+                if (props.contains(QStringLiteral("Title")))
+                    item[QStringLiteral("title")] = cleanTrayString(
+                        props.value(QStringLiteral("Title"))
+                            .toString());
+                if (props.contains(QStringLiteral("Id")))
+                    item[QStringLiteral("id")] = cleanTrayString(
+                        props.value(QStringLiteral("Id")).toString());
+                if (props.contains(QStringLiteral("IconName")))
+                    item[QStringLiteral("icon")] = sanitizeTrayIcon(
+                        props.value(QStringLiteral("IconName"))
+                            .toString());
+                if (props.contains(QStringLiteral("Status")))
+                    item[QStringLiteral("status")] =
+                        sanitizeTrayStatus(
+                            props.value(QStringLiteral("Status"))
+                                .toString());
+                if (props.contains(QStringLiteral("Menu"))) {
+                    const QString menuPath =
+                        props.value(QStringLiteral("Menu"))
+                            .value<QDBusObjectPath>().path();
+                    item[QStringLiteral("menuPath")] =
+                        menuPath.size() <= 256
+                            && !QDBusObjectPath(menuPath).path()
+                                    .isEmpty()
+                            ? menuPath : QString();
+                }
                 refreshProvenance(item);
                 m_byKey.insert(key, item);
                 rebuild();
@@ -458,25 +585,60 @@ static void callItem(const QString& service, const QString& path,
 }
 // Dispatch only to items that actually registered (and passed
 // provenance): a stale delegate must not Activate an arbitrary
-// service/path pair.
+// service/path pair. Dispatch goes to the authenticated owner
+// connection (batch 17 INFO), not the well-known name, so a name
+// transfer cannot redirect clicks to a new owner.
+static QString dispatchTarget(const QHash<QString, QVariantMap>& byKey,
+                              const QString& s, const QString& p) {
+    const auto it = byKey.constFind(s + QLatin1Char('\n') + p);
+    if (it == byKey.constEnd()) return QString();
+    const QString owner =
+        it->value(QStringLiteral("ownerService")).toString();
+    return owner.isEmpty() ? s : owner;
+}
 void TrayHost::activate(const QString& s, const QString& p, int x, int y) {
-    if (!m_byKey.contains(s + QLatin1Char('\n') + p)) return;
-    callItem(s, p, QStringLiteral("Activate"), {x, y});
+    const QString target = dispatchTarget(m_byKey, s, p);
+    if (!target.isEmpty())
+        callItem(target, p, QStringLiteral("Activate"), {x, y});
 }
 void TrayHost::secondaryActivate(const QString& s, const QString& p,
                                  int x, int y) {
-    if (!m_byKey.contains(s + QLatin1Char('\n') + p)) return;
-    callItem(s, p, QStringLiteral("SecondaryActivate"), {x, y});
+    const QString target = dispatchTarget(m_byKey, s, p);
+    if (!target.isEmpty())
+        callItem(target, p, QStringLiteral("SecondaryActivate"), {x, y});
 }
 void TrayHost::scroll(const QString& s, const QString& p, int delta,
                       const QString& orientation) {
-    if (!m_byKey.contains(s + QLatin1Char('\n') + p)) return;
-    callItem(s, p, QStringLiteral("Scroll"), {delta, orientation});
+    const QString target = dispatchTarget(m_byKey, s, p);
+    if (!target.isEmpty())
+        callItem(target, p, QStringLiteral("Scroll"), {delta, orientation});
 }
 
-void TrayHost::onItemChanged() {
-    fetchItem(message().service(), message().path());
+// Batch 17 LOW: live updates for well-known-name items. Such an
+// item is keyed by its well-known service name, but the change
+// signal's sender is the owner's UNIQUE name, so fetching by
+// message().service() missed the key and NewIcon/NewTitle/
+// NewStatus silently never applied (stale title/icon/status,
+// Passive never hid the item). Map the authenticated sender back
+// to every registered key it owns at this path -- normally one;
+// a caller that registered both forms gets both refreshed, since
+// both entries are the same object.
+void TrayHost::fetchFromSender() {
+    const QString sender = message().service();
+    const QString path = message().path();
+    QStringList services;
+    for (auto it = m_byKey.constBegin(); it != m_byKey.constEnd(); ++it) {
+        const QString service = it.key().section(QLatin1Char('\n'), 0, 0);
+        if (it.key().section(QLatin1Char('\n'), 1) == path
+            && (service == sender
+                || it->value(QStringLiteral("ownerService")).toString()
+                       == sender))
+            services << service;
+    }
+    for (const QString& service : services)
+        fetchItem(service, path);
 }
+void TrayHost::onItemChanged() { fetchFromSender(); }
 void TrayHost::onItemStatusChanged(const QString&) {
-    fetchItem(message().service(), message().path());
+    fetchFromSender();
 }

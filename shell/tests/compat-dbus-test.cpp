@@ -100,8 +100,10 @@ public:
     QString title() const { return m_title; }
     QString status() const { return m_status; }
     // Reserved system glyph on purpose: the host must not render
-    // a tray item as the shell's own VPN indicator.
-    QString iconName() const { return QStringLiteral("vpn"); }
+    // a tray item as the shell's own VPN indicator. Mutable so the
+    // alias cases below can re-ask under other names (batch 17).
+    QString iconName() const { return m_icon; }
+    QString m_icon = QStringLiteral("vpn");
     QDBusObjectPath menu() const {
         return QDBusObjectPath(QStringLiteral("/MenuBar"));
     }
@@ -115,6 +117,7 @@ public:
 public slots:
     void Activate(int, int) { ++activations; }
 signals:
+    void NewIcon();
     void NewTitle();
     void NewStatus(const QString& status);
 };
@@ -323,6 +326,90 @@ int main(int argc, char** argv) {
     pump();
     expect(tray.items().size() == 1,
            "Active tray Status shows the item again");
+
+    // Reserved glyphs by RESOLVED IconMap target (batch 17
+    // MEDIUM): alias names that render the exact system glyph
+    // (bell->notifications, key->dialog-password,
+    // lightning/plug->battery-full-charging, mute->audio-volume-
+    // muted, night->weather-clear-night/Focus, video->camera-
+    // video, record/power/nearby/control-centre/search/gear) and
+    // direct freedesktop target names must all render generic,
+    // exactly like "vpn" above. A non-reserved name still passes
+    // through, so this is a reservation, not a blanket block.
+    for (const char* alias : {"bell", "bell-off", "key",
+                              "lightning", "plug", "mute", "night",
+                              "video", "record", "power", "nearby",
+                              "control-centre", "search", "gear",
+                              "screenshot",
+                              "notifications-symbolic",
+                              "audio-volume-muted-symbolic",
+                              "weather-clear-night",
+                              "battery-full-charging-symbolic"}) {
+        item.m_icon = QString::fromLatin1(alias);
+        emit item.NewIcon();
+        pump(600);
+        expect(!tray.items().isEmpty()
+               && tray.items().first().toMap()
+                      .value(QStringLiteral("icon")).toString()
+                  == QStringLiteral("app-window"),
+               (QStringLiteral("reserved alias glyph (")
+                + item.m_icon
+                + QStringLiteral(") not impersonable by tray item"))
+                   .toUtf8().constData());
+    }
+    item.m_icon = QStringLiteral("mail");
+    emit item.NewIcon();
+    pump(600);
+    expect(!tray.items().isEmpty()
+           && tray.items().first().toMap()
+                  .value(QStringLiteral("icon")).toString()
+              == QStringLiteral("mail"),
+           "non-reserved tray glyph (mail) passes through");
+
+    // Well-known-name live updates (batch 17 LOW): register the
+    // same item by its org.kde.StatusNotifierItem-* service name
+    // (the common KDE form). Change signals arrive from the
+    // unique name while the item is keyed by the well-known name;
+    // NewTitle must still refetch that entry.
+    const QString wellKnown =
+        QStringLiteral("org.kde.StatusNotifierItem-compat-test");
+    expect(bus.registerService(wellKnown),
+           "well-known tray service name claimed");
+    QDBusMessage wkReg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.StatusNotifierWatcher"),
+        QStringLiteral("/StatusNotifierWatcher"),
+        QStringLiteral("org.kde.StatusNotifierWatcher"),
+        QStringLiteral("RegisterStatusNotifierItem"));
+    wkReg << wellKnown;
+    // Async: service-name form replies only after the host's
+    // GetNameOwner round-trip, and a blocking call to a local
+    // object cannot wait for that (Qt refuses it outright).
+    bus.asyncCall(wkReg);
+    pump();
+    expect(tray.items().size() == 2,
+           "well-known-name tray item in host");
+    item.m_title = QStringLiteral("Well-known Tray (updated)");
+    item.m_icon = QStringLiteral("bell");
+    emit item.NewTitle();
+    pump();
+    bool wkUpdated = false;
+    for (const QVariant& v : tray.items()) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("service")).toString() == wellKnown)
+            wkUpdated =
+                m.value(QStringLiteral("title")).toString()
+                    == QStringLiteral("Well-known Tray (updated)")
+                && m.value(QStringLiteral("icon")).toString()
+                       == QStringLiteral("app-window");
+    }
+    expect(wkUpdated,
+           "well-known-name tray NewTitle refetched + alias glyph "
+           "re-sanitized");
+    expect(bus.unregisterService(wellKnown),
+           "well-known tray service name released");
+    pump();
+    expect(tray.items().size() == 1,
+           "well-known-name tray item removed on unregister");
 
     // Focus moves to a plain foreign app (different pid): honest
     // minimum, exported menus gone.
