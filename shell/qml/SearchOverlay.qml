@@ -206,26 +206,26 @@ Window {
     function qaEntries() {
         var dir = ShellPrefs.getString("qa/icon-dir", "")
         if (dir === "") return null
-        var apps = [["About","apps/scalable/info.svg"],
-            ["Archive","apps/scalable/file-roller.svg"],
+        var apps = [["About","apps/scalable/help-about.svg"],
+            ["Archive","apps/scalable/archive-manager.svg"],
             ["Calculator","apps/scalable/accessories-calculator.svg"],
             ["Calendar","apps/scalable/calendar-blue-31.svg"],
             ["Camera","apps/scalable/accessories-camera.svg"],
-            ["Clock","apps/scalable/preferences-system-time.svg"],
+            ["Clock","apps/scalable/accessories-clock.svg"],
             ["Disks","apps/scalable/partitions.svg"],
             ["Files","apps/scalable/file-manager.svg"],
             ["Activity Monitor","apps/scalable/utilities-system-monitor.svg"],
-            ["Music","apps/scalable/elisa.svg"],
-            ["Notes","apps/scalable/org.gnome.Notes.svg"],
-            ["Photos","apps/scalable/org.gnome.Loupe.svg"],
-            ["Reminders","apps/scalable/gnome-todo.svg"],
+            ["Music","apps/scalable/multimedia-audio-player.svg"],
+            ["Notes","apps/scalable/accessories-notes.svg"],
+            ["Photos","apps/scalable/photo.svg"],
+            ["Reminders","apps/scalable/stock_tasks.svg"],
             ["Screenshot","apps/scalable/accessories-screenshot.svg"],
             ["Settings","apps/scalable/preferences-system.svg"],
             ["Store","apps/scalable/softwarecenter.svg"],
             ["Terminal","apps/scalable/utilities-terminal.svg"],
-            ["Text Editor","apps/scalable/accessories-text-editor.svg"],
-            ["Translate","apps/scalable/accessories-dictionary.svg"],
-            ["Weather","apps/scalable/org.gnome.Weather.svg"]]
+            ["Text Editor","apps/scalable/text-editor.svg"],
+            ["Translate","apps/scalable/translator.svg"],
+            ["Weather","apps/scalable/weather.svg"]]
         return apps.map(function(a, i) {
             return { name: a[0], comment: "", keywords: "", categories: "",
                      exec: "", index: i, icon: dir + "/" + a[1] } })

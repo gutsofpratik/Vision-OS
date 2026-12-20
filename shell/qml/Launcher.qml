@@ -185,26 +185,26 @@ Window {
         if (dir === win.qaDir) return win.qaCache
         win.qaDir = dir
         if (dir === "") { win.qaCache = null; return null }
-        var apps = [["About","apps/scalable/info.svg","System"],
+        var apps = [["About","apps/scalable/help-about.svg","System"],
             ["Activity Monitor","apps/scalable/utilities-system-monitor.svg","System"],
-            ["Archive","apps/scalable/file-roller.svg","Utility"],
+            ["Archive","apps/scalable/archive-manager.svg","Utility"],
             ["Calculator","apps/scalable/accessories-calculator.svg","Utility"],
             ["Calendar","apps/scalable/calendar-blue-31.svg","Office;Calendar"],
             ["Camera","apps/scalable/accessories-camera.svg","Graphics;Photography"],
-            ["Clock","apps/scalable/preferences-system-time.svg","Utility"],
+            ["Clock","apps/scalable/accessories-clock.svg","Utility"],
             ["Disks","apps/scalable/partitions.svg","System"],
             ["Files","apps/scalable/file-manager.svg","System"],
-            ["Music","apps/scalable/elisa.svg","Audio;Music"],
-            ["Notes","apps/scalable/org.gnome.Notes.svg","Office;TextEditor"],
-            ["Photos","apps/scalable/org.gnome.Loupe.svg","Graphics;Photography"],
-            ["Reminders","apps/scalable/gnome-todo.svg","Office"],
+            ["Music","apps/scalable/multimedia-audio-player.svg","Audio;Music"],
+            ["Notes","apps/scalable/accessories-notes.svg","Office;TextEditor"],
+            ["Photos","apps/scalable/photo.svg","Graphics;Photography"],
+            ["Reminders","apps/scalable/stock_tasks.svg","Office"],
             ["Screenshot","apps/scalable/accessories-screenshot.svg","Utility"],
             ["Settings","apps/scalable/preferences-system.svg","Settings"],
             ["Store","apps/scalable/softwarecenter.svg","System"],
             ["Terminal","apps/scalable/utilities-terminal.svg","System"],
-            ["Text Editor","apps/scalable/accessories-text-editor.svg","TextEditor"],
-            ["Translate","apps/scalable/accessories-dictionary.svg","Utility"],
-            ["Weather","apps/scalable/org.gnome.Weather.svg","Utility"]]
+            ["Text Editor","apps/scalable/text-editor.svg","TextEditor"],
+            ["Translate","apps/scalable/translator.svg","Utility"],
+            ["Weather","apps/scalable/weather.svg","Utility"]]
         win.qaCache = apps.map(function(a, i) {
             return { name: a[0], comment: "", keywords: "",
                      categories: a[2],

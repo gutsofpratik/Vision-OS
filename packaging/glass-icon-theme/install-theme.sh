@@ -5,9 +5,24 @@
 # Usage: install-theme.sh <upstream-dir> <icons-dest-dir> <aliases.tsv>
 # ONE icon family: MacTahoe app icons + MacTahoe symbolic system
 # glyphs (status/actions/devices/places symbolic dirs included).
+#
+# Variant completeness (Dec 20, 2026, VM "real icons load nahi ho
+# rahe"): MacTahoe-light/-dark carry the FULL upstream index.theme
+# (Directories/ScaledDirectories/sections verbatim, only Name and
+# Inherits rewritten), and every directory that index lists but the
+# variant did not recolour-copy is symlinked to the base theme --
+# the same shape upstream's own install.sh produces. The old
+# truncated variant index (only the recoloured dirs, everything
+# else left to Inherits) meant strict resolvers (Qt/KDE/GTK icon
+# loaders, gtk-update-icon-cache) saw a dark theme with no
+# apps/scalable, places/scalable (bar trash), mimes/scalable etc.
+# and fell through to hicolor/breeze letter tiles whenever
+# inheritance was not walked (no platform theme, cache built from
+# the variant alone, Store/AppStream hicolor-only lookup).
 set -euo pipefail
 SRC=$1 DEST=$2 ALIASES=$3
-mkdir -p "$DEST/MacTahoe" "$DEST/MacTahoe-light" "$DEST/MacTahoe-dark"
+mkdir -p "$DEST/MacTahoe" "$DEST/MacTahoe-light" "$DEST/MacTahoe-dark" \
+         "$DEST/hicolor/scalable/apps"
 
 # --- base theme: src/ then links/ overlay (symlinks preserved,
 # targets are same-directory basenames, valid once merged) ---
@@ -61,8 +76,18 @@ rm -rf "$DEST/MacTahoe/status/symbolic-budgie"
 
 # --- org.glassos.* aliases: aliases.tsv is the single source of
 # truth (20 shipped apps + Installer + Launchpad/AppMenu +
-# Downloads + Trash);
-# no hard-coded overrides here. Missing target = build failure. ---
+# Downloads + Trash = 25 rows);
+# no hard-coded overrides here. Missing target = build failure.
+# Each alias lands in TWO places, both symlinks to the same repo
+# artwork (no in-house tiles -- those were deleted Dec 19, 2026):
+#   MacTahoe/apps/scalable/<alias>.svg   (theme lookup)
+#   hicolor/scalable/apps/<alias>.svg    (freedesktop fallback)
+# The hicolor alias is load-bearing, not a shortcut: hicolor is
+# the one theme every resolver walks (Qt without a platform theme,
+# GTK, AppStream/Store stock-icon lookup which searches hicolor
+# only, Activity Monitor, foreign desktops). Without it an
+# org.glassos.* Icon= resolves only when MacTahoe-dark inheritance
+# is walked end to end -- exactly what failed in the VM. ---
 while IFS=$'\t' read -r alias target; do
   case "$alias" in ''|'#'*) continue;; esac
   cat=${target%%/*}; name=${target#*/}
@@ -70,12 +95,62 @@ while IFS=$'\t' read -r alias target; do
     echo "error: alias target missing: $alias -> $target" >&2; exit 1; }
   ln -sfn "../../$cat/scalable/$name.svg" \
     "$DEST/MacTahoe/apps/scalable/$alias.svg"
-  # No hicolor alias: the MacTahoe alias is the only app icon
-  # (rejected in-house hicolor tiles were deleted Dec 19, 2026);
-  # resolvers must walk theme inheritance, not a hicolor shortcut.
+  ln -sfn "../../../MacTahoe/apps/scalable/$alias.svg" \
+    "$DEST/hicolor/scalable/apps/$alias.svg"
 done < "$ALIASES"
 
-# --- light variant: inherits base, status icons recoloured dark ---
+# Full variant index.theme from the base one: Directories,
+# ScaledDirectories and every per-directory section stay verbatim
+# (they describe the merged tree the symlinks below complete);
+# only Name and Inherits are rewritten for the variant.
+make_variant_index() { # variant-dir-name
+  cp "$DEST/MacTahoe/index.theme" "$DEST/$1/index.theme"
+  sed -i "s/^Name=.*/Name=$1/" "$DEST/$1/index.theme"
+  if grep -q '^Inherits=' "$DEST/$1/index.theme"; then
+    sed -i 's/^Inherits=.*/Inherits=MacTahoe,hicolor,breeze/' \
+      "$DEST/$1/index.theme"
+  else
+    sed -i '/^Name=/a Inherits=MacTahoe,hicolor,breeze' \
+      "$DEST/$1/index.theme"
+  fi
+}
+
+# Symlink every index-listed directory the variant does not already
+# have to the base theme's copy, so the variant is complete on its
+# own (apps/scalable with the org.glassos aliases included) and
+# never depends on a resolver walking Inherits. Recoloured dirs
+# already copied into the variant are left untouched.
+ensure_variant_dirs() { # variant-dir-name
+  local variant=$1 spec parent depth rel i
+  while IFS= read -r spec; do
+    spec=${spec%/}
+    [ -n "$spec" ] || continue
+    if [ ! -e "$DEST/$variant/$spec" ] && [ -e "$DEST/MacTahoe/$spec" ]; then
+      parent=$(dirname "$spec")
+      mkdir -p "$DEST/$variant/$parent"
+      if [ "$parent" = "." ]; then
+        rel="../MacTahoe/$spec"
+      else
+        depth=$(awk -F/ '{print NF}' <<<"$parent")
+        rel=""
+        for ((i = 0; i < depth + 1; i++)); do rel="../$rel"; done
+        rel="${rel}MacTahoe/$spec"
+      fi
+      ln -sfn "$rel" "$DEST/$variant/$spec"
+    fi
+  done < <(sed -n 's/^Directories=//p; s/^ScaledDirectories=//p' \
+             "$DEST/$variant/index.theme" | tr ',' '\n')
+  # @2x context aliases, same as the base theme / upstream.
+  local d
+  for d in actions animations apps categories devices emotes emblems \
+           mimes places preferences status; do
+    if [ -e "$DEST/$variant/$d" ] && [ ! -e "$DEST/$variant/$d@2x" ]; then
+      ln -sfn "$d" "$DEST/$variant/$d@2x"
+    fi
+  done
+}
+
+# --- light variant: status icons recoloured dark, rest = base ---
 cp "$SRC/COPYING" "$SRC/AUTHORS" "$DEST/MacTahoe-light/"
 mkdir -p "$DEST/MacTahoe-light/status"
 for d in 16 22 24 32; do
@@ -85,58 +160,17 @@ for d in 16 22 24 32; do
   find "$DEST/MacTahoe-light/status/$d" -type f -name '*.svg' \
     -exec sed -i 's/#f2f2f2/#363636/g' {} +
 done
-# Dock stack fallback reads these by direct file:// path under
-# MacTahoe-light/places/scalable (shell/qml/Dock.qml stackIcon/
-# stackIconFull); inheritance does not apply to a file path, so the
-# light theme must physically ship them (it shipped no places/).
-mkdir -p "$DEST/MacTahoe-light/places/scalable"
-for f in user-trash-dark.svg user-trash-full-dark.svg \
-         folder-download.svg; do
-  cp -a --no-preserve=ownership "$SRC/src/places/scalable/$f" \
-    "$DEST/MacTahoe-light/places/scalable/$f"
-done
-cat > "$DEST/MacTahoe-light/index.theme" <<'EOF'
-[Icon Theme]
-Name=MacTahoe-light
-Comment=MacTahoe icon theme, light variant (inherits MacTahoe)
-Inherits=MacTahoe,hicolor,breeze
-Example=folder
-Directories=status/16,status/22,status/24,status/32,places/scalable
+# ensure_variant_dirs symlinks places/scalable (and every other
+# listed dir) to the base theme, so the Dock stack fallback files
+# (user-trash-dark.svg, user-trash-full-dark.svg,
+# folder-download.svg under MacTahoe-light/places/scalable, lane C)
+# physically resolve there too -- complete, not a 3-file subset.
+make_variant_index MacTahoe-light
+ensure_variant_dirs MacTahoe-light
 
-[status/16]
-Size=16
-Context=Status
-Type=Fixed
-
-[status/22]
-Size=22
-Context=Status
-Type=Fixed
-
-[status/24]
-Size=24
-Context=Status
-Type=Fixed
-
-[status/32]
-Size=32
-Context=Status
-Type=Scalable
-MinSize=32
-MaxSize=512
-
-[places/scalable]
-Size=64
-Context=Places
-MinSize=32
-MaxSize=512
-Type=Scalable
-EOF
-
-# --- dark variant: inherits base, symbolic + small icons recoloured
-# light, dark trash swapped in (mirrors upstream install logic) ---
+# --- dark variant: symbolic + small icons recoloured light, dark
+# trash swapped in (mirrors upstream install logic), rest = base ---
 cp "$SRC/COPYING" "$SRC/AUTHORS" "$DEST/MacTahoe-dark/"
-dirs=""
 for spec in actions/16 actions/22 actions/24 actions/32 actions/symbolic \
             apps/16 apps/22 apps/32 apps/symbolic \
             categories/22 categories/symbolic \
@@ -152,12 +186,20 @@ for spec in actions/16 actions/22 actions/24 actions/32 actions/symbolic \
   fi
   find "$DEST/MacTahoe-dark/$spec" -type f -name '*.svg' \
     -exec sed -i 's/#363636/#dedede/g' {} +
-  dirs="${dirs:+$dirs,}$spec"
 done
+# places/scalable complete (folder, folder-download, user-home,
+# ...), not trash alone: copy the whole merged dir, then swap the
+# dark trash in under the plain names, upstream-style.
 mkdir -p "$DEST/MacTahoe-dark/places/scalable"
-cp -a --no-preserve=ownership "$SRC/src/places/scalable/user-trash-dark.svg" \
+cp -a --no-preserve=ownership "$SRC/src/places/scalable/." \
+      "$DEST/MacTahoe-dark/places/scalable/"
+if [ -d "$SRC/links/places/scalable" ]; then
+  cp -a --no-preserve=ownership "$SRC/links/places/scalable/." \
+        "$DEST/MacTahoe-dark/places/scalable/"
+fi
+mv -f "$DEST/MacTahoe-dark/places/scalable/user-trash-dark.svg" \
       "$DEST/MacTahoe-dark/places/scalable/user-trash.svg"
-cp -a --no-preserve=ownership "$SRC/src/places/scalable/user-trash-full-dark.svg" \
+mv -f "$DEST/MacTahoe-dark/places/scalable/user-trash-full-dark.svg" \
       "$DEST/MacTahoe-dark/places/scalable/user-trash-full.svg"
 # Dock stack fallback also reads the -dark names + folder-download
 # by direct file:// path under MacTahoe-dark/places/scalable
@@ -167,39 +209,11 @@ for f in user-trash-dark.svg user-trash-full-dark.svg \
   cp -a --no-preserve=ownership "$SRC/src/places/scalable/$f" \
     "$DEST/MacTahoe-dark/places/scalable/$f"
 done
-dirs="$dirs,places/scalable"
-{
-  echo "[Icon Theme]"
-  echo "Name=MacTahoe-dark"
-  echo "Comment=MacTahoe icon theme, dark variant (inherits MacTahoe)"
-  echo "Inherits=MacTahoe,hicolor,breeze"
-  echo "Example=folder"
-  echo "Directories=$dirs"
-  echo
-  # section per directory, sizes from the directory name
-  oldifs=$IFS; IFS=,
-  for spec in $dirs; do
-    size=${spec##*/}; ctx=${spec%%/*}
-    case $ctx in
-      actions) ctx=Actions;; apps) ctx=Applications;;
-      categories) ctx=Categories;; devices) ctx=Devices;;
-      emblems) ctx=Emblems;; mimes) ctx=MimeTypes;;
-      places) ctx=Places;; status) ctx=Status;;
-    esac
-    echo "[$spec]"
-    if [ "$size" = symbolic ] || [ "$size" = scalable ]; then
-      echo "Size=16"; echo "Context=$ctx"
-      echo "MinSize=16"; echo "MaxSize=512"; echo "Type=Scalable"
-    else
-      echo "Size=$size"; echo "Context=$ctx"; echo "Type=Fixed"
-    fi
-    echo
-  done
-  IFS=$oldifs
-} > "$DEST/MacTahoe-dark/index.theme"
+make_variant_index MacTahoe-dark
+ensure_variant_dirs MacTahoe-dark
 
 # System symbols come from MacTahoe symbolic dirs in the base theme.
 
 # No icon-theme.cache in the package: contents must not depend on
 # the build environment; the pacman hook regenerates it on install.
-echo "installed MacTahoe{,-light,-dark} + org.glassos aliases -> $DEST"
+echo "installed MacTahoe{,-light,-dark} + org.glassos aliases (theme + hicolor) -> $DEST"

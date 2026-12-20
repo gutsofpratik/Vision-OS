@@ -4,6 +4,8 @@
 # if a target is missing from the merged pinned tree; it carries no
 # hard-coded overrides. 20 shipped apps + Launchpad/AppMenu (Dock
 # Apps cell) + Installer + Downloads + Trash = 25 rows.
+# Installed as symlinks in both MacTahoe/apps/scalable/ and
+# hicolor/scalable/apps/ (the fallback every resolver walks).
 # Locked by Pratik Dec 18, 2026: use the repo, no recreation.
 # Targets are generic MacTahoe apps/* names (not named third-party
 # apps, not wrong-category places/devices/preferences names),

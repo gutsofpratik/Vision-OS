@@ -4,6 +4,10 @@
 # (commit 839848b9a8a38a92a6936e30c4abe35cc6f2546d, 2026-09-10).
 # Data files only: upstream install.sh is never executed;
 # install-theme.sh copies src/+links/ and adds org.glassos.* aliases
+# in MacTahoe/apps/scalable AND hicolor/scalable/apps (the fallback
+# every resolver walks; Dec 20 VM icons-not-loading fix), and makes
+# MacTahoe-light/-dark complete themes (full index.theme + base-dir
+# symlinks for every listed directory not recoloured).
 # (assets/icon-theme-src/aliases.tsv, the single source of truth;
 # generic apps/* targets, Finder face for Files per Dec 19 decision;
 # Store -> apps/softwarecenter + ActivityMonitor ->
@@ -13,7 +17,7 @@
 # theme dir + /usr/share/licenses; source = upstream repo + aliases.
 pkgname=glass-icon-theme
 pkgver=0.1.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)"
 arch=('any')
 url="https://github.com/vinceliuice/MacTahoe-icon-theme"

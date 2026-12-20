@@ -23,15 +23,25 @@ re-ask). Hunt notes: `docs/ICON_REPOS.md`, `docs/ICON_REPOS_MAC.md`.
   upstream recolour rules (status `#f2f2f2→#363636` light;
   symbolic/small `#363636→#dedede` + dark trash, dark).
 - `aliases.tsv` is the **single source of truth** for `org.glassos.*`
-  aliases (20 shipped apps + Launchpad/AppMenu + Downloads + Trash
-  = 24 rows) → generic upstream `apps/*` names (Downloads/Trash keep
-  their correct `places/*` names). `install-theme.sh` installs
-  exactly those rows, fails the build on a missing target, and
-  carries no hard-coded overrides. There is **no hicolor alias**:
-  the MacTahoe alias is the only app icon (the rejected in-house
-  hicolor tiles/PNGs were deleted Dec 19, 2026); resolvers walk
-  theme inheritance. Folders/mimetypes/devices/actions/status come
-  from the theme itself. Targets were verified against the pinned
+  aliases (20 shipped apps + Installer + Launchpad/AppMenu +
+  Downloads + Trash = 25 rows) → generic upstream `apps/*` names
+  (Downloads/Trash keep their correct `places/*` names).
+  `install-theme.sh` installs exactly those rows, fails the build
+  on a missing target, and carries no hard-coded overrides. Each
+  alias is a symlink in **both** `MacTahoe/apps/scalable/` and
+  `hicolor/scalable/apps/` → the same repo artwork (Dec 20, 2026
+  VM fix: no in-house tiles — those were deleted Dec 19 — but
+  hicolor is the fallback every resolver walks, incl. Qt without a
+  platform theme and Store/AppStream stock lookup; without it
+  `org.glassos.*` resolved only when MacTahoe-dark inheritance was
+  walked end to end, which is what failed in the VM).
+  MacTahoe-light/-dark are complete themes: full upstream
+  `index.theme` (only Name/Inherits rewritten) plus a base-theme
+  symlink for every listed directory the variant did not
+  recolour-copy, upstream-install shape; dark `places/scalable`
+  is the whole merged dir with dark trash swapped in, not trash
+  alone. Folders/mimetypes/devices/actions/status come from the
+  theme itself. Targets were verified against the pinned
   tree (`src/` + `links/` merged) Dec 19, 2026; wrong-category and
   named-third-party targets (elisa, org.gnome.Notes/Loupe/Weather,
   gnome-todo, synaptic, file-roller, places/folder,

@@ -794,11 +794,23 @@ void AppStreamIndex::resolveIcon(Component& c) const {
         }
     }
     if (c.iconSource.isEmpty() && !c.iconName.isEmpty()) {
-        const QString base = QFileInfo(c.iconName).completeBaseName();
+        // Stock names are reverse-DNS (org.glassos.Store): strip
+        // only a real image extension. completeBaseName() turned
+        // org.glassos.Store into org.glassos, so the hicolor
+        // lookup below could never hit a Vision app icon.
+        QString base = QFileInfo(c.iconName).fileName();
+        for (const QString& ext : {QStringLiteral(".svg"),
+                                   QStringLiteral(".png"),
+                                   QStringLiteral(".xpm")})
+            if (base.endsWith(ext)) base.chop(ext.size());
         const QStringList sizes = {QStringLiteral("scalable"),
             QStringLiteral("512x512"), QStringLiteral("256x256"),
             QStringLiteral("128x128"), QStringLiteral("96x96"),
             QStringLiteral("64x64"), QStringLiteral("48x48")};
+        // hicolor first (org.glassos.* aliases land in
+        // hicolor/scalable/apps), then the installed themes in
+        // their apps/scalable layout for stock names that only
+        // the theme ships.
         for (const QString& dir : m_iconDirs) {
             for (const QString& size : sizes) {
                 for (const QString& ext : {QStringLiteral(".svg"),
@@ -806,6 +818,22 @@ void AppStreamIndex::resolveIcon(Component& c) const {
                     c.iconSource = fileUrl(dir + QLatin1Char('/') + size
                                            + QStringLiteral("/apps/") + base + ext);
                     if (!c.iconSource.isEmpty()) return;
+                }
+            }
+            const QString iconsRoot = QFileInfo(dir).absolutePath();
+            for (const QString& theme : {QStringLiteral("MacTahoe-dark"),
+                                         QStringLiteral("MacTahoe"),
+                                         QStringLiteral("MacTahoe-light"),
+                                         QStringLiteral("breeze-dark"),
+                                         QStringLiteral("breeze")}) {
+                for (const QString& sub : {QStringLiteral("/apps/scalable/"),
+                                           QStringLiteral("/scalable/apps/")}) {
+                    for (const QString& ext : {QStringLiteral(".svg"),
+                                               QStringLiteral(".png")}) {
+                        c.iconSource = fileUrl(iconsRoot + QLatin1Char('/')
+                                               + theme + sub + base + ext);
+                        if (!c.iconSource.isEmpty()) return;
+                    }
                 }
             }
         }

@@ -6,8 +6,10 @@
 # Upstream tree: $1, else $ICON_THEME_UPSTREAM, else
 # assets/icon-theme-src/upstream (pinned 839848b9; absent in a
 # fresh clone — fetch it there or pass a pinned checkout).
-# aliases.tsv is the single source of truth; there is NO hicolor
-# alias layer (the MacTahoe alias is the only app icon).
+# aliases.tsv is the single source of truth; every alias lands in
+# MacTahoe/apps/scalable AND hicolor/scalable/apps (the fallback
+# every resolver walks), and MacTahoe-light/-dark must be complete
+# themes: full index.theme, every listed directory present.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 UPSTREAM=${1:-${ICON_THEME_UPSTREAM:-assets/icon-theme-src/upstream}}
@@ -43,6 +45,9 @@ while IFS=$'\t' read -r alias target; do
   case "$alias" in ''|'#'*) continue;; esac
   n=$((n+1))
   check "$DEST/icons/MacTahoe/apps/scalable/$alias.svg" "alias $alias -> $target"
+  check "$DEST/icons/hicolor/scalable/apps/$alias.svg" "hicolor alias $alias"
+  check "$DEST/icons/MacTahoe-dark/apps/scalable/$alias.svg" "dark alias $alias"
+  check "$DEST/icons/MacTahoe-light/apps/scalable/$alias.svg" "light alias $alias"
   case "$alias" in
     org.glassos.Downloads|org.glassos.Trash)
       case "$target" in places/*) ;;
@@ -52,10 +57,8 @@ while IFS=$'\t' read -r alias target; do
         *) echo "MISS $alias target $target is not apps/*"; fail=1;; esac;;
   esac
 done < assets/icon-theme-src/aliases.tsv
-echo "aliases: $n (expect 24)"
-[ "$n" = 24 ] || fail=1
-# no hicolor alias layer is created any more
-check_absent "$DEST/icons/hicolor" "hicolor alias layer"
+echo "aliases: $n (expect 25)"
+[ "$n" = 25 ] || fail=1
 # Finder / Apps assertions (Dec 19, 2026 decision): Files is the
 # file-manager face, Launchpad/AppMenu the app grid — in the
 # table and in the installed symlinks alike.
@@ -171,6 +174,56 @@ done
 # no broken symlinks in the alias layer
 broken=$(find "$DEST/icons/MacTahoe/apps/scalable" -xtype l | wc -l)
 echo "broken alias symlinks: $broken"
+[ "$broken" = 0 ] || fail=1
+# variant completeness: Name/Inherits rewritten, and every
+# Directories/ScaledDirectories entry in each variant index.theme
+# exists in that variant (no dependence on Inherits walking).
+for t in MacTahoe-light MacTahoe-dark; do
+  if grep -qx "Name=$t" "$DEST/icons/$t/index.theme"; then
+    echo "ok   $t index Name"
+  else echo "MISS $t index Name"; fail=1; fi
+  if grep -qx "Inherits=MacTahoe,hicolor,breeze" "$DEST/icons/$t/index.theme"; then
+    echo "ok   $t index Inherits"
+  else echo "MISS $t index Inherits"; fail=1; fi
+  missing=0; listed=0
+  while IFS= read -r spec; do
+    spec=${spec%/}; [ -n "$spec" ] || continue
+    listed=$((listed+1))
+    [ -e "$DEST/icons/$t/$spec" ] || { echo "MISS $t listed dir $spec"; missing=$((missing+1)); }
+  done < <(sed -n 's/^Directories=//p; s/^ScaledDirectories=//p' \
+             "$DEST/icons/$t/index.theme" | tr ',' '\n')
+  echo "$t listed dirs: $listed, missing: $missing"
+  [ "$missing" = 0 ] && [ "$listed" -gt 4 ] || fail=1
+done
+# dark places/scalable is complete, not trash alone
+for p in folder.svg folder-download.svg user-home.svg user-trash.svg \
+         user-trash-full.svg; do
+  check "$DEST/icons/MacTahoe-dark/places/scalable/$p" "dark places $p"
+  check "$DEST/icons/MacTahoe-light/places/scalable/$p" "light places $p"
+done
+check "$DEST/icons/MacTahoe-dark/mimes/scalable/text-x-generic.svg" "dark mimes"
+check "$DEST/icons/MacTahoe-light/status/symbolic/network-wireless-symbolic.svg" \
+  "light status symbolic"
+# Dock/Launcher/Search icon names: QA fixtures must use the alias
+# targets exactly, and the Dock trash/download fallback must point
+# at the base theme (variant places/ paths do not all exist).
+for bad in 'apps/scalable/info.svg' 'apps/scalable/file-roller.svg' \
+           'apps/scalable/elisa.svg' 'apps/scalable/org.gnome.Notes.svg' \
+           'apps/scalable/org.gnome.Loupe.svg' 'apps/scalable/gnome-todo.svg' \
+           'apps/scalable/accessories-text-editor.svg' \
+           'apps/scalable/accessories-dictionary.svg' \
+           'apps/scalable/org.gnome.Weather.svg' \
+           'apps/scalable/preferences-system-time.svg'; do
+  if grep -qF "$bad" shell/qml/Launcher.qml shell/qml/SearchOverlay.qml; then
+    echo "MISS stale QA fixture icon $bad"; fail=1
+  else echo "ok   no stale QA fixture $bad"; fi
+done
+if grep -qF 'MacTahoe/places/scalable/' shell/qml/Dock.qml; then
+  echo "ok   Dock trash/download base-theme fallback"
+else echo "MISS Dock trash/download fallback"; fail=1; fi
+# no broken symlinks in the hicolor alias layer either
+broken=$(find "$DEST/icons/hicolor" -xtype l | wc -l)
+echo "broken hicolor symlinks: $broken"
 [ "$broken" = 0 ] || fail=1
 du -sh "$DEST/icons/MacTahoe" "$DEST/icons/MacTahoe-light" \
        "$DEST/icons/MacTahoe-dark" | sed 's/^/size /'
