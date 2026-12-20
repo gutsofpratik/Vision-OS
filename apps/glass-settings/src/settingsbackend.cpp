@@ -2573,6 +2573,30 @@ void SettingsBackend::checkSystemUpdates() {
             emit systemUpdateChanged();
         });
 }
+// pacman apply-outcome parsing (security batch36): anchor to
+// pacman's own line shapes, never a bare substring -- a hook or
+// scriptlet description mentioning the phrase must not flip the
+// verdict (suppress a restart claim / invent a holdback). The
+// apply runs pacman with LC_ALL=C (below) so these English lines
+// are what pacman actually prints under any session locale;
+// without that, a non-English LANG silently broke batch35's
+// honesty parsing and nothing-to-do read as "updated" again.
+static bool hasExactLine(const QString& out, const QString& want) {
+    for (const QString& line : out.split(QLatin1Char('\n')))
+        if (line.trimmed() == want) return true;
+    return false;
+}
+static int pacmanIgnoredCount(const QString& out) {
+    int n = 0;
+    for (const QString& line : out.split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QStringLiteral("warning: "))
+                && t.contains(QStringLiteral(
+                       ": ignoring package upgrade (")))
+            ++n;
+    }
+    return n;
+}
 void SettingsBackend::applySystemUpdates() {
     if (m_sysBusy) return;
     // Direct update: no check-first gate (Pratik Dec 20).
@@ -2616,8 +2640,8 @@ void SettingsBackend::applySystemUpdates() {
          canSnapshot
              ? QStringLiteral("\"$1\" -c root create --description 'Vision pre-update' "
                               "|| echo vision-snapshot-failed >&2; "
-                              "exec \"$2\" -Syu --noconfirm")
-             : QStringLiteral("exec \"$2\" -Syu --noconfirm"),
+                              "LC_ALL=C exec \"$2\" -Syu --noconfirm")
+             : QStringLiteral("LC_ALL=C exec \"$2\" -Syu --noconfirm"),
          QStringLiteral("sh"), snapper, pacman},
         3900000, tr("pkexec"),
         [this, canSnapshot](const CmdResult& r) {
@@ -2625,8 +2649,8 @@ void SettingsBackend::applySystemUpdates() {
             // The marker is how a failed snapshot survives into
             // the status: parsed on success AND failure, stripped
             // from anything shown (it is not user copy).
-            const bool snapshotFailed =
-                r.err.contains(QStringLiteral("vision-snapshot-failed"));
+            const bool snapshotFailed = hasExactLine(
+                r.err, QStringLiteral("vision-snapshot-failed"));
             const bool noSnapshot = !canSnapshot || snapshotFailed;
             if (!r.ok) {
                 QString detail = r.error;
@@ -2645,13 +2669,24 @@ void SettingsBackend::applySystemUpdates() {
             // IgnorePkg holds packages back. Claiming "updated,
             // restart for the new kernel" in either shape is
             // dishonest: say what pacman actually did.
-            const bool nothingToDo = r.out.contains(
-                QStringLiteral("there is nothing to do"));
-            const int ignored = int(r.out.count(
-                QStringLiteral("ignoring package upgrade"))
-                + r.err.count(QStringLiteral("ignoring package upgrade")));
-            m_sysUpdates.clear();
-            if (nothingToDo) {
+            const bool nothingToDo = hasExactLine(
+                r.out, QStringLiteral("there is nothing to do"));
+            const int ignored = pacmanIgnoredCount(r.out)
+                + pacmanIgnoredCount(r.err);
+            if (nothingToDo && ignored) {
+                // Everything pending is IgnorePkg-held: pacman did
+                // nothing, but the system is NOT up to date. Keep
+                // the pending list/check state -- clearing them
+                // hid held-back (possibly security) updates
+                // behind an "already up to date" claim.
+                m_sysStatus = tr("Nothing was updated — %1 package(s) were ignored per the pacman configuration and remain outdated.").arg(ignored)
+                    + (snapshotFailed
+                        ? tr(" No snapshot was taken either.")
+                        : canSnapshot
+                            ? tr(" A pre-update snapshot was taken.")
+                            : QString());
+            } else if (nothingToDo) {
+                m_sysUpdates.clear();
                 m_sysChecked = true;
                 m_sysStatus = tr("Already up to date — pacman found nothing to do, nothing was updated.")
                     + (snapshotFailed
@@ -2660,6 +2695,7 @@ void SettingsBackend::applySystemUpdates() {
                             ? tr(" A pre-update snapshot was taken.")
                             : QString());
             } else {
+                m_sysUpdates.clear();
                 m_sysChecked = false;
                 m_sysStatus = (noSnapshot
                     ? tr("System updated without snapshot. Restart to use the new kernel/core packages.")

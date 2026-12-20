@@ -154,6 +154,30 @@ static bool looksLikeNetworkError(const QString& out) {
         if (low.contains(m)) return true;
     return false;
 }
+// pacman apply-outcome parsing (security batch36): anchor to
+// pacman's own line shapes, never a bare substring -- a hook or
+// scriptlet description mentioning the phrase must not flip the
+// verdict (suppress the restart latch / invent a holdback). The
+// apply runs pacman with LC_ALL=C (below) so these English lines
+// are what pacman actually prints under any session locale;
+// without that, a non-English LANG silently broke batch35's
+// honesty parsing and nothing-to-do read as "updated" again.
+static bool hasExactLine(const QString& out, const QString& want) {
+    for (const QString& line : out.split(QLatin1Char('\n')))
+        if (line.trimmed() == want) return true;
+    return false;
+}
+static int pacmanIgnoredCount(const QString& out) {
+    int n = 0;
+    for (const QString& line : out.split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QStringLiteral("warning: "))
+                && t.contains(QStringLiteral(
+                       ": ignoring package upgrade (")))
+            ++n;
+    }
+    return n;
+}
 static QVariantList parseRows(const QString& out, int cols) {
     QVariantList rows;
     for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
@@ -1032,18 +1056,21 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // update continued (never blocked). The status must
             // say which shape actually happened, and a
             // nothing-to-do run must not latch a restart.
-            const bool nothingToDo = out.contains(
-                QStringLiteral("there is nothing to do"));
-            const bool snapshotFailed = out.contains(
-                QStringLiteral("snapshot failed, updating anyway"));
-            const int ignored = int(out.count(
-                QStringLiteral("ignoring package upgrade")));
+            const bool nothingToDo = hasExactLine(
+                out, QStringLiteral("there is nothing to do"));
+            const bool snapshotFailed = hasExactLine(
+                out, QStringLiteral("snapshot failed, updating anyway"));
+            const int ignored = pacmanIgnoredCount(out);
             if (m_rebootRecommended && !nothingToDo) {
                 m_restartRequired = true;
                 storeSettings().setValue(QStringLiteral("restart/bootId"),
                                          currentBootId());
             }
-            if (nothingToDo) {
+            if (nothingToDo && ignored) {
+                // Everything pending is IgnorePkg-held: pacman did
+                // nothing, but the system is NOT up to date.
+                m_status = QStringLiteral("Nothing was updated — %1 package(s) were ignored per the pacman configuration and remain outdated.").arg(ignored);
+            } else if (nothingToDo) {
                 m_status = QStringLiteral("Already up to date — pacman found nothing to do, nothing was updated.");
             } else {
                 m_status = m_restartRequired
@@ -1056,8 +1083,10 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 m_status += QStringLiteral(" No snapshot was taken (snapshot creation failed; the update continued).");
             // The Arch rows just applied must not resurrect from
             // cache if the recheck below fails. AUR rows stay:
-            // pacman -Syu does not apply them.
-            pruneUpdateRows(QStringLiteral("Arch"));
+            // pacman -Syu does not apply them. Nothing-to-do
+            // applied nothing, so its rows (e.g. IgnorePkg-held)
+            // must survive a failed recheck, not be pruned.
+            if (!nothingToDo) pruneUpdateRows(QStringLiteral("Arch"));
             m_forceSystemCheck = true; // never coalesce this recheck away
             QTimer::singleShot(0, this, [this] { checkSystemUpdates(); });
         } else if (m_job.startsWith(QStringLiteral("dry run"))) {
@@ -2249,14 +2278,27 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
         // PATH-resolved snapper/pacman here would run a shadow as
         // root even with a trusted pkexec.
         run({sh, QStringLiteral("-c"),
-             QStringLiteral("PATH=%1; export PATH; %2 -c root create --description 'Vision pre-update' || echo 'snapshot failed, updating anyway' >&2; %3 -Syu --noconfirm")
+             QStringLiteral("PATH=%1; export PATH; %2 -c root create --description 'Vision pre-update' || echo 'snapshot failed, updating anyway' >&2; LC_ALL=C %3 -Syu --noconfirm")
                  .arg(StoreTrusted::trustedPath(), snapper, m_pacman)},
             QStringLiteral("system update apply (snapshot first)"), pk);
         return;
     }
     Q_UNUSED(allowNoSnapshot) // updates are never blocked (Pratik Dec 20):
-    // live session / no snapshot still updates directly.
-    run({m_pacman, QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
+    // live session / no snapshot still updates directly. Still via
+    // the trusted root shell so pacman runs LC_ALL=C and the
+    // outcome parsing above sees pacman's English lines under
+    // any session locale (batch36); tool path is a positional
+    // parameter, nothing user-controlled is interpolated.
+    const QString sh = trustedExe(QStringLiteral("sh"));
+    if (sh.isEmpty()) {
+        m_pendingJobKind.clear();
+        m_status = QStringLiteral("sh not found in a trusted system directory; system update not attempted, nothing faked.");
+        emit changed(); return;
+    }
+    run({sh, QStringLiteral("-c"),
+         QStringLiteral("PATH=%1; export PATH; LC_ALL=C exec \"$1\" -Syu --noconfirm")
+             .arg(StoreTrusted::trustedPath()),
+         QStringLiteral("sh"), m_pacman},
         QStringLiteral("system update apply (no snapshot)"), pk);
 }
 

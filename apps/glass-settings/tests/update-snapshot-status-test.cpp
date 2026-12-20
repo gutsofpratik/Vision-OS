@@ -181,6 +181,58 @@ int main(int argc, char* argv[]) {
           "nothing+snapshot fail: honest status ("
               + backend.systemUpdateStatus() + ")");
 
+    // 9. Nothing to do + everything IgnorePkg-held (batch36):
+    //    pacman did nothing but the system is NOT up to date --
+    //    no "already up to date" claim, holdback surfaced.
+    steer(QStringLiteral("snapper-exit"), QStringLiteral("0"));
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral(":: Synchronizing package databases...\n"
+                         " there is nothing to do\n"));
+    steer(QStringLiteral("pacman-err"),
+          QStringLiteral("warning: linux: ignoring package upgrade "
+                         "(6.12-1 => 6.13-1)\n"
+                         "warning: glibc: ignoring package upgrade "
+                         "(2.40-1 => 2.41-1)\n"));
+    check(applyAndWait(), "nothing+ignored: apply settled");
+    check(!backend.systemUpdateStatus().contains(
+              QStringLiteral("Already up to date"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("Nothing was updated"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("2 package(s) were ignored"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("remain outdated")),
+          "nothing+ignored: holdback not hidden ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 10. Phrase inside a longer hook/scriptlet line must not
+    //     flip the verdict (batch36 anchored parsing): a real
+    //     update whose output merely mentions the phrases still
+    //     reads as updated, with no invented holdback.
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) foo-1-1\n"
+                         "(1/1) checking there is nothing to do here\n"));
+    steer(QStringLiteral("pacman-err"),
+          QStringLiteral("note: ignoring package upgrade is "
+                         "configured elsewhere\n"));
+    check(applyAndWait(), "phrase-in-line: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("System updated"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("were ignored")),
+          "phrase-in-line: anchored parse, updated ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 11. pacman ran with LC_ALL=C (batch36) so the English
+    //     outcome lines parse under any session locale.
+    {
+        QFile lc(markers + QStringLiteral("/pacman-lc"));
+        const QString v = lc.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(lc.readAll()) : QString();
+        check(v == QStringLiteral("C"),
+              "pacman LC_ALL=C (got '" + v + "')");
+    }
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

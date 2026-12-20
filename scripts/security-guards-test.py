@@ -707,5 +707,26 @@ check("D17 crash-marker clear log rate-limited",
 check("D17 installer step error line capped",
       "realError.left(300)" in installer)
 
+# --- D18 security batch36: delta 3abf3698..58549c59 --------
+settings_be = read("apps/glass-settings/src/settingsbackend.cpp")
+store_be = read("apps/glass-store/src/backend.cpp")
+check("D18 nothing+ignored not claimed up to date (both apps)",
+      "nothingToDo && ignored" in settings_be
+      and "nothingToDo && ignored" in store_be
+      and "remain outdated" in settings_be
+      and "remain outdated" in store_be)
+check("D18 pacman outcome parsing line-anchored (both apps)",
+      "hasExactLine" in settings_be and "hasExactLine" in store_be
+      and "pacmanIgnoredCount" in settings_be
+      and "pacmanIgnoredCount" in store_be
+      and 'contains(\n                QStringLiteral("there is nothing to do"))'
+          not in settings_be)
+check("D18 pacman apply pinned LC_ALL=C (both apps, all branches)",
+      settings_be.count("LC_ALL=C exec") == 2
+      and "LC_ALL=C %3 -Syu" in store_be
+      and 'LC_ALL=C exec \\"$1\\" -Syu' in store_be)
+check("D18 store nothing-to-do rows not pruned",
+      "if (!nothingToDo) pruneUpdateRows" in store_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

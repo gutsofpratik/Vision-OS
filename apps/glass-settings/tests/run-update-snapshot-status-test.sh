@@ -72,6 +72,7 @@ EOF
 cat > "$work/bin/pacman" <<EOF
 #!/bin/sh
 touch "$work/markers/pacman-ran"
+printf %s "\${LC_ALL-}" > "$work/markers/pacman-lc"
 code=\$(cat "$work/markers/pacman-exit" 2>/dev/null || echo 0)
 cat "$work/markers/pacman-out" 2>/dev/null || true
 cat "$work/markers/pacman-err" >&2 2>/dev/null || true
