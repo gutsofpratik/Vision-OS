@@ -36,8 +36,11 @@ QString exeBaseName(const QString& exeTarget,
                     const QString& comm);
 
 // Scan application dirs (XDG data dirs + ~/.local/share) once and
-// build exec-basename -> AppInfo. First entry wins per basename
-// (user dirs scanned first, per XDG precedence). Icon files are
+// build exec-basename -> AppInfo. First entry wins per basename,
+// and system dirs are scanned before the user dir on purpose: a
+// user .desktop must not spoof a system app's name/icon, while
+// user entries still map exec basenames no system entry claims.
+// Icon files are
 // resolved lazily per icon name against the icon theme dirs and
 // cached; unresolved icons stay empty (QML falls back to a
 // symbolic glyph, never a wrong app icon).

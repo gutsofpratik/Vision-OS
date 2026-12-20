@@ -80,6 +80,33 @@ bool isInterpreter(const QString& base) {
         || base.startsWith(QStringLiteral("python2."));
 }
 
+// Icon files we will ever hand to the QML image loader. Anything
+// else in Icon= (a script, a desktop file, a random image format
+// the loader would sniff) is refused, not resolved.
+bool hasAllowedIconExt(const QString& path) {
+    const QString lower = path.toLower();
+    return lower.endsWith(QStringLiteral(".svg"))
+        || lower.endsWith(QStringLiteral(".png"))
+        || lower.endsWith(QStringLiteral(".xpm"));
+}
+
+// Canonical path of `path` iff it is a real file sitting under one
+// of `dirs` (canonicalised too, so a symlink inside an icon dir
+// pointing out of it does not smuggle an arbitrary file in).
+QString canonicalUnder(const QString& path, const QStringList& dirs) {
+    const QFileInfo fi(path);
+    if (!fi.isFile()) return QString();
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty()) return QString();
+    for (const QString& d : dirs) {
+        const QString root = QFileInfo(d).canonicalFilePath();
+        if (!root.isEmpty()
+            && canon.startsWith(root + QLatin1Char('/')))
+            return canon;
+    }
+    return QString();
+}
+
 } // namespace
 
 bool parseDesktopEntry(const QByteArray& bytes, QString* execBase,
@@ -156,14 +183,26 @@ QString exeBaseName(const QString& exeTarget,
 }
 
 AppMap::AppMap() {
-    QStringList appDirs;
     const QStringList dataDirs =
         QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    // Identity precedence is deliberately NOT XDG launch
+    // precedence: system application/icon dirs are scanned before
+    // the user dir (~/.local/share), and scan() is first-wins, so
+    // a user .desktop (or user icon theme) cannot spoof a system
+    // app's name/icon in the process list. User entries still
+    // fill gaps: an exec basename no system entry claims maps to
+    // the user's own app entry as before.
+    const QString userDir =
+        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    QStringList ordered;
     for (const QString& d : dataDirs)
+        if (d != userDir) ordered << d;
+    if (dataDirs.contains(userDir)) ordered << userDir;
+    QStringList appDirs, iconDirs;
+    for (const QString& d : ordered) {
         appDirs << d + QStringLiteral("/applications");
-    QStringList iconDirs;
-    for (const QString& d : dataDirs)
         iconDirs << d + QStringLiteral("/icons");
+    }
     iconDirs << QStringLiteral("/usr/share/pixmaps");
     m_iconDirs = iconDirs;
     scan(appDirs);
@@ -188,9 +227,10 @@ void AppMap::scan(const QStringList& applicationDirs) {
             AppInfo info;
             if (!parseDesktopEntry(f.readAll(), &base, &info))
                 continue;
-            // XDG precedence: earlier dirs win; within a dir the
-            // first file for a basename wins (deterministic enough
-            // for a display name/icon).
+            // Earlier dirs win (callers pass system dirs before
+            // the user dir — see AppMap()); within a dir the
+            // first file for a basename wins (deterministic
+            // enough for a display name/icon).
             if (!m_byExec.contains(base))
                 m_byExec.insert(base, info);
             // Also key by desktop-file id basename (org.glassos.Music
@@ -203,11 +243,66 @@ void AppMap::scan(const QStringList& applicationDirs) {
 }
 
 QString AppMap::resolveIcon(const QString& iconName) const {
-    if (iconName.isEmpty()) return QString();
-    if (iconName.startsWith(QLatin1Char('/')))
-        return QFileInfo::exists(iconName) ? iconName : QString();
+    if (iconName.isEmpty() || iconName.contains(QChar('\0')))
+        return QString();
     auto cached = m_iconCache.find(iconName);
     if (cached != m_iconCache.end()) return *cached;
+    // Icon= is attacker-controlled text from a .desktop file.
+    // Trusted icon roots: the dirs we search anyway, plus the
+    // system icon/pixmap dirs. An absolute Icon= path is honoured
+    // only inside one of those, with an allowed extension, and
+    // only at its canonical location. Every other form carrying
+    // a path ('../', 'a/b', an absolute path outside the trusted
+    // roots) is stripped to its basename and looked up in the
+    // icon dirs like a theme name, so it can never resolve to a
+    // file outside them.
+    QStringList trusted = m_iconDirs;
+    trusted << QStringLiteral("/usr/share/icons")
+            << QStringLiteral("/usr/share/pixmaps");
+    trusted.removeDuplicates();
+    QString name = iconName;
+    if (name.startsWith(QLatin1Char('/'))) {
+        if (hasAllowedIconExt(name)) {
+            const QString canon = canonicalUnder(name, trusted);
+            if (!canon.isEmpty()) {
+                m_iconCache.insert(iconName, canon);
+                return canon;
+            }
+        }
+        name = QFileInfo(name).fileName();
+    } else if (name.contains(QLatin1Char('/'))) {
+        name = QFileInfo(name).fileName();
+    }
+    // Theme names carry no extension (org.glassos.Music); a
+    // basename that does must carry an allowed one, which is
+    // then stripped for the theme search below.
+    if (hasAllowedIconExt(name))
+        name.chop(4);
+    else if (name.contains(QLatin1Char('.'))
+             && !name.startsWith(QLatin1Char('.'))) {
+        // Dotted names are normal (reverse-DNS ids); only refuse
+        // a trailing extension we recognise as a file type we
+        // will not load. The search below appends .svg/.png/.xpm
+        // itself, so nothing else can ever be returned.
+        static const QStringList refused = {
+            QStringLiteral(".jpg"), QStringLiteral(".jpeg"),
+            QStringLiteral(".gif"), QStringLiteral(".webp"),
+            QStringLiteral(".ico"), QStringLiteral(".bmp"),
+            QStringLiteral(".tif"), QStringLiteral(".tiff"),
+            QStringLiteral(".desktop"), QStringLiteral(".sh"),
+            QStringLiteral(".exe"), QStringLiteral(".html")};
+        const QString lower = name.toLower();
+        for (const QString& ext : refused)
+            if (lower.endsWith(ext)) {
+                m_iconCache.insert(iconName, QString());
+                return QString();
+            }
+    }
+    if (name.isEmpty() || name == QStringLiteral(".")
+        || name == QStringLiteral("..")) {
+        m_iconCache.insert(iconName, QString());
+        return QString();
+    }
     QString found;
     // Theme layout: <icons>/<theme>/<size>/apps/<name>.<ext> and
     // <icons>/<theme>/apps/<size>/<name>.<ext>; pixmaps is flat.
@@ -221,8 +316,9 @@ QString AppMap::resolveIcon(const QString& iconName) const {
         QDir rootDir(root);
         if (!rootDir.exists()) continue;
         for (const QString& ext : exts) {
-            const QString flat = rootDir.filePath(iconName + ext);
-            if (QFileInfo::exists(flat)) { found = flat; break; }
+            const QString flat = rootDir.filePath(name + ext);
+            const QString canon = canonicalUnder(flat, {root});
+            if (!canon.isEmpty()) { found = canon; break; }
         }
         if (!found.isEmpty()) break;
         QStringList themes = rootDir.entryList(
@@ -250,11 +346,14 @@ QString AppMap::resolveIcon(const QString& iconName) const {
                 for (const QString& ext : exts) {
                     const QStringList candidates = {
                         themeDir.filePath(size + QStringLiteral("/apps/")
-                                          + iconName + ext),
+                                          + name + ext),
                         themeDir.filePath(QStringLiteral("apps/") + size
-                                          + QLatin1Char('/') + iconName + ext)};
-                    for (const QString& c : candidates)
-                        if (QFileInfo::exists(c)) { found = c; break; }
+                                          + QLatin1Char('/') + name + ext)};
+                    for (const QString& c : candidates) {
+                        const QString canon =
+                            canonicalUnder(c, {root});
+                        if (!canon.isEmpty()) { found = canon; break; }
+                    }
                     if (!found.isEmpty()) break;
                 }
                 if (!found.isEmpty()) break;
