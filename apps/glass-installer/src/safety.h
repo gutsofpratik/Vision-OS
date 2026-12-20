@@ -426,25 +426,38 @@ inline QString existingContentsText(const QStringList& partitions) {
         + clean.join(QStringLiteral("; "));
 }
 
-// Fail-closed disk identity (security batch22 P1-1 remainder):
-// showing the serial at the erase click is not enough — the
-// erase target itself must be the disk that was selected. The
-// UI freezes the strong identity (serial / WWN / /dev/disk/by-id
-// link) at selection time and passes it back; the backend
-// re-probes and refuses on any mismatch, so a device rename or
-// swap between selection and wipefs can never erase the wrong
-// disk. No strong field on either side is unverifiable and
-// refuses too (stated in the UI as "Serial unavailable", never
-// silently path-only): a disk that exposes no identity at all
-// cannot be erased until it does. Returns "" when the fresh
-// probe is the selected disk, else a key the backend maps to a
-// user-facing message: "unverifiable", "mismatch-path",
-// "mismatch-serial", "mismatch-wwn", "mismatch-by-id".
+// Disk identity re-verification (security batch22 P1-1,
+// relaxed Dec 20 for VMware): showing the serial at the erase
+// click is not enough — the erase target itself must be the
+// disk that was selected. The UI freezes the identity at
+// selection time and passes it back; the backend re-probes
+// and refuses on any mismatch, so a device rename or swap
+// between selection and wipefs can never erase the wrong disk.
+//
+// Serial/WWN/by-id are verified ONLY when the disk reported
+// them at selection: VMware/virtual disks often report none
+// ("This disk does not have a serial wwn etc" blocked Pratik's
+// install), and absence must never make a disk uninstallable.
+// Safety without them rests on what is always present and
+// always checked: the explicitly selected device path, the
+// exact size frozen at selection, the model when reported,
+// the protected live/system-disk refusal, the mounted-root
+// refusal, and the Summary "Erase and Install" confirmation.
+// A serial/WWN/by-id that WAS present and then changes or
+// vanishes is still a mismatch, never a pass; one that only
+// appears on re-probe is fine. Returns "" when the fresh
+// probe is the selected disk, else a key the backend maps to
+// a user-facing message: "unverifiable" (no path, or no size
+// frozen/read — never a missing serial), "mismatch-path",
+// "mismatch-size", "mismatch-model", "mismatch-serial",
+// "mismatch-wwn", "mismatch-by-id".
 struct DiskIdentity {
     QString path;
     QString serial;
     QString wwn;
     QString byId;
+    qint64 sizeBytes = 0; // exact lsblk size frozen at selection
+    QString model;        // "" / "Unknown disk" = not reported
 };
 
 inline QString normalizedWwn(const QString& v) {
@@ -474,16 +487,29 @@ inline QString identityRefusal(const DiskIdentity& expected,
     QString freshById = cleanIdentityField(fresh.byId, 256);
     while (expById.endsWith(QLatin1Char('/'))) expById.chop(1);
     while (freshById.endsWith(QLatin1Char('/'))) freshById.chop(1);
-    const bool expectedStrong = !expSerial.isEmpty()
-        || !expWwn.isEmpty() || !expById.isEmpty();
-    const bool freshStrong = !freshSerial.isEmpty()
-        || !freshWwn.isEmpty() || !freshById.isEmpty();
-    if (!expectedStrong || !freshStrong)
+    // Path + exact size are the always-present identity: both
+    // must have been frozen/read, and the size must still
+    // match byte for byte. (A fresh size of 0 also fails the
+    // >= 16 GiB selectable check before this is reached.)
+    if (expected.sizeBytes <= 0 || fresh.sizeBytes <= 0)
         return QStringLiteral("unverifiable");
-    // Every frozen strong field must still be present and equal;
-    // a field that vanished from the fresh probe is a mismatch,
-    // not a pass. Extra fresh fields are fine (a serial that
-    // only appears on re-probe does not change the disk).
+    if (expected.sizeBytes != fresh.sizeBytes)
+        return QStringLiteral("mismatch-size");
+    // Model, when the disk reported one at selection, must
+    // still match; "Unknown disk" is the backend's placeholder
+    // for not-reported and is never a distinguisher.
+    const QString expModel = cleanIdentityField(expected.model);
+    const QString freshModel = cleanIdentityField(fresh.model);
+    if (!expModel.isEmpty()
+        && expModel != QStringLiteral("Unknown disk")
+        && expModel.compare(freshModel, Qt::CaseInsensitive) != 0)
+        return QStringLiteral("mismatch-model");
+    // Serial/WWN/by-id: verified only when present at
+    // selection (VMware disks report none and must install).
+    // A frozen field that changed or vanished from the fresh
+    // probe is a mismatch, not a pass. Extra fresh fields are
+    // fine (a serial that only appears on re-probe does not
+    // change the disk).
     if (!expSerial.isEmpty() && expSerial != freshSerial)
         return QStringLiteral("mismatch-serial");
     if (!expWwn.isEmpty() && expWwn != freshWwn)

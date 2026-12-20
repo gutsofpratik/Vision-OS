@@ -19,13 +19,15 @@
 //    automounts, /mnt tree) are detached before erasing, never
 //    a refusal; installed session protects /, /boot, ESP and
 //    real-disk swap. Disk must not be read-only and >= 16 GiB.
-//    zram/ram/loop are never listed as disks. The strong
-//    identity frozen at selection (serial/WWN/by-id) is
-//    re-verified fail-closed at entry and again immediately
-//    before the first destructive step (batch22 P1-1): a
-//    renamed/swapped device is refused before anything is
-//    touched. Cancel/failure unmounts /mnt so a retry never
-//    wipefs a still-mounted disk.
+//    zram/ram/loop are never listed as disks. The identity
+//    frozen at selection (path + exact size + model, plus
+//    serial/WWN/by-id when the disk reports them — VMware
+//    disks often report none and must still install) is
+//    re-verified at entry and again immediately before the
+//    first destructive step (batch22 P1-1): a renamed/swapped
+//    device is refused before anything is touched.
+//    Cancel/failure unmounts /mnt so a retry never wipefs a
+//    still-mounted disk.
 //  - Every command is an argv list (no shell anywhere), logged
 //    before it runs; file contents and the password travel on
 //    stdin only. Input validation lives in safety.h.
@@ -82,9 +84,10 @@ public:
                                     const QString& username) const;
     Q_INVOKABLE bool validUsername(const QString& u) const;
     // A real run needs root + protected-disk re-check. The
-    // expected* args are the strong identity frozen by the UI
-    // at selection time; empty/unverifiable refuses (fail
-    // closed), it never degrades to path-only.
+    // expected* args are the identity frozen by the UI at
+    // selection time: path + exact size always, model and
+    // serial/WWN/by-id when reported (absent serial/WWN on a
+    // virtual disk never blocks; a changed one refuses).
     Q_INVOKABLE bool startInstall(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
@@ -93,7 +96,9 @@ public:
                                   const QString& language,
                                   const QString& expectedSerial,
                                   const QString& expectedWwn,
-                                  const QString& expectedById);
+                                  const QString& expectedById,
+                                  double expectedSizeBytes,
+                                  const QString& expectedModel);
     // Disk Utility operations. op: erase|add|delete|resize|merge.
     // Guarded exactly like install: root + fresh protected-disk
     // re-check + frozen-identity re-verify. Merge deletes the
@@ -103,7 +108,9 @@ public:
                             const QString& name,
                             const QString& expectedSerial,
                             const QString& expectedWwn,
-                            const QString& expectedById);
+                            const QString& expectedById,
+                            double expectedSizeBytes,
+                            const QString& expectedModel);
     Q_INVOKABLE bool startInstall2(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
@@ -115,7 +122,9 @@ public:
                                   const QString& keyboard,
                                   const QString& expectedSerial,
                                   const QString& expectedWwn,
-                                  const QString& expectedById);
+                                  const QString& expectedById,
+                                  double expectedSizeBytes,
+                                  const QString& expectedModel);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void restartNow();
 signals:

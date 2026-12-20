@@ -66,14 +66,18 @@ GlassWindow {
     property string diskPath: ""
     property string diskLabel: ""
     property var diskObj: null
-    // Strong identity frozen at row selection (batch22 P1-1
-    // remainder): passed back to the backend, which re-verifies
-    // it fail-closed before anything destructive. Refreshes
+    // Identity frozen at row selection (batch22 P1-1): path +
+    // exact size + model always, serial/WWN/by-id when the
+    // disk reports them (VMware disks often report none and
+    // must still install). Passed back to the backend, which
+    // re-verifies it before anything destructive. Refreshes
     // must never overwrite this snapshot — a device rename/swap
     // after selection has to be caught, not silently adopted.
     property string expectedSerial: ""
     property string expectedWwn: ""
     property string expectedById: ""
+    property double expectedSizeBytes: 0
+    property string expectedModel: ""
     property string partPath: ""
     property string partLabel: ""
     property string fullName: ""
@@ -150,7 +154,8 @@ GlassWindow {
             step = 6
             Installer.startInstall2(diskPath, fullName, username, password,
                 hint, avatarColor, timezone, language, keyboard,
-                expectedSerial, expectedWwn, expectedById)
+                expectedSerial, expectedWwn, expectedById,
+                expectedSizeBytes, expectedModel)
         } else if (step < 5) step++
     }
     onStepChanged: { enterAnim.restart(); prevStep = step }
@@ -174,16 +179,21 @@ GlassWindow {
             for (var i = 0; i < Installer.disks.length; i++)
                 if (Installer.disks[i].path === win.diskPath) {
                     var d = Installer.disks[i]
-                    var frozen = win.expectedSerial.length > 0
-                        || win.expectedWwn.length > 0
-                        || win.expectedById.length > 0
-                    var same = !frozen
-                        || ((win.expectedSerial.length === 0
-                             || win.expectedSerial === (d.serial || ""))
-                            && (win.expectedWwn.length === 0
-                                || win.expectedWwn === (d.wwn || ""))
-                            && (win.expectedById.length === 0
-                                || win.expectedById === (d.byId || "")))
+                    // Same disk = every frozen field that was
+                    // reported still matches. No serial/WWN
+                    // (VMware) is not a mismatch: path + exact
+                    // size + model carry the check then.
+                    var same = (win.expectedSizeBytes === 0
+                                || win.expectedSizeBytes === d.sizeBytes)
+                        && (win.expectedModel.length === 0
+                            || win.expectedModel === "Unknown disk"
+                            || win.expectedModel === (d.model || ""))
+                        && (win.expectedSerial.length === 0
+                            || win.expectedSerial === (d.serial || ""))
+                        && (win.expectedWwn.length === 0
+                            || win.expectedWwn === (d.wwn || ""))
+                        && (win.expectedById.length === 0
+                            || win.expectedById === (d.byId || ""))
                     if (same) {
                         win.diskObj = d
                         win.diskLabel = d.identityText
@@ -196,6 +206,8 @@ GlassWindow {
                             win.expectedSerial = ""
                             win.expectedWwn = ""
                             win.expectedById = ""
+                            win.expectedSizeBytes = 0
+                            win.expectedModel = ""
                         }
                     }
                 }
@@ -703,13 +715,17 @@ GlassWindow {
                                                 // name this exact disk.
                                                 win.diskLabel = modelData.identityText
                                                 win.diskObj = modelData
-                                                // Freeze the strong
-                                                // identity now; the
+                                                // Freeze the identity
+                                                // now (size/model
+                                                // always, serial/WWN/
+                                                // by-id if reported);
                                                 // backend re-verifies
-                                                // it before erasing.
+                                                // before erasing.
                                                 win.expectedSerial = modelData.serial || ""
                                                 win.expectedWwn = modelData.wwn || ""
                                                 win.expectedById = modelData.byId || ""
+                                                win.expectedSizeBytes = modelData.sizeBytes || 0
+                                                win.expectedModel = modelData.model || ""
                                                 win.partPath = ""; win.partLabel = "" } } }
                                     Row { visible: modelData.partitions.length > 0
                                           x: 8; spacing: 3
@@ -765,6 +781,8 @@ GlassWindow {
                                                             win.expectedSerial = diskDelegate.modelData.serial || ""
                                                             win.expectedWwn = diskDelegate.modelData.wwn || ""
                                                             win.expectedById = diskDelegate.modelData.byId || ""
+                                                            win.expectedSizeBytes = diskDelegate.modelData.sizeBytes || 0
+                                                            win.expectedModel = diskDelegate.modelData.model || ""
                                                         } } } } } }
                                     Repeater { model: modelData.partitions
                                         Text { required property var modelData
@@ -1261,7 +1279,8 @@ GlassWindow {
                             Installer.diskOp(win.diskOpKind, win.diskPath,
                                 win.partPath, win.opSize, win.opName,
                                 win.expectedSerial, win.expectedWwn,
-                                win.expectedById)
+                                win.expectedById, win.expectedSizeBytes,
+                                win.expectedModel)
                             win.diskOpKind = "" } } }
             }
         }

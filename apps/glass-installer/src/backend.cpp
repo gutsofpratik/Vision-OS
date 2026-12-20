@@ -396,9 +396,11 @@ void InstallerBackend::refreshDisks() {
         d["transport"] = o.value("tran").toString().toUpper();
         d["serial"] = installer_safety::cleanIdentityField(
             o.value("serial").toString(), 64);
-        // Strong identity frozen by the UI at selection and
-        // re-verified fail-closed before anything destructive
-        // (batch22 P1-1 remainder). Empty = not reported.
+        // Identity frozen by the UI at selection and
+        // re-verified before anything destructive (batch22
+        // P1-1): path + sizeBytes + model always; serial/WWN/
+        // by-id only when reported (VMware: often none, and
+        // that must never block installing). Empty = absent.
         d["wwn"] = installer_safety::cleanIdentityField(
             o.value("wwn").toString(), 64);
         d["byId"] = installer_safety::cleanIdentityField(
@@ -502,6 +504,8 @@ QString InstallerBackend::identityRefusal(
             fresh.serial = d["serial"].toString();
             fresh.wwn = d["wwn"].toString();
             fresh.byId = d["byId"].toString();
+            fresh.sizeBytes = qint64(d["sizeBytes"].toDouble());
+            fresh.model = d["model"].toString();
             found = true;
             break;
         }
@@ -512,9 +516,10 @@ QString InstallerBackend::identityRefusal(
         installer_safety::identityRefusal(expected, fresh);
     if (key.isEmpty()) return {};
     if (key == QStringLiteral("unverifiable"))
-        return tr("This disk does not report a serial, WWN or "
-                  "by-id identity, so it cannot be verified as "
-                  "the disk you selected. Nothing was erased.");
+        return tr("The selected disk could not be verified "
+                  "(its size could not be read). Nothing was "
+                  "erased. Refresh, check the disk, and select "
+                  "it again.");
     return tr("The disk at %1 is not the disk you selected — its "
               "identity changed since selection. Nothing was "
               "erased. Refresh, check the disk, and select it "
@@ -987,13 +992,16 @@ bool InstallerBackend::startInstall(const QString& diskPath,
                                     const QString& language,
                                     const QString& expectedSerial,
                                     const QString& expectedWwn,
-                                    const QString& expectedById) {
+                                    const QString& expectedById,
+                                    double expectedSizeBytes,
+                                    const QString& expectedModel) {
     if (m_running) return false;
     refreshDisks(); // fresh safety state, never trust a stale list
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
     m_expectedIdentity = {diskPath, expectedSerial, expectedWwn,
-                          expectedById};
+                          expectedById, qint64(expectedSizeBytes),
+                          expectedModel};
     m_identityVerified = false;
     const QString idRefusal = identityRefusal(m_expectedIdentity);
     if (!idRefusal.isEmpty()) { finish(false, idRefusal); return false; }
@@ -1151,13 +1159,15 @@ bool InstallerBackend::startInstall2(
     const QString& avatarColor, const QString& timezone,
     const QString& language, const QString& keyboard,
     const QString& expectedSerial, const QString& expectedWwn,
-    const QString& expectedById) {
+    const QString& expectedById, double expectedSizeBytes,
+    const QString& expectedModel) {
     if (m_running) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
     m_expectedIdentity = {diskPath, expectedSerial, expectedWwn,
-                          expectedById};
+                          expectedById, qint64(expectedSizeBytes),
+                          expectedModel};
     m_identityVerified = false;
     const QString idRefusal = identityRefusal(m_expectedIdentity);
     if (!idRefusal.isEmpty()) { finish(false, idRefusal); return false; }
@@ -1186,13 +1196,16 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
                               const QString& name,
                               const QString& expectedSerial,
                               const QString& expectedWwn,
-                              const QString& expectedById) {
+                              const QString& expectedById,
+                              double expectedSizeBytes,
+                              const QString& expectedModel) {
     if (m_running) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
     m_expectedIdentity = {diskPath, expectedSerial, expectedWwn,
-                          expectedById};
+                          expectedById, qint64(expectedSizeBytes),
+                          expectedModel};
     m_identityVerified = false;
     const QString idRefusal = identityRefusal(m_expectedIdentity);
     if (!idRefusal.isEmpty()) { finish(false, idRefusal); return false; }

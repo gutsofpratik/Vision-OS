@@ -307,15 +307,16 @@ int main(int argc, char** argv) {
         CHECK(contents.startsWith("Existing partitions: "));
     }
 
-    // Fail-closed identity (batch22 P1-1 remainder): the disk
-    // erased must be the disk selected. Every frozen strong
-    // field must still be present and equal on re-probe; no
-    // strong field on either side is unverifiable, never a
-    // silent path-only pass.
+    // Identity re-verification (batch22 P1-1, relaxed Dec 20
+    // for VMware): the disk erased must be the disk selected.
+    // Path + exact size always; model and serial/WWN/by-id
+    // verified when reported at selection, never required —
+    // a virtual disk with no serial/WWN must install.
     {
         const DiskIdentity sel{"/dev/nvme0n1", "S7KGNJ0W123456A",
                                "0x00014ee2b1234567",
-                               "/dev/disk/by-id/wwn-0x00014ee2b1234567"};
+                               "/dev/disk/by-id/wwn-0x00014ee2b1234567",
+                               qint64(512) << 30, "Samsung SSD 990 PRO"};
         CHECK(identityRefusal(sel, sel).isEmpty());
         // Twin disk swapped onto the same path: refused.
         DiskIdentity twin = sel;
@@ -330,13 +331,24 @@ int main(int argc, char** argv) {
         twin = sel;
         twin.path = "/dev/nvme1n1";
         CHECK(identityRefusal(sel, twin) == "mismatch-path");
-        // Expected-empty (nothing frozen): unverifiable even
-        // when the fresh disk has a full identity.
-        CHECK(identityRefusal({"/dev/nvme0n1", "", "", ""}, sel)
-              == "unverifiable");
-        // Fresh-missing: identity vanished / disk reports none.
-        CHECK(identityRefusal(sel, {"/dev/nvme0n1", "", "", ""})
-              == "unverifiable");
+        // Size/model are always-present identity: a different
+        // size or model on the same path is a different disk.
+        twin = sel;
+        twin.sizeBytes = qint64(256) << 30;
+        CHECK(identityRefusal(sel, twin) == "mismatch-size");
+        twin = sel;
+        twin.model = "WD Black SN850X";
+        CHECK(identityRefusal(sel, twin) == "mismatch-model");
+        // No size frozen/read is the only unverifiable case
+        // (never a missing serial/WWN).
+        DiskIdentity noSize = sel;
+        noSize.sizeBytes = 0;
+        CHECK(identityRefusal(noSize, sel) == "unverifiable");
+        CHECK(identityRefusal(sel, noSize) == "unverifiable");
+        // Model not reported at selection: not a distinguisher.
+        DiskIdentity noModel = sel;
+        noModel.model = "Unknown disk";
+        CHECK(identityRefusal(noModel, sel).isEmpty());
         // One frozen field vanishing from the probe is a
         // mismatch, not a pass on the remaining fields.
         twin = sel;
@@ -346,7 +358,8 @@ int main(int argc, char** argv) {
         // and a serial appearing on re-probe is not a mismatch.
         const DiskIdentity noSerial{"/dev/sda", "",
                                     "0x50014ee123456789",
-                                    "/dev/disk/by-id/wwn-0x50014ee123456789"};
+                                    "/dev/disk/by-id/wwn-0x50014ee123456789",
+                                    qint64(40) << 30, "VMware Virtual S"};
         CHECK(identityRefusal(noSerial, noSerial).isEmpty());
         DiskIdentity appeared = noSerial;
         appeared.serial = "WD-WCC1234567";
@@ -354,7 +367,8 @@ int main(int argc, char** argv) {
         // by-id alone is a strong identity.
         const DiskIdentity byIdOnly{
             "/dev/vda", "", "",
-            "/dev/disk/by-id/virtio-12345678-1234-12"};
+            "/dev/disk/by-id/virtio-12345678-1234-12",
+            qint64(64) << 30, ""};
         CHECK(identityRefusal(byIdOnly, byIdOnly).isEmpty());
         // Normalisation: WWN case/0x/leading zeros and stray
         // whitespace/trailing slash do not false-refuse.
@@ -365,6 +379,84 @@ int main(int argc, char** argv) {
         CHECK(identityRefusal(sel, norm).isEmpty());
         CHECK(normalizedWwn("0X000ABC") == "abc");
         CHECK(normalizedWwn("").isEmpty());
+    }
+
+    // Pratik VMware Dec 20, the exact blocked install: /dev/sda
+    // 40 GB, partitions VISION_EFI/VISION_ROOT from the failed
+    // attempt, NO serial, NO WWN, NO by-id (virtual disk), ISO
+    // on sr0, zram0 swap. It must be selectable (row click sets
+    // diskPath, which is what lights Continue at step 2), the
+    // erase-path identity gate must pass, and the live medium
+    // must stay protected. Path/size swaps still refuse.
+    {
+        const QMap<QString, QStringList> slaves{
+            {"sda", {}}, {"sda1", {}}, {"sda2", {}},
+            {"sr0", {}}, {"loop0", {}}, {"zram0", {}}};
+        const QMap<QString, QString> parent{{"sda1", "sda"},
+                                            {"sda2", "sda"}};
+        const auto prot = protectedFromFacts(
+            {{"sr0", "/run/archiso/bootmnt", true},
+             {"loop0", "/run/archiso/airootfs", true},
+             {"", "/", true},
+             {"sda1", "/efi", true},
+             {"sda2", "/run/media/glass/VISION_ROOT", true}},
+            {"zram0"}, slaves, parent, true);
+        CHECK(!prot.unresolved);
+        CHECK(prot.disks == QSet<QString>{"sr0"});
+        // Selectable => Continue can light; zram never listed;
+        // live medium still refused.
+        CHECK(diskRefusalReason(
+                  "/dev/sda", false, qint64(40) << 30,
+                  {"/efi", "/run/media/glass/VISION_ROOT"},
+                  prot, true)
+              .isEmpty());
+        CHECK(!isListableDisk("disk", "zram0"));
+        CHECK(diskRefusalReason("/dev/sr0", true,
+                                qint64(4) << 30,
+                                {"/run/archiso/bootmnt"}, prot,
+                                true)
+              == "live");
+        // Contents named at Summary/erase confirmation.
+        const QString contents = existingContentsText(
+            {QStringLiteral("VISION_EFI (FAT32, 1 GB, /dev/sda1)"),
+             QStringLiteral("VISION_ROOT (Vision, 39 GB, /dev/sda2)")});
+        CHECK(contents.contains("VISION_EFI"));
+        CHECK(contents.contains("VISION_ROOT"));
+        // No serial/WWN/by-id on either side: erase gate passes
+        // on path + exact size + model.
+        const DiskIdentity vmware{"/dev/sda", "", "", "",
+                                  qint64(40) << 30,
+                                  "VMware Virtual S"};
+        CHECK(identityRefusal(vmware, vmware).isEmpty());
+        // A serial appearing on re-probe is not a mismatch.
+        DiskIdentity appeared = vmware;
+        appeared.serial = "VMware-564d1234";
+        CHECK(identityRefusal(vmware, appeared).isEmpty());
+        // ...but once frozen, a changed/vanished serial refuses.
+        CHECK(identityRefusal(appeared, vmware)
+              == "mismatch-serial");
+        // Path and size mismatches still refuse, serial or not.
+        DiskIdentity swapped = vmware;
+        swapped.path = "/dev/sdb";
+        CHECK(identityRefusal(vmware, swapped)
+              == "mismatch-path");
+        swapped = vmware;
+        swapped.sizeBytes = qint64(60) << 30;
+        CHECK(identityRefusal(vmware, swapped)
+              == "mismatch-size");
+        swapped = vmware;
+        swapped.model = "VMware Virtual NVMe";
+        CHECK(identityRefusal(vmware, swapped)
+              == "mismatch-model");
+        // Installed session: the same sda as mounted root disk
+        // is protected, serial or not.
+        const auto instProt = protectedFromFacts(
+            {{"sda2", "/", true}, {"sda1", "/boot", true}},
+            {"zram0"}, slaves, parent, false);
+        CHECK(diskRefusalReason("/dev/sda", false,
+                                qint64(40) << 30, {"/", "/boot"},
+                                instProt, false)
+              == "live");
     }
 
     // Target pacman.conf: [visionos] guaranteed, [glassos] dropped
