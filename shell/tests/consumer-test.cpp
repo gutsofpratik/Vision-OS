@@ -1079,6 +1079,23 @@ int main(int argc, char** argv) {
         expect(uncoveredOutputs({"eDP-1", "HDMI-1"}, {}, false)
                    .isEmpty(),
                "unlocked needs no lock surfaces");
+        // Lock-ready proof (P2-2): every current output must
+        // have presented; one frame / one output is not proof
+        // for the rest, and no outputs is not proof either.
+        expect(lockReadyProven({"eDP-1"}, {"eDP-1"}),
+               "lock ready: single output presented");
+        expect(!lockReadyProven({"eDP-1", "HDMI-1"}, {"eDP-1"}),
+               "lock ready: second output unpresented blocks");
+        expect(lockReadyProven({"eDP-1", "HDMI-1"},
+                                {"HDMI-1", "eDP-1"}),
+               "lock ready: all outputs presented, any order");
+        expect(!lockReadyProven({}, {}),
+               "lock ready: no outputs is not proof");
+        expect(!lockReadyProven({"eDP-1"}, {"HDMI-1"}),
+               "lock ready: stale output proof counts nothing");
+        expect(!lockReadyProven({"eDP-1", "DP-1"},
+                                 {"eDP-1", "HDMI-1"}),
+               "lock ready: hotplugged output must present");
         // Logout session-id resolution (Dec 20 2026 bug):
         // "self"/"auto" are not terminate-session ids and
         // must never reach logind TerminateSession.

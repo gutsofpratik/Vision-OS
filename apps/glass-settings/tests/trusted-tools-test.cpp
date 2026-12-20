@@ -1,6 +1,8 @@
-// Backend harness: batch22 P1-3. nmcli (Wi-Fi password on stdin
-// via --ask, saved-secret reads) and checkupdates/pacman (update
-// display) must resolve through trustedExe only, never PATH: a
+// Backend harness: batch22 P1-3 + Dec 20 extension. nmcli
+// (Wi-Fi password on stdin via --ask, saved-secret reads),
+// checkupdates/pacman (update display) and systemctl (unit
+// enable/disable) must resolve through trustedExe only, never
+// PATH: a
 // shadow early in PATH would harvest the password or spoof update
 // results. Fake tools live in a temp dir at the front of PATH.
 // Without GLASS_SETTINGS_TEST_HARNESS=1 they must never run and
@@ -72,6 +74,16 @@ int main(int argc, char* argv[]) {
           "no harness flag: shadow update tools never executed");
     check(backend.systemUpdates().isEmpty(),
           "no harness flag: no spoofed updates listed");
+    // Extended list (Dec 20 keepalive): systemctl is privileged
+    // (unit enable/disable) and was PATH-resolved. The shadow
+    // must not run without the flag (a real trusted systemctl
+    // may legitimately run instead -- marker absence is the
+    // proof either way).
+    backend.setPreventSleep(true);
+    check(waitFor([&] { return !backend.wiredBusy(); }),
+          "no harness flag: prevent-sleep settles");
+    check(!QFile::exists(markers + "/systemctl-ran"),
+          "no harness flag: shadow systemctl never executed");
 
     // Phase 2: explicit harness opt-in -- the temp-dir fakes are
     // the trustedExe exception and must work end to end.
@@ -98,6 +110,16 @@ int main(int argc, char* argv[]) {
           }),
           "harness flag: fake checkupdates lists one update ("
               + backend.systemUpdateStatus() + ")");
+
+    // With the flag the temp-dir fake systemctl wins even over
+    // a real /usr/bin/systemctl (harness precedence), so the
+    // unit flow is exercised end to end.
+    backend.setPreventSleep(true);
+    check(waitFor([&] {
+              return !backend.wiredBusy()
+                  && QFile::exists(markers + "/systemctl-ran");
+          }),
+          "harness flag: fake systemctl runs prevent-sleep flow");
 
     // Phase 3: checkupdates exit 2 = up to date, NOT a failure.
     // Regression: the pane searched the error text for "exit 2",

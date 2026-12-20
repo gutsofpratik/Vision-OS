@@ -215,22 +215,28 @@ static QString trustedExe(const QString& name) {
                 && inTrustedDir(name)
             ? name : QString();
     }
+    // Fake-tool harness (temp dirs only, explicit opt-in only,
+    // see above): with the flag set a temp-dir fake wins even
+    // over a real trusted binary -- systemctl/busctl exist on
+    // every CI box, so trusted-first would silently bypass the
+    // fakes the harnesses assert on. Without the flag a temp
+    // shadow is never consulted at all.
+    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            for (const QString& base : {QStringLiteral("/tmp/"),
+                                        QStringLiteral("/var/tmp/"),
+                                        QStringLiteral("/dev/shm/")})
+                if (canon.startsWith(base)) return canon;
+        }
+    }
     for (const QString& d : kTrustedPath.split(QLatin1Char(':'))) {
         const QString cand = d + QLatin1Char('/') + name;
         if (QFileInfo(cand).isExecutable()) return cand;
-    }
-    // Fake-tool harness fallback (temp dirs only, explicit
-    // harness opt-in only, see above).
-    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
-        != QStringLiteral("1"))
-        return QString();
-    const QString found = QStandardPaths::findExecutable(name);
-    if (!found.isEmpty()) {
-        const QString canon = QFileInfo(found).canonicalFilePath();
-        for (const QString& base : {QStringLiteral("/tmp/"),
-                                    QStringLiteral("/var/tmp/"),
-                                    QStringLiteral("/dev/shm/")})
-            if (canon.startsWith(base)) return canon;
     }
     return QString();
 }
@@ -288,21 +294,58 @@ static bool hardenPkexec(QString& exe, QStringList& args) {
     return true;
 }
 
-// Secret-bearing / update tools (batch22 P1-3): nmcli receives the
-// Wi-Fi password on stdin (--ask) and can read saved secrets;
-// checkupdates/pacman decide what the update pane claims. None of
-// them may be PATH-resolved -- a ~/.local/bin shadow early in PATH
-// would harvest the password or spoof update results. They resolve
-// through trustedExe only (same temp-dir harness exception as
-// pkexec), and run with a fixed trusted PATH so their own child
-// lookups (checkupdates -> fakeroot/pacman) cannot be shadowed
-// either; loader/interpreter hooks are stripped for the same
-// reason. Absent from trusted dirs = honest refusal, never a
-// PATH fallback.
+// Secret-bearing / privileged / system-mutating tools (batch22
+// P1-3, extended Dec 20 keepalive -- security batch28 residual:
+// the non-listed tools were still PATH-resolved). nmcli receives
+// the Wi-Fi password on stdin (--ask) and can read saved secrets;
+// checkupdates/pacman/flatpak/fwupdmgr decide update/install
+// claims; systemctl/busctl/timedatectl/resolvectl/cupsctl/
+// powerprofilesctl/kscreen-doctor/brightnessctl mutate system
+// state through polkit/D-Bus; firewall-cmd/ufw/nft are the
+// firewall; cryptsetup/efibootmgr/snapper/timeshift read or
+// steer disk/boot/snapshot state; bluetoothctl pairs devices;
+// getent steers account identity into privileged writes;
+// secret-tool reads the keyring; parecord captures the
+// microphone; geoclue-where-am-i reports location; wayvnc is
+// baked into a user unit as the screen-sharing server. None of
+// them may be PATH-resolved -- a ~/.local/bin shadow early in
+// PATH would harvest a secret or fake a privileged result.
+// They resolve through trustedExe only (same temp-dir harness
+// exception as pkexec), and run with a fixed trusted PATH so
+// their own child lookups (checkupdates -> fakeroot/pacman)
+// cannot be shadowed either; loader/interpreter hooks are
+// stripped for the same reason. Absent from trusted dirs =
+// honest refusal, never a PATH fallback. User-app launches
+// (orca, kwalletmanager, balooctl, xdg-open, glass-help) stay
+// PATH-resolved on purpose: launching the user's own apps is
+// normal desktop behaviour, not a privileged claim.
 static bool trustedOnlyTool(const QString& program) {
     return program == QStringLiteral("nmcli")
         || program == QStringLiteral("checkupdates")
-        || program == QStringLiteral("pacman");
+        || program == QStringLiteral("pacman")
+        || program == QStringLiteral("systemctl")
+        || program == QStringLiteral("busctl")
+        || program == QStringLiteral("firewall-cmd")
+        || program == QStringLiteral("ufw")
+        || program == QStringLiteral("nft")
+        || program == QStringLiteral("timedatectl")
+        || program == QStringLiteral("cupsctl")
+        || program == QStringLiteral("cryptsetup")
+        || program == QStringLiteral("flatpak")
+        || program == QStringLiteral("bluetoothctl")
+        || program == QStringLiteral("getent")
+        || program == QStringLiteral("resolvectl")
+        || program == QStringLiteral("powerprofilesctl")
+        || program == QStringLiteral("efibootmgr")
+        || program == QStringLiteral("snapper")
+        || program == QStringLiteral("secret-tool")
+        || program == QStringLiteral("timeshift")
+        || program == QStringLiteral("kscreen-doctor")
+        || program == QStringLiteral("brightnessctl")
+        || program == QStringLiteral("parecord")
+        || program == QStringLiteral("fwupdmgr")
+        || program == QStringLiteral("wayvnc")
+        || program == QStringLiteral("geoclue-where-am-i");
 }
 static bool exeIsHarnessFake(const QString& exe) {
     return exe.startsWith(QStringLiteral("/tmp/"))
@@ -863,7 +906,7 @@ static QString backupServicePath() {
 }
 static QString backupServiceContent(bool onBattery) {
     QString snapper =
-        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+        trustedExe(QStringLiteral("snapper"));
     if (snapper.isEmpty())
         snapper = QStringLiteral("/usr/bin/snapper");
     QString content = QStringLiteral(
@@ -1249,8 +1292,7 @@ static QString fnKeyActionRead() {
     return QObject::tr("Function");
 }
 static QString geoclueWhereAmI() {
-    QString exe = QStandardPaths::findExecutable(
-        QStringLiteral("geoclue-where-am-i"));
+    QString exe = trustedExe(QStringLiteral("geoclue-where-am-i"));
     if (exe.isEmpty()
         && QFile::exists(QStringLiteral(
                "/usr/lib/geoclue-2.0/demos/where-am-i")))
@@ -1497,7 +1539,7 @@ void PersonalInputBackend::readAll() {
     // the ufw default input policy. Daemon down / no tool = not
     // blocking, shown as off; the setter fails with the exact error.
     m_firewallBlockAll = false;
-    if (!QStandardPaths::findExecutable(QStringLiteral("firewall-cmd"))
+    if (!trustedExe(QStringLiteral("firewall-cmd"))
              .isEmpty()) {
         QString out, err;
         if (runCapture(QStringLiteral("firewall-cmd"),
@@ -1703,7 +1745,7 @@ void PersonalInputBackend::readAll() {
     m_efiBootOptions = {tr("Not available")};
     m_efiBootNext = tr("Not available");
     m_efiError.clear();
-    if (QStandardPaths::findExecutable(QStringLiteral("efibootmgr"))
+    if (trustedExe(QStringLiteral("efibootmgr"))
             .isEmpty()) {
         m_efiError = tr("efibootmgr is not installed, so the "
                         "next-boot entry cannot be read or set.");
@@ -1746,7 +1788,7 @@ void PersonalInputBackend::readAll() {
     }
 
     // Secret service owner (read-only; no secret is ever read).
-    if (QStandardPaths::findExecutable(QStringLiteral("busctl")).isEmpty()) {
+    if (trustedExe(QStringLiteral("busctl")).isEmpty()) {
         m_secretService = tr("Unknown — busctl not installed");
     } else {
         QString out, err;
@@ -1771,7 +1813,7 @@ void PersonalInputBackend::readAll() {
 
     // Secret-service collections/items (counts only, via busctl
     // get-property; nothing is unlocked and no secret is read).
-    if (QStandardPaths::findExecutable(QStringLiteral("busctl"))
+    if (trustedExe(QStringLiteral("busctl"))
             .isEmpty()) {
         m_secretCollections = tr("Unknown — busctl not installed");
     } else {
@@ -2113,8 +2155,7 @@ void PersonalInputBackend::readAll() {
             : names.join(QStringLiteral(" \u00b7 "));
     }
     // Paired Bluetooth devices (names only, read-only).
-    if (QStandardPaths::findExecutable(
-            QStringLiteral("bluetoothctl")).isEmpty()) {
+    if (trustedExe(QStringLiteral("bluetoothctl")).isEmpty()) {
         m_pairedDevices = tr("Bluetooth tools not installed");
     } else {
         QString out, err;
@@ -3378,17 +3419,17 @@ void PersonalInputBackend::restoreShortcuts(const QString& category) {
 void PersonalInputBackend::setFirewallBlockAll(bool on) {
     m_error.clear(); m_status.clear();
     const bool firewalld =
-        !QStandardPaths::findExecutable(QStringLiteral("firewall-cmd"))
+        !trustedExe(QStringLiteral("firewall-cmd"))
              .isEmpty();
     const bool ufw =
-        !QStandardPaths::findExecutable(QStringLiteral("ufw")).isEmpty();
+        !trustedExe(QStringLiteral("ufw")).isEmpty();
     if (!firewalld && !ufw) {
         fail(tr("No firewall tool found (firewalld / ufw), so "
                 "incoming connections cannot be blocked. Install "
                 "one from the Store, then turn this on."));
         return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator approval "
                 "cannot be asked for the firewall change."));
@@ -3604,7 +3645,7 @@ void PersonalInputBackend::rebuildSearchIndex() {
 
 void PersonalInputBackend::setBackupAuto(const QString& label) {
     m_error.clear(); m_status.clear();
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the backup timer."));
@@ -3627,7 +3668,7 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
             out, err, 120000);
     } else {
         const QString snapper =
-            QStandardPaths::findExecutable(QStringLiteral("snapper"));
+            trustedExe(QStringLiteral("snapper"));
         if (snapper.isEmpty()) {
             fail(tr("Snapper is not installed, so automatic "
                     "snapshots cannot run. Install snapper on "
@@ -3680,13 +3721,13 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
 void PersonalInputBackend::backupNow() {
     m_error.clear(); m_status.clear();
     const QString snapper =
-        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+        trustedExe(QStringLiteral("snapper"));
     if (snapper.isEmpty()) {
         fail(tr("Snapper is not installed, so no snapshot can be "
                 "taken. Install snapper on Btrfs, then retry."));
         return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the snapshot."));
@@ -3726,7 +3767,7 @@ void PersonalInputBackend::backupNow() {
 
 void PersonalInputBackend::setBackupOnBattery(bool on) {
     m_error.clear(); m_status.clear();
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the backup "
@@ -3773,8 +3814,7 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
     QString error;
     if (on) {
         const QString snapper =
-            QStandardPaths::findExecutable(
-                QStringLiteral("snapper"));
+            trustedExe(QStringLiteral("snapper"));
         if (snapper.isEmpty()) {
             fail(tr("Snapper is not installed, so there are no "
                     "snapshots whose deletion could be "
@@ -3904,7 +3944,7 @@ void PersonalInputBackend::setEfiBootNext(const QString& label) {
         fail(tr("Unknown boot entry: %1").arg(label));
         return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the boot change."));
@@ -3948,7 +3988,7 @@ void PersonalInputBackend::setArchiveUnused(bool on) {
     QString error;
     if (on) {
         const QString flatpak =
-            QStandardPaths::findExecutable(QStringLiteral("flatpak"));
+            trustedExe(QStringLiteral("flatpak"));
         if (flatpak.isEmpty()) {
             fail(tr("Flatpak is not installed, so unused runtimes "
                     "cannot be archived."));
@@ -4014,7 +4054,7 @@ void PersonalInputBackend::setFnStandardKeys(bool on) {
                 "this computer."));
         return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the keyboard "
@@ -4377,7 +4417,7 @@ void PersonalInputBackend::setTrackpadGuard(bool on) {
     QString error;
     if (on) {
         const QString python =
-            QStandardPaths::findExecutable(QStringLiteral("python3"));
+            trustedExe(QStringLiteral("python3"));
         if (python.isEmpty()) {
             fail(tr("python3 is not installed, so the trackpad "
                     "guard cannot run."));
@@ -4621,7 +4661,7 @@ void PersonalInputBackend::setDeveloperMode(bool on) {
                 "computer."));
         return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the developer-mode "
@@ -4866,7 +4906,7 @@ void PersonalInputBackend::setSwitchToSpace(bool on) {
 
 void PersonalInputBackend::setAutoTimeZone(bool on) {
     m_error.clear(); m_status.clear();
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked for the time zone "
@@ -4892,9 +4932,8 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
             out, err, 120000);
     } else {
         const QString curl =
-            QStandardPaths::findExecutable(QStringLiteral("curl"));
-        const QString timedatectl = QStandardPaths::findExecutable(
-            QStringLiteral("timedatectl"));
+            trustedExe(QStringLiteral("curl"));
+        const QString timedatectl = trustedExe(QStringLiteral("timedatectl"));
         if (curl.isEmpty() || timedatectl.isEmpty()) {
             fail(tr("curl and timedatectl are needed to look up "
                     "the network location's time zone; one of "
@@ -4985,8 +5024,7 @@ void PersonalInputBackend::setManualDateTime(const QString& text) {
                 "for example 2026-12-19 14:30."));
         return;
     }
-    const QString timedatectl = QStandardPaths::findExecutable(
-        QStringLiteral("timedatectl"));
+    const QString timedatectl = trustedExe(QStringLiteral("timedatectl"));
     if (timedatectl.isEmpty()
         || trustedExe(QStringLiteral("pkexec")).isEmpty()) {
         fail(tr("timedatectl and pkexec are needed to set the "
@@ -5051,7 +5089,7 @@ void PersonalInputBackend::downloadDictionaries() {
     const QString pacman =
         trustedExe(QStringLiteral("pacman"));
     if (pacman.isEmpty()
-        || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+        || trustedExe(QStringLiteral("pkexec"))
                .isEmpty()) {
         fail(tr("pacman and pkexec are needed to install "
                 "dictionary packages; one of them is not "
@@ -5122,7 +5160,7 @@ void PersonalInputBackend::installProfile(const QString& path) {
                  QStringLiteral("_"));
     if (name.isEmpty() || name.startsWith(QLatin1Char('.')))
         name = QStringLiteral("profile.mobileconfig");
-    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+    if (trustedExe(QStringLiteral("pkexec"))
             .isEmpty()) {
         fail(tr("pkexec is not installed, so administrator "
                 "approval cannot be asked to install the "
@@ -5174,9 +5212,9 @@ void PersonalInputBackend::restoreSnapshot(const QString& label) {
     }
     const QString number = match.captured(1);
     const QString snapper =
-        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+        trustedExe(QStringLiteral("snapper"));
     if (snapper.isEmpty()
-        || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+        || trustedExe(QStringLiteral("pkexec"))
                .isEmpty()) {
         fail(tr("snapper and pkexec are needed to restore a "
                 "snapshot; one of them is not installed."));
@@ -5256,10 +5294,8 @@ void PersonalInputBackend::addInternetAccount(
     // exist before anything is written (see header).
     QString vdirsyncer;
     if (contacts || notes) {
-        vdirsyncer = QStandardPaths::findExecutable(
-            QStringLiteral("vdirsyncer"));
-        const QString secretTool = QStandardPaths::findExecutable(
-            QStringLiteral("secret-tool"));
+        vdirsyncer = trustedExe(QStringLiteral("vdirsyncer"));
+        const QString secretTool = trustedExe(QStringLiteral("secret-tool"));
         if (vdirsyncer.isEmpty() || secretTool.isEmpty()) {
             fail(tr("Contacts/Notes sync needs vdirsyncer and "
                     "secret-tool (libsecret), which are not "
@@ -6431,8 +6467,7 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
                     "location to share."));
             return;
         }
-        if (QStandardPaths::findExecutable(
-                QStringLiteral("pkexec")).isEmpty()) {
+        if (trustedExe(QStringLiteral("pkexec")).isEmpty()) {
             fail(tr("pkexec is not installed, so administrator "
                     "approval cannot be asked to create the "
                     "shared family folder."));
@@ -6638,20 +6673,17 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                                                + QStringLiteral(".py"));
     QString error, out;
     if (on) {
-        if (QStandardPaths::findExecutable(
-                QStringLiteral("flatpak")).isEmpty()) {
+        if (trustedExe(QStringLiteral("flatpak")).isEmpty()) {
             fail(tr("Flatpak is not installed, so there is no "
                     "app library or remote list to share."));
             return;
         }
-        if (QStandardPaths::findExecutable(
-                QStringLiteral("python3")).isEmpty()) {
+        if (trustedExe(QStringLiteral("python3")).isEmpty()) {
             fail(tr("python3 is not installed, so the sharing "
                     "script cannot run."));
             return;
         }
-        if (QStandardPaths::findExecutable(
-                QStringLiteral("pkexec")).isEmpty()) {
+        if (trustedExe(QStringLiteral("pkexec")).isEmpty()) {
             fail(tr("pkexec is not installed, so administrator "
                     "approval cannot be asked to create the "
                     "shared family folder."));
@@ -6838,8 +6870,7 @@ void PersonalInputBackend::setFnKeyAction(const QString& label) {
     const QString conf = fnKeydConfPath();
     if (label == tr("Function")) {
         if (QFile::exists(conf)) {
-            if (QStandardPaths::findExecutable(
-                    QStringLiteral("pkexec")).isEmpty()) {
+            if (trustedExe(QStringLiteral("pkexec")).isEmpty()) {
                 fail(tr("pkexec is not installed, so "
                         "administrator approval cannot be asked "
                         "to remove the fn remap."));
@@ -6867,8 +6898,7 @@ void PersonalInputBackend::setFnKeyAction(const QString& label) {
                     "cannot be remapped on this computer."));
             return;
         }
-        if (QStandardPaths::findExecutable(
-                QStringLiteral("pkexec")).isEmpty()) {
+        if (trustedExe(QStringLiteral("pkexec")).isEmpty()) {
             fail(tr("pkexec is not installed, so administrator "
                     "approval cannot be asked for the keyboard "
                     "change."));

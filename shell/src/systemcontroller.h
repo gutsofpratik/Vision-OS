@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QSet>
 #include <QJsonDocument>
 #include <QSocketNotifier>
 #include <QVariantList>
@@ -324,12 +325,18 @@ public:
     // frame paints, so a shell crash restarts into the lock and
     // glass-lockguard covers every output meanwhile; unlocking
     // (PAM success only -- the only path that flips locked off)
-    // clears it. noteLockReady is called once the per-output
-    // lock surfaces are mapped, which is what lets the guard
-    // unmap. lockRecoveryNeeded is the startup decision:
-    // marker for this session, or logind LockedHint.
+    // clears it. noteLockSurfacePresented is called by each
+    // per-output LockScreen after its window actually swaps a
+    // frame on that output; only when every current output has
+    // presented does the marker upgrade to locked-ready, which
+    // is what lets the guard unmap (security P2-2: the old
+    // one-frame Qt.callLater assumed mapping). An output
+    // hotplugged while locked downgrades ready until its own
+    // surface presents. lockRecoveryNeeded is the startup
+    // decision: marker for this session, or logind LockedHint.
     Q_INVOKABLE void noteLockState(bool locked);
-    Q_INVOKABLE void noteLockReady();
+    Q_INVOKABLE void noteLockSurfacePresented(
+        const QString& outputName);
     Q_INVOKABLE bool lockRecoveryNeeded();
     // Settings > Sound earcons, gated by the shared customize/*
     // prefs read at play time. kind: alert|volume|startup.
@@ -570,6 +577,12 @@ private:
     mutable QString m_clipboardHistoryRaw;
     mutable QStringList m_clipboardHistoryCache;
     mutable bool m_clipboardHistoryCached = false;
+    // Lock-ready proof state (P2-2): outputs whose lock surface
+    // has presented a frame in the current lock epoch. Cleared
+    // on every lock/unlock flip, pruned on output removal.
+    bool m_locked = false;
+    QSet<QString> m_lockPresented;
+    void reevaluateLockReady();
     QTimer m_phoneTimer;
     QProcess* m_sessionProc = nullptr; // systemctl in flight
     QString m_sessionAction;           // logout|restart|shutdown|sleep

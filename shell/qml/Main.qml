@@ -179,19 +179,19 @@ Item {
     Connections { target: ShellState
                   function onLockedChanged() {
                       // Marker first (fail-closed crash recovery,
-                      // lockstate.h), then, once the per-output
-                      // surfaces have had a frame to map, tell
-                      // glass-lockguard it can unmap its cover.
+                      // lockstate.h). Ready is NOT assumed after
+                      // a frame here: each LockScreen reports
+                      // its own presented frame per output
+                      // (noteLockSurfacePresented), and only
+                      // full per-output proof lets the guard
+                      // unmap (security P2-2).
                       System.noteLockState(ShellState.locked)
                       // Unlocking (PAM success) retires a failed
                       // logout/power message so the next lock
                       // never shows it stale (batch25 P1-A).
                       if (!ShellState.locked)
                           System.clearSessionActionMessage()
-                      if (ShellState.locked)
-                          Qt.callLater(function() {
-                              if (ShellState.locked)
-                                  System.noteLockReady() }) } }
+                      } }
     Connections { target: System
         // logind / voice lock requests raise the lock surface;
         // ShellState flips mirror back into logind LockedHint.

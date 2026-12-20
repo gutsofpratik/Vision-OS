@@ -435,6 +435,34 @@ check("D5 update pre-checks trusted",
 check("D5 auto-update unit fixed PATH",
       '"Environment=PATH=%4\\n"' in settings)
 
+# --- D6 lock-ready presented proof + extended trusted list --------
+# P2-2: guard unmaps only on per-output frameSwapped proof, never
+# a timed callLater assumption; hotplug downgrades ready.
+shell_main = read("shell/qml/Main.qml")
+lock_qml = read("shell/qml/LockScreen.qml")
+lockstate = read("shell/src/lockstate.h")
+sysctl = read("shell/src/systemcontroller.cpp")
+check("D6 no timed lock-ready assumption",
+      "noteLockReady" not in shell_main
+      and "noteLockReady" not in sysctl)
+check("D6 per-output presented proof",
+      "onFrameSwapped" in lock_qml
+      and "noteLockSurfacePresented" in lock_qml
+      and "lockReadyProven" in lockstate
+      and "lockReadyProven" in sysctl
+      and "screenAdded" in sysctl)
+for name, src in (("settingsbackend", settings),
+                  ("personalinputbackend", personal)):
+    for tool in ("systemctl", "busctl", "firewall-cmd",
+                 "timedatectl", "cupsctl", "cryptsetup",
+                 "flatpak", "bluetoothctl", "getent",
+                 "resolvectl", "powerprofilesctl",
+                 "efibootmgr", "snapper", "secret-tool"):
+        check(f"D6 {name} trustedOnly {tool}",
+              f'program == QStringLiteral("{tool}")' in src
+              and f'findExecutable(QStringLiteral("{tool}"))'
+                  not in src)
+
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

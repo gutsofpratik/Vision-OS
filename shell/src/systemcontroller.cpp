@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QFile>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QMetaObject>
 #include <QProcess>
 #include <QSettings>
@@ -27,6 +28,7 @@
 #include <QDBusUnixFileDescriptor>
 #include <QDBusObjectPath>
 #include <cstdio>
+#include <iterator>
 #include <QFileInfo>
 #ifdef __linux__
 #include <cerrno>
@@ -61,6 +63,16 @@ SystemController::SystemController(QObject* p):QObject(p){
                 &SystemController::noteClipboard);
         connect(clip, &QClipboard::selectionChanged, this,
                 &SystemController::noteSelection);
+    }
+    // Output hotplug while locked: a new output has presented
+    // nothing, so ready must downgrade until its lock surface
+    // swaps a frame; a removed output's proof is pruned.
+    if (auto* gui = qobject_cast<QGuiApplication*>(
+            QCoreApplication::instance())) {
+        connect(gui, &QGuiApplication::screenAdded, this,
+                [this](QScreen*) { reevaluateLockReady(); });
+        connect(gui, &QGuiApplication::screenRemoved, this,
+                [this](QScreen*) { reevaluateLockReady(); });
     }
     m_speakTimer.setSingleShot(true);
     m_speakTimer.setInterval(700);
@@ -217,6 +229,10 @@ void SystemController::setLockedHint(bool locked){
 }
 void SystemController::noteLockState(bool locked){
     setLockedHint(locked);
+    // New epoch either way: presented proof from a previous
+    // lock (or the unlock fade) must never carry over.
+    m_locked = locked;
+    m_lockPresented.clear();
     if(locked)
         GlassLock::writeMarker(false,
             QCoreApplication::applicationPid(),
@@ -224,12 +240,38 @@ void SystemController::noteLockState(bool locked){
     else
         GlassLock::clearMarker();
 }
-void SystemController::noteLockReady(){
-    // Only upgrade a marker that still says locked: an unlock
-    // racing the ready callback must not resurrect the marker.
+void SystemController::noteLockSurfacePresented(
+        const QString& outputName){
+    if(!m_locked) return; // unlock-fade frame: not proof
+    m_lockPresented.insert(outputName);
+    reevaluateLockReady();
+}
+void SystemController::reevaluateLockReady(){
+    if(!m_locked) return;
+    // Only touch a marker that still says locked: an unlock
+    // racing a presented callback must not resurrect it.
     const GlassLock::Marker m = GlassLock::readMarker();
-    if(GlassLock::markerApplies(m, GlassLock::currentSession()))
-        GlassLock::writeMarker(true,
+    if(!GlassLock::markerApplies(m, GlassLock::currentSession()))
+        return;
+    QStringList all;
+    for(QScreen* s : QGuiApplication::screens())
+        all << s->name();
+    // Prune proof for outputs that went away, so the same
+    // connector reappearing later must present again.
+    for(auto it = m_lockPresented.begin();
+        it != m_lockPresented.end();)
+        it = all.contains(*it) ? std::next(it)
+                               : m_lockPresented.erase(it);
+    const bool proven = GlassLock::lockReadyProven(
+        all, QStringList(m_lockPresented.begin(),
+                         m_lockPresented.end()));
+    // Upgrade only on full per-output proof; downgrade a
+    // ready marker when a hotplugged output has not presented
+    // yet, so the guard re-covers until it does. No proof =
+    // marker stays locked and the guard stays mapped
+    // (fail-closed, never a timed assumption).
+    if(proven != m.ready)
+        GlassLock::writeMarker(proven,
             QCoreApplication::applicationPid(),
             GlassLock::currentSession());
 }

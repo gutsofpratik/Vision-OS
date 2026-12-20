@@ -167,6 +167,25 @@ inline bool coverNeeded(const Marker& m, const QString& session,
              && m.pid == shellPid);
 }
 
+// Lock-ready proof (security P2-2): the marker may upgrade to
+// locked-ready -- letting the guard unmap -- only when EVERY
+// current output's lock surface has actually presented a frame
+// (QQuickWindow::frameSwapped on that output, reported per
+// output by LockScreen.qml). The old proof was one Qt.callLater
+// after the locked flip: a frame was assumed mapped, so a
+// surface that failed to map (output race, layer-shell refusal)
+// left that output uncovered once the guard unmapped. Empty
+// output list is NOT proof (nothing presented anywhere; an
+// output appearing later must present first), and proof for an
+// output that is no longer present counts for nothing.
+inline bool lockReadyProven(const QStringList& allOutputs,
+                           const QStringList& presentedOutputs) {
+    if (allOutputs.isEmpty()) return false;
+    for (const QString& name : allOutputs)
+        if (!presentedOutputs.contains(name)) return false;
+    return true;
+}
+
 // Multi-output coverage: outputs that still need a lock/cover
 // surface. Hotplug while locked lands here -- the new output is
 // in `all` but not in `covered`, so it gets a surface before

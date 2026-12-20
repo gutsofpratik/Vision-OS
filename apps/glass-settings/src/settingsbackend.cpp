@@ -615,22 +615,28 @@ static QString trustedExe(const QString& name) {
                 && inTrustedDir(name)
             ? name : QString();
     }
+    // Fake-tool harness (temp dirs only, explicit opt-in only,
+    // see above): with the flag set a temp-dir fake wins even
+    // over a real trusted binary -- systemctl/busctl exist on
+    // every CI box, so trusted-first would silently bypass the
+    // fakes the harnesses assert on. Without the flag a temp
+    // shadow is never consulted at all.
+    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            for (const QString& base : {QStringLiteral("/tmp/"),
+                                        QStringLiteral("/var/tmp/"),
+                                        QStringLiteral("/dev/shm/")})
+                if (canon.startsWith(base)) return canon;
+        }
+    }
     for (const QString& d : kTrustedPath.split(QLatin1Char(':'))) {
         const QString cand = d + QLatin1Char('/') + name;
         if (QFileInfo(cand).isExecutable()) return cand;
-    }
-    // Fake-tool harness fallback (temp dirs only, explicit
-    // harness opt-in only, see above).
-    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
-        != QStringLiteral("1"))
-        return QString();
-    const QString found = QStandardPaths::findExecutable(name);
-    if (!found.isEmpty()) {
-        const QString canon = QFileInfo(found).canonicalFilePath();
-        for (const QString& base : {QStringLiteral("/tmp/"),
-                                    QStringLiteral("/var/tmp/"),
-                                    QStringLiteral("/dev/shm/")})
-            if (canon.startsWith(base)) return canon;
     }
     return QString();
 }
@@ -688,21 +694,58 @@ static bool hardenPkexec(QString& exe, QStringList& args) {
     return true;
 }
 
-// Secret-bearing / update tools (batch22 P1-3): nmcli receives the
-// Wi-Fi password on stdin (--ask) and can read saved secrets;
-// checkupdates/pacman decide what the update pane claims. None of
-// them may be PATH-resolved -- a ~/.local/bin shadow early in PATH
-// would harvest the password or spoof update results. They resolve
-// through trustedExe only (same temp-dir harness exception as
-// pkexec), and run with a fixed trusted PATH so their own child
-// lookups (checkupdates -> fakeroot/pacman) cannot be shadowed
-// either; loader/interpreter hooks are stripped for the same
-// reason. Absent from trusted dirs = honest refusal, never a
-// PATH fallback.
+// Secret-bearing / privileged / system-mutating tools (batch22
+// P1-3, extended Dec 20 keepalive -- security batch28 residual:
+// the non-listed tools were still PATH-resolved). nmcli receives
+// the Wi-Fi password on stdin (--ask) and can read saved secrets;
+// checkupdates/pacman/flatpak/fwupdmgr decide update/install
+// claims; systemctl/busctl/timedatectl/resolvectl/cupsctl/
+// powerprofilesctl/kscreen-doctor/brightnessctl mutate system
+// state through polkit/D-Bus; firewall-cmd/ufw/nft are the
+// firewall; cryptsetup/efibootmgr/snapper/timeshift read or
+// steer disk/boot/snapshot state; bluetoothctl pairs devices;
+// getent steers account identity into privileged writes;
+// secret-tool reads the keyring; parecord captures the
+// microphone; geoclue-where-am-i reports location; wayvnc is
+// baked into a user unit as the screen-sharing server. None of
+// them may be PATH-resolved -- a ~/.local/bin shadow early in
+// PATH would harvest a secret or fake a privileged result.
+// They resolve through trustedExe only (same temp-dir harness
+// exception as pkexec), and run with a fixed trusted PATH so
+// their own child lookups (checkupdates -> fakeroot/pacman)
+// cannot be shadowed either; loader/interpreter hooks are
+// stripped for the same reason. Absent from trusted dirs =
+// honest refusal, never a PATH fallback. User-app launches
+// (orca, kwalletmanager, balooctl, xdg-open, glass-help) stay
+// PATH-resolved on purpose: launching the user's own apps is
+// normal desktop behaviour, not a privileged claim.
 static bool trustedOnlyTool(const QString& program) {
     return program == QStringLiteral("nmcli")
         || program == QStringLiteral("checkupdates")
-        || program == QStringLiteral("pacman");
+        || program == QStringLiteral("pacman")
+        || program == QStringLiteral("systemctl")
+        || program == QStringLiteral("busctl")
+        || program == QStringLiteral("firewall-cmd")
+        || program == QStringLiteral("ufw")
+        || program == QStringLiteral("nft")
+        || program == QStringLiteral("timedatectl")
+        || program == QStringLiteral("cupsctl")
+        || program == QStringLiteral("cryptsetup")
+        || program == QStringLiteral("flatpak")
+        || program == QStringLiteral("bluetoothctl")
+        || program == QStringLiteral("getent")
+        || program == QStringLiteral("resolvectl")
+        || program == QStringLiteral("powerprofilesctl")
+        || program == QStringLiteral("efibootmgr")
+        || program == QStringLiteral("snapper")
+        || program == QStringLiteral("secret-tool")
+        || program == QStringLiteral("timeshift")
+        || program == QStringLiteral("kscreen-doctor")
+        || program == QStringLiteral("brightnessctl")
+        || program == QStringLiteral("parecord")
+        || program == QStringLiteral("fwupdmgr")
+        || program == QStringLiteral("wayvnc")
+        || program == QStringLiteral("geoclue-where-am-i");
 }
 static bool exeIsHarnessFake(const QString& exe) {
     return exe.startsWith(QStringLiteral("/tmp/"))
@@ -1941,8 +1984,7 @@ void SettingsBackend::setSpatialAudio(bool on) {
 }
 void SettingsBackend::sampleInputLevel() {
     if (m_inputSampling) return;
-    const QString exe = QStandardPaths::findExecutable(
-        QStringLiteral("parecord"));
+    const QString exe = trustedExe(QStringLiteral("parecord"));
     if (exe.isEmpty()) {
         m_inputLevel = tr("parecord not installed");
         emit soundChanged(); return;
@@ -2069,7 +2111,7 @@ void SettingsBackend::setBrightness(const QString& name, int percent) {
         }
         return;
     }
-    if (!QStandardPaths::findExecutable(QStringLiteral("brightnessctl")).isEmpty()) {
+    if (!trustedExe(QStringLiteral("brightnessctl")).isEmpty()) {
         if (m_displayBusy) return;
         m_displayBusy = true; emit displayChanged();
         run(QStringLiteral("brightnessctl"),
@@ -2271,11 +2313,11 @@ QString SettingsBackend::firewallStatus() const {
     if (!m_firewallStatus.isEmpty()) return m_firewallStatus;
     // Before the first read lands, installed-tool detection is all
     // that can honestly be said (the read replaces this at startup).
-    if (!QStandardPaths::findExecutable(QStringLiteral("firewall-cmd")).isEmpty())
+    if (!trustedExe(QStringLiteral("firewall-cmd")).isEmpty())
         return tr("firewalld is installed — reading state…");
-    if (!QStandardPaths::findExecutable(QStringLiteral("ufw")).isEmpty())
+    if (!trustedExe(QStringLiteral("ufw")).isEmpty())
         return tr("ufw is installed — reading state…");
-    if (!QStandardPaths::findExecutable(QStringLiteral("nft")).isEmpty())
+    if (!trustedExe(QStringLiteral("nft")).isEmpty())
         return tr("nftables is installed — reading state…");
     return tr("No firewall tool found (ufw / firewalld / nftables)");
 }
@@ -2402,7 +2444,7 @@ QString SettingsBackend::snapshotStatus() const {
             ? tr("Snapper found — a snapshot is taken before updating")
             : tr("No snapshot can be taken here (live session?) — updating still works, without a snapshot");
     }
-    if (!QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty())
+    if (!trustedExe(QStringLiteral("timeshift")).isEmpty())
         return tr("Timeshift found — snapshots are not wired up yet, so updates apply without a snapshot");
     return tr("No snapshot tool found — updates still apply, without a snapshot");
 }
@@ -9348,14 +9390,11 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
     auto tmp = std::make_shared<Tmp>();
     auto finish = [this, tmp, done] {
         QString installed;
-        if (!QStandardPaths::findExecutable(
-                QStringLiteral("firewall-cmd")).isEmpty())
+        if (!trustedExe(QStringLiteral("firewall-cmd")).isEmpty())
             installed = QStringLiteral("firewalld");
-        else if (!QStandardPaths::findExecutable(
-                     QStringLiteral("ufw")).isEmpty())
+        else if (!trustedExe(QStringLiteral("ufw")).isEmpty())
             installed = QStringLiteral("ufw");
-        else if (!QStandardPaths::findExecutable(
-                     QStringLiteral("nft")).isEmpty())
+        else if (!trustedExe(QStringLiteral("nft")).isEmpty())
             installed = QStringLiteral("nftables");
         m_firewallTool = !tmp->activeTool.isEmpty() ? tmp->activeTool
                                                     : installed;
@@ -9384,14 +9423,11 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
     // status itself needs root). Anything else stays unknown.
     auto readBlockAll = [this, tmp, finish] {
         QString installed;
-        if (!QStandardPaths::findExecutable(
-                QStringLiteral("firewall-cmd")).isEmpty())
+        if (!trustedExe(QStringLiteral("firewall-cmd")).isEmpty())
             installed = QStringLiteral("firewalld");
-        else if (!QStandardPaths::findExecutable(
-                     QStringLiteral("ufw")).isEmpty())
+        else if (!trustedExe(QStringLiteral("ufw")).isEmpty())
             installed = QStringLiteral("ufw");
-        else if (!QStandardPaths::findExecutable(
-                     QStringLiteral("nft")).isEmpty())
+        else if (!trustedExe(QStringLiteral("nft")).isEmpty())
             installed = QStringLiteral("nftables");
         const QString tool = !tmp->activeTool.isEmpty()
             ? tmp->activeTool : installed;
@@ -9463,8 +9499,7 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
             (*checkUnits)(i + 1);
         });
     };
-    if (QStandardPaths::findExecutable(
-            QStringLiteral("firewall-cmd")).isEmpty()) {
+    if (trustedExe(QStringLiteral("firewall-cmd")).isEmpty()) {
         (*checkUnits)(0);
         return;
     }
@@ -10053,8 +10088,7 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
                 // No binary either = known stays false (the
                 // toggle reads off and turning it on names the
                 // install fix), never a guessed state.
-                if (QStandardPaths::findExecutable(
-                        QStringLiteral("wayvnc")).isEmpty()) {
+                if (trustedExe(QStringLiteral("wayvnc")).isEmpty()) {
                     m_screenSharingKnown = false;
                     m_screenSharing = false;
                     readRemote();
@@ -10962,8 +10996,7 @@ void SettingsBackend::setBtAudioAutoSwitch(bool on) {
 
 void SettingsBackend::setVideoStreamingOnBattery(bool on) {
     if (m_networkBusy) return;
-    const QString pp = QStandardPaths::findExecutable(
-        QStringLiteral("powerprofilesctl"));
+    const QString pp = trustedExe(QStringLiteral("powerprofilesctl"));
     if (on && pp.isEmpty()) {
         networkFail(tr("powerprofilesctl is not installed, so "
                        "the power profile cannot be lowered on "
@@ -11314,8 +11347,7 @@ void SettingsBackend::setScreenSharing(bool on) {
                 });
             return;
         }
-        const QString wayvnc = QStandardPaths::findExecutable(
-            QStringLiteral("wayvnc"));
+        const QString wayvnc = trustedExe(QStringLiteral("wayvnc"));
         if (wayvnc.isEmpty()) {
             m_networkBusy = false;
             m_networkError = tr(
@@ -11495,7 +11527,7 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
             });
         return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("nft"))
+    if (trustedExe(QStringLiteral("nft"))
             .isEmpty()) {
         m_networkBusy = false;
         m_networkError = tr(
@@ -12387,8 +12419,7 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
     // No snapper requirement (Pratik Dec 20: useless safety
     // checks hata do; updates are never blocked). The snapshot
     // in the service is best-effort only.
-    if (on && QStandardPaths::findExecutable(
-                  QStringLiteral("pacman")).isEmpty()) {
+    if (on && trustedExe(QStringLiteral("pacman")).isEmpty()) {
         wiredFail(tr("pacman is not installed, so background "
                      "updates cannot run."));
         return;
@@ -12521,8 +12552,7 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         });
     };
     if (kind == QStringLiteral("installApps")) {
-        if (on && QStandardPaths::findExecutable(
-                      QStringLiteral("flatpak")).isEmpty()) {
+        if (on && trustedExe(QStringLiteral("flatpak")).isEmpty()) {
             wiredFail(tr("Flatpak is not installed, so app "
                          "updates cannot run automatically."));
             return;
@@ -12549,8 +12579,7 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         // have no security-only channel (install system covers
         // them); this timer only refreshes LVFS metadata and
         // installs firmware updates fwupd offers.
-        if (on && QStandardPaths::findExecutable(
-                      QStringLiteral("fwupdmgr")).isEmpty()) {
+        if (on && trustedExe(QStringLiteral("fwupdmgr")).isEmpty()) {
             wiredFail(tr("fwupd is not installed, so firmware "
                          "security updates cannot run "
                          "automatically."));
@@ -12575,8 +12604,7 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
             service, timer, on, settle);
         return;
     }
-    if (on && QStandardPaths::findExecutable(
-                  QStringLiteral("pacman")).isEmpty()) {
+    if (on && trustedExe(QStringLiteral("pacman")).isEmpty()) {
         wiredFail(tr("pacman is not installed, so system "
                      "updates cannot run automatically."));
         return;

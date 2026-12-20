@@ -1049,6 +1049,15 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
     Shortcut { sequence: "Ctrl+Alt+A"; enabled: win.visible
         onActivated: { win.moreOpen = true
             win.a11yOpen = !win.a11yOpen } }
+    // Lock-ready proof (security P2-2): this output's surface
+    // has actually swapped a frame to the compositor. Report
+    // per output; System upgrades the marker (guard unmaps)
+    // only when every current output has reported. A surface
+    // that never maps/presents never reports, so the guard
+    // keeps covering that output -- fail-closed.
+    onFrameSwapped: if (ShellState.locked && win.visible)
+        System.noteLockSurfacePresented(
+            win.screen ? win.screen.name : "")
     onVisibleChanged: if (visible) {
         System.refreshCapsLock()
         heroIn.restart(); clockIn.restart(); authIn.restart()

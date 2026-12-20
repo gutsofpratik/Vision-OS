@@ -79,6 +79,11 @@ fi
 echo "linux 6.1.1 -> 6.2.1"
 exit 0
 EOF
+cat > "$work/bin/systemctl" <<EOF
+#!/bin/sh
+touch "$work/markers/systemctl-ran"
+exit 0
+EOF
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/fakeroot"
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
