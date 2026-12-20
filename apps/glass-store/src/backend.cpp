@@ -1026,14 +1026,34 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // banner vanished exactly when it became true. The
             // latch persists across Store restarts until the boot
             // id changes (see loadCache).
-            if (m_rebootRecommended) {
+            // pacman exits 0 with nothing applied (already
+            // updated elsewhere) and with IgnorePkg holdbacks;
+            // the snapshot step can also have failed while the
+            // update continued (never blocked). The status must
+            // say which shape actually happened, and a
+            // nothing-to-do run must not latch a restart.
+            const bool nothingToDo = out.contains(
+                QStringLiteral("there is nothing to do"));
+            const bool snapshotFailed = out.contains(
+                QStringLiteral("snapshot failed, updating anyway"));
+            const int ignored = int(out.count(
+                QStringLiteral("ignoring package upgrade")));
+            if (m_rebootRecommended && !nothingToDo) {
                 m_restartRequired = true;
                 storeSettings().setValue(QStringLiteral("restart/bootId"),
                                          currentBootId());
             }
-            m_status = m_restartRequired
-                ? QStringLiteral("System update finished. A restart is recommended when convenient (kernel/core libraries changed) — never forced.")
-                : QStringLiteral("System update finished. No restart needed.");
+            if (nothingToDo) {
+                m_status = QStringLiteral("Already up to date — pacman found nothing to do, nothing was updated.");
+            } else {
+                m_status = m_restartRequired
+                    ? QStringLiteral("System update finished. A restart is recommended when convenient (kernel/core libraries changed) — never forced.")
+                    : QStringLiteral("System update finished. No restart needed.");
+                if (ignored)
+                    m_status += QStringLiteral(" %1 package(s) were ignored per the pacman configuration and remain outdated.").arg(ignored);
+            }
+            if (snapshotFailed)
+                m_status += QStringLiteral(" No snapshot was taken (snapshot creation failed; the update continued).");
             // The Arch rows just applied must not resurrect from
             // cache if the recheck below fails. AUR rows stay:
             // pacman -Syu does not apply them.
@@ -2216,7 +2236,9 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
     const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (!snapper.isEmpty() && snapshotAvailable()) {
         // Fixed script, no user input interpolated: snapshot must
-        // succeed before pacman runs; failure stops the update.
+        // run first; failure does not block the update (never
+        // blocked, Pratik Dec 20) and is surfaced in the
+        // finished status, not hidden behind "snapshot first".
         const QString sh = trustedExe(QStringLiteral("sh"));
         if (sh.isEmpty()) {
             m_pendingJobKind.clear();

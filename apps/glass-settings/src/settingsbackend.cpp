@@ -2640,10 +2640,34 @@ void SettingsBackend::applySystemUpdates() {
                     : tr("System update failed: %1").arg(detail);
                 emit systemUpdateChanged(); return;
             }
-            m_sysUpdates.clear(); m_sysChecked = false;
-            m_sysStatus = noSnapshot
-                ? tr("System updated without snapshot. Restart to use the new kernel/core packages.")
-                : tr("System updated, with a snapshot taken first. Restart to use the new kernel/core packages.");
+            // pacman exits 0 when there was nothing to apply
+            // (direct apply has no check-first gate) and when
+            // IgnorePkg holds packages back. Claiming "updated,
+            // restart for the new kernel" in either shape is
+            // dishonest: say what pacman actually did.
+            const bool nothingToDo = r.out.contains(
+                QStringLiteral("there is nothing to do"));
+            const int ignored = int(r.out.count(
+                QStringLiteral("ignoring package upgrade"))
+                + r.err.count(QStringLiteral("ignoring package upgrade")));
+            m_sysUpdates.clear();
+            if (nothingToDo) {
+                m_sysChecked = true;
+                m_sysStatus = tr("Already up to date — pacman found nothing to do, nothing was updated.")
+                    + (snapshotFailed
+                        ? tr(" No snapshot was taken either.")
+                        : canSnapshot
+                            ? tr(" A pre-update snapshot was taken.")
+                            : QString());
+            } else {
+                m_sysChecked = false;
+                m_sysStatus = (noSnapshot
+                    ? tr("System updated without snapshot. Restart to use the new kernel/core packages.")
+                    : tr("System updated, with a snapshot taken first. Restart to use the new kernel/core packages."))
+                    + (ignored
+                        ? tr(" %1 package(s) were ignored per the pacman configuration and remain outdated.").arg(ignored)
+                        : QString());
+            }
             emit systemUpdateChanged();
         });
 }

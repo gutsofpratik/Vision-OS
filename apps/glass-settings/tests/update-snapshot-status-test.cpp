@@ -128,6 +128,59 @@ int main(int argc, char* argv[]) {
           "auth failed: honest failure status ("
               + backend.systemUpdateStatus() + ")");
 
+    // 6. Nothing to do (direct apply on an up-to-date system):
+    //    pacman exits 0, but the status must not claim an update
+    //    happened or that a restart is needed for a new kernel.
+    steer(QStringLiteral("mounts"),
+          QStringLiteral("/dev/sda2 /.snapshots btrfs rw 0 0\n"));
+    steer(QStringLiteral("snapper-exit"), QStringLiteral("0"));
+    steer(QStringLiteral("pacman-exit"), QStringLiteral("0"));
+    steer(QStringLiteral("pkexec-exit"), QStringLiteral("0"));
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral(":: Synchronizing package databases...\n"
+                         " there is nothing to do\n"));
+    steer(QStringLiteral("pacman-err"), QString());
+    check(applyAndWait() && ran(QStringLiteral("pacman-ran")),
+          "nothing to do: pacman ran");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Already up to date"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("nothing was updated"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("Restart")),
+          "nothing to do: honest status, no restart claim ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 7. IgnorePkg holdback: pacman exits 0 and updates the
+    //    rest, but ignored packages remain outdated — say so.
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) foo-1-1\n"));
+    steer(QStringLiteral("pacman-err"),
+          QStringLiteral("warning: linux: ignoring package upgrade "
+                         "(6.12-1 => 6.13-1)\n"));
+    check(applyAndWait(), "ignored: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("System updated"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("1 package(s) were ignored")),
+          "ignored: holdback surfaced (" + backend.systemUpdateStatus()
+              + ")");
+
+    // 8. Nothing to do + snapshot failed: both facts, still no
+    //    update/restart claim, marker never leaks.
+    steer(QStringLiteral("snapper-exit"), QStringLiteral("1"));
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral(" there is nothing to do\n"));
+    steer(QStringLiteral("pacman-err"), QString());
+    check(applyAndWait(), "nothing+snapshot fail: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("nothing was updated"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("No snapshot was taken"))
+              && !backend.systemUpdateStatus().contains(marker),
+          "nothing+snapshot fail: honest status ("
+              + backend.systemUpdateStatus() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }
