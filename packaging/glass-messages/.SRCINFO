@@ -1,7 +1,7 @@
 pkgbase = glass-messages
 	pkgdesc = Vision OS Messages: Local conversations, stored only on this device
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 3
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

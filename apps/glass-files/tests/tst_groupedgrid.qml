@@ -4,7 +4,6 @@
 // regrouping to none clears the sections. Needs the GlassUI QML
 // module (build/prefix) for Theme/FileIcon; run via
 // tests/run-groupedgrid-test.sh.
-pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 TestCase {

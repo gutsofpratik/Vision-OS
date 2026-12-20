@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Shared toolbar tooltip (video-study 29 P1: icon-only controls
 // had labels for Accessible only, nothing on hover). macOS help

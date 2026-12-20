@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-code && makepkg -f   (glass-ui first)
 pkgname=glass-code
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Vision OS Code: Code editor with line numbers and local run"
 arch=('x86_64')
 url="https://openhorizonlab.org"

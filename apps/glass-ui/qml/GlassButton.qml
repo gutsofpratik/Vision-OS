@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Glass button: blue primary, red danger, translucent secondary.
 // Disabled (mac grammar): prominent fills desaturate to grey and the

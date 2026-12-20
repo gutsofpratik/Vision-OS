@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Spring-loaded folders (Finder grammar): resting a drag over an
 // accepted folder for delayMs opens that folder in the pane the

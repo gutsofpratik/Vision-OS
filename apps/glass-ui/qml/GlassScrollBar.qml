@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Overlay scrollbar for app lists (video-study 29 P1-15: the shell
 // had one, apps had none -- scrollable Files/Settings/Store

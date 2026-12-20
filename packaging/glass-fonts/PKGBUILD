@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-fonts && makepkg -f   (glass-ui first)
 pkgname=glass-fonts
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Vision OS Font Book: Browse installed fonts via fontconfig"
 arch=('x86_64')
 url="https://openhorizonlab.org"

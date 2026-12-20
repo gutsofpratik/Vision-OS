@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import GlassUI
 // File/folder artwork: installed icon-theme mimetype artwork

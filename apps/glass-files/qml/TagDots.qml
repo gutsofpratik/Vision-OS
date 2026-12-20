@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import GlassUI
 // Finder-style tag dots. The seven preset names get their colours;

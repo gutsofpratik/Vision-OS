@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-contacts && makepkg -f   (glass-ui first)
 pkgname=glass-contacts
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Vision OS Contacts: Address book with search"
 arch=('x86_64')
 url="https://openhorizonlab.org"

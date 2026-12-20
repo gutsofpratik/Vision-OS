@@ -1,7 +1,7 @@
 pkgbase = glass-passwords
 	pkgdesc = Vision OS Passwords: Local password vault (not yet encrypted — labelled in-app)
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 3
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

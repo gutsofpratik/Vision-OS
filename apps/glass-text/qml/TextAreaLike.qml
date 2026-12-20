@@ -1,5 +1,6 @@
 import QtQuick
 import GlassUI
+import GlassTextEditor
 // Doc singleton is this module's own (GlassTextEditor).
 // Multiline editor surface (text-editor copy): exposes the QTextDocument
 // for the C++ syntax highlighter, wrap/mono/font-size, cursor-keep-

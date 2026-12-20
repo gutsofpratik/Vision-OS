@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Text field (video-study 29 P1-9): form fields are soft
 // rectangles with a 2px app-accent focus ring + soft glow (Notes

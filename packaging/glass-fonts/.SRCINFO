@@ -1,7 +1,7 @@
 pkgbase = glass-fonts
 	pkgdesc = Vision OS Font Book: Browse installed fonts via fontconfig
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 3
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

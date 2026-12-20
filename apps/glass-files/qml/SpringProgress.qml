@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import GlassUI
 // Spring-loading countdown: a 3px accent bar along the foot of

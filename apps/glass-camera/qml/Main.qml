@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtMultimedia as MM // aliased: its Camera type must not shadow the GlassCamera singleton

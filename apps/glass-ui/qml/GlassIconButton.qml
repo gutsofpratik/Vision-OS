@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Icon-first toolbar button: drawn glyph, hover fill (80 ms), press
 // scale 0.98 (0 under Reduce Motion), instant focus ring, keyboard

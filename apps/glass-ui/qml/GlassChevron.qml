@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // GlassChevron: canonical control (formerly Team8Chevron, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.

@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 // Share popover, round1 7:48 Notes grammar: arrow nub pointing at
 // the toolbar share glyph, header (app icon + title + subtitle),

@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import GlassUI
 // One Icons/Gallery cell, shared by both views and by their
