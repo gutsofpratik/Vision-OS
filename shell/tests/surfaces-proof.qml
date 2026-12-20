@@ -106,7 +106,11 @@ Window {
         fillMode: Image.PreserveAspectCrop
         smooth: true
     }
-    Image { id: surfImg
+    // Margin crop wrapper: clip Item sized to the surface
+    // minus its transparent margin, grab image offset by
+    // -inset inside it. (Image.sourceClipRect proved
+    // unreliable here -- crop dropped, black frame stayed.)
+    Item { id: surfWrap; clip: true
         // Desktop placement: Search/Launcher centred, NC and
         // widgets in the right column under the menu bar,
         // lock full-bleed.
@@ -119,7 +123,8 @@ Window {
         y: root.surface === "lock" || root.surface === "desktop"
            || root.surface === "search" ? 0
            : root.surface === "nc" || root.surface === "widgets"
-             ? 36 : Math.max(36, (root.height - height) / 2) }
+             ? 36 : Math.max(36, (root.height - height) / 2)
+        Image { id: surfImg } }
 
     Timer {
         id: grabTimer
@@ -142,12 +147,35 @@ Window {
             console.log("surfaces-proof " + root.surface
                         + " visible=" + win.visible
                         + " size=" + win.width + "x" + win.height)
-            win.contentItem.grabToImage(function(r) {
+            // Grab the panel item itself for Launcher: the
+            // shipped window is transparent with the panel
+            // inset 8px, and grabbing the whole contentItem
+            // composites that transparent margin (and the
+            // rounded corners) as opaque black in the
+            // software renderer -- the black frame the
+            // compositor never draws. The panel then sits
+            // exactly where its GlassBackdrop qa offset
+            // already places it.
+            var grabItem = win.contentItem
+            var grabW = win.width, grabH = win.height
+            if (root.surface === "launcher") {
+                var kids = win.contentItem.children
+                for (var k = 0; k < kids.length; ++k)
+                    if (kids[k].objectName === "launcherPanel") {
+                        grabItem = kids[k]
+                        grabW = kids[k].width
+                        grabH = kids[k].height
+                    }
+            }
+            grabItem.grabToImage(function(r) {
                 surfImg.source = r.url
-                surfImg.width = win.width
-                surfImg.height = win.height
+                surfImg.x = 0; surfImg.y = 0
+                surfImg.width = grabW
+                surfImg.height = grabH
+                surfWrap.width = grabW
+                surfWrap.height = grabH
                 saveTimer.start()
-            }, Qt.size(win.width, win.height))
+            }, Qt.size(grabW, grabH))
         }
     }
     Timer {

@@ -88,11 +88,39 @@ Window {
             return "Social"
         return "Other"
     }
+    // Sort order behind the header "…" (video f-0208 circled
+    // ellipsis, top-right): by name, or grouped by the same
+    // category buckets the chips filter on. Persisted.
+    property string sortMode:
+        ShellPrefs.getString("launcher/sort", "name") === "category"
+        ? "category" : "name"
+    property bool sortMenuOpen: false
+    function setSortMode(mode) {
+        win.sortMode = mode
+        win.sortMenuOpen = false
+        ShellPrefs.setString("launcher/sort", mode)
+        grid.currentIndex = -1
+        field.forceActiveFocus()
+    }
     function visibleEntries() {
         var out = win.filtered(field.text)
         if (win.category !== "")
             out = out.filter(function(a) {
                 return win.bucketOf(a) === win.category })
+        // Copy before sorting: filtered() may hand back the
+        // cached array / appEntries itself.
+        out = out.slice()
+        if (win.sortMode === "category") {
+            var order = win.categoryNames
+            out.sort(function(a, b) {
+                var d = order.indexOf(win.bucketOf(a))
+                      - order.indexOf(win.bucketOf(b))
+                return d !== 0 ? d
+                    : a.name.localeCompare(b.name) })
+        } else {
+            out.sort(function(a, b) {
+                return a.name.localeCompare(b.name) })
+        }
         return out
     }
 
@@ -176,6 +204,7 @@ Window {
     function prepare() {
         win.primed = true
         win.category = ""
+        win.sortMenuOpen = false
         // Stat-fingerprint gate: a full .desktop rescan + icon
         // re-resolve on every open was the Launcher's main cost;
         // installed/removed/edited apps still land immediately.
@@ -225,7 +254,7 @@ Window {
     // prepare() can run before the surface is mapped; re-assert focus
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) field.forceActiveFocus()
-    GlassPanel { id: panel
+    GlassPanel { id: panel; objectName: "launcherPanel"
         backdropSurface: "launcher"; backdropAnchor: "centre"
         swipePages: win.open
         opacity: win.open ? 1 : 0
@@ -282,14 +311,13 @@ Window {
                         onClicked: win.category = "" } }
             TextFieldLike { id: field; height: 44; bare: true
                 showIcon: false
-                width: parent.width - 32
+                width: parent.width - 72
                        - (win.category !== ""
                           ? tokenText.implicitWidth + 44 : 0)
-                // Video grammar: the header is a search field
-                // ("Search", as in Search); the "A" glyph and
-                // the category token carry the mode, no
-                // invented "Applications" placeholder.
-                placeholder: "Search"
+                // Video f-0207/f-0208: header placeholder is
+                // "Applications" (the mode name), not "Search";
+                // typing still filters the grid.
+                placeholder: "Applications"
                 accessibleName: qsTr("Search applications")
                 gridArrows: true
                 onTextChanged: {
@@ -303,11 +331,37 @@ Window {
                 onLookUp: word => {
                     ShellState.pendingSearchText = word
                     ShellState.toggleSearch() } }
-                // No "…" sort button top-right: not in the
-                // video, an invented option (batch9 P1).
+                // Circled "…" top-right (video f-0208): real
+                // sort menu (name / category), persisted --
+                // not a dead control.
+                Rectangle { id: sortButton
+                    width: 30; height: 30; radius: 15
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: sortHover.hovered ? Theme.cardHover
+                        : Qt.rgba(Theme.card.r, Theme.card.g,
+                                  Theme.card.b, Theme.card.a * 0.55)
+                    border.width: 1
+                    border.color: sortButton.activeFocus
+                        ? Theme.focusRing : Theme.hairline
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Sort applications")
+                    Accessible.onPressAction:
+                        win.sortMenuOpen = !win.sortMenuOpen
+                    activeFocusOnTab: Theme.keyboardNavigation
+                    Keys.onSpacePressed:
+                        win.sortMenuOpen = !win.sortMenuOpen
+                    Keys.onReturnPressed:
+                        win.sortMenuOpen = !win.sortMenuOpen
+                    Text { anchors.centerIn: parent; text: "…"
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: 15; font.bold: true }
+                    HoverHandler { id: sortHover }
+                    MouseArea { anchors.fill: parent
+                        onClicked: win.sortMenuOpen =
+                            !win.sortMenuOpen } }
             }
-            Rectangle { width: parent.width; height: 1
-                        color: Theme.separator }
+            // No separator line under the header (video
+            // f-0208: header flows straight into the chips).
             // Category chips (all-view only; token replaces
             // them): video f-0208 six frosted pills dividing
             // the full panel width, not centred text chips.
@@ -316,11 +370,21 @@ Window {
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
-                        width: (chipRow.width - 20) / 6; height: 26
-                        radius: 13; color: catHover.hovered
-                            ? Theme.cardHover : Theme.card
+                        // Video f-0208 chips: shorter and paler
+                        // than a card -- barely-there frosted
+                        // pills, full card strength only on hover.
+                        width: (chipRow.width - 20) / 6; height: 22
+                        radius: 11; color: catHover.hovered
+                            ? Theme.cardHover
+                            : Qt.rgba(Theme.card.r, Theme.card.g,
+                                      Theme.card.b,
+                                      Theme.card.a * 0.55)
                         border.color: catChip.activeFocus
-                            ? Theme.focusRing : Theme.hairline
+                            ? Theme.focusRing
+                            : Qt.rgba(Theme.hairline.r,
+                                      Theme.hairline.g,
+                                      Theme.hairline.b,
+                                      Theme.hairline.a * 0.6)
                         border.width: catChip.activeFocus ? 1 : 1
                         Accessible.role: Accessible.Button
                         Accessible.name: "Show " + catChip.modelData
@@ -343,8 +407,8 @@ Window {
                             onClicked: win.category =
                                 catChip.modelData } } } }
             Item { width: parent.width
-                   height: parent.height - 103
-                           - (win.category === "" ? 44 : 0)
+                   height: parent.height - 88
+                           - (win.category === "" ? 40 : 0)
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
                 Rectangle { id: selPlate; radius: 16
@@ -553,6 +617,46 @@ Window {
                    color: Theme.muted; height: 16
                    anchors.horizontalCenter: parent.horizontalCenter
                    font.family: Theme.font; font.pixelSize: Theme.callout }
+        }
+        // Sort menu for the header "…": click-away layer +
+        // two real rows, checkmark on the active order.
+        MouseArea { anchors.fill: parent; z: 9
+                    visible: win.sortMenuOpen
+                    onClicked: win.sortMenuOpen = false }
+        Rectangle { id: sortMenu; z: 10; visible: win.sortMenuOpen
+            width: 196; height: 76; radius: 14
+            anchors.right: parent.right; anchors.rightMargin: 28
+            anchors.top: parent.top; anchors.topMargin: 78
+            color: Theme.cardHover
+            border.color: Theme.hairline; border.width: 1
+            Column { anchors.fill: parent; anchors.margins: 6
+                     spacing: 2
+                Repeater { model: [["name", qsTr("Sort by Name")],
+                                   ["category",
+                                    qsTr("Sort by Category")]]
+                    Rectangle { id: sortRow
+                        required property var modelData
+                        width: parent.width; height: 30; radius: 9
+                        color: sortRowHover.hovered
+                            ? Theme.selection : "transparent"
+                        Accessible.role: Accessible.Button
+                        Accessible.name: sortRow.modelData[1]
+                        Accessible.onPressAction:
+                            win.setSortMode(sortRow.modelData[0])
+                        Text { anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: (win.sortMode
+                                       === sortRow.modelData[0]
+                                   ? "✓ " : "   ")
+                                  + sortRow.modelData[1]
+                            color: Theme.text
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        HoverHandler { id: sortRowHover }
+                        MouseArea { anchors.fill: parent
+                            onClicked: win.setSortMode(
+                                sortRow.modelData[0]) } } } }
         }
     }
     // Escape/Enter/arrows also work if focus ever leaves the field
