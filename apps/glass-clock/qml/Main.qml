@@ -51,9 +51,10 @@ GlassWindow {
     visible: true; title: qsTr("Clock")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
-        // Dark-intrinsic (video 16:02): Clock stays dark inside a
-        // light system; system appearance does not flip it.
-        Theme.dark = true; Theme.accent = Prefs.accent
+        // Follows system appearance like every other app (light
+        // face/map palette below); dark video frame is the
+        // dark-mode face, not a pin.
+        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast

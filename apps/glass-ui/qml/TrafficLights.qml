@@ -10,19 +10,21 @@
 // qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
-// Window controls, macOS-first placement (top-left): close / minimise /
-// maximise discs + ONE fullscreen disc after green (Pratik Dec 18), all
-// 12px on one centre line, 8px spacing. Glyphs appear when hovering the
-// whole cluster (one HoverHandler, so moving disc-to-disc never
-// flickers); discs grey out when the window is inactive. Green =
-// maximise to work area (exact-rect restore in GlassWindow); long-press
-// or Option-click green opens Fill / Full Screen / Zoom menu; the
-// fullscreen disc = true fullscreen hiding menu bar + Dock, Esc/F11/
-// click again exits.
+// Window controls, macOS-first placement (top-left): EXACTLY THREE
+// discs — close / minimise / maximise (video grammar; there is NO
+// fourth/blue fullscreen disc, do not re-add one), all 12px on one
+// centre line, 8px spacing. Glyphs appear when hovering the whole
+// cluster (one HoverHandler, so moving disc-to-disc never flickers);
+// discs grey out when the window is inactive. Green = maximise to
+// work area (exact-rect restore in GlassWindow); long-press or
+// Option-click green opens Fill / Full Screen / Zoom menu — true
+// fullscreen (hiding menu bar + Dock) lives there and on F11, never
+// on its own disc; Esc/F11 exits.
 // Fixed-size utility windows (Calculator) set zoomEnabled /
-// fullScreenEnabled false: those discs stay in place, greyed, inert —
-// the cluster never shifts. showFullScreenDisc hides the 4th disc only
-// where a surface truly has no fullscreen (never the default).
+// fullScreenEnabled false: green stays in place, greyed, inert —
+// red/yellow/grey, exactly like the video Calculator — and the
+// cluster never shifts. showFullScreenDisc is a dead compat no-op
+// kept only so old call sites keep loading; it shows nothing.
 // Team7 polish8 compat: discs perform the window action themselves
 // (closeWindow/minimiseWindow/toggleMaximised -- i.e. WITH motion)
 // by default, autoWindowActions:true, and then do NOT emit the
@@ -141,8 +143,7 @@ Row {
                    color: Qt.rgba(0, 0, 0, 0.55)
                    font.family: Theme.font; font.pixelSize: 9
                    font.bold: true }
-            // Green is expand, not "+": drawn corner brackets,
-            // same glyph and ink as the fullscreen disc.
+            // Green is expand, not "+": drawn corner brackets.
             GlassIcon { anchors.centerIn: parent; width: 8; height: 8
                         visible: dot._glyphOn && dot.index === 2
                         name: dot._glyphOn && dot.index === 2

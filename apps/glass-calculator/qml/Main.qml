@@ -197,9 +197,10 @@ GlassWindow {
     }
 
     Component.onCompleted: {
-        // Dark-intrinsic (video 05:14): Calculator stays dark inside
-        // a light system; system appearance does not flip it.
-        Theme.dark = true; Theme.accent = Prefs.accent
+        // Follows system appearance like every other app (light
+        // key/display palette below); dark video frame is the
+        // dark-mode face, not a pin.
+        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -214,7 +215,7 @@ GlassWindow {
         for (var i = 0; i < args.length; ++i) {
             var a = String(args[i])
             if (a.indexOf("--mode=") === 0) { win.mode = a.substring(7); demo = true }
-            else if (a === "--theme=light") Theme.dark = true // dark-intrinsic pin
+            else if (a === "--theme=light") Theme.dark = false
             else if (a === "--theme=dark") Theme.dark = true
             else if (a === "--menu") win.menuOpen = true
             else if (a === "--tape") win.showTape = true
@@ -990,7 +991,8 @@ GlassWindow {
         anchors.right: parent.right; height: 44; z: 20
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        zoomEnabled: false; fullScreenEnabled: false
+                        // No zoomEnabled pin: resizable:true above
+                        // makes green live (was grey/dead here).
                         onCloseClicked: win.closeWindow()
                         onMinimiseClicked: win.minimiseWindow()
                         onZoomClicked: {} }
