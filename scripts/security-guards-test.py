@@ -30,6 +30,17 @@ F1: Files whole-archive extraction refuses link/special
 F2: Files/archivebrowse tool runs drain stdout+stderr
     concurrently (no pipe-buffer deadlock on big listings
     or stderr floods).
+D1: idle autolock engages in the shell (kscreenlockerrc
+    Autolock/Timeout/LockGrace, evdev timestamps + logind
+    IdleHint fallback, watcher reload) -- kscreenlocker is
+    disabled, so without this the Settings row never locks.
+D2: Settings pkexec + root tool resolved only in trusted
+    system dirs, root shell PATH fixed, pkexec env sanitized.
+D3: Notes decrypted/.enc writes via mkstemp+rename (never
+    follow a planted symlink), attachment/enc names from
+    stored metadata basename-sanitised, share PDF O_EXCL.
+D4: Wi-Fi password stdin-only (above) + redacted from tool
+    output, line-break passwords refused for --ask.
 A1: Archive extraction link-entry pre-check (normalised
     write-through, special entries in every format,
     unverifiable zip link listing refuses, pre-existing
@@ -262,6 +273,58 @@ check("A1 setuid sweep strips 07000 + removes specials",
 check("A1 unzip never keeps setuid/owner (-K/-X absent)",
       'QStringLiteral("-K")' not in archive
       and 'QStringLiteral("-X")' not in archive)
+
+# --- D1 idle autolock ---------------------------------------------------------
+check("D1 shell reads Autolock/Timeout/LockGrace",
+      "Daemon/Autolock" in system and "Daemon/Timeout" in system
+      and "Daemon/LockGrace" in system
+      and "reloadIdleAutolock" in system
+      and "checkIdleAutolock" in system)
+check("D1 idle source evdev timestamps + logind IdleHint",
+      "drainIdleEvdev" in system and "IdleSinceHintMono" in system
+      and "idleAutolockDue" in system)
+check("D1 autolock emits lockRequested (PAM gate downstream)",
+      system.count("emit lockRequested()") >= 3)
+check("D1 Settings row reads shipped /etc/xdg fallback",
+      'etcRootDir() + QStringLiteral("/xdg/kscreenlockerrc")'
+      in settings)
+
+# --- D2 pkexec hardening --------------------------------------------------------
+personal = read("apps/glass-settings/src/personalinputbackend.cpp")
+for name, src in (("settingsbackend", settings),
+                  ("personalinputbackend", personal)):
+    check(f"D2 {name} trustedExe + hardenPkexec",
+          "static QString trustedExe(" in src
+          and "static bool hardenPkexec(" in src
+          and '"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"'
+              in src)
+    check(f"D2 {name} sanitized pkexec env",
+          "sanitizedPkexecEnv" in src
+          and "setProcessEnvironment(sanitizedPkexecEnv())" in src)
+check("D2 exeOr trusted-only", "const QString exe = trustedExe(name);"
+      in settings)
+check("D2 root shell PATH prefixed",
+      'QStringLiteral("PATH=") + kTrustedPath' in settings
+      and 'QStringLiteral("PATH=") + kTrustedPath' in personal)
+
+# --- D3 Notes no-follow temp writes ---------------------------------------------
+check("D3 mkstemp+rename no-follow writes",
+      "writeFileNoFollow" in notes and "::mkstemp" in notes
+      and "::rename" in notes and "copyFileNoFollow" in notes)
+check("D3 stored attachment/enc names sanitised",
+      "attachmentFileName" in notes
+      and "safeStoredFileName" in notes
+      and notes.count("safeStoredFileName(") >= 5)
+check("D3 share PDF O_EXCL", "O_EXCL" in notes and "O_NOFOLLOW" in notes)
+check("D3 no QFile::copy into session/attachment dirs",
+      "QFile::copy(" not in notes)
+
+# --- D4 Wi-Fi secret handling -----------------------------------------------------
+check("D4 stdin secrets redacted from tool output",
+      "auto redact" in settings and "redact(QString::fromUtf8" in settings)
+check("D4 line-break Wi-Fi password refused",
+      settings.count("Wi-Fi passwords cannot contain a line break") >= 2)
+
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

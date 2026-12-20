@@ -252,6 +252,13 @@ public:
     // (called by Main.qml on ShellState.locked flips) so media
     // players / chat apps know the session is locked.
     Q_INVOKABLE void setLockedHint(bool locked);
+    // Idle autolock decision (pure, harness-tested): due once the
+    // user has been idle for the Settings screen-saver timeout
+    // plus the require-password grace. timeoutMin <= 0 (Never)
+    // is never due; negative grace counts as zero.
+    Q_INVOKABLE static bool idleAutolockDue(qint64 idleMs,
+                                            int timeoutMin,
+                                            int graceSec);
     // Settings > Sound earcons, gated by the shared customize/*
     // prefs read at play time. kind: alert|volume|startup.
     // Returns false when disabled, set to None, or no player/tone.
@@ -347,6 +354,29 @@ private:
     // suspend proceed; reacquired on resume.
     void acquireSleepInhibitor();
     void releaseSleepInhibitor();
+    // Idle autolock: Settings writes kscreenlockerrc
+    // [Daemon] Autolock/Timeout/LockGrace, but kscreenlocker is
+    // disabled in this ISO (its greeter cannot load), so the
+    // shell itself must engage the lock or the row is a lie.
+    // Activity = timestamps only from readable evdev devices
+    // (event codes are discarded unread, never recorded) plus
+    // logind IdleHint as the fallback when no evdev device is
+    // readable. Config is watcher-reloaded; the check timer
+    // runs only while autolock is on.
+    void reloadIdleAutolock();
+    void checkIdleAutolock();
+    void openIdleEvdev();
+    void closeIdleEvdev();
+    void drainIdleEvdev();
+    QTimer m_idleTimer;
+    QFileSystemWatcher m_idleWatcher;
+    QVector<int> m_idleFds;
+    QVector<QSocketNotifier*> m_idleNotifiers;
+    bool m_idleAutolockOn = false;
+    int m_idleTimeoutMin = 0;
+    int m_idleGraceSec = 0;
+    qint64 m_lastActivityMs = 0;
+    bool m_idleLockSent = false;
     int m_sleepInhibitFd=-1;
     bool m_sleepPreparing=false; // drop late Inhibit replies
     void setDictation(const QString& state, const QString& status);

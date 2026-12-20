@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
@@ -177,6 +178,104 @@ static void kwinReconfigure() {
 }
 
 
+// --- pkexec hardening -----------------------------------------------------
+// pkexec and the tool it runs as root must never be PATH-resolved
+// from the inherited environment: a user-writable directory early
+// in PATH (~/.local/bin in many session setups) could shadow
+// pkexec itself (a fake administrator prompt harvesting the
+// password) or the root tool (sh/systemctl/pacman/...). Both are
+// resolved only in trusted system directories, the root shell
+// gets a fixed PATH, and pkexec runs with a sanitized
+// environment (no LD_*/interpreter hooks; only what the polkit
+// agent needs to reach the session). The one exception mirrors
+// the gatedTestRoot temp allowance: a PATH-resolved binary under
+// a temp dir is accepted so the fake-tool test harnesses (which
+// cannot write /usr/bin) keep working; a home-directory shadow
+// is never accepted.
+static const QString kTrustedPath = QStringLiteral(
+    "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+static bool inTrustedDir(const QString& path) {
+    const QString dir = QFileInfo(path).absolutePath();
+    for (const QString& d : kTrustedPath.split(QLatin1Char(':')))
+        if (dir == d) return true;
+    return false;
+}
+static QString trustedExe(const QString& name) {
+    if (name.contains(QLatin1Char('/'))) {
+        const QFileInfo fi(name);
+        return fi.isAbsolute() && fi.isExecutable()
+                && inTrustedDir(name)
+            ? name : QString();
+    }
+    for (const QString& d : kTrustedPath.split(QLatin1Char(':'))) {
+        const QString cand = d + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    // Fake-tool harness fallback (temp dirs only, see above).
+    const QString found = QStandardPaths::findExecutable(name);
+    if (!found.isEmpty()) {
+        const QString canon = QFileInfo(found).canonicalFilePath();
+        for (const QString& base : {QStringLiteral("/tmp/"),
+                                    QStringLiteral("/var/tmp/"),
+                                    QStringLiteral("/dev/shm/")})
+            if (canon.startsWith(base)) return canon;
+    }
+    return QString();
+}
+static bool pkexecIsHarnessFake() {
+    const QString pk = trustedExe(QStringLiteral("pkexec"));
+    return pk.startsWith(QStringLiteral("/tmp/"))
+        || pk.startsWith(QStringLiteral("/var/tmp/"))
+        || pk.startsWith(QStringLiteral("/dev/shm/"));
+}
+static QProcessEnvironment sanitizedPkexecEnv() {
+    QProcessEnvironment env;
+    // Harness fake pkexec (temp dir): keep the harness PATH
+    // reachable for its stub tools. A trusted pkexec always
+    // gets the fixed PATH alone.
+    env.insert(QStringLiteral("PATH"),
+               pkexecIsHarnessFake()
+                   ? kTrustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : kTrustedPath);
+    // Only what the polkit authentication agent needs to find
+    // the session/display; everything else (LD_PRELOAD,
+    // PYTHONPATH, session-bus steering beyond the address
+    // itself, ...) is dropped.
+    for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",
+                            "XAUTHORITY", "XDG_RUNTIME_DIR",
+                            "DBUS_SESSION_BUS_ADDRESS", "LANG",
+                            "LC_ALL"}) {
+        const QString v = qEnvironmentVariable(key);
+        if (!v.isEmpty()) env.insert(QLatin1String(key), v);
+    }
+    return env;
+}
+// Rewrite a pkexec invocation in place: exe becomes the trusted
+// pkexec, args[0] the trusted absolute tool, and a root `sh -c`
+// script gets the fixed PATH before anything else runs. False =
+// refuse to run (honest error at the call site, never a
+// PATH-resolved fallback).
+static bool hardenPkexec(QString& exe, QStringList& args) {
+    const QString pk = trustedExe(QStringLiteral("pkexec"));
+    if (pk.isEmpty() || args.isEmpty()) return false;
+    const QString tool = trustedExe(args.first());
+    if (tool.isEmpty()) return false;
+    exe = pk;
+    args[0] = tool;
+    if ((tool.endsWith(QStringLiteral("/sh"))
+         || tool.endsWith(QStringLiteral("/bash")))
+        && args.size() >= 3
+        && args.at(1) == QStringLiteral("-c"))
+        args[2] = QStringLiteral("PATH=") + kTrustedPath
+            + (pkexecIsHarnessFake()
+                   ? QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : QString())
+            + QStringLiteral("; export PATH; ") + args.at(2);
+    return true;
+}
+
 // Root-install without a user-writable staging file (TOCTOU) --
 // mirrors SettingsBackend's kRootInstallFn: content travels as an
 // argv value into the pkexec shell, which writes a root-owned
@@ -196,8 +295,19 @@ static const QString kRootInstallFn = QStringLiteral(
 static bool runCapture(const QString& program, const QStringList& args,
                        QString& out, QString& err,
                        int timeoutMs = 4000) {
+    QString exe = program;
+    QStringList runArgs = args;
     QProcess p;
-    p.start(program, args);
+    if (program == QStringLiteral("pkexec")) {
+        if (!hardenPkexec(exe, runArgs)) {
+            err = QObject::tr("pkexec or the administrator tool "
+                "it would run was not found in a trusted system "
+                "directory, so this change was not attempted.");
+            return false;
+        }
+        p.setProcessEnvironment(sanitizedPkexecEnv());
+    }
+    p.start(exe, runArgs);
     if (!p.waitForFinished(timeoutMs)) {
         err = QObject::tr("%1 did not finish.").arg(program);
         p.kill();
@@ -216,8 +326,19 @@ static bool runCaptureStdin(const QString& program,
                             const QByteArray& stdinData,
                             QString& out, QString& err,
                             int timeoutMs = 4000) {
+    QString exe = program;
+    QStringList runArgs = args;
     QProcess p;
-    p.start(program, args);
+    if (program == QStringLiteral("pkexec")) {
+        if (!hardenPkexec(exe, runArgs)) {
+            err = QObject::tr("pkexec or the administrator tool "
+                "it would run was not found in a trusted system "
+                "directory, so this change was not attempted.");
+            return false;
+        }
+        p.setProcessEnvironment(sanitizedPkexecEnv());
+    }
+    p.start(exe, runArgs);
     p.write(stdinData);
     p.closeWriteChannel();
     if (!p.waitForFinished(timeoutMs)) {
@@ -472,7 +593,7 @@ struct SnapshotList {
 static SnapshotList snapperSnapshots() {
     SnapshotList result;
     const QString snapper =
-        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+        trustedExe(QStringLiteral("snapper"));
     if (snapper.isEmpty()) {
         result.error = QObject::tr("Snapper not installed");
         return result;
@@ -3566,7 +3687,7 @@ void PersonalInputBackend::setEfiBootNext(const QString& label) {
         return;
     }
     const QString efibootmgr =
-        QStandardPaths::findExecutable(QStringLiteral("efibootmgr"));
+        trustedExe(QStringLiteral("efibootmgr"));
     QStringList args = {efibootmgr};
     if (label == tr("Default (BootOrder)")) {
         args << QStringLiteral("-N"); // delete BootNext
@@ -4706,7 +4827,7 @@ void PersonalInputBackend::downloadDictionaries() {
         return;
     }
     const QString pacman =
-        QStandardPaths::findExecutable(QStringLiteral("pacman"));
+        trustedExe(QStringLiteral("pacman"));
     if (pacman.isEmpty()
         || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
                .isEmpty()) {

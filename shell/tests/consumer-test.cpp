@@ -722,6 +722,20 @@ int main(int argc, char** argv) {
     // real mute through a stub wpctl on PATH.
     expect(sys.voiceCommandFor("Lock the screen.") == "lock",
            "voice parser: lock");
+    // Idle autolock decision: due at timeout+grace, never when
+    // the row is Never, negative grace counts as zero.
+    expect(!SystemController::idleAutolockDue(4 * 60000, 5, 0),
+           "autolock: not due before timeout");
+    expect(SystemController::idleAutolockDue(5 * 60000, 5, 0),
+           "autolock: due at timeout");
+    expect(!SystemController::idleAutolockDue(5 * 60000, 5, 300),
+           "autolock: grace delays due");
+    expect(SystemController::idleAutolockDue(10 * 60000, 5, 300),
+           "autolock: due at timeout+grace");
+    expect(!SystemController::idleAutolockDue(999 * 60000, -1, 0),
+           "autolock: Never is never due");
+    expect(SystemController::idleAutolockDue(60000, 1, -30),
+           "autolock: negative grace is zero");
     expect(sys.voiceCommandFor("please mute") == "mute",
            "voice parser: please + mute");
     expect(sys.voiceCommandFor("open settings")
