@@ -10,9 +10,14 @@
 // destination mid-extract — they are not in the listing, so
 // they neither trip the monitor nor get deleted), a tar.gz
 // ratio bomb refuses, selection extract
-// is judged on the selected entries only, and UNZIP /
+// is judged on the selected entries only, UNZIP /
 // TAR_OPTIONS in the environment cannot flatten paths or keep
-// setuid bits. Run via tests/run-bomb-test.sh.
+// setuid bits (unopenable 04000/0000 entries included), and
+// the fresh-folder sweep is budgeted: a tree deeper than the
+// depth cap, a fresh tree over the entry cap, and an
+// unlisted link under a non-UTF-8 name all trip it instead
+// of being silently undercounted. Run via
+// tests/run-bomb-test.sh.
 #include "backend.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -22,7 +27,9 @@
 #include <QThread>
 #include <QtEndian>
 #include <cstdio>
+#include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const QString& what) {
@@ -449,6 +456,101 @@ int main(int argc, char* argv[]) {
                           .exists(),
               "sweep trips only: unlisted kept, partial removed");
     }
+    // Fresh-folder sweep depth budget: one listed file 600
+    // folders deep. The walk must trip on depth (bounded
+    // stack/fds) instead of recursing a fd per level, and
+    // the partial tree is cleaned up whole.
+    {
+        QString deepName;
+        for (int i = 0; i < 600; ++i) deepName += "d/";
+        deepName += "f.txt";
+        const QString zip = root + "/home/deep.zip";
+        check(writeZip(zip, {{deepName, "x"}}),
+              "deep-tree fixture");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        check(waitIdle(arc) && arc.isError()
+                  && arc.status().contains("too deep"),
+              "600-deep fresh tree trips depth budget: "
+                  + arc.status());
+        check(!QFileInfo(root + "/home/deep").exists(),
+              "deep partial tree removed whole");
+    }
+    // Fresh-folder sweep entry budget: one listed file under
+    // 20 implicit folders is 21 fresh-tree entries, over a
+    // lowered cap of 10 — the walk trips on its budget
+    // rather than materialising the whole tree first.
+    {
+        QString nestName;
+        for (int i = 0; i < 20; ++i) nestName += "d/";
+        nestName += "f.txt";
+        const QString zip = root + "/home/nest.zip";
+        check(writeZip(zip, {{nestName, "x"}}),
+              "nested-tree fixture");
+        qputenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES", "10");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        const bool idle = waitIdle(arc);
+        qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES");
+        check(idle && arc.isError()
+                  && arc.status().contains("too many entries"),
+              "fresh tree over entry cap trips budget: "
+                  + arc.status());
+        check(!QFileInfo(root + "/home/nest").exists(),
+              "nested partial tree removed whole");
+    }
+    // Fresh-folder sweep, non-UTF-8 name: an unlisted link
+    // planted mid-extract under a raw 0xFF name must trip
+    // the sweep as itself — decoded lossily it would land
+    // in scope under a mangled spelling, fail its lstat and
+    // never be judged at all.
+    {
+        const QString zip = root + "/home/sweep2.zip";
+        check(writeZip(zip,
+                  {{"sub/a.txt", "hello"},
+                   {"sub/big.bin",
+                    QByteArray(60 * 1024 * 1024, '\0'), 0,
+                    true}}),
+              "non-UTF-8 sweep fixture");
+        qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
+                "104857600");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        const std::string rawLink =
+            (root + "/home/sweep2").toStdString()
+            + "/\xff-link";
+        bool planted = false;
+        for (int i = 0; i < 30000 && arc.busy(); ++i) {
+            QCoreApplication::processEvents();
+            if (!planted
+                    && QFileInfo(root
+                                 + "/home/sweep2/sub/a.txt")
+                            .exists())
+                planted = ::symlink(
+                              (root + "/outside")
+                                  .toUtf8().constData(),
+                              rawLink.c_str()) == 0;
+            QThread::msleep(1);
+        }
+        const bool idle = waitIdle(arc);
+        qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        check(planted && idle && arc.isError()
+                  && arc.status().contains("zip-bomb"),
+              "unlisted non-UTF-8 link trips limits: "
+                  + arc.status());
+        struct stat lst {};
+        check(::lstat(rawLink.c_str(), &lst) == 0
+                  && S_ISLNK(lst.st_mode)
+                  && !QFileInfo(root
+                                + "/home/sweep2/sub/big.bin")
+                          .exists(),
+              "sweep trips only: non-UTF-8 link kept, "
+              "partial removed");
+        // QTemporaryDir cannot remove the non-UTF-8 name.
+        ::unlink(rawLink.c_str());
+        ::rmdir((root + "/home/sweep2")
+                    .toUtf8().constData());
+    }
     // Tar.gz ratio bomb: 70 MiB of zeros in a tiny archive.
     {
         const QString src = root + "/zeros-src";
@@ -490,10 +592,19 @@ int main(int argc, char* argv[]) {
               "only the selected entry was written");
     }
     // UNZIP env cannot flatten paths (-j) or keep setuid (-K).
+    // The 04000/0000 entries are unopenable by their owner:
+    // the strip sweep must still reach them parent-relative
+    // (chmod + capability check) instead of passing over
+    // them, and must not report a failure for the capability
+    // that is not there.
     {
         const QString zip = root + "/home/suid.zip";
         check(writeZip(zip, {{"sub/tool", "#!/bin/sh\n",
-                              quint32(0104755) << 16}}),
+                              quint32(0104755) << 16},
+                             {"sub/noaccess-tool", "#!/bin/sh\n",
+                              quint32(0104000) << 16},
+                             {"sub/noaccess", "secret\n",
+                              quint32(0100000) << 16}}),
               "setuid zip fixture");
         qputenv("UNZIP", "-K -j");
         ArchiveBackend arc;
@@ -508,6 +619,14 @@ int main(int argc, char* argv[]) {
         check(!(modeOf(root + "/home/suid/sub/tool")
                 & mode_t(07000)),
               "setuid bit stripped despite UNZIP -K");
+        check(modeOf(root + "/home/suid/sub/noaccess-tool")
+                  == mode_t(0)
+                  && modeOf(root + "/home/suid/sub/noaccess")
+                         == mode_t(0),
+              "unopenable 04000/0000 entries stripped to 0000");
+        check(!arc.status().contains("Could not remove"),
+              "no strip failure reported for unopenable "
+              "entries: " + arc.status());
     }
     // TAR_OPTIONS cannot strip components or restore setuid.
     {

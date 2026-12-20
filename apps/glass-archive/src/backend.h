@@ -34,7 +34,9 @@
 // ZIPOPT/TAR_OPTIONS) is scrubbed from every child: the
 // argument list is the whole extraction policy. GNU tar also
 // gets --no-acls/--no-xattrs, and a restored
-// security.capability xattr is stripped with the special bits.
+// security.capability xattr is stripped with the special bits
+// — on unopenable (0000/04000) items too, parent-relative,
+// with a failed removal reported rather than ignored.
 // Extracted items never keep setuid/setgid/sticky or world-writable
 // bits (tar as root would restore them, and a world-writable
 // extracted file/folder lets any local account modify it): after

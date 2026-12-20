@@ -101,23 +101,26 @@ int openDestDir(const QString& dest) {
 // fd-relative (no component followed), returning it plus the
 // leaf name. Empty / "." / ".." components refuse outright:
 // scope paths are normalisedEntryPath output or readdir names,
-// so one appearing means the path is not ours to touch.
-bool openParentRel(int destFd, const QString& rel, Fd& parent,
-                   QByteArray& leaf) {
-    const QStringList parts = rel.split(QLatin1Char('/'));
+// so one appearing means the path is not ours to touch. The
+// raw-byte form is the real one: fresh-folder readdir names
+// are carried as the bytes on disk, never decoded, so a
+// non-UTF-8 name is judged as itself instead of a mangled
+// spelling whose lstat fails and escapes the bomb limits.
+bool openParentRelRaw(int destFd, const QByteArray& rel,
+                      Fd& parent, QByteArray& leaf) {
+    const QList<QByteArray> parts = rel.split('/');
     if (destFd < 0 || parts.isEmpty()) { errno = EINVAL; return false; }
-    for (const QString& part : parts)
-        if (part.isEmpty() || part == QStringLiteral(".")
-                || part == QStringLiteral("..")) {
+    for (const QByteArray& part : parts)
+        if (part.isEmpty() || part == "." || part == "..") {
             errno = EINVAL;
             return false;
         }
-    leaf = QFile::encodeName(parts.last());
+    leaf = parts.last();
     Fd cur(::dup(destFd));
     if (cur.fd < 0) return false;
     for (int i = 0; i + 1 < parts.size(); ++i) {
         const int next = ::openat(
-            cur.fd, QFile::encodeName(parts.at(i)).constData(),
+            cur.fd, parts.at(i).constData(),
             O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (next < 0) return false;
         cur = Fd(next);
@@ -125,12 +128,21 @@ bool openParentRel(int destFd, const QString& rel, Fd& parent,
     parent = std::move(cur);
     return true;
 }
-bool lstatRel(int destFd, const QString& rel, struct stat& st) {
+bool openParentRel(int destFd, const QString& rel, Fd& parent,
+                   QByteArray& leaf) {
+    return openParentRelRaw(destFd, QFile::encodeName(rel),
+                            parent, leaf);
+}
+bool lstatRelRaw(int destFd, const QByteArray& rel,
+                 struct stat& st) {
     Fd parent;
     QByteArray leaf;
-    return openParentRel(destFd, rel, parent, leaf)
+    return openParentRelRaw(destFd, rel, parent, leaf)
         && ::fstatat(parent.fd, leaf.constData(), &st,
                      AT_SYMLINK_NOFOLLOW) == 0;
+}
+bool lstatRel(int destFd, const QString& rel, struct stat& st) {
+    return lstatRelRaw(destFd, QFile::encodeName(rel), st);
 }
 bool unlinkRel(int destFd, const QString& rel, bool isDir) {
     Fd parent;
@@ -162,29 +174,117 @@ bool destIdentityVerified(int destFd, const QString& recorded) {
     return ::fstat(destFd, &st) == 0
         && identityOf(st) == recorded;
 }
+// Open a folder by raw relative path fd-relative (empty
+// path = the destination itself), one component at a time
+// with O_NOFOLLOW, holding a single fd however deep the
+// path is. -1 with errno set on failure.
+int openDirRelRaw(int destFd, const QByteArray& rel) {
+    Fd cur(::dup(destFd));
+    if (cur.fd < 0) return -1;
+    if (rel.isEmpty()) {
+        const int fd = cur.fd;
+        cur.fd = -1;
+        return fd;
+    }
+    for (const QByteArray& part : rel.split('/')) {
+        if (part.isEmpty() || part == "." || part == "..") {
+            errno = EINVAL;
+            return -1;
+        }
+        const int next = ::openat(
+            cur.fd, part.constData(),
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (next < 0) return -1;
+        cur = Fd(next);
+    }
+    const int fd = cur.fd;
+    cur.fd = -1;
+    return fd;
+}
 // Fresh-folder sweep scope, collected fd-relative: a folder
 // swapped for a symlink is listed as the link itself and
-// never descended into.
-void collectScopeRel(int dirFd, const QString& prefix,
-                     QStringList& scope) {
-    Fd dupFd(::dup(dirFd));
-    if (dupFd.fd < 0) return;
-    DIR* dir = ::fdopendir(dupFd.fd);
-    if (!dir) return;
-    dupFd.fd = -1; // owned by dir now
-    while (const dirent* ent = ::readdir(dir)) {
-        const QByteArray name(ent->d_name);
-        if (name == "." || name == "..") continue;
-        const QString rel = prefix.isEmpty()
-            ? QFile::decodeName(name)
-            : prefix + QLatin1Char('/') + QFile::decodeName(name);
-        scope << rel;
-        Fd child(::openat(dirFd, ent->d_name,
-                          O_RDONLY | O_DIRECTORY | O_NOFOLLOW
-                              | O_CLOEXEC));
-        if (child.fd >= 0) collectScopeRel(child.fd, rel, scope);
+// never descended into. The walk is iterative over a stack
+// of folder paths — no recursion, and no fd held per level:
+// each folder is reopened by its relative path (components
+// no-follow) and closed before the next, so a tree thousands
+// of levels deep costs the same few fds as a flat one.
+// Names stay raw bytes (see openParentRelRaw). The walk is
+// budgeted, and blowing the budget trips the monitor instead
+// of silently undercounting: more entries than the entry
+// cap, a tree deeper than 512 levels, or a folder that
+// cannot be read at all (a 0000 folder's contents are
+// unjudgeable, and
+// EMFILE must never read as "small tree"). A folder that
+// vanished or was swapped for a link/file between listing
+// and opening is the one tolerated miss: it is already in
+// scope as itself, and the next scan (or the post-extract
+// re-judge, when nothing is moving) judges what is there.
+enum class ScopeCollect {
+    Complete,
+    TooManyEntries,
+    TooDeep,
+    Incomplete,
+};
+ScopeCollect collectScopeRel(int destFd, qint64 maxEntries,
+                             QList<QByteArray>& scope) {
+    constexpr int kMaxScopeDepth = 512;
+    struct PendingDir {
+        QByteArray rel;
+        int depth;
+    };
+    QList<PendingDir> stack;
+    stack.append({QByteArray(), 0});
+    while (!stack.isEmpty()) {
+        const PendingDir cur = stack.takeLast();
+        Fd dirFd(openDirRelRaw(destFd, cur.rel));
+        if (dirFd.fd < 0) {
+            if (!cur.rel.isEmpty()
+                    && (errno == ENOENT || errno == ENOTDIR
+                        || errno == ELOOP))
+                continue; // raced swap/vanish, re-judged
+            return ScopeCollect::Incomplete;
+        }
+        Fd readFd(::dup(dirFd.fd));
+        if (readFd.fd < 0) return ScopeCollect::Incomplete;
+        DIR* dir = ::fdopendir(readFd.fd);
+        if (!dir) return ScopeCollect::Incomplete;
+        readFd.fd = -1; // owned by dir now
+        // errno is reset before every readdir: EOF leaves it
+        // untouched, so a stale ENOENT from a vanished entry
+        // above must not read as a directory read error.
+        while (true) {
+            errno = 0;
+            const dirent* ent = ::readdir(dir);
+            if (!ent) break;
+            const QByteArray name(ent->d_name);
+            if (name == "." || name == "..") continue;
+            const int depth = cur.depth + 1;
+            if (depth > kMaxScopeDepth) {
+                ::closedir(dir);
+                return ScopeCollect::TooDeep;
+            }
+            const QByteArray rel = cur.rel.isEmpty()
+                ? name : cur.rel + '/' + name;
+            scope.append(rel);
+            if (scope.size() > maxEntries) {
+                ::closedir(dir);
+                return ScopeCollect::TooManyEntries;
+            }
+            struct stat st {};
+            if (::fstatat(dirFd.fd, ent->d_name, &st,
+                          AT_SYMLINK_NOFOLLOW) != 0) {
+                if (errno == ENOENT) continue; // vanished
+                ::closedir(dir);
+                return ScopeCollect::Incomplete;
+            }
+            if (S_ISDIR(st.st_mode))
+                stack.append({rel, depth});
+        }
+        const int readErr = errno;
+        ::closedir(dir);
+        if (readErr != 0) return ScopeCollect::Incomplete;
     }
-    ::closedir(dir);
+    return ScopeCollect::Complete;
 }
 // chmod a leaf without following it, for the case opening it
 // fails (a 04000 setuid file cannot be opened O_RDONLY by its
@@ -200,6 +300,57 @@ bool chmodLeafNoFollow(int parentFd, const QByteArray& leaf,
         return true;
 #endif
     return false;
+}
+// Strip a restored security.capability xattr — setuid by
+// another name. Extraction never asks for xattrs, but a tool
+// that restored one must not leave it behind, and a removal
+// that fails must be counted, never ignored: removing file
+// capabilities needs CAP_SETFCAP, so an owner without it gets
+// EPERM on a capability that is really there, and the user
+// has to be told to check the item before running it. The
+// getxattr probe first keeps absence honest on filesystems
+// with no xattr support at all (ENODATA / EOPNOTSUPP = no
+// capability can be stored there, nothing to strip, no false
+// warning on every file extracted to a FAT stick).
+bool stripCapabilityFd(int fd) {
+    if (::fgetxattr(fd, "security.capability", nullptr, 0)
+            >= 0)
+        return ::fremovexattr(fd, "security.capability") == 0
+            || errno == ENODATA;
+    return errno == ENODATA || errno == EOPNOTSUPP;
+}
+// The unopenable-leaf form (a 0000/04000 file its owner
+// cannot open O_RDONLY, and fremovexattr on an O_PATH fd is
+// EBADF): lgetxattr/lremovexattr through the pinned parent
+// fd via /proc/self/fd, so no parent component is ever
+// re-resolved by path and a final component swapped for a
+// symlink is acted on as the link itself, never its target.
+// The leaf's identity is checked against the judged inode
+// before and after: a swap mid-removal means the removal
+// may have hit a foreign inode while the judged file still
+// carries its capability — that counts as failed.
+bool stripCapabilityLeaf(int parentFd, const QByteArray& leaf,
+                         const struct stat& judged) {
+    struct stat again {};
+    if (::fstatat(parentFd, leaf.constData(), &again,
+                  AT_SYMLINK_NOFOLLOW) != 0
+            || identityOf(again) != identityOf(judged))
+        return false;
+    const QByteArray path = QByteArrayLiteral("/proc/self/fd/")
+        + QByteArray::number(parentFd) + '/' + leaf;
+    bool ok;
+    if (::lgetxattr(path.constData(), "security.capability",
+                    nullptr, 0) >= 0)
+        ok = ::lremovexattr(path.constData(),
+                            "security.capability") == 0
+            || errno == ENODATA;
+    else
+        ok = errno == ENODATA || errno == EOPNOTSUPP;
+    if (!ok) return false;
+    struct stat after {};
+    return ::fstatat(parentFd, leaf.constData(), &after,
+                     AT_SYMLINK_NOFOLLOW) == 0
+        && identityOf(after) == identityOf(judged);
 }
 // Selected roots with any root already covered by another
 // selected folder dropped (selection order kept, names verbatim
@@ -1150,7 +1301,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         if (!names.isEmpty()
                 && ::lstat(QFile::encodeName(dest).constData(),
                            &st) == 0)
-            return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from the extracted items — check them before running anything extracted.");
+            return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits or file capabilities from the extracted items — check them before running anything extracted.");
         return QString();
     }
     if (!destIdentityVerified(destFd.fd, destIdentity)) {
@@ -1159,7 +1310,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         // recorded): the files at the listed names are not
         // known to be this job's — chmod/unlink nothing.
         if (!names.isEmpty() || !implicitParents.isEmpty())
-            return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from the extracted items — check them before running anything extracted.");
+            return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits or file capabilities from the extracted items — check them before running anything extracted.");
         return QString();
     }
     QStringList normalisedNames;
@@ -1228,6 +1379,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
                            O_RDONLY | O_NOFOLLOW | O_NONBLOCK
                                | O_CLOEXEC));
         bool changed = false;
+        bool capabilityStripped = false;
         if (leafFd.fd >= 0) {
             struct stat fst {};
             if (::fstat(leafFd.fd, &fst) != 0
@@ -1238,24 +1390,38 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
                 continue;
             }
             // A restored security.capability xattr is setuid
-            // by another name. Extraction never asks for
-            // xattrs, but strip it if a tool restored one.
-            ::fremovexattr(leafFd.fd, "security.capability");
-            if (!special && !otherWrite) continue;
+            // by another name: strip it whether or not any
+            // mode bits need stripping, and count a removal
+            // that fails (see stripCapabilityFd).
+            capabilityStripped = stripCapabilityFd(leafFd.fd);
+            if (!special && !otherWrite) {
+                if (!capabilityStripped) ++failed;
+                continue;
+            }
             changed = ::fchmod(leafFd.fd, mode) == 0;
-        } else if (special || otherWrite) {
-            // Unopenable leaf (e.g. 04000): chmod no-follow
-            // via fchmodat2 where available, after confirming
-            // the leaf is still the inode judged above.
+        } else {
+            // Unopenable leaf (e.g. 0000, or 04000 setuid):
+            // the capability strip still runs, parent-relative
+            // (stripCapabilityLeaf), and a leaf carrying no
+            // dangerous bits is not silently passed over — a
+            // capability left on it counts as failed exactly
+            // like one left on an openable leaf.
+            capabilityStripped =
+                stripCapabilityLeaf(parent.fd, leaf, st);
+            if (!special && !otherWrite) {
+                if (!capabilityStripped) ++failed;
+                continue;
+            }
+            // Chmod no-follow via fchmodat2 where available,
+            // after confirming the leaf is still the inode
+            // judged above.
             struct stat again {};
             changed = ::fstatat(parent.fd, leaf.constData(),
                                 &again, AT_SYMLINK_NOFOLLOW) == 0
                 && identityOf(again) == identityOf(st)
                 && chmodLeafNoFollow(parent.fd, leaf, mode);
-        } else {
-            continue;
         }
-        if (changed) {
+        if (changed && capabilityStripped) {
             if (special) ++stripped;
             if (otherWrite) ++worldWritable;
             if (implicit) ++implicitStripped;
@@ -1277,7 +1443,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         note += QStringLiteral(" That includes %1 folder(s) the archive did not list, created during extraction.")
                     .arg(implicitStripped);
     if (failed > 0)
-        note += QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from %1 item(s) — check them before running anything extracted.")
+        note += QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits or file capabilities from %1 item(s) — check them before running anything extracted.")
                     .arg(failed);
     return note;
 }
@@ -1386,37 +1552,73 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) {
     // traversal, so bytes behind the link are never judged
     // as this job's (and a swapped folder in the fresh
     // sweep is seen as the link itself, never descended).
+    // Scope paths are raw bytes in both walks, so a fresh
+    // folder entry under a non-UTF-8 name is counted as
+    // itself, and the fresh walk is budgeted (entry cap /
+    // depth / unreadable folder trip the monitor — see
+    // collectScopeRel) instead of materialising an unbounded
+    // tree or silently skipping what it could not descend.
     const bool freshSweep = m_jobIntoNewFolder;
-    QStringList scope;
+    QList<QByteArray> scope;
+    QSet<QByteArray> listedRaw;
     if (freshSweep) {
-        collectScopeRel(destFd.fd, QString(), scope);
+        for (const QString& name : m_jobExtractNameSet)
+            listedRaw.insert(QFile::encodeName(
+                normalisedEntryPath(name)));
+        switch (collectScopeRel(destFd.fd, limits.maxEntries,
+                                scope)) {
+        case ScopeCollect::Complete:
+            break;
+        case ScopeCollect::TooManyEntries:
+            if (why)
+                *why = QStringLiteral("too many entries");
+            return false;
+        case ScopeCollect::TooDeep:
+            if (why)
+                *why = QStringLiteral("folder tree too deep");
+            return false;
+        case ScopeCollect::Incomplete:
+            if (why)
+                *why = QStringLiteral(
+                    "extracted tree could not be fully checked");
+            return false;
+        }
     } else {
-        scope = QStringList(m_jobExtractNameSet.begin(),
-                            m_jobExtractNameSet.end());
+        for (const QString& name : m_jobExtractNameSet)
+            scope.append(QFile::encodeName(name));
         for (const QString& parent : m_jobImplicitParents)
             if (!m_jobExtractNameSet.contains(parent))
-                scope << parent;
+                scope.append(QFile::encodeName(parent));
     }
-    for (const QString& rel : scope) {
+    for (const QByteArray& relRaw : scope) {
         struct stat st {};
-        if (!lstatRel(destFd.fd, rel, st))
+        if (!lstatRelRaw(destFd.fd, relRaw, st))
             continue; // not landed yet; re-judged after
         // Skip mode identity pin: the first identity seen at
         // a listed non-folder path is this job's file (the
         // tool never rewrites in skip mode, duplicates
         // included). A different identity there later is
         // another app's replacement — never counted, and
-        // cleanup/strip leave it alone on the same pin.
+        // cleanup/strip leave it alone on the same pin. The
+        // pin is keyed by the listed spelling, so it only
+        // applies when the raw name round-trips through it;
+        // a non-UTF-8 name is counted unpinned rather than
+        // pinned under a mangled key another file could
+        // collide with.
         if (m_jobSkipExisting && !S_ISDIR(st.st_mode)) {
-            const QString relNorm = normalisedEntryPath(rel);
-            if (m_jobExtractNameSet.contains(relNorm)) {
-                const auto seen =
-                    m_jobSeenIdentities.constFind(relNorm);
-                if (seen == m_jobSeenIdentities.constEnd())
-                    m_jobSeenIdentities.insert(relNorm,
-                                               identityOf(st));
-                else if (*seen != identityOf(st))
-                    continue;
+            const QString rel = QFile::decodeName(relRaw);
+            if (QFile::encodeName(rel) == relRaw) {
+                const QString relNorm =
+                    normalisedEntryPath(rel);
+                if (m_jobExtractNameSet.contains(relNorm)) {
+                    const auto seen =
+                        m_jobSeenIdentities.constFind(relNorm);
+                    if (seen == m_jobSeenIdentities.constEnd())
+                        m_jobSeenIdentities.insert(
+                            relNorm, identityOf(st));
+                    else if (*seen != identityOf(st))
+                        continue;
+                }
             }
         }
         if (freshSweep && !S_ISREG(st.st_mode)
@@ -1427,10 +1629,11 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) {
         }
         if (S_ISLNK(st.st_mode)) {
             // Listed link, verified inside dest. An unlisted
-            // link in the fresh folder is a divergence.
-            if (freshSweep
-                    && !m_jobExtractNameSet.contains(
-                        normalisedEntryPath(rel))) {
+            // link in the fresh folder is a divergence —
+            // judged on the raw name, so a link under a
+            // non-UTF-8 name cannot hide behind a mangled
+            // spelling.
+            if (freshSweep && !listedRaw.contains(relRaw)) {
                 if (why)
                     *why = QStringLiteral("unlisted entry");
                 return false;
