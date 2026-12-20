@@ -140,6 +140,13 @@ Window {
     Timer { interval: 4000; repeat: true; running: true
             triggeredOnStart: true
             onTriggered: win.refreshBackdrop() }
+    // Launch prewarm (delay round 3): page-cache warm pinned
+    // app binaries + GlassUI plugin at idle, staggered after
+    // menu/launcher/search prewarms; first Dock click after
+    // login stops being a cold VM disk read. One-shot in C++.
+    Timer { interval: 1800; repeat: true; running: true
+            onTriggered: { if (ShellState.locked) return
+                           Apps.prewarmDockApps(); stop() } }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       win.refreshBackdrop() } }
@@ -856,6 +863,7 @@ Window {
         backdropSaturation: Theme.dockSaturation
         backdropRimExponent: Theme.dockRimExponent
         backdropRimSharp: Theme.dockRimSharp
+        backdropSmooth: false // calibrated unsoftened rim (batch13)
         // Stretched along the chosen edge, fixed thickness
         // across it (applyPlateAnchors sets that dimension).
         anchors.left: (!win.vertical || win.dockLeft)

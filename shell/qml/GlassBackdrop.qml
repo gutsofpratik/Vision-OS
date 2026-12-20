@@ -175,9 +175,13 @@ Item {
     // at 1.65 sigma with edge weight 0.26 -- a boxy kernel
     // that rings the hatch into blocky segments inside CC
     // pills at 2x vs f-0057 smooth faint frost (batch20).
-    // Opt-in per surface (CC only) so Dock/panel blur --
-    // already PASS -- is byte-unchanged.
-    property bool smoothBlur: false
+    // Default since delay round 3: separable 13+13 taps is
+    // half the drawImage work of the 7x7 grid (49) AND the
+    // smoother kernel (batch20); every panel/Search/Launcher
+    // plate was paying 49 filtered taps on EVERY open. The
+    // Dock opts out (GlassPanel.backdropSmooth:false): its
+    // rimSharp copy is calibrated unsoftened (batch13).
+    property bool smoothBlur: true
     property real saturation: Theme.panelSaturation
     // OverShifted profile exponent; 2.6 = panel recipe,
     // Dock passes Theme.dockRimExponent, CC Theme.ccRimCurve
@@ -233,8 +237,48 @@ Item {
         root.lastSchedW = root.width; root.lastSchedH = root.height
         if (jump && root.painted) root.repaint()
         else root.schedule() }
-    onWidthChanged: root.scheduleJump()
-    onHeightChanged: root.scheduleJump()
+    // Paint-key cache (delay round 3, Pratik Dec 20 "koi cheez
+    // fast nahi khul rahi, same delay pehle ka"): every panel
+    // open flipped winVisible -> refreshLive -> schedule ->
+    // debounced FULL Canvas repaint of every pill/plate
+    // (CC = 12 backdrops x 52 taps), even though wallpaper,
+    // size and settled plate position were identical to the
+    // last paint. That repaint -- not the 110ms entrance --
+    // was the open delay, every single open. Now a repaint
+    // whose key matches the last completed paint is skipped;
+    // reopening a settled panel costs zero backdrop work.
+    // Resize clears Canvas content, so a size excursion
+    // invalidates even if it springs back to the keyed size.
+    property string lastPaintKey: ""
+    property string pendingPaintKey: ""
+    // First paint fired 2-3x per backdrop (onCompleted +
+    // probe-ready + imageLoaded all schedule before the async
+    // Canvas paint lands): measured 28 paints for 14 backdrops.
+    // One in-flight paint per key; retry only if it is lost
+    // (>1s, e.g. software-backend Canvas never paints).
+    property bool paintInFlight: false
+    property double paintStartedMs: 0
+    property real lastPaintW: -1
+    property real lastPaintH: -1
+    function paintKey() {
+        return root.effSource + "|" + Math.round(root.width)
+            + "x" + Math.round(root.height)
+            + "|" + Math.round(root.effPlateX)
+            + "," + Math.round(root.effPlateY)
+            + "|" + Math.round(root.effScreenW)
+            + "x" + Math.round(root.effScreenH)
+            + "|" + root.blurSigma + "|" + root.bezel
+            + "|" + root.rimShift + "|" + root.rimSharp
+            + "|" + root.saturation + "|" + root.radius
+            + "|" + root.effFill + "|" + root.smoothBlur }
+    onWidthChanged: { if (root.painted
+            && Math.abs(root.width - root.lastPaintW) > 1)
+            root.painted = false
+        root.scheduleJump() }
+    onHeightChanged: { if (root.painted
+            && Math.abs(root.height - root.lastPaintH) > 1)
+            root.painted = false
+        root.scheduleJump() }
     onPlateXChanged: root.scheduleJump()
     onPlateYChanged: root.scheduleJump()
     onScreenWChanged: root.schedule()
@@ -246,6 +290,10 @@ Item {
     Timer { id: debounce; interval: Theme.backdropDebounceMs
             onTriggered: root.repaint() }
     function schedule() { if (!root.ready || !root.winVisible) return
+        // Settled reopen / 4s refreshLive / prefs poke with an
+        // unchanged key: the painted canvas is already correct.
+        if (root.painted) { root.refreshPlate()
+            if (root.paintKey() === root.lastPaintKey) return }
         // First paint immediate: debouncing it landed the blur
         // ~120ms after the 110ms entrance ended (visible pop-in).
         if (!root.painted) root.repaint(); else debounce.restart() }
@@ -254,6 +302,17 @@ Item {
         if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))
             return
         root.refreshPlate()
+        // Re-check after refreshPlate: the movement timer may
+        // have scheduled mid-spring, but by debounce time the
+        // plate is back at the keyed settled position.
+        var key = root.paintKey()
+        if (root.painted && key === root.lastPaintKey) return
+        if (root.paintInFlight && key === root.pendingPaintKey
+                && Date.now() - root.paintStartedMs < 1000)
+            return
+        root.pendingPaintKey = key
+        root.paintInFlight = true
+        root.paintStartedMs = Date.now()
         blurCanvas.requestPaint()
     }
     // OverShifted exponential profile, same as
@@ -296,13 +355,26 @@ Item {
         onImageLoaded: root.repaint()
         onPaint: {
             if (!root.ready) return
+            // Qt also auto-paints a Canvas on creation/resize
+            // without requestPaint: that paint used to leave
+            // pendingPaintKey empty, so the next schedule()
+            // repainted everything a second time (measured
+            // exactly 2 paints per backdrop on first open).
+            // Adopt the current key so it counts as the paint.
+            // Auto-paint can fire before the wallpaper image
+            // is loaded into the Canvas: adopting that empty
+            // paint poisoned the key cache with a dark/blank
+            // backdrop (measured mean -16..-32/channel).
+            if (!blurCanvas.isImageLoaded(root.effSource)) return
+            root.refreshPlate()
+            if (!root.paintInFlight)
+                root.pendingPaintKey = root.paintKey()
             var ctx = getContext("2d")
             ctx.reset()
             ctx.scale(root.layerScale, root.layerScale)
             ctx.imageSmoothingEnabled = true
-            ctx.imageSmoothingQuality = "high"
-            try { ctx.filter = "saturate(" + root.saturation + ")" }
-            catch (e) { /* older Canvas: veil still washes */ }
+            ctx.imageSmoothingQuality = "medium"
+            try { ctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
             var lw = width / root.layerScale
             var lh = height / root.layerScale
             var sr = root.sourceRect(root.effPlateX - root.margin,
@@ -328,9 +400,8 @@ Item {
                 sctx.reset()
                 sctx.scale(root.layerScale, root.layerScale)
                 sctx.imageSmoothingEnabled = true
-                sctx.imageSmoothingQuality = "high"
-                try { sctx.filter = "saturate("
-                          + root.saturation + ")" } catch (e) {}
+                sctx.imageSmoothingQuality = "medium"
+                try { sctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
                 sctx.drawImage(root.effSource, sr[0], sr[1],
                                sr[2], sr[3], dx, dy, dw, dh)
             }
@@ -353,9 +424,8 @@ Item {
                 tctx.reset()
                 tctx.scale(root.layerScale, root.layerScale)
                 tctx.imageSmoothingEnabled = true
-                tctx.imageSmoothingQuality = "high"
-                try { tctx.filter = "saturate("
-                          + root.saturation + ")" } catch (e) {}
+                tctx.imageSmoothingQuality = "medium"
+                try { tctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
                 for (var i = 0; i < weights.length; ++i) {
                     cum += weights[i][1]
                     tctx.globalAlpha = Math.min(1,
@@ -401,10 +471,8 @@ Item {
                     tctx.reset()
                     tctx.scale(root.layerScale, root.layerScale)
                     tctx.imageSmoothingEnabled = true
-                    tctx.imageSmoothingQuality = "high"
-                    try { tctx.filter = "saturate("
-                              + root.saturation + ")" }
-                    catch (e) {}
+                    tctx.imageSmoothingQuality = "medium"
+                    try { tctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
                     cum = 0
                     for (var ri = 0; ri < rw.length; ++ri) {
                         cum += rw[ri][1]
@@ -420,7 +488,7 @@ Item {
                     sctx2.reset()
                     sctx2.scale(root.layerScale, root.layerScale)
                     sctx2.imageSmoothingEnabled = true
-                    sctx2.imageSmoothingQuality = "high"
+                    sctx2.imageSmoothingQuality = "medium"
                     try { sctx2.filter = "none" } catch (e) {}
                     cum = 0
                     for (var rj = 0; rj < rw.length; ++rj) {
@@ -474,6 +542,10 @@ Item {
         onPaint: {
             if (!root.ready) return
             root.painted = true
+            root.paintInFlight = false
+            root.lastPaintKey = root.pendingPaintKey
+            root.lastPaintW = root.width
+            root.lastPaintH = root.height
             var ctx = getContext("2d")
             ctx.reset()
             // NO layerScale here: mainCanvas is full-size and
@@ -485,6 +557,12 @@ Item {
             // wallpaper under the veil -- CC hatch ghosts
             // sharper than outside, Dock band sharp at right.
             ctx.imageSmoothingEnabled = true
+            // Saturation stays per-tap in the blur passes:
+            // moving it to this composite darkened every pill
+            // (measured MAD 17-20, mean -16..-32/channel --
+            // Qt Canvas filter over alpha-blended rim strips
+            // is not the same operation). Delay round 3 keeps
+            // the calibrated colour path byte-identical.
             // Rounded-rect clip (arcTo path; roundRect is not
             // in every Qt Canvas).
             var w = width, h = height

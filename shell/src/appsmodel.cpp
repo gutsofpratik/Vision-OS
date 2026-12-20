@@ -16,9 +16,12 @@
 #include <functional>
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <cstring>
 #include <cstdio>
+#include <thread>
+#include <sched.h>
 #include <QDateTime>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     reload();
@@ -28,6 +31,12 @@ AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     // re-arms the watch whenever they appear.
     connect(&m_trashWatcher,&QFileSystemWatcher::directoryChanged,
             this,[this](const QString&){ refreshTrash(); });
+    m_settings = new QSettings(this);
+    m_recentSyncTimer = new QTimer(this);
+    m_recentSyncTimer->setSingleShot(true);
+    m_recentSyncTimer->setInterval(1500);
+    connect(m_recentSyncTimer, &QTimer::timeout, this,
+            [this]{ m_settings->sync(); });
     refreshTrash();
 }
 QHash<int,QByteArray> AppsModel::roleNames() const {
@@ -535,8 +544,10 @@ bool AppsModel::launchExec(const QString& exec,bool terminal) {
 }
 QVariantList AppsModel::recentApps() const {
     QVariantList out;
-    const QStringList recent = QSettings().value(
-        QStringLiteral("dock/recentExecs")).toStringList();
+    const QStringList recent = m_dockRecentExecs.isEmpty()
+        ? QSettings().value(
+              QStringLiteral("dock/recentExecs")).toStringList()
+        : m_dockRecentExecs;
     for (const QString& exec : recent) {
         const auto it = m_byExec.constFind(exec);
         if (it == m_byExec.constEnd()) continue;
@@ -553,14 +564,21 @@ bool AppsModel::moveToTrash(const QString& path) const {
 }
 void AppsModel::recordRecent(const QString& exec) {
     if (exec.trimmed().isEmpty()) return;
-    QSettings store;
-    QStringList recent = store.value(
-        QStringLiteral("dock/recentExecs")).toStringList();
+    QStringList recent = m_dockRecentExecs.isEmpty()
+        ? m_settings->value(
+              QStringLiteral("dock/recentExecs")).toStringList()
+        : m_dockRecentExecs;
     recent.removeAll(exec);
     recent.prepend(exec);
-    store.setValue(QStringLiteral("dock/recentExecs"),
-                   recent.mid(0, 8));
-    store.sync();
+    recent = recent.mid(0, 8);
+    m_dockRecentExecs = recent;
+    m_settings->setValue(QStringLiteral("dock/recentExecs"),
+                         recent);
+    // No sync() here: it blocked the GUI thread on the click
+    // path (delay round 3). In-memory list above is already
+    // authoritative for dock()/recentApps(); persistence
+    // coalesces 1.5 s after the last launch.
+    m_recentSyncTimer->start();
     m_dockDirty = true; emit countChanged();
 }
 // --- Trash / Downloads stacks -------------------------------------------
@@ -642,6 +660,44 @@ bool AppsModel::emptyTrash(){
 bool AppsModel::launch(int row) {
     if(row<0||row>=m_apps.size()) return false;
     return launchExec(m_apps[row].exec,m_apps[row].terminal);
+}
+void AppsModel::prewarmDockApps() {
+    if (m_prewarmed) return;
+    m_prewarmed = true;
+    QStringList paths;
+    QSet<QString> seen;
+    auto addProgram = [&](const QString& prog) {
+        if (prog.isEmpty() || seen.contains(prog)) return;
+        seen.insert(prog);
+        const QString path = prog.contains(QLatin1Char('/'))
+            ? prog : QStandardPaths::findExecutable(prog);
+        if (!path.isEmpty()) paths << path;
+    };
+    for (int i : m_pinnedIndices) addProgram(m_apps[i].bin);
+    for (const QString& exec : m_dockRecentExecs)
+        addProgram(QProcess::splitCommand(exec).value(0));
+    // Every first-party app loads the GlassUI QML plugin; warm
+    // it too (first candidate that exists wins).
+    for (const QString& lib : {
+             QStringLiteral("/usr/lib/qt6/qml/GlassUI/libglass-ui.so"),
+             QStringLiteral("/usr/lib/qt/qml/GlassUI/libglass-ui.so")})
+        if (QFile::exists(lib)) { paths << lib; break; }
+    if (paths.isEmpty()) return;
+    std::thread([paths] {
+        // Idle-class priority for THIS thread only: never
+        // compete with the shell or a launching app for CPU/IO.
+        struct sched_param sp {};
+        sched_setscheduler(0, SCHED_IDLE, &sp);
+        for (const QString& path : paths) {
+            const int fd = ::open(path.toUtf8().constData(),
+                                  O_RDONLY | O_CLOEXEC);
+            if (fd < 0) continue;
+            struct stat st {};
+            if (::fstat(fd, &st) == 0 && st.st_size > 0)
+                ::readahead(fd, 0, static_cast<size_t>(st.st_size));
+            ::close(fd);
+        }
+    }).detach();
 }
 // Only the bins the Dock actually shows matter: stop scanning
 // /proc as soon as every wanted comm has been seen.

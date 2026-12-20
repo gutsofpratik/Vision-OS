@@ -399,11 +399,17 @@ Window {
     readonly property bool _exitRunning: win._exit !== null
     property Component _entranceComponent: Component {
         ParallelAnimation {
+            // Delay round 3: 190ms fade-from-0 read as launch
+            // delay after the first frame (Pratik Dec 20). mac
+            // windows land near-instant: start mostly present,
+            // settle in 120ms. springMs still governs panes.
             NumberAnimation { target: win.contentItem; property: "opacity"
-                              from: 0; to: 1; duration: Theme.springMs
+                              from: 0.3; to: 1
+                              duration: Theme.reduceMotion ? 0 : 120
                               easing.type: Easing.OutCubic }
             NumberAnimation { target: win.contentItem; property: "scale"
-                              from: 0.985; to: 1; duration: Theme.springMs
+                              from: 0.99; to: 1
+                              duration: Theme.reduceMotion ? 0 : 120
                               easing.type: Easing.OutCubic }
             onFinished: win._entranceFinished()
         }

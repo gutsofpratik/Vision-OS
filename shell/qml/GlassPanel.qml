@@ -51,6 +51,10 @@ Item {
     // Theme.dockRimSharp, CC sets it on its own backdrop).
     // Default 0 = shared recipe, unchanged elsewhere.
     property real backdropRimSharp: 0
+    // Separable blur (GlassBackdrop.smoothBlur): half the taps,
+    // smoother kernel. Dock plate opts out -- its rimSharp copy
+    // is calibrated unsoftened (batch13), panels take smooth.
+    property bool backdropSmooth: true
     // false = layout container only (CC pills float on wallpaper):
     // no fill sheen, glow ring or rims behind the content.
     property bool material: true
@@ -134,6 +138,7 @@ Item {
             saturation: root.backdropSaturation
             rimExponent: root.backdropRimExponent
             rimSharp: root.backdropRimSharp
+            smoothBlur: root.backdropSmooth
             radius: root.radius } }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.material ? root.color : "transparent"
