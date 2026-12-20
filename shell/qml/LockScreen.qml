@@ -118,7 +118,8 @@ Window {
                       win.light = ShellPrefs.appearanceLight()
                       win.refreshWallpaper()
                       win.refreshLockPrefs() } }
-    Component.onCompleted: { win.refreshLockPrefs()
+    Component.onCompleted: { win.refreshWallpaper()
+        win.refreshLockPrefs()
         System.setCapsLockPolling(ShellState.locked) }
     // Mirrors Theme (shared a11y/* applied in Main.qml); the lock's own
     // accessibility toggles write the shared keys back below.
@@ -164,9 +165,13 @@ Window {
         // Glyph-glass (round2 f-0003): pale wallpaper-tinted
         // translucent glyphs, wallpaper shows through the
         // strokes -- never solid white, never saturated yellow.
+        // Alpha 0.58: at 0.82 + outline + ghosts the glyphs
+        // read solid near-white (batch6/8 lock shots) and no
+        // wallpaper showed through the strokes. Glyph-glass
+        // means the picture is visible inside the glyphs.
         return Qt.rgba(Math.min(1, b.r * 0.30 + 0.72),
                        Math.min(1, b.g * 0.30 + 0.70),
-                       Math.min(1, b.b * 0.30 + 0.60), 0.82) }
+                       Math.min(1, b.b * 0.30 + 0.60), 0.58) }
     // Dark translucent password pill (round 2 C): darkens the
     // wallpaper behind it in BOTH modes, never frosts light.
     readonly property color pillGlass:
@@ -292,11 +297,13 @@ Window {
             // Visible gate: unlocked, this allocated an
             // oversized Canvas FBO and painted the whole scene
             // at shell startup for a surface nobody sees.
+            // Procedural art ONLY when no user picture resolves
+            // (or Glass Drift is chosen): fit/centre letterbox
+            // used to show this aurora around the user's
+            // wallpaper -- the same picture fills it now below.
             active: win.visible && win.saverStyle !== "Clock"
                      && (win.saverStyle === "Glass Drift"
-                         || wpImage.status !== Image.Ready
-                         || win.wpFill === "fit"
-                         || win.wpFill === "centre")
+                         || wpImage.status !== Image.Ready)
             width: parent.width * 1.12; height: parent.height * 1.12
             x: -parent.width * 0.06; y: -parent.height * 0.06
             SequentialAnimation on x {
@@ -408,6 +415,17 @@ Window {
                 }
             }
             } }
+        // Letterbox fill for fit/centre: the SAME chosen
+        // picture, cropped + dimmed, never the procedural art.
+        Image { anchors.fill: parent; source: win.wpSource
+            asynchronous: true; cache: false
+            fillMode: Image.PreserveAspectCrop
+            opacity: 0.55
+            visible: status === Image.Ready
+                     && (win.wpFill === "fit"
+                         || win.wpFill === "centre")
+                     && win.saverStyle !== "Glass Drift"
+                     && win.saverStyle !== "Clock" }
         // Chosen picture over the ribbons (see header comment).
         AnimatedImage { id: wpImage; anchors.fill: parent
             asynchronous: true; cache: false
@@ -490,7 +508,7 @@ Window {
                    horizontalAlignment: Text.AlignHCenter
                    color: win.clockInk
                    style: Text.Outline
-                   styleColor: Qt.rgba(1,1,1,0.30)
+                   styleColor: Qt.rgba(1,1,1,0.16)
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
         Item { anchors.horizontalCenter: parent.horizontalCenter
@@ -505,8 +523,8 @@ Window {
                    // Neutral displaced copy: fixed pink/blue ghosts
                    // tinted the glass its own colour; Clear material
                    // takes colour only from the wallpaper behind it.
-                   color: win.light ? Qt.rgba(0,0,0,0.28)
-                                    : Qt.rgba(1,1,1,0.20)
+                   color: win.light ? Qt.rgba(0,0,0,0.18)
+                                    : Qt.rgba(1,1,1,0.12)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
@@ -515,7 +533,7 @@ Window {
                    Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
-                   color: Qt.rgba(1,1,1, win.light ? 0.35 : 0.10)
+                   color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.07)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
@@ -526,7 +544,7 @@ Window {
                    horizontalAlignment: Text.AlignHCenter
                    color: win.clockInk
                    style: Text.Outline
-                   styleColor: Qt.rgba(1,1,1,0.30)
+                   styleColor: Qt.rgba(1,1,1,0.16)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold

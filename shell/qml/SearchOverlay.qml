@@ -14,18 +14,21 @@ Window {
     id: win
     objectName: "search"; property bool open: ShellState.searchOpen
     visible: open || panel.opacity > 0.01; color: "transparent"
-    flags: Qt.FramelessWindowHint; width: 656
-    // Resting state (video 00:52): floating capsule + 4 circular
-    // chips, no panel, no results. Typing / a mode grows the
-    // results card downward from the capsule.
+    flags: Qt.FramelessWindowHint; width: 512
+    // Resting state (video f-0055): floating capsule + 4 circular
+    // chips, group ~500 wide top-centre, no panel, no results.
+    // Typing / a mode grows the frosted panel downward from the
+    // field (video f-0220: field top, hairline, results below).
+    // The large panel in f-0050 is the first-run Continue sheet,
+    // not the resting state -- no panel/chips invented at rest.
     readonly property bool expanded: win.results.length > 0
         || win.mode !== "" || field.text.trim() !== ""
     height: Math.min(Screen.height - 16,
                 win.expanded
-                ? 252 + Math.min(380, Math.max(54,
-                    win.results.length * 54 - 2
-                    + win.sectionCount * 26))
-                : 252)
+                ? 236 + Math.min(340, Math.max(46,
+                    win.results.length * 46 - 2
+                    + win.sectionCount * 24))
+                : 244)
     // Liquid split morph 0..1 (video 08:33, ~0.4 s): one long
     // capsule necks, pinches off a gooey blob, chips separate.
     property real morph: 0
@@ -66,7 +69,7 @@ Window {
             var rp = resultsCard.mapToItem(null, 0, 0)
             var rq = resultsCard.mapToItem(null, resultsCard.width,
                                            resultsCard.height)
-            out.push([rp.x, rp.y, rq.x - rp.x, rq.y - rp.y, 20]) }
+            out.push([rp.x, rp.y, rq.x - rp.x, rq.y - rp.y, 22]) }
         ShellPrefs.publishGlassRects("search", out, win.open)
     }
     property int rectTrackTicks: 0
@@ -880,13 +883,13 @@ Window {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top
             height: morphRow.height + resultsCard.height
-            radius: 28; color: Theme.glass
+            radius: 22; color: Theme.glass
             border.color: Theme.hairline; border.width: 1
             GlassBackdrop { anchors.fill: parent
                 visible: !Theme.reduceTransparency
                 surface: "search"; anchorKind: "top-centre"
-                radius: 28 }
-            Rectangle { anchors.fill: parent; radius: 28
+                radius: 22 }
+            Rectangle { anchors.fill: parent; radius: 22
                 visible: !Theme.reduceTransparency
                 color: Theme.glass }
             // Video expanded panel: field sits in the panel
@@ -896,27 +899,27 @@ Window {
                 anchors.leftMargin: 16; anchors.rightMargin: 16
                 y: morphRow.height; height: 1
                 color: Theme.separator }
-            GlassEdge { anchors.fill: parent; radius: 28 } }
+            GlassEdge { anchors.fill: parent; radius: 22 } }
         Column { anchors.fill: parent
             spacing: win.expanded ? 0 : 10
-            Item { id: morphRow; width: parent.width; height: 60
+            Item { id: morphRow; width: parent.width; height: 48
                 // Metaball bridges: the neck between capsule and
                 // chip blob pinches shut as the morph settles.
                 Rectangle { id: neck
                     visible: win.morph > 0.05 && win.morph < 0.9
                              && !win.expanded
-                    x: field.width - 24
-                    width: Math.max(0, 600 - field.width)
-                    height: 48 * (1 - win.morph) + 4
+                    x: field.width - 18
+                    width: Math.max(0, 496 - field.width)
+                    height: 38 * (1 - win.morph) + 4
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.glass
                     border.color: Theme.hairline; border.width: 1 }
                 Rectangle { id: blob
                     visible: neck.visible
-                    x: 430 + 180 * win.morph
-                    width: 90 + 130 * win.morph
-                    height: 56 - 14 * win.morph
+                    x: 330 + 140 * win.morph
+                    width: 70 + 110 * win.morph
+                    height: 44 - 10 * win.morph
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.glass
@@ -924,19 +927,19 @@ Window {
             // Tahoe contour glow (MacShell): outline lights up
             // nearest the cursor while hovering the capsule.
             GlassUI.GlassContourGlow { id: capsuleGlow
-                anchors.fill: field; cornerR: 30; z: 2
+                anchors.fill: field; cornerR: 24; z: 2
                 amount: capsuleHover.hovered && !win.expanded ? 1 : 0
                 mouse: capsuleHover.point.position }
             HoverHandler { id: capsuleHover; target: field }
-            TextFieldLike { id: field; height: 60; radius: 30
+            TextFieldLike { id: field; height: 48; radius: 24
                 fill: Theme.glass; bare: win.expanded
                 width: win.expanded ? morphRow.width
-                       : 348 + 292 * (1 - win.morph)
+                       : 292 + 204 * (1 - win.morph)
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
                 placeholder: "Search"
-                fontSize: 21 // large capsule type (video scale)
+                fontSize: 18 // capsule type at video scale
                 backdropSurface: "search"
                 backdropAnchor: "top-centre"
                 accessibleName: "Search"
@@ -1026,9 +1029,9 @@ Window {
                         (win.morph - chip.index * 0.08) / 0.76))
                     readonly property bool active:
                         win.mode === chip.modelData.mode
-                    width: 60; height: 60; radius: 30
-                    x: (440 + chip.index * 16) * (1 - chip.local)
-                       + (358 + chip.index * 70) * chip.local
+                    width: 44; height: 44; radius: 22
+                    x: (340 + chip.index * 12) * (1 - chip.local)
+                       + (298 + chip.index * 50) * chip.local
                     anchors.verticalCenter: parent.verticalCenter
                     scale: (0.55 + 0.45 * chip.local)
                            * (chipArea.pressed ? Theme.pressScale : 1)
@@ -1098,13 +1101,13 @@ Window {
                     GlassBackdrop { anchors.fill: parent
                         visible: !Theme.reduceTransparency
                         surface: "search"; anchorKind: "top-centre"
-                        radius: 30 }
-                    Rectangle { anchors.fill: parent; radius: 30
+                        radius: 22 }
+                    Rectangle { anchors.fill: parent; radius: 22
                         visible: !Theme.reduceTransparency
                         color: chip.color }
                     GlassUI.GlassIcon { anchors.centerIn: parent
                         name: chip.modelData.icon; weight: "bold"
-                        width: 24; height: 24; color: Theme.text
+                        width: 20; height: 20; color: Theme.text
                         // Glyphs appear only after separation.
                         opacity: Math.max(0, Math.min(1,
                             (chip.local - 0.55) / 0.45)) }
@@ -1132,15 +1135,15 @@ Window {
             Rectangle { id: resultsCard; width: parent.width
                    visible: win.expanded
                    height: win.expanded
-                       ? Math.min(396, Math.max(70,
-                             win.results.length * 54 + 16
-                             + win.sectionCount * 26)) : 0
+                       ? Math.min(356, Math.max(62,
+                             win.results.length * 46 + 16
+                             + win.sectionCount * 24)) : 0
                    radius: 20; color: "transparent"
                    border.color: "transparent"; border.width: 0
                 Item { anchors.fill: parent; anchors.margins: 8
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
-                Rectangle { width: parent.width; height: 52; radius: Theme.radiusCard
+                Rectangle { width: parent.width; height: 44; radius: Theme.radiusCard
                     color: Theme.selection
                     y: (list.currentItem
                         ? list.currentItem.y
@@ -1168,9 +1171,9 @@ Window {
                             row.modelData.kind !== "none"
                             && (row.index === 0
                                 || win.results[row.index - 1].kind
-                                   !== row.modelData.kind) ? 26 : 0
+                                   !== row.modelData.kind) ? 24 : 0
                         width: list.width
-                        height: 52 + row.headerH
+                        height: 44 + row.headerH
                         radius: Theme.radiusCard
                         Text { visible: row.headerH > 0
                             anchors.left: parent.left
@@ -1244,13 +1247,13 @@ Window {
                                 duration: Theme.reduceMotion ? 0 : 320
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
-                        Rectangle { id: tile; width: 36; height: 36; radius: Theme.radiusTile
+                        Rectangle { id: tile; width: 32; height: 32; radius: Theme.radiusTile
                             color: "transparent"
                             anchors.left: parent.left; anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.verticalCenterOffset: row.headerH / 2
                             Image { id: iconImg; anchors.centerIn: parent
-                                width: 30; height: 30
+                                width: 26; height: 26
                                 source: row.modelData.icon
                                         ? "file://" + row.modelData.icon : ""
                                 sourceSize.width: 60; sourceSize.height: 60
