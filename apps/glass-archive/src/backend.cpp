@@ -840,69 +840,55 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
     m_jobImplicitParents.clear();
     {
         QSet<QString> explicitNames;
-        for (const QString& name : entryNames) {
-            QString clean = name;
-            while (clean.endsWith(QLatin1Char('/')))
-                clean.chop(1);
-            explicitNames.insert(clean);
-        }
+        for (const QString& name : entryNames)
+            explicitNames.insert(normalisedEntryPath(name));
         QSet<QString> seen;
         for (const QString& name : m_jobExtractNames) {
-            QString parent = name;
-            while (parent.endsWith(QLatin1Char('/')))
-                parent.chop(1);
+            QString parent = normalisedEntryPath(name);
             while (true) {
                 const int slash = parent.lastIndexOf(
                     QLatin1Char('/'));
                 if (slash <= 0) break;
                 parent = parent.left(slash);
-                if (parent == QStringLiteral(".")
-                        || explicitNames.contains(parent)
+                if (explicitNames.contains(parent)
                         || seen.contains(parent))
                     continue;
                 seen.insert(parent);
                 struct stat st {};
-                const QString full = dest + QLatin1Char('/')
+                const QString path = dest + QLatin1Char('/')
                     + parent;
-                if (::lstat(QFile::encodeName(full).constData(),
+                if (::lstat(QFile::encodeName(path).constData(),
                             &st) != 0
                         && errno == ENOENT)
                     m_jobImplicitParents << parent;
             }
         }
     }
-    // Destination snapshot for the size monitor / partial
-    // cleanup: what was already there is the user's, everything
-    // else that appears is this job's (including entries the
-    // listing never named). Capped: a huge destination falls
-    // back to written-name scoping in both judges.
-    m_jobPreExisting.clear();
-    m_jobSnapshotTruncated = false;
+    // Scope for the size monitor / partial cleanup: the
+    // written entry names from the archive listing (skipped
+    // conflicts already excluded above) plus the implicit
+    // parents. Nothing else in the destination is this job's:
+    // a file another app creates there while extraction runs
+    // (extracting into Downloads, say) is not in the listing,
+    // so it never counts toward the bomb limits and is never
+    // deleted on cancel/failure. Only which written names
+    // were already real folders is recorded, so cleanup can
+    // leave a merged-into folder of the user's standing.
+    m_jobPreExistingFolders.clear();
     m_jobExtractNameSet.clear();
-    for (const QString& name : m_jobExtractNames)
-        m_jobExtractNameSet.insert(normalisedEntryPath(name));
+    for (const QString& name : m_jobExtractNames) {
+        const QString rel = normalisedEntryPath(name);
+        if (!rel.isEmpty()) m_jobExtractNameSet.insert(rel);
+    }
     m_limitTripped = false;
     m_limitWhy.clear();
-    if (QFileInfo(dest).isDir()) {
-        QDirIterator it(dest,
-                        QDir::AllEntries | QDir::NoDotAndDotDot
-                            | QDir::Hidden | QDir::System,
-                        QDirIterator::Subdirectories);
-        const QDir destDir(dest);
-        while (it.hasNext()) {
-            it.next();
-            struct stat st {};
-            const bool isDir = ::lstat(
-                QFile::encodeName(it.filePath()).constData(),
-                &st) == 0 && S_ISDIR(st.st_mode);
-            m_jobPreExisting.insert(
-                destDir.relativeFilePath(it.filePath()), isDir);
-            if (m_jobPreExisting.size() > 200000) {
-                m_jobSnapshotTruncated = true;
-                m_jobPreExisting.clear();
-                break;
-            }
-        }
+    for (const QString& rel : m_jobExtractNameSet) {
+        struct stat st {};
+        const QString path = dest + QLatin1Char('/') + rel;
+        if (::lstat(QFile::encodeName(path).constData(), &st)
+                == 0
+            && S_ISDIR(st.st_mode))
+            m_jobPreExistingFolders.insert(rel);
     }
     runJob(Job::Extract, exe, ea,
            QStringLiteral("Extracting %1")
@@ -920,8 +906,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     m_jobExtractDest.clear();
     m_jobExtractNames.clear();
     m_jobImplicitParents.clear();
-    m_jobPreExisting.clear();
-    m_jobSnapshotTruncated = false;
+    m_jobPreExistingFolders.clear();
     m_jobExtractNameSet.clear();
     int stripped = 0, worldWritable = 0, failed = 0;
     int implicitStripped = 0, specialRemoved = 0;
@@ -1073,43 +1058,24 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
     const ExtractLimits limits = extractLimits();
     qint64 total = 0, count = 0;
     QSet<QString> countedInodes; // hard links share one payload
-    QDirIterator it(dest,
-                    QDir::AllEntries | QDir::NoDotAndDotDot
-                        | QDir::Hidden | QDir::System,
-                    QDirIterator::Subdirectories);
-    const QDir destDir(dest);
-    while (it.hasNext()) {
-        it.next();
-        const QString rel =
-            destDir.relativeFilePath(it.filePath());
-        const bool written =
-            m_jobExtractNameSet.contains(rel)
-            || m_jobImplicitParents.contains(rel);
-        bool counted = written
-            || !m_jobPreExisting.contains(rel);
-        if (m_jobSnapshotTruncated && !counted) {
-            // No snapshot to diff against: only the written
-            // names and anything under a written folder count.
-            for (const QString& name : m_jobExtractNameSet)
-                if (rel.startsWith(name + QLatin1Char('/'))) {
-                    counted = true;
-                    break;
-                }
-        }
-        if (!counted) continue; // the user's own file
+    // Judge only what this job writes: the listed entries it
+    // did not skip, plus the implicit parent folders. The
+    // rest of the destination is never walked, so a file
+    // another app creates there mid-extract cannot trip the
+    // bomb limits (or be mistaken for an unlisted link).
+    QStringList scope(m_jobExtractNameSet.begin(),
+                      m_jobExtractNameSet.end());
+    for (const QString& parent : m_jobImplicitParents)
+        if (!m_jobExtractNameSet.contains(parent))
+            scope << parent;
+    for (const QString& rel : scope) {
+        const QString path = dest + QLatin1Char('/') + rel;
         struct stat st {};
-        if (::lstat(QFile::encodeName(it.filePath()).constData(),
-                    &st) != 0)
-            continue; // vanished mid-scan; re-judged after
-        if (S_ISLNK(st.st_mode)) {
-            // A listed link was verified inside the destination
-            // by the probe; a link the listing never named
-            // means the archive diverged from its listing.
-            if (written) continue;
-            if (why)
-                *why = QStringLiteral("unlisted link entry");
-            return false;
-        }
+        if (::lstat(QFile::encodeName(path).constData(), &st)
+                != 0)
+            continue; // not landed yet; re-judged after
+        if (S_ISLNK(st.st_mode))
+            continue; // listed link, verified inside dest
         if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
             if (why)
                 *why = QStringLiteral("special entry");
@@ -1149,37 +1115,18 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
 QString ArchiveBackend::cleanupPartialExtract() {
     const QString dest = m_jobExtractDest;
     if (dest.isEmpty()) return QString();
-    // Collect this job's paths (written names + anything new
-    // since the snapshot), deepest first, and unlink/rmdir
-    // them without ever following a link. A folder that was
-    // already there (merged into) stays, as does every
-    // pre-existing item the user chose to skip.
-    QStringList mine;
-    if (QFileInfo(dest).isDir()) {
-        QDirIterator it(dest,
-                        QDir::AllEntries | QDir::NoDotAndDotDot
-                            | QDir::Hidden | QDir::System,
-                        QDirIterator::Subdirectories);
-        const QDir destDir(dest);
-        while (it.hasNext()) {
-            it.next();
-            const QString rel =
-                destDir.relativeFilePath(it.filePath());
-            const bool written =
-                m_jobExtractNameSet.contains(rel)
-                || m_jobImplicitParents.contains(rel);
-            if (written || !m_jobPreExisting.contains(rel))
-                mine << rel;
-        }
-    }
-    if (m_jobSnapshotTruncated) {
-        // No diff available: the written names are the scope.
-        mine.clear();
-        for (const QString& name : m_jobExtractNameSet)
-            mine << name;
-        for (const QString& parent : m_jobImplicitParents)
-            if (!mine.contains(parent)) mine << parent;
-    }
+    // Remove only this job's own paths, deepest first,
+    // without ever following a link: the listed entries it
+    // wrote (skipped conflicts excluded) plus the implicit
+    // parent folders. Anything else in the destination —
+    // pre-existing, or created by another app while the
+    // extract ran — is not in the listing and stays. A
+    // folder that was already there (merged into) stays too.
+    QStringList mine(m_jobExtractNameSet.begin(),
+                     m_jobExtractNameSet.end());
+    for (const QString& parent : m_jobImplicitParents)
+        if (!m_jobExtractNameSet.contains(parent))
+            mine << parent;
     std::sort(mine.begin(), mine.end(),
               [](const QString& a, const QString& b) {
                   return a.count(QLatin1Char('/'))
@@ -1193,23 +1140,20 @@ QString ArchiveBackend::cleanupPartialExtract() {
                 != 0)
             continue; // never landed
         if (S_ISDIR(st.st_mode)
-                && m_jobPreExisting.value(rel, false)
-                && !m_jobSnapshotTruncated)
+                && m_jobPreExistingFolders.contains(rel))
             continue; // merged into the user's own folder
-        if (S_ISDIR(st.st_mode) && m_jobSnapshotTruncated
-                && !m_jobImplicitParents.contains(rel))
-            continue; // may be merged; children already judged
         const bool ok = S_ISDIR(st.st_mode)
             ? ::rmdir(QFile::encodeName(path).constData()) == 0
             : ::unlink(QFile::encodeName(path).constData()) == 0;
         if (ok) ++removed; else ++kept;
     }
     // A fresh destination folder this job created goes whole
-    // once emptied; a pre-existing destination stays.
+    // once emptied; a pre-existing destination stays. If a
+    // concurrent file landed in the fresh folder, rmdir
+    // fails and both stay — that file is not this job's.
     if (m_jobIntoNewFolder)
         ::rmdir(QFile::encodeName(dest).constData());
-    m_jobPreExisting.clear();
-    m_jobSnapshotTruncated = false;
+    m_jobPreExistingFolders.clear();
     m_jobExtractNameSet.clear();
     if (kept > 0)
         return QStringLiteral(" Removed %1 partial item(s); "

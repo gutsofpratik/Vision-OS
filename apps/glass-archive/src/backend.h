@@ -323,13 +323,17 @@ private:
     // zero umask), so the strip covers them too. A parent that
     // already existed is the user's own folder, never listed.
     QStringList m_jobImplicitParents;
-    // Pre-extract destination snapshot (relative path -> was a
-    // real folder) so the size monitor and partial cleanup can
-    // tell this job's writes from the user's own files, and
-    // catch entries the listing never named. Truncated (huge
-    // destination) falls back to written-name scoping.
-    QHash<QString, bool> m_jobPreExisting;
-    bool m_jobSnapshotTruncated = false;
+    // Written entry names (normalised) are the whole scope of
+    // the size monitor and partial cleanup, plus the implicit
+    // parents above: only paths the archive listing named (and
+    // the folders the tool must create for them) count toward
+    // the bomb limits or are removed on cancel/failure. A file
+    // another app creates in the destination mid-extract is not
+    // in the listing, so it is never counted or deleted.
+    // m_jobPreExistingFolders records which written names were
+    // already real folders before the job (merged into), so
+    // cleanup never rmdirs the user's own folder.
+    QSet<QString> m_jobPreExistingFolders;
     QSet<QString> m_jobExtractNameSet;
     QTimer m_extractMonitor;
     bool m_limitTripped = false;

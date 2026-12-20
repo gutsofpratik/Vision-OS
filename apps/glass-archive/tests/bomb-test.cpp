@@ -6,7 +6,10 @@
 // check and its partial tree removed, an EOCD count-lie
 // symlink zip and zip-slip entries refuse, a bad-CRC failure
 // removes only the partial files this job wrote (pre-existing
-// files stay), a tar.gz ratio bomb refuses, selection extract
+// files stay, and so do files another app creates in the
+// destination mid-extract — they are not in the listing, so
+// they neither trip the monitor nor get deleted), a tar.gz
+// ratio bomb refuses, selection extract
 // is judged on the selected entries only, and UNZIP /
 // TAR_OPTIONS in the environment cannot flatten paths or keep
 // setuid bits. Run via tests/run-bomb-test.sh.
@@ -261,6 +264,69 @@ int main(int argc, char* argv[]) {
         check(QFileInfo(dest + "/keep.txt").exists()
                   && QFileInfo(zip).exists(),
               "pre-existing files kept");
+    }
+    // Concurrent arrivals in a shared destination: files
+    // created after extraction starts are not archive
+    // entries, so the monitor must not count them (a huge
+    // sparse file + a link would trip the old snapshot-diff
+    // judge) and partial cleanup must not delete them —
+    // including one inside the implicit folder this job
+    // created. The job itself still fails on bad CRC and
+    // its own partial files still go.
+    {
+        const QString dest = root + "/shared";
+        QDir().mkpath(dest);
+        const QString zip = dest + "/concurrent.zip";
+        check(writeZip(zip,
+                  {{"sub/a.txt", "hello"},
+                   {"sub/big.bin",
+                    QByteArray(60 * 1024 * 1024, '\0'), 0,
+                    true},
+                   {"sub/b.txt", "world", 0, false, -1, true}}),
+              "concurrent fixture");
+        ArchiveBackend arc;
+        arc.extract(zip, false);
+        // Wait until extraction is actually writing (the
+        // scope is fixed by then), then plant the arrivals.
+        bool planted = false;
+        for (int i = 0; i < 30000 && arc.busy(); ++i) {
+            QCoreApplication::processEvents();
+            if (!planted
+                    && QFileInfo(dest + "/sub/a.txt").exists()) {
+                QFile theirs(dest + "/theirs.txt");
+                theirs.open(QIODevice::WriteOnly);
+                theirs.write("not yours\n");
+                theirs.close();
+                QFile inside(dest + "/sub/theirs.txt");
+                inside.open(QIODevice::WriteOnly);
+                inside.write("also not yours\n");
+                inside.close();
+                QFile huge(dest + "/huge.bin");
+                huge.open(QIODevice::WriteOnly);
+                huge.resize(qint64(20) * 1024 * 1024 * 1024);
+                huge.close();
+                QFile::link(dest + "/theirs.txt",
+                            dest + "/theirs-link");
+                planted = true;
+            }
+            QThread::msleep(1);
+        }
+        check(planted && waitIdle(arc) && arc.isError()
+                  && !arc.status().contains("zip-bomb"),
+              "concurrent arrivals do not trip monitor: "
+                  + arc.status());
+        check(!QFileInfo(dest + "/sub/a.txt").exists()
+                  && !QFileInfo(dest + "/sub/big.bin").exists()
+                  && !QFileInfo(dest + "/sub/b.txt").exists(),
+              "partial files removed from shared dest: "
+                  + arc.status());
+        check(QFileInfo(dest + "/theirs.txt").exists()
+                  && QFileInfo(dest + "/sub/theirs.txt")
+                         .exists()
+                  && QFileInfo(dest + "/huge.bin").exists()
+                  && QFileInfo(dest + "/theirs-link")
+                         .isSymbolicLink(),
+              "concurrent arrivals kept by cleanup");
     }
     // Tar.gz ratio bomb: 70 MiB of zeros in a tiny archive.
     {
