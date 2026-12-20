@@ -11,10 +11,27 @@ Rectangle {
     property string accessibleName: ""
     property string accessibleDescription: ""
     property bool primary: false
+    // Floating pill (Edit Widgets / Clear all footer): sits
+    // directly on the wallpaper, no plate under it, so the
+    // in-card Theme.off one-step wash + muted-size label read
+    // white-on-pale in Dark over a light wallpaper band
+    // (batch37 same-wallpaper proof: Edit Widgets near-
+    // invisible). Floating takes the CC Edit Controls recipe
+    // instead: ccGlass veil over its own blurred backdrop,
+    // ccInk DemiBold label, 30h pill, glassPill so the KWin
+    // refraction rect walk includes it. backdropSurface is
+    // the glass-rects stem of the owning panel.
+    property bool floating: false
+    property string backdropSurface: ""
+    property bool glassPill: root.floating
     signal clicked()
-    width: labelText.implicitWidth + 20; height: 24; radius: 12
+    width: labelText.implicitWidth + (root.floating ? 36 : 20)
+    height: root.floating ? 30 : 24; radius: height / 2
     color: root.primary ? Theme.accent
-         : area.containsMouse ? Theme.cardHover : Theme.off
+         : root.floating
+           ? (area.containsMouse ? Theme.ccGlassHover
+                                 : Theme.ccGlass)
+           : area.containsMouse ? Theme.cardHover : Theme.off
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 1 : 1
     // Jelly press: squash Y, stretch X (volume-preserving).
@@ -58,6 +75,31 @@ Rectangle {
         dwellAnim.stop(); root.dwellProgress = 0
         root.dwellDone = false
     }
+    // Floating backdrop + veil counted once over it (the
+    // pill's own colour sits under the opaque backdrop
+    // canvas, CcGlass recipe): blurred wallpaper inside the
+    // pill, ccGlass wash over it, never a flat slab.
+    // Loader-built: in-card pills carry no backdrop, and a
+    // hidden floating pill (Clear all at count 0) must not
+    // paint one either (drawImage index error, batch37).
+    Loader { anchors.fill: parent
+        active: root.visible && root.floating
+                && root.backdropSurface !== ""
+                && !Theme.reduceTransparency
+        sourceComponent: GlassBackdrop { anchors.fill: parent
+            surface: root.backdropSurface
+            anchorKind: "top-right"
+            radius: root.radius
+            blurSigma: Theme.ccBlurSigma; bezel: Theme.ccBezel
+            rimShift: Theme.ccRimShift
+            rimExponent: Theme.ccRimCurve
+            rimSharp: Theme.ccRimSharp; smoothBlur: true
+            saturation: Theme.ccSaturation } }
+    Rectangle { anchors.fill: parent; radius: root.radius
+        visible: root.visible && root.floating
+                 && root.backdropSurface !== ""
+                 && !Theme.reduceTransparency
+        color: root.color }
     GlassEdge { anchors.fill: parent; radius: root.radius }
     // Pressed shade: colour feedback, not scale alone.
     // Loader-built: every pill carried the invisible rect.
@@ -66,8 +108,13 @@ Rectangle {
             radius: root.radius; color: Theme.pressedShade } }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            Accessible.ignored: true // name lives on the pill
-           color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
-           font.bold: root.primary }
+           color: root.primary ? "white"
+                  : root.floating ? Theme.ccInk : Theme.text
+           font.family: Theme.font
+           font.pixelSize: root.floating ? 13 : Theme.subhead
+           font.weight: root.primary ? Font.Bold
+                        : root.floating ? Font.DemiBold
+                                        : Font.Normal }
     // Dwell bar Loader-built on the resting pill only: its
     // width binding re-evaluated on every pill resize.
     Loader { anchors.fill: parent

@@ -943,30 +943,18 @@ Window {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
             }
-            Rectangle { id: editPill
+            // Floating pill on the wallpaper (no plate under
+            // it): the old hand-rolled Theme.card + muted
+            // label read white-on-pale in Dark (batch37).
+            // PillButton floating = CC Edit Controls recipe.
+            PillButton { id: editPill
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: editPillText.implicitWidth + 24; height: 24
-                radius: 12
-                color: editPillHover.hovered ? Theme.cardHover
-                                             : Theme.card
-                border.color: editPill.activeFocus ? Theme.focusRing
-                                                   : "transparent"
-                border.width: editPill.activeFocus ? 1 : 1
-                Accessible.role: Accessible.Button
-                Accessible.name: win.editing ? "Done editing widgets"
-                                             : "Edit Widgets"
-                Accessible.onPressAction: win.editing = !win.editing
-                activeFocusOnTab: Theme.keyboardNavigation
-                Keys.onSpacePressed: win.editing = !win.editing
-                Keys.onReturnPressed: win.editing = !win.editing
-                Keys.onEnterPressed: win.editing = !win.editing
-                Text { id: editPillText; anchors.centerIn: parent
-                    text: win.editing ? "Done" : "Edit Widgets"
-                    color: Theme.muted; font.family: Theme.font
-                    font.pixelSize: Theme.callout }
-                HoverHandler { id: editPillHover }
-                MouseArea { anchors.fill: parent
-                    onClicked: win.editing = !win.editing } }
+                floating: true; backdropSurface: "widgets"
+                label: win.editing ? "Done" : "Edit Widgets"
+                accessibleName: win.editing
+                                ? "Done editing widgets"
+                                : "Edit Widgets"
+                onClicked: win.editing = !win.editing }
         }
     }
     Shortcut { sequence: "Escape"; enabled: win.open

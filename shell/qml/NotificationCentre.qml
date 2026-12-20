@@ -328,6 +328,8 @@ Window {
             }
             Item { width: parent.width; height: 32
                 PillButton { label: "Edit Widgets"
+                             floating: true
+                             backdropSurface: "notifications"
                              anchors.horizontalCenter: parent.horizontalCenter
                              accessibleName: "Edit Widgets"
                              onClicked: {
@@ -345,6 +347,8 @@ Window {
                        anchors.left: parent.left
                        anchors.verticalCenter: parent.verticalCenter }
                 PillButton { label: "Clear all"
+                             floating: true
+                             backdropSurface: "notifications"
                              anchors.right: parent.right
                              visible: Notifications.count > 0
                              accessibleName: "Clear all notifications"
