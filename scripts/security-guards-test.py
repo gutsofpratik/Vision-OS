@@ -888,5 +888,14 @@ check("D31 store FailedToStart refreshes latch before branches",
 check("D31 store sibling failure exits refresh latch",
       store_be.count("restartLatchState() == 1") >= 11)
 
+# --- D32 security batch44: camera ffmpeg trusted only -------
+cam_be = read("apps/glass-camera/src/backend.cpp")
+check("D32 camera ffmpeg never PATH-resolved",
+      'findExecutable(QStringLiteral("ffmpeg"))' not in cam_be
+      and cam_be.count("trustedFfmpeg()") >= 3
+      and "GLASS_CAMERA_TEST_HARNESS" in cam_be
+      and "setProcessEnvironment(scrubbedEnvironment())" in cam_be
+      and '"LD_"' in cam_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

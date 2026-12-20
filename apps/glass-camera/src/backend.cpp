@@ -31,6 +31,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSettings>
 #include <QTimer>
 #include <thread>
@@ -57,6 +58,56 @@ QString fourcc(quint32 f) {
         s += (c >= 32 && c < 127) ? QLatin1Char(c) : QLatin1Char('?');
     }
     return s.trimmed();
+}
+// Trusted ffmpeg only (security batch44, mirrors Screenshot
+// batch43): ffmpeg was findExecutable (PATH) resolved in
+// trimAvailable() and beginExport(), so a ~/.local/bin shadow
+// exiting 0 faked a trim/effect export -- and received the
+// user's video path either way. Resolve only in trusted system
+// directories, run with a fixed trusted PATH (ffmpeg's own
+// children cannot be shadowed either) and loader/shell hooks
+// stripped, session env kept. Absent from trusted dirs =
+// honest unavailable, never a PATH fallback. A temp-dir fake
+// is accepted ONLY under explicit GLASS_CAMERA_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); a home shadow never is.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedFfmpeg() {
+    if (qEnvironmentVariable("GLASS_CAMERA_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(
+            QStringLiteral("ffmpeg"));
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QStringLiteral("/ffmpeg");
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
 }
 QVariantMap probeDevice(const QString& path) {
     QVariantMap out{{QStringLiteral("path"), path},
@@ -1159,8 +1210,7 @@ QString CameraBackend::fileUrl(const QString& path) const {
     return QUrl::fromLocalFile(path).toString();
 }
 bool CameraBackend::trimAvailable() const {
-    return !QStandardPaths::findExecutable(
-                QStringLiteral("ffmpeg")).isEmpty();
+    return !trustedFfmpeg().isEmpty();
 }
 QVariantList CameraBackend::trimWithStart(qint64 startMs,
                                           qint64 endMs,
@@ -1263,8 +1313,7 @@ void CameraBackend::beginExport(
                              "it."));
         return;
     }
-    const QString ffmpeg = QStandardPaths::findExecutable(
-        QStringLiteral("ffmpeg"));
+    const QString ffmpeg = trustedFfmpeg();
     if (ffmpeg.isEmpty()) {
         refuse(isTrim
             ? QStringLiteral("Trimming needs ffmpeg, which is "
@@ -1347,6 +1396,7 @@ void CameraBackend::beginExport(
     m_status = QStringLiteral("Exporting %1…")
                    .arg(QFileInfo(finalPath).fileName());
     emit changed();
+    m_trimProcess->setProcessEnvironment(scrubbedEnvironment());
     m_trimProcess->start(ffmpeg, ffmpegArgs(m_trimPartialPath));
 }
 void CameraBackend::cancelTrim() {
