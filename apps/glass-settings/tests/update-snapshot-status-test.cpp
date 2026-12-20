@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QSettings>
 #include <QThread>
 #include <cstdio>
 
@@ -43,6 +44,24 @@ static void clearRan() {
 }
 static bool ran(const QString& name) {
     return QFile::exists(markers + QLatin1Char('/') + name);
+}
+// The restart latch Store reads on launch (batch38 parity):
+// QSettings("GlassOS","glass-store") restart/bootId.
+static QString latchBoot() {
+    return QSettings(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-store"))
+        .value(QStringLiteral("restart/bootId")).toString();
+}
+static void clearLatch() {
+    QSettings st(QStringLiteral("GlassOS"),
+                 QStringLiteral("glass-store"));
+    st.remove(QStringLiteral("restart/bootId"));
+    st.sync();
+}
+static QString bootId() {
+    QFile f(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    return f.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(f.readAll()).trimmed() : QString();
 }
 
 int main(int argc, char* argv[]) {
@@ -136,6 +155,7 @@ int main(int argc, char* argv[]) {
     steer(QStringLiteral("snapper-exit"), QStringLiteral("0"));
     steer(QStringLiteral("pacman-exit"), QStringLiteral("0"));
     steer(QStringLiteral("pkexec-exit"), QStringLiteral("0"));
+    clearLatch();
     steer(QStringLiteral("pacman-out"),
           QStringLiteral(":: Synchronizing package databases...\n"
                          " there is nothing to do\n"));
@@ -166,6 +186,7 @@ int main(int argc, char* argv[]) {
           "ignored: holdback surfaced (" + backend.systemUpdateStatus()
               + ")");
 
+    clearLatch();
     // 8. Nothing to do + snapshot failed: both facts, still no
     //    update/restart claim, marker never leaks.
     steer(QStringLiteral("snapper-exit"), QStringLiteral("1"));
@@ -233,6 +254,7 @@ int main(int argc, char* argv[]) {
               "pacman LC_ALL=C (got '" + v + "')");
     }
 
+    clearLatch();
     // 12. Restart verdict from what pacman actually applied
     //     (backend batch36): a non-core-only upgrade must not
     //     claim a restart is needed for a new kernel/core.
@@ -266,6 +288,7 @@ int main(int argc, char* argv[]) {
           "core update: restart advice kept ("
               + backend.systemUpdateStatus() + ")");
 
+    clearLatch();
     // 14. Firmware/headers-only update (backend batch37): a
     //     bare "linux-" prefix is not a kernel -- Store already
     //     refuses this cry-wolf; Settings must not claim a
@@ -312,6 +335,62 @@ int main(int argc, char* argv[]) {
                      QStringLiteral("No restart needed")),
           "partial applied: conservative restart advice ("
               + backend.systemUpdateStatus() + ")");
+
+    // 17. Restart latch parity (backend batch38): a kernel
+    //     applied through Settings must latch the same
+    //     restart/bootId Store reads on launch -- before this,
+    //     Settings advice was transient status text only, so
+    //     Store showed no restart banner after a Settings
+    //     kernel update and reopening Settings forgot it.
+    clearLatch();
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) linux-6.13-1\n"
+                         "(1/1) upgrading linux "
+                         "[######################] 100%\n"));
+    steer(QStringLiteral("pacman-err"), QString());
+    check(applyAndWait(), "latch: kernel apply settled");
+    check(!bootId().isEmpty() && latchBoot() == bootId(),
+          "latch: Settings kernel update writes Store restart latch");
+
+    // 18. A later non-core-only update in the same boot must
+    //     not read "No restart needed" while that kernel
+    //     restart is still pending (Store's status keys on the
+    //     latch the same way).
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) htop-3.3-1\n"
+                         "(1/1) upgrading htop "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "latch: non-core apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Restart to use"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("No restart needed")),
+          "latch: pending kernel restart survives non-core update ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 19. Reopening Settings (fresh backend) in the same boot
+    //     still surfaces the pending restart; a latch from an
+    //     older boot (machine rebooted) is cleared, not shown.
+    {
+        SettingsBackend reopened;
+        check(reopened.systemUpdateStatus().contains(
+                  QStringLiteral("Restart")),
+              "latch: reopened Settings surfaces pending restart ("
+                  + reopened.systemUpdateStatus() + ")");
+    }
+    {
+        QSettings st(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-store"));
+        st.setValue(QStringLiteral("restart/bootId"),
+                    QStringLiteral("stale-boot-id"));
+        st.sync();
+        SettingsBackend afterReboot;
+        check(!afterReboot.systemUpdateStatus().contains(
+                  QStringLiteral("Restart"))
+                  && latchBoot().isEmpty(),
+              "latch: stale-boot latch cleared after reboot");
+    }
+    clearLatch();
 
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

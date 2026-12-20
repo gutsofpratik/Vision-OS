@@ -118,7 +118,43 @@ static QString betaUpdatesEdited(const QString& text, bool on) {
     return out;
 }
 
+// Restart-required latch, shared with Store (batch38 parity):
+// Store latches restart/bootId in its own QSettings after a
+// kernel/core apply and clears it once the boot id changes, so
+// its banner survives relaunch until the machine reboots.
+// Settings' restart advice was transient status text only -- a
+// kernel applied here never latched Store's banner, reopening
+// Settings forgot the advice, and a later non-core update read
+// "No restart needed" while the kernel restart was still
+// pending. Same key, same boot-id rule, both apps.
+static QString currentBootId() {
+    QFile f(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    return QString::fromUtf8(f.readAll()).trimmed();
+}
+static bool restartLatchActive() {
+    QSettings st(QStringLiteral("GlassOS"),
+                 QStringLiteral("glass-store"));
+    const QString latchBoot =
+        st.value(QStringLiteral("restart/bootId")).toString();
+    if (latchBoot.isEmpty()) return false;
+    const QString boot = currentBootId();
+    if (boot.isEmpty() || boot == latchBoot) return true;
+    st.remove(QStringLiteral("restart/bootId")); // rebooted
+    st.sync();
+    return false;
+}
+static void latchRestart() {
+    QSettings st(QStringLiteral("GlassOS"),
+                 QStringLiteral("glass-store"));
+    st.setValue(QStringLiteral("restart/bootId"), currentBootId());
+    st.sync();
+}
+
 SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
+    if (restartLatchActive())
+        m_sysStatus = tr("Restart to use the new kernel/core "
+                         "packages from an earlier update.");
     // Defaults + login items are cheap and shown on several panes;
     // read them once at startup (deferred: the singleton is created
     // during QML binding evaluation). Known Wi-Fi stays on-demand.
@@ -2536,7 +2572,11 @@ void SettingsBackend::checkSystemUpdates() {
             ? tr("Vision is up to date — no Arch updates available.")
             : tr("%1 Arch update(s) available (%2 kernel/core). App updates also appear in the Store.")
                   .arg(m_sysUpdates.size()).arg(coreCount))
-            + staleNote;
+            + staleNote
+            + (restartLatchActive()
+                   ? tr(" Restart to use the new kernel/core "
+                        "packages from an earlier update.")
+                   : QString());
         emit systemUpdateChanged();
     };
     run(cu.isEmpty() ? QStringLiteral("pacman") : QStringLiteral("checkupdates"),
@@ -2739,6 +2779,10 @@ void SettingsBackend::applySystemUpdates() {
                 r.out, QStringLiteral("there is nothing to do"));
             const int ignored = pacmanIgnoredCount(r.out)
                 + pacmanIgnoredCount(r.err);
+            const QString latchNote = restartLatchActive()
+                ? tr(" Restart to use the new kernel/core "
+                     "packages from an earlier update.")
+                : QString();
             if (nothingToDo && ignored) {
                 // Everything pending is IgnorePkg-held: pacman did
                 // nothing, but the system is NOT up to date. Keep
@@ -2750,7 +2794,8 @@ void SettingsBackend::applySystemUpdates() {
                         ? tr(" No snapshot was taken either.")
                         : canSnapshot
                             ? tr(" A pre-update snapshot was taken.")
-                            : QString());
+                            : QString())
+                    + latchNote;
             } else if (nothingToDo) {
                 m_sysUpdates.clear();
                 m_sysChecked = true;
@@ -2759,7 +2804,8 @@ void SettingsBackend::applySystemUpdates() {
                         ? tr(" No snapshot was taken either.")
                         : canSnapshot
                             ? tr(" A pre-update snapshot was taken.")
-                            : QString());
+                            : QString())
+                    + latchNote;
             } else {
                 m_sysUpdates.clear();
                 m_sysChecked = false;
@@ -2773,6 +2819,11 @@ void SettingsBackend::applySystemUpdates() {
                 bool restart = !applied.complete;
                 for (const QString& n : applied.names)
                     if (isRestartPackage(n)) restart = true;
+                // Latch like Store, and never read "No restart
+                // needed" while an earlier kernel restart from
+                // this boot is still pending (batch38).
+                if (restart) latchRestart();
+                else restart = restartLatchActive();
                 m_sysStatus = (noSnapshot
                     ? tr("System updated without snapshot.")
                     : tr("System updated, with a snapshot taken first."))
