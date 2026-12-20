@@ -28,7 +28,7 @@ GlassWindow {
             { label: qsTr("History"), action: "app:history" },
             { label: qsTr("Favourites"), action: "app:favourites" },
             { sep: true },
-            { label: qsTr("Translate Image…"), action: "app:from-image" },
+            { label: qsTr("Translate Image…"), action: "app:from-image", enabled: Translator.ocrAvailable },
             { label: qsTr("Import Text…"), action: "app:import-text" },
             { label: qsTr("Import Glossary…"), action: "app:import-glossary" },
             { sep: true },
@@ -45,7 +45,7 @@ GlassWindow {
             { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" },
             { sep: true },
-            { label: qsTr("Dictate"), action: "app:dictate" },
+            { label: qsTr("Dictate"), action: "app:dictate", enabled: Translator.dictationAvailable || Translator.dictationState !== "idle" },
             { sep: true },
             { label: qsTr("Copy Translation"), action: "app:copy-translation" },
             { label: qsTr("Copy Both"), action: "app:copy-both" },
@@ -59,8 +59,8 @@ GlassWindow {
         { title: qsTr("View"), items: [
             { label: qsTr("Swap Languages"), action: "app:swap" },
             { sep: true },
-            { label: qsTr("Listen to Source"), action: "app:listen-source" },
-            { label: qsTr("Listen to Translation"), action: "app:listen-target" },
+            { label: qsTr("Listen to Source"), action: "app:listen-source", enabled: Translator.speechAvailable },
+            { label: qsTr("Listen to Translation"), action: "app:listen-target", enabled: Translator.speechAvailable },
             { label: qsTr("Stop Speaking"), action: "app:stop-speaking" },
             { sep: true },
             { label: qsTr("Flashcards from Favourites"),
@@ -705,9 +705,10 @@ GlassWindow {
                                                    : qsTr("Listen")
                                             selected: Translator.speaking
                                                       && Translator.speakingSide === "source"
-                                            enabled: input.text.trim().length > 0
+                                            enabled: Translator.speechAvailable
+                                                     && (input.text.trim().length > 0
                                                      || (Translator.speaking
-                                                         && Translator.speakingSide === "source")
+                                                         && Translator.speakingSide === "source"))
                                             onClicked: win.listenSource() }
                                         GlassIconButton { icon: "paste"
                                             label: qsTr("Paste")
@@ -819,6 +820,8 @@ GlassWindow {
                                     // failures land in the error line
                                     // and never wipe the typed text.
                                     GlassButton { id: dictateButton
+                                        enabled: Translator.dictationAvailable
+                                                 || Translator.dictationState !== "idle"
                                         label: Translator.dictationState === "recording"
                                                ? qsTr("Listening… Stop")
                                                : Translator.dictationState === "transcribing"
@@ -831,6 +834,8 @@ GlassWindow {
                                     // failures land in the error line
                                     // and never wipe the typed text.
                                     GlassButton { id: imageButton
+                                        enabled: Translator.ocrAvailable
+                                                 || Translator.ocrBusy
                                         label: Translator.ocrBusy
                                                ? qsTr("Reading image… Cancel")
                                                : qsTr("From image…")
@@ -888,9 +893,10 @@ GlassWindow {
                                                    : qsTr("Listen")
                                             selected: Translator.speaking
                                                       && Translator.speakingSide === "target"
-                                            enabled: win.result.length > 0
+                                            enabled: Translator.speechAvailable
+                                                     && (win.result.length > 0
                                                      || (Translator.speaking
-                                                         && Translator.speakingSide === "target")
+                                                         && Translator.speakingSide === "target"))
                                             onClicked: win.listenTarget() }
                                         GlassIconButton { icon: "star"
                                             label: win.isFav(input.text.trim())

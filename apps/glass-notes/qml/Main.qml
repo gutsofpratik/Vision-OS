@@ -1405,13 +1405,6 @@ GlassWindow {
                             visible: Notes.smartFolders.length > 0
                             SectionLabel { text: qsTr("Smart Folders")
                                            leftPadding: 8 }
-                            Text { visible: false && Notes.smartFolders.length === 0
-                                   width: parent.width; wrapMode: Text.Wrap
-                                   leftPadding: 8; rightPadding: 8
-                                   text: qsTr("Saved searches that stay up to date — by text, tag, folder, pin, attachments or date.")
-                                   color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.caption
-                                   lineHeight: Theme.lineHeightBody }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.smartFolders
                                     Rectangle { id: smartRow

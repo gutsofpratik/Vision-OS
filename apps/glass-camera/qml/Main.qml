@@ -303,6 +303,7 @@ GlassWindow {
         signal changed(string value)
         width: dsegRow.implicitWidth + 8; height: 32; radius: 16
         implicitWidth: width; implicitHeight: 32
+        opacity: dseg.enabled ? 1 : 0.4
         color: Qt.rgba(1, 1, 1, 0.12)
         border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         Row { id: dsegRow; anchors.centerIn: parent; spacing: 2
@@ -321,6 +322,7 @@ GlassWindow {
                            font.weight: sel ? Font.DemiBold
                                             : Font.Normal }
                     MouseArea { anchors.fill: parent
+                                enabled: dseg.enabled
                                 onClicked: dseg.changed(
                                     modelData.value) }
                     Accessible.role: Accessible.RadioButton
@@ -833,6 +835,7 @@ GlassWindow {
                                          win.viewing = Camera.recentPhotos[0] } } }
             DarkSeg {
                 id: timerSeg
+                enabled: win.canCapture
                 label: qsTr("Timer")
                 anchors.left: shutter.right; anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
@@ -958,6 +961,7 @@ GlassWindow {
                                Theme.reduceTransparency ? 1 : 0.74)
                 border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         DarkSeg { id: modePillSeg; anchors.centerIn: parent
+                         enabled: win.canCapture
                          options: [{ label: qsTr("Photo"), value: "photo" },
                                    { label: qsTr("Video"), value: "video" }]
                          value: win.mode
@@ -1066,6 +1070,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     GlassSegmented { id: modeSeg; equalWidths: false
+                                  enabled: win.canCapture
                         label: qsTr("Mode")
                         options: [{ label: qsTr("Photo"), value: "photo" },
                                   { label: qsTr("Video"), value: "video" }]
@@ -1091,6 +1096,7 @@ GlassWindow {
                         // Natural widths (~286) overflowed the
                         // 260 panel content and clipped Very High.
                         GlassSegmented { id: qualitySeg
+                                  enabled: win.canCapture
                             width: parent.width
                             label: qsTr("Video quality")
                             options: [{ label: qsTr("Low"), value: "low" },
@@ -1118,6 +1124,7 @@ GlassWindow {
                         // Backend option count/labels vary;
                         // natural widths could overflow the panel.
                         GlassSegmented { id: formatSeg
+                                  enabled: win.canCapture
                             width: parent.width
                             label: qsTr("Video format")
                             options: Camera.supportedRecordingFormats
@@ -1147,6 +1154,7 @@ GlassWindow {
                     Text { text: qsTr("Resolution (request)"); color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     GlassSegmented { equalWidths: false
+                        enabled: win.canCapture
                         label: qsTr("Resolution")
                         options: [{ label: "640×480", value: "640x480" },
                                   { label: "720p", value: "1280x720" },
@@ -1170,7 +1178,7 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassToggle { on: win.mirror; label: qsTr("Mirror photo")
+                        GlassToggle { on: win.mirror; enabled: win.canCapture; label: qsTr("Mirror photo")
                                       anchors.right: parent.right
                                       anchors.verticalCenter: parent.verticalCenter
                                       onToggled: v => win.mirror = v } }
@@ -1183,6 +1191,7 @@ GlassWindow {
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassSegmented { id: saveFormatSeg; equalWidths: false
+                                  enabled: win.canCapture
                             label: qsTr("Format")
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
@@ -1199,6 +1208,7 @@ GlassWindow {
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassSegmented { id: burstSeg; equalWidths: false
+                                  enabled: win.canCapture
                             label: qsTr("Burst")
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
@@ -1221,7 +1231,7 @@ GlassWindow {
                         GlassSegmented { id: burstIntervalSeg
                             width: parent.width
                             label: qsTr("Burst interval")
-                            enabled: win.burstCount > 1
+                            enabled: win.canCapture && win.burstCount > 1
                             options: [{ label: "0s", value: "0" },
                                       { label: "0.5s", value: "500" },
                                       { label: "1s", value: "1000" },
@@ -1243,6 +1253,7 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: Theme.callout }
                         GlassSegmented { id: effectSeg
+                                  enabled: win.canCapture
                             width: parent.width
                             label: qsTr("Effect")
                             options: [{ label: qsTr("None"), value: "" },

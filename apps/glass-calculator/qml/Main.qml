@@ -853,9 +853,14 @@ GlassWindow {
                    : key.label.length === 2 ? 17
                    : key.keyH >= 50 ? 24 : 20
                font.weight: Font.Medium }
-        GlassIcon { anchors.centerIn: parent; name: "backspace"
+        GlassIcon { id: backIcon; anchors.centerIn: parent
+                    name: "backspace"
                     width: 26; height: 26; color: key.fg
-                    visible: key.act === "back" }
+                    visible: key.act === "back" && backIcon.known }
+        Text { anchors.centerIn: parent; text: "\u232b"
+               visible: key.act === "back" && !backIcon.known
+               color: key.fg; font.family: Theme.font
+               font.pixelSize: 22; font.weight: Font.Medium }
         MouseArea { id: keyArea; anchors.fill: parent; hoverEnabled: true
                     enabled: key.keyEnabled
                     onClicked: key.tapped(key.act) }

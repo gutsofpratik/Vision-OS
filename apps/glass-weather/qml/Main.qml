@@ -3628,18 +3628,29 @@ GlassWindow {
                                     ? win.place.daily : []
                         ctx.font = "11px Inter"; ctx.textAlign = "center"
                         if (key === "moon") {
-                            var illum = win.moonPhase().illum / 100
+                            var illumPct = win.hasData
+                                    && win.place.moonIllum !== undefined
+                                ? win.place.moonIllum
+                                : win.moonPhase().illum
+                            var illum = illumPct / 100
+                            // Waxing lights the right limb, waning
+                            // the left (age vs half synodic month).
+                            var waxing = !win.hasData
+                                || win.place.moonAge === undefined
+                                || win.place.moonAge < 14.77
                             var cx = width / 2, cy = 62, r = 46
                             ctx.fillStyle = "rgba(255,255,255,0.18)"
                             ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
                             ctx.save()
                             ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip()
                             ctx.fillStyle = "#eef1ff"
-                            ctx.fillRect(cx - r + 2 * r * (1 - illum), cy - r,
+                            ctx.fillRect(waxing
+                                         ? cx - r + 2 * r * (1 - illum)
+                                         : cx - r, cy - r,
                                          2 * r * illum, 2 * r)
                             ctx.restore()
                             ctx.fillStyle = "rgba(255,255,255,0.8)"
-                            ctx.fillText(win.moonPhase().illum + "%", cx, cy + r + 18)
+                            ctx.fillText(Math.round(illumPct) + "%", cx, cy + r + 18)
                             return }
                         if (key === "sun" && win.hasData) {
                             ctx.strokeStyle = "rgba(255,255,255,0.35)"
@@ -3678,7 +3689,7 @@ GlassWindow {
                        color: Qt.rgba(1,1,1,0.65); font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        text: win.popKey === "moon"
-                           ? qsTr("Phase computed from the date.")
+                           ? qsTr("Phase computed for this place, approx.")
                            : win.popKey === "sun"
                            ? qsTr("Sunrise and sunset in place local time.")
                            : qsTr("Bars: the next %1 days from the same forecast.").arg(win.hasData && win.place.daily ? win.place.daily.length : 0) } } }

@@ -312,7 +312,7 @@ GlassWindow {
                      selected: win.sidebarVisible
                      onClicked: win.sidebarVisible = !win.sidebarVisible }
         Text { x: 172; anchors.top: parent.top; anchors.topMargin: 16
-               width: Math.max(80, parent.width - 172 - 492)
+               width: Math.max(80, parent.width - 172 - 268)
                elide: Text.ElideRight
                text: qsTr("Disks"); color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.title3
@@ -331,23 +331,10 @@ GlassWindow {
                     if (win.selected() && !win.selected().mounted)
                         Disks.mountVolume(win.selected().device, win.selected().mountPoint)
                 } }
-            ToolAction { icon: "minus"; label: qsTr("Delete")
-                accessibleName: qsTr("Delete Volume")
-                why: qsTr("Not available — volumes are never deleted here")
-                enabled: false }
             ToolAction { icon: "first-aid"; label: qsTr("First Aid")
                 why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: Disks.checkSmart(win.selected().device, win.selected().mountPoint) }
-            ToolAction { icon: "columns"; label: qsTr("Partition")
-                why: qsTr("Not available in Vision OS")
-                enabled: false }
-            ToolAction { icon: "trash"; label: qsTr("Erase"); danger: true
-                why: qsTr("Not available — system volumes are never erased here")
-                enabled: false }
-            ToolAction { icon: "refresh"; label: qsTr("Restore")
-                why: qsTr("Not available in Vision OS")
-                enabled: false }
             ToolAction { icon: "eject"; label: qsTr("Unmount")
                 why: Disks.busy ? qsTr("Busy")
                      : win.selected() === null

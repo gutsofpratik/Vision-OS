@@ -1242,6 +1242,8 @@ GlassWindow {
                                      .arg(Photos.duplicateExtraCount)
                                      .arg(Photos.duplicateReclaimable)
                                : Photos.duplicatesDetail)
+                            : win.section === "collections"
+                            ? win.photoCountLabel(Photos.totalCount)
                             : win.multiSelected
                             ? qsTr("%1 selected")
                                   .arg(win.selectedPaths.length)
