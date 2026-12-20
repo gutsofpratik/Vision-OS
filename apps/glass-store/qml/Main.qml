@@ -27,7 +27,6 @@ GlassWindow {
     property string leftoverText: ""
     property string pendingUninstall: ""
     property var pendingInstall: null // app awaiting install confirm
-    property bool pendingSystemUpdate: false
     property string sortMode: "name"
     property bool discoverSeeded: false
     Connections { target: Store
@@ -1148,23 +1147,9 @@ GlassWindow {
                                               enabled: !Store.busy && Store.pacmanAvailable
                                               onClicked: Store.checkSystemUpdates() }
                                 GlassButton { primary: true
-                                              enabled: !Store.busy && Store.systemUpdates.some(r => (r.source || "Arch") === "Arch")
-                                              label: win.pendingSystemUpdate
-                                                  ? (Store.snapshotAvailable ? qsTr("Confirm Update") : qsTr("Confirm Without Snapshot"))
-                                                  : qsTr("Update Now…")
-                                              onClicked: {
-                                                  if (win.pendingSystemUpdate) {
-                                                      win.pendingSystemUpdate = false
-                                                      Store.applySystemUpdate(!Store.snapshotAvailable)
-                                                  } else win.pendingSystemUpdate = true
-                                              } } }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
-                                   visible: win.pendingSystemUpdate
-                                   color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.callout; lineHeight: 1.35
-                                   text: Store.snapshotAvailable
-                                       ? qsTr("A snapshot is taken first; if it fails, the update does not run. Then one full pacman -Syu — never a partial upgrade. Do not power off during the update.")
-                                       : qsTr("No snapshot tool is available, so there is no rollback point. Confirm only if you accept that.") } } }
+                                              enabled: !Store.busy && Store.pacmanAvailable
+                                              label: qsTr("Update Now")
+                                              onClicked: Store.applySystemUpdate(true) } } } }
                     Column { width: parent.width; spacing: 6
                         Repeater { model: Store.systemUpdates
                             delegate: Item { id: sysRow; required property var modelData

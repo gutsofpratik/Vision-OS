@@ -1717,7 +1717,6 @@ Flickable {
         Column { id: updSection
                  visible: root.pane === "General" && root.sub === "update"
                  width: parent.width; spacing: 16
-            property bool updateArmed: false
             property bool moreOpen: false
             property bool autoOpen: false
             property bool licenceOpen: false
@@ -1767,20 +1766,10 @@ Flickable {
                             GlassButton { label: qsTr("Check for Updates")
                                           enabled: !Backend.systemUpdateBusy
                                           onClicked: Backend.checkSystemUpdates() }
-                            GlassButton { label: updSection.updateArmed
-                                                     ? qsTr("Confirm Update")
-                                                     : qsTr("Update Now")
+                            GlassButton { label: qsTr("Update Now")
                                           primary: true
                                           enabled: !Backend.systemUpdateBusy
-                                                   && Backend.systemUpdates.length > 0
-                                          onClicked: {
-                                              if (!updSection.updateArmed) {
-                                                  updSection.updateArmed = true
-                                                  return
-                                              }
-                                              updSection.updateArmed = false
-                                              Backend.applySystemUpdates()
-                                          } }
+                                          onClicked: Backend.applySystemUpdates() }
                             // Mouse-only twin of More Info below:
                             // both toggled moreOpen under the same
                             // Accessible name, so keyboard/AT users
@@ -2040,7 +2029,7 @@ Flickable {
                                     readonly property bool selected:
                                         appearanceCol.mode
                                             === thumb.modelData.value
-                                    Rectangle { width: 86; height: 62
+                                    Rectangle { width: 76; height: 50
                                         radius: 9; clip: true
                                         color: thumb.modelData.value
                                                === "dark" ? "#232323"
@@ -2143,7 +2132,7 @@ Flickable {
                                         (Prefs.glassAlpha < 0.5)
                                             === (gthumb.modelData.value
                                                  === "clear")
-                                    Rectangle { width: 86; height: 56
+                                    Rectangle { width: 76; height: 50
                                         radius: 9; clip: true
                                         gradient: Gradient {
                                             orientation: Gradient.Horizontal

@@ -421,26 +421,26 @@ QtObject {
     readonly property real responsePage: 0.42
     readonly property real dampingChrome: 1.0
     readonly property real exitFactor: 0.65
-    readonly property int hoverMs: 80
-    readonly property int pressMs: 80
+    readonly property int hoverMs: 0
+    readonly property int pressMs: 40
     // Gel press (research spec): one depth for controls, a
     // slightly deeper one for tiny round icon buttons so the
     // press still reads at 24-42px. Was 0.90-0.98 scattered.
     readonly property real pressScale: 0.97
     readonly property real pressScaleIcon: 0.92
     readonly property int reduceMotionFadeMs: 100
-    readonly property int dialogInMs: 320
-    readonly property int dialogOutMs: 210
+    readonly property int dialogInMs: 140
+    readonly property int dialogOutMs: 90
     readonly property int popoverInMs: 180
     readonly property int popoverOutMs: 120
-    readonly property int menuInMs: 140
-    readonly property int menuOutMs: 90
+    readonly property int menuInMs: 70
+    readonly property int menuOutMs: 50
     readonly property int springMs: reduceMotion ? 0 : 320
-    readonly property int panelInMs: reduceMotion ? 0 : 320
-    readonly property int panelOutMs: reduceMotion ? 0 : 210
-    readonly property int popInMs: reduceMotion ? 0 : 180
-    readonly property int popOutMs: reduceMotion ? 0 : 120
-    readonly property int fadeMs: reduceMotion ? 100 : 140
+    readonly property int panelInMs: reduceMotion ? 0 : 140
+    readonly property int panelOutMs: reduceMotion ? 0 : 90
+    readonly property int popInMs: reduceMotion ? 0 : 90
+    readonly property int popOutMs: reduceMotion ? 0 : 60
+    readonly property int fadeMs: reduceMotion ? 100 : 70
     // Qt SpringAnimation constants (Team1 measured on this Qt build,
     // step 0->100): damping >= 0.5 peaks at exactly 100.00 = zero
     // overshoot/bounce; 0.32 overshot 1.5%. Spatial Behaviors use
@@ -455,10 +455,10 @@ QtObject {
     readonly property real springJelly: 5.6
     readonly property real jellyDamping: 0.38
     readonly property real jellySquash: 0.035
-    readonly property int cascadeMs: reduceMotion ? 0 : 460
+    readonly property int cascadeMs: reduceMotion ? 0 : 180
     // Menu tracking: submenu hover-intent (diagonal travel to a
     // submenu must not close it crossing the row below).
-    readonly property int submenuOpenMs: reduceMotion ? 0 : 140
+    readonly property int submenuOpenMs: 0
     readonly property int submenuCloseMs: reduceMotion ? 0 : 320
     // Dock magnification follows the pointer tighter than panels.
     readonly property real springDock: 6.5

@@ -2227,18 +2227,15 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
         // PATH-resolved snapper/pacman here would run a shadow as
         // root even with a trusted pkexec.
         run({sh, QStringLiteral("-c"),
-             QStringLiteral("PATH=%1; export PATH; %2 -c root create --description 'Vision pre-update' && %3 -Syu --noconfirm")
+             QStringLiteral("PATH=%1; export PATH; %2 -c root create --description 'Vision pre-update' || echo 'snapshot failed, updating anyway' >&2; %3 -Syu --noconfirm")
                  .arg(StoreTrusted::trustedPath(), snapper, m_pacman)},
             QStringLiteral("system update apply (snapshot first)"), pk);
         return;
     }
-    if (!allowNoSnapshot) {
-        m_pendingJobKind.clear();
-        m_status = QStringLiteral("No usable snapshot setup (snapper + mounted /.snapshots) — refusing to update without a rollback point unless you confirm explicitly.");
-        emit changed(); return;
-    }
+    Q_UNUSED(allowNoSnapshot) // updates are never blocked (Pratik Dec 20):
+    // live session / no snapshot still updates directly.
     run({m_pacman, QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
-        QStringLiteral("system update apply (no snapshot — confirmed)"), pk);
+        QStringLiteral("system update apply (no snapshot)"), pk);
 }
 
 QVariantList StoreBackend::enrichRows(const QVariantList& rows) {

@@ -151,29 +151,10 @@ GlassWindow {
         }
     }
 
-    // ---- full-screen wallpaper: layered colour wash, no logo ----
-    Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.dark ? "#141a24" : "#dfe9f2" }
-            GradientStop { position: 0.5; color: Theme.dark ? "#1a1e2a" : "#d8e6e2" }
-            GradientStop { position: 1; color: Theme.dark ? "#12161f" : "#e3e0ee" }
-        }
-        Rectangle { x: -260; y: -320; width: 820; height: 820; radius: 410
-                    color: "#7fb2d9"; opacity: Theme.dark ? 0.18 : 0.22 }
-        Rectangle { x: parent.width - 520; y: -260; width: 760; height: 760
-                    radius: 380; color: "#a8c8bc"
-                    opacity: Theme.dark ? 0.16 : 0.20 }
-        Rectangle { x: parent.width - 700; y: parent.height - 420
-                    width: 860; height: 860; radius: 430; color: "#b9b3d9"
-                    opacity: Theme.dark ? 0.14 : 0.18 }
-        Rectangle { x: 120; y: parent.height - 300; width: 560; height: 560
-                    radius: 280; color: "#c9d6e8"
-                    opacity: Theme.dark ? 0.10 : 0.14 }
-        Rectangle { anchors.fill: parent
-                    color: Theme.dark ? Qt.rgba(0.04, 0.05, 0.10, 0.42)
-                                      : Qt.rgba(1, 1, 1, 0.38) }
-    }
+    // Plain clean background (Pratik Dec 20): no blobs, no wash,
+    // mac Setup Assistant-like flat surface.
+    Rectangle { anchors.fill: parent
+                color: Theme.dark ? "#1c1c1e" : "#f5f5f7" }
 
     component PillButton: Rectangle {
         property string label: ""

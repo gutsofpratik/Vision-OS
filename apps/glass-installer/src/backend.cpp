@@ -511,8 +511,14 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                     "/mnt/etc/snapper/configs/root"});
     add(confLabel, {"install", "-Dm644", "/etc/conf.d/snapper",
                     "/mnt/etc/conf.d/snapper"});
-    add(confLabel, {"install", "-Dm644", "/etc/snap-pac.ini",
-                    "/mnt/etc/snap-pac.ini"});
+    // Installed Btrfs system gets snapshot hooks ON; live session
+    // ships them OFF so pacman updates are never blocked there.
+    fileStep(confLabel, "644", "/mnt/etc/snap-pac.ini",
+             QStringLiteral("[root]\nsnapshot = True\n"
+                            "cleanup_algorithm = number\n"
+                            "important_packages = [\"linux\", \"linux-lts\", "
+                            "\"systemd\", \"glibc\", \"pacman\", \"snapper\", "
+                            "\"kwin\", \"sddm\"]\n"));
     add(confLabel, {"install", "-Dm755", "/usr/local/bin/glass-session",
                     "/mnt/usr/local/bin/glass-session"});
     add(confLabel,

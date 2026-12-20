@@ -2394,10 +2394,7 @@ void SettingsBackend::checkSystemUpdates() {
 }
 void SettingsBackend::applySystemUpdates() {
     if (m_sysBusy) return;
-    if (!m_sysChecked || m_sysUpdates.isEmpty()) {
-        m_sysStatus = tr("Check for updates first — nothing to apply yet.");
-        emit systemUpdateChanged(); return;
-    }
+    // Direct update: no check-first gate (Pratik Dec 20).
     const QString pk = trustedExe(QStringLiteral("pkexec"));
     const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (pk.isEmpty()) {
@@ -2408,18 +2405,19 @@ void SettingsBackend::applySystemUpdates() {
         m_sysStatus = tr("pacman is not installed — update not applied.");
         emit systemUpdateChanged(); return;
     }
-    if (snapper.isEmpty()
-        || !snapshotStatus().startsWith(tr("Snapper found —"))) {
-        m_sysStatus = tr("Snapshot-first: no usable snapshot setup (snapper + mounted /.snapshots), so the update was not applied. On the installed Btrfs system this works; the live session has no rollback point.");
-        emit systemUpdateChanged(); return;
-    }
+    // Updates are never blocked (Pratik Dec 20): live session or
+    // missing snapshot still updates; snapshot is best-effort only.
+    const bool canSnapshot = !snapper.isEmpty()
+        && snapshotStatus().startsWith(tr("Snapper found —"));
     const QString sh = trustedExe(QStringLiteral("sh"));
     if (sh.isEmpty()) {
         m_sysStatus = tr("sh is not installed — snapshot and update cannot run as one authorised step, update not applied.");
         emit systemUpdateChanged(); return;
     }
     m_sysBusy = true;
-    m_sysStatus = tr("Authorise once: taking a pre-update snapshot, then updating the system (pacman -Syu)…");
+    m_sysStatus = canSnapshot
+        ? tr("Authorise once: taking a pre-update snapshot, then updating the system (pacman -Syu)…")
+        : tr("Authorise once: updating the system (pacman -Syu)…");
     emit systemUpdateChanged();
     // ONE pkexec for both steps. Two separate pkexec calls prompted
     // twice whenever polkit did not cache the first authorisation
@@ -2429,9 +2427,11 @@ void SettingsBackend::applySystemUpdates() {
     // status can still tell the two failures apart.
     run(QStringLiteral("pkexec"),
         {sh, QStringLiteral("-c"),
-         QStringLiteral("\"$1\" -c root create --description 'Vision pre-update' "
-                        "|| { echo vision-snapshot-failed >&2; exit 90; }; "
-                        "exec \"$2\" -Syu --noconfirm"),
+         canSnapshot
+             ? QStringLiteral("\"$1\" -c root create --description 'Vision pre-update' "
+                              "|| echo 'snapshot failed, updating anyway' >&2; "
+                              "exec \"$2\" -Syu --noconfirm")
+             : QStringLiteral("exec \"$2\" -Syu --noconfirm"),
          QStringLiteral("sh"), snapper,
          trustedExe(QStringLiteral("pacman"))},
         3900000, tr("pkexec"),
@@ -2445,9 +2445,8 @@ void SettingsBackend::applySystemUpdates() {
                 detail = detail.trimmed();
                 if (detail.isEmpty())
                     detail = tr("no message from the tool");
-                m_sysStatus = snapshotFailed
-                    ? tr("Snapshot failed, update not applied: %1").arg(detail)
-                    : tr("System update failed (snapshot kept for rollback): %1").arg(detail);
+                Q_UNUSED(snapshotFailed)
+                m_sysStatus = tr("System update failed: %1").arg(detail);
                 emit systemUpdateChanged(); return;
             }
             m_sysUpdates.clear(); m_sysChecked = false;

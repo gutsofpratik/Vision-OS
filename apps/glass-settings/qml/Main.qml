@@ -17,6 +17,9 @@ GlassWindow {
     // User, Change Password, Join Network, Forget Network); no new
     // surface forced. Real back state for the capsule/menu bar:
     canBack: win.history.length > 0
+    // Back/Forward live at the top (video grammar); no injected
+    // bottom-right back/undo/redo capsule in Settings.
+    glassControls: false
     onBackRequested: win.goBack()
     appMenus: [
         { title: qsTr("File"), items: [
@@ -102,19 +105,19 @@ GlassWindow {
     }
     function openUpdate() {
         win.goPane("General")
-        personalPane.openSub("update", qsTr("Software Update"))
+        if (personalLoader.item) personalLoader.item.openSub("update", qsTr("Software Update"))
     }
     function openResult(label) {
         win.goPane(label.split(" › ")[0])
         search.text = ""
     }
     // Flush sidebar (macOS System Settings grammar): full-height,
-    // square corners, hairline separator on the content edge;
+    // rounded left corners following the window, hairline separator;
     // traffic lights live inside it. Not a floating card.
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left
-                 width: Theme.sidebarWidth; radius: 0
+                 width: Theme.sidebarWidth
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
@@ -460,51 +463,37 @@ GlassWindow {
                              anchors.horizontalCenter: parent.horizontalCenter
                              icon: "search"; title: qsTr("No matches")
                              detail: qsTr("Try “awaz” for Sound, “roshni” for Brightness, or “glass” for Appearance.") } } }
-        // Live panes: Team1* carry all 31 panes (774 rows), incl.
-        // General with its real update check/apply section.
-        // Real panes refresh their backend only when first shown.
+        // Live panes: lazy Loader per group + idle preload (Pratik
+        // Dec 20: every click delayed). Startup instantiates only
+        // the visible group; remaining groups preload staggered
+        // after first frame, then clicks are instant visibility flips.
         Item { anchors.top: parent.top; anchors.topMargin: 56
                anchors.bottom: parent.bottom
                anchors.left: parent.left; anchors.right: parent.right
-            Team1ConnectPane { visible: search.text.length === 0
-                                  && (win.pane === "Wi-Fi"
-                                      || win.pane === "Bluetooth"
-                                      || win.pane === "Network"
-                                      || win.pane === "VPN"
-                                      || win.pane === "Energy")
-                         anchors.fill: parent; pane: win.pane }
-            Team1PersonalPane { id: personalPane; visible: search.text.length === 0
-                                  && (win.pane === "General"
-                                      || win.pane === "Accessibility"
-                                      || win.pane === "Appearance"
-                                      || win.pane === "Menu Bar"
-                                      || win.pane === "Desktop & Dock"
-                                      || win.pane === "Displays"
-                                      || win.pane === "Search"
-                                      || win.pane === "Wallpaper"
-                                      || win.pane === "Notifications")
-                         anchors.fill: parent; pane: win.pane }
-            Team1SystemPane { visible: search.text.length === 0
-                                  && (win.pane === "Sound"
-                                      || win.pane === "Focus"
-                                      || win.pane === "Screen Time"
-                                      || win.pane === "Lock Screen"
-                                      || win.pane === "Family"
-                                      || win.pane === "Users"
-                                      || win.pane === "Privacy"
-                                      || win.pane === "Security")
-                         anchors.fill: parent; pane: win.pane }
-            Team1InputPane { visible: search.text.length === 0
-                                  && (win.pane === "Internet Accounts"
-                                      || win.pane === "Passwords & Keys"
-                                      || win.pane === "Apps"
-                                      || win.pane === "Devices"
-                                      || win.pane === "Keyboard"
-                                      || win.pane === "Trackpad"
-                                      || win.pane === "Mouse"
-                                      || win.pane === "Printers & Scanners"
-                                      || win.pane === "Advanced")
-                         anchors.fill: parent; pane: win.pane } }
+            Rectangle { anchors.fill: parent; color: Theme.contentSurface; z: -1 }
+            property int preload: 0
+            Timer { interval: 250; repeat: true; running: parent.preload < 4
+                    onTriggered: parent.preload++ }
+            Loader { id: connectLoader; anchors.fill: parent
+                     readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
+                     active: wanted || parent.preload >= 1
+                     visible: search.text.length === 0 && wanted
+                     sourceComponent: Component { Team1ConnectPane { pane: win.pane } } }
+            Loader { id: personalLoader; anchors.fill: parent
+                     readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
+                     active: wanted || parent.preload >= 2
+                     visible: search.text.length === 0 && wanted
+                     sourceComponent: Component { Team1PersonalPane { pane: win.pane } } }
+            Loader { id: systemLoader; anchors.fill: parent
+                     readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
+                     active: wanted || parent.preload >= 3
+                     visible: search.text.length === 0 && wanted
+                     sourceComponent: Component { Team1SystemPane { pane: win.pane } } }
+            Loader { id: inputLoader; anchors.fill: parent
+                     readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
+                     active: wanted || parent.preload >= 4
+                     visible: search.text.length === 0 && wanted
+                     sourceComponent: Component { Team1InputPane { pane: win.pane } } } }
         GlassIconButton { icon: "help"; label: qsTr("Help")
                           anchors.right: parent.right
                           anchors.rightMargin: 16

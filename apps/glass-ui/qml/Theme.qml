@@ -439,11 +439,11 @@ QtObject {
     readonly property real responsePage: 0.42
     readonly property real dampingChrome: 1.0     // never < 1 on chrome
     readonly property real exitFactor: 0.65       // exits = 0.65 x enter
-    readonly property int paneMs: 200
+    readonly property int paneMs: 100
     readonly property int paneTravel: 12
     readonly property int subpageTravel: 28
-    readonly property int hoverMs: 80
-    readonly property int pressMs: 80
+    readonly property int hoverMs: 0 // instant hover (Pratik Dec 20)
+    readonly property int pressMs: 40
     readonly property real pressScale: 0.99
     readonly property real pressScaleIcon: 0.97
     // Reduce Motion: spatial travel -> 0, 100 ms opacity fade in final
@@ -452,17 +452,17 @@ QtObject {
     readonly property int reduceMotionColorMs: 80
     // Sub-dialog family (dialog/sheet/popover/menu): enter/exit pairs,
     // exit = 0.65 x enter; scale/rise are spatial (0 under RM).
-    readonly property int dialogInMs: 320
-    readonly property int dialogOutMs: 210
+    readonly property int dialogInMs: 140
+    readonly property int dialogOutMs: 90
     readonly property real dialogScaleFrom: 0.96
-    readonly property int sheetInMs: 320
-    readonly property int sheetOutMs: 210
-    readonly property int popoverInMs: 180
-    readonly property int popoverOutMs: 120
+    readonly property int sheetInMs: 140
+    readonly property int sheetOutMs: 90
+    readonly property int popoverInMs: 90
+    readonly property int popoverOutMs: 60
     readonly property real popoverScaleFrom: 0.96
-    readonly property int menuInMs: 140
-    readonly property int menuOutMs: 90
-    readonly property int backdropMs: 180
+    readonly property int menuInMs: 70
+    readonly property int menuOutMs: 50
+    readonly property int backdropMs: 90
     readonly property int radiusDialog: 20
     readonly property int radiusSheet: 18
     readonly property int radiusPopover: 14
@@ -481,5 +481,5 @@ QtObject {
         }
     }
     readonly property int springMs: reduceMotion ? 0 : 320
-    readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 140
+    readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 70
 }
