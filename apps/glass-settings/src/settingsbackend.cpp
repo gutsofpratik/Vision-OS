@@ -44,6 +44,10 @@ static QString sysRootDir();
 // Defined with the Connect/System extras below; declared here
 // so the Beta-updates pacman.conf read can use it.
 static QString etcRootDir();
+// Defined with the network section below; declared here so the
+// snapshot mount check (earlier in the file) can use it.
+static QString gatedTestRoot(const char* envName,
+                             const QString& systemPath);
 
 // Beta updates: Arch testing repositories in pacman.conf.
 // Enabled = an uncommented [core-testing] / [extra-testing]
@@ -2354,13 +2358,17 @@ QString SettingsBackend::defaultBrowser() const {
 // Check is read-only: checkupdates (pacman-contrib) syncs into a temp
 // DB; fallback pacman -Qu reads the existing sync DB (may be stale —
 // said out loud). Never `pacman -Sy` alone (partial-upgrade risk).
-// Apply is snapshot-first: snapper snapshot, then pkexec pacman -Syu.
-// No snapshot tool = no apply, explained — never fake, never silent.
+// Apply tries a snapshot first, then pkexec pacman -Syu. Updates
+// are never blocked (Pratik Dec 20): no snapshot tool, an
+// unmounted /.snapshots (live session) or a failed snapshot still
+// updates — but the status line then says plainly that it updated
+// without a snapshot, never hides it.
 QString SettingsBackend::snapshotStatus() const {
     if (!trustedExe(QStringLiteral("snapper")).isEmpty()) {
         // Live ISO: snapper + config ship, but /.snapshots is not a
         // mounted @snapshots subvolume, so creation cannot succeed.
-        QFile mounts(QStringLiteral("/proc/mounts"));
+        QFile mounts(gatedTestRoot("GLASS_SETTINGS_PROC_MOUNTS",
+                                   QStringLiteral("/proc/mounts")));
         bool mounted = false;
         if (mounts.open(QIODevice::ReadOnly))
             for (const QByteArray& line : mounts.readAll().split('\n')) {
@@ -2369,11 +2377,11 @@ QString SettingsBackend::snapshotStatus() const {
             }
         return mounted
             ? tr("Snapper found — a snapshot is taken before updating")
-            : tr("Snapper found, but /.snapshots is not mounted (live session?) — no rollback point can be created here");
+            : tr("No snapshot can be taken here (live session?) — updating still works, without a snapshot");
     }
     if (!QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty())
-        return tr("Timeshift found — snapshot support is not wired yet, updates will not apply");
-    return tr("No snapshot tool (snapper) found — updates can be checked but not applied");
+        return tr("Timeshift found — snapshots are not wired up yet, so updates apply without a snapshot");
+    return tr("No snapshot tool found — updates still apply, without a snapshot");
 }
 static bool isCorePackage(const QString& n) {
     static const QStringList core = {
@@ -2475,34 +2483,46 @@ void SettingsBackend::applySystemUpdates() {
     // ONE pkexec for both steps. Two separate pkexec calls prompted
     // twice whenever polkit did not cache the first authorisation
     // (auth_admin without _keep). Fixed script, no user input
-    // interpolated — tool paths arrive as positional parameters;
-    // a snapshot failure stops the update and is marked so the
-    // status can still tell the two failures apart.
+    // interpolated — tool paths arrive as positional parameters.
+    // A snapshot failure does NOT stop the update (never blocked,
+    // Pratik Dec 20); it leaves the vision-snapshot-failed marker
+    // on stderr so the status can say the update ran without a
+    // snapshot. Auth failure (e.g. live session, where pkexec
+    // auth_admin has no usable password) fails before pacman
+    // starts, so nothing is half-applied — VM proof still owed.
     run(QStringLiteral("pkexec"),
         {sh, QStringLiteral("-c"),
          canSnapshot
              ? QStringLiteral("\"$1\" -c root create --description 'Vision pre-update' "
-                              "|| echo 'snapshot failed, updating anyway' >&2; "
+                              "|| echo vision-snapshot-failed >&2; "
                               "exec \"$2\" -Syu --noconfirm")
              : QStringLiteral("exec \"$2\" -Syu --noconfirm"),
          QStringLiteral("sh"), snapper, pacman},
         3900000, tr("pkexec"),
-        [this](const CmdResult& r) {
+        [this, canSnapshot](const CmdResult& r) {
             m_sysBusy = false;
+            // The marker is how a failed snapshot survives into
+            // the status: parsed on success AND failure, stripped
+            // from anything shown (it is not user copy).
+            const bool snapshotFailed =
+                r.err.contains(QStringLiteral("vision-snapshot-failed"));
+            const bool noSnapshot = !canSnapshot || snapshotFailed;
             if (!r.ok) {
-                const bool snapshotFailed =
-                    r.err.contains(QStringLiteral("vision-snapshot-failed"));
                 QString detail = r.error;
                 detail.remove(QStringLiteral("vision-snapshot-failed"));
                 detail = detail.trimmed();
                 if (detail.isEmpty())
                     detail = tr("no message from the tool");
-                Q_UNUSED(snapshotFailed)
-                m_sysStatus = tr("System update failed: %1").arg(detail);
+                m_sysStatus = snapshotFailed
+                    ? tr("System update failed: %1 No snapshot was taken either.")
+                          .arg(detail)
+                    : tr("System update failed: %1").arg(detail);
                 emit systemUpdateChanged(); return;
             }
             m_sysUpdates.clear(); m_sysChecked = false;
-            m_sysStatus = tr("System updated. Restart to use the new kernel/core packages.");
+            m_sysStatus = noSnapshot
+                ? tr("System updated without snapshot. Restart to use the new kernel/core packages.")
+                : tr("System updated, with a snapshot taken first. Restart to use the new kernel/core packages.");
             emit systemUpdateChanged();
         });
 }

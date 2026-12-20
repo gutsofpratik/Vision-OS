@@ -232,7 +232,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QVariantList loginItems READ loginItems NOTIFY loginChanged)
     Q_PROPERTY(QVariantList loginApps READ loginApps NOTIFY loginChanged)
     // System Update: real Arch updates (checkupdates / pacman -Qu,
-    // read-only), snapshot-first apply. Never a fake count.
+    // read-only), snapshot-then-update apply (never blocked;
+    // a missing/failed snapshot is said out loud). Never a fake count.
     Q_PROPERTY(bool systemUpdateBusy READ systemUpdateBusy NOTIFY systemUpdateChanged)
     Q_PROPERTY(bool systemUpdateChecked READ systemUpdateChecked NOTIFY systemUpdateChanged)
     Q_PROPERTY(QString systemUpdateStatus READ systemUpdateStatus NOTIFY systemUpdateChanged)
@@ -845,7 +846,7 @@ public:
     QVariantList systemUpdates() const { return m_sysUpdates; }
     QString snapshotStatus() const;
     Q_INVOKABLE void checkSystemUpdates();
-    Q_INVOKABLE void applySystemUpdates(); // snapshot first, then -Syu
+    Q_INVOKABLE void applySystemUpdates(); // snapshot if possible, then -Syu
 
     bool powerBusy() const { return m_powerBusy; }
     QString powerError() const { return m_powerError; }
