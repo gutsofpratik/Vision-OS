@@ -22,6 +22,11 @@ Item {
     property string label: ""
     // CC grammar (video): white fill, no blue, small knob.
     property bool whiteFill: false
+    // CC passes its local clear-glass tokens (white ink both
+    // modes at Clear); defaults keep Theme behaviour.
+    property color ink: Theme.ccInk
+    property color fillColor: Theme.ccSliderFill
+    property color trackColor: Theme.ccSliderTrack
     signal moved(int v)
     signal released(int v)
     signal leadingClicked()
@@ -138,13 +143,13 @@ Item {
         width: 15; height: 15
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.ccInk }
+        color: root.ink }
     GlassUI.GlassIcon { visible: root.iconRight !== ""
         name: root.iconRight
         width: 21; height: 21
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.ccInk }
+        color: root.ink }
     Item { id: track
         anchors.left: parent.left
         anchors.leftMargin: root.icon !== "" ? 26 : 14
@@ -155,7 +160,7 @@ Item {
         Rectangle { id: rail
             anchors.left: parent.left; anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: 10; radius: height / 2
+            height: 6; radius: height / 2
             Behavior on height { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
@@ -164,7 +169,7 @@ Item {
             // dark fill on light-clear/milky glass, pale track
             // + white fill on dark glass).
             color: root.whiteFill
-                   ? Theme.ccSliderTrack
+                   ? root.trackColor
                    : Theme.light ? Qt.rgba(0, 0, 0, 0.18)
                                  : Qt.rgba(1, 1, 1, 0.34)
             Rectangle { anchors.left: parent.left
@@ -176,17 +181,18 @@ Item {
                 width: parent.width * root.frac
                 height: parent.height; radius: height / 2
                 border.width: 0
-                color: root.whiteFill ? Theme.ccSliderFill
+                color: root.whiteFill ? root.fillColor
                        : !Theme.light ? "white" : Theme.accent
                 Behavior on width { enabled: !area.pressed
                     && !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
-        Rectangle { width: 18; height: 12; radius: 6
+        Rectangle { width: 21; height: 14; radius: 7
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 2
-            x: knob.x; color: Theme.knobShadow; opacity: Theme.knobShadowOpacity }
+            x: knob.x; color: Theme.knobShadow
+            opacity: root.whiteFill ? 0 : Theme.knobShadowOpacity }
         Rectangle { id: knob
             width: 18; height: 12; radius: 6
             anchors.verticalCenter: parent.verticalCenter
