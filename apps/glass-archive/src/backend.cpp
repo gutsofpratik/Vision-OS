@@ -13,7 +13,10 @@
 #include <QSet>
 #include <algorithm>
 #include <cerrno>
+#include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -58,6 +61,121 @@ QString normalisedEntryPath(const QString& name) {
         if (!part.isEmpty() && part != QStringLiteral("."))
             parts << part;
     return parts.join(QLatin1Char('/'));
+}
+// Fd-relative traversal of the extraction destination: every
+// scope judgement (monitor / cleanup / strip, and the scope
+// checks in startExtract) walks component by component with
+// openat + O_NOFOLLOW from a destination fd opened the same
+// way, so an implicit-parent folder swapped for a symlink
+// mid-job (or a destination swapped for one) is never
+// followed — a path-based lstat/unlink/chmod only guards the
+// final component and would happily act on the link target's
+// children. A swapped parent simply fails the traversal
+// (ELOOP/ENOTDIR) and the path is treated as not this job's.
+struct Fd {
+    int fd = -1;
+    explicit Fd(int f = -1) : fd(f) {}
+    ~Fd() { if (fd >= 0) ::close(fd); }
+    Fd(const Fd&) = delete;
+    Fd& operator=(const Fd&) = delete;
+    Fd(Fd&& other) noexcept : fd(other.fd) { other.fd = -1; }
+    Fd& operator=(Fd&& other) noexcept {
+        if (this != &other) {
+            if (fd >= 0) ::close(fd);
+            fd = other.fd;
+            other.fd = -1;
+        }
+        return *this;
+    }
+};
+int openDestDir(const QString& dest) {
+    return ::open(QFile::encodeName(dest).constData(),
+                  O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+}
+// Open the parent folder of a normalised relative path
+// fd-relative (no component followed), returning it plus the
+// leaf name. Empty / "." / ".." components refuse outright:
+// scope paths are normalisedEntryPath output or readdir names,
+// so one appearing means the path is not ours to touch.
+bool openParentRel(int destFd, const QString& rel, Fd& parent,
+                   QByteArray& leaf) {
+    const QStringList parts = rel.split(QLatin1Char('/'));
+    if (destFd < 0 || parts.isEmpty()) { errno = EINVAL; return false; }
+    for (const QString& part : parts)
+        if (part.isEmpty() || part == QStringLiteral(".")
+                || part == QStringLiteral("..")) {
+            errno = EINVAL;
+            return false;
+        }
+    leaf = QFile::encodeName(parts.last());
+    Fd cur(::dup(destFd));
+    if (cur.fd < 0) return false;
+    for (int i = 0; i + 1 < parts.size(); ++i) {
+        const int next = ::openat(
+            cur.fd, QFile::encodeName(parts.at(i)).constData(),
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (next < 0) return false;
+        cur = Fd(next);
+    }
+    parent = std::move(cur);
+    return true;
+}
+bool lstatRel(int destFd, const QString& rel, struct stat& st) {
+    Fd parent;
+    QByteArray leaf;
+    return openParentRel(destFd, rel, parent, leaf)
+        && ::fstatat(parent.fd, leaf.constData(), &st,
+                     AT_SYMLINK_NOFOLLOW) == 0;
+}
+bool unlinkRel(int destFd, const QString& rel, bool isDir) {
+    Fd parent;
+    QByteArray leaf;
+    return openParentRel(destFd, rel, parent, leaf)
+        && ::unlinkat(parent.fd, leaf.constData(),
+                      isDir ? AT_REMOVEDIR : 0) == 0;
+}
+QString identityOf(const struct stat& st) {
+    return QStringLiteral("%1:%2").arg(qulonglong(st.st_dev))
+                                  .arg(qulonglong(st.st_ino));
+}
+// Fresh-folder sweep scope, collected fd-relative: a folder
+// swapped for a symlink is listed as the link itself and
+// never descended into.
+void collectScopeRel(int dirFd, const QString& prefix,
+                     QStringList& scope) {
+    Fd dupFd(::dup(dirFd));
+    if (dupFd.fd < 0) return;
+    DIR* dir = ::fdopendir(dupFd.fd);
+    if (!dir) return;
+    dupFd.fd = -1; // owned by dir now
+    while (const dirent* ent = ::readdir(dir)) {
+        const QByteArray name(ent->d_name);
+        if (name == "." || name == "..") continue;
+        const QString rel = prefix.isEmpty()
+            ? QFile::decodeName(name)
+            : prefix + QLatin1Char('/') + QFile::decodeName(name);
+        scope << rel;
+        Fd child(::openat(dirFd, ent->d_name,
+                          O_RDONLY | O_DIRECTORY | O_NOFOLLOW
+                              | O_CLOEXEC));
+        if (child.fd >= 0) collectScopeRel(child.fd, rel, scope);
+    }
+    ::closedir(dir);
+}
+// chmod a leaf without following it, for the case opening it
+// fails (a 04000 setuid file cannot be opened O_RDONLY by its
+// owner, but its bits still have to go). fchmodat2 with
+// AT_SYMLINK_NOFOLLOW where the kernel has it; no path-based
+// fallback — following a swapped final symlink is exactly
+// what this sweep must never do.
+bool chmodLeafNoFollow(int parentFd, const QByteArray& leaf,
+                       mode_t mode) {
+#ifdef SYS_fchmodat2
+    if (::syscall(SYS_fchmodat2, parentFd, leaf.constData(),
+                  mode, AT_SYMLINK_NOFOLLOW) == 0)
+        return true;
+#endif
+    return false;
 }
 // Selected roots with any root already covered by another
 // selected folder dropped (selection order kept, names verbatim
@@ -873,10 +991,22 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
                       .arg(entryCount).arg(dest).arg(conflictCount);
     m_jobArchivePath = full;
     m_jobIntoNewFolder = intoNewFolder;
+    m_jobSkipExisting = skipExisting;
+    m_jobSeenIdentities.clear();
     m_jobSelection = selection;
     // Entries this job will write (skipped conflicts excluded, so
     // the special-bits strip never touches the user's own files).
+    // Every scope check below traverses fd-relative from the
+    // destination (openDestDir / lstatRel): a parent folder
+    // swapped for a symlink is never followed, here or later.
     m_jobExtractDest = dest;
+    const Fd destFd(openDestDir(dest));
+    m_jobDestIdentity.clear();
+    if (destFd.fd >= 0) {
+        struct stat st {};
+        if (::fstat(destFd.fd, &st) == 0)
+            m_jobDestIdentity = identityOf(st);
+    }
     m_jobExtractNames.clear();
     for (const QString& name : entryNames) {
         if (skipNames.contains(name)) continue;
@@ -889,10 +1019,7 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
         // still merges and stays in scope.
         if (skipExisting) {
             struct stat st {};
-            const QString path = dest + QLatin1Char('/')
-                + normalisedEntryPath(name);
-            if (::lstat(QFile::encodeName(path).constData(),
-                        &st) == 0
+            if (lstatRel(destFd.fd, normalisedEntryPath(name), st)
                 && !S_ISDIR(st.st_mode))
                 continue;
         }
@@ -924,10 +1051,7 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
                     continue;
                 seen.insert(parent);
                 struct stat st {};
-                const QString path = dest + QLatin1Char('/')
-                    + parent;
-                if (::lstat(QFile::encodeName(path).constData(),
-                            &st) != 0
+                if (!lstatRel(destFd.fd, parent, st)
                         && errno == ENOENT)
                     m_jobImplicitParents << parent;
             }
@@ -953,10 +1077,7 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
     m_limitWhy.clear();
     for (const QString& rel : m_jobExtractNameSet) {
         struct stat st {};
-        const QString path = dest + QLatin1Char('/') + rel;
-        if (::lstat(QFile::encodeName(path).constData(), &st)
-                == 0
-            && S_ISDIR(st.st_mode))
+        if (lstatRel(destFd.fd, rel, st) && S_ISDIR(st.st_mode))
             m_jobPreExistingFolders.insert(rel);
     }
     runJob(Job::Extract, exe, ea,
@@ -972,11 +1093,17 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     const QString dest = m_jobExtractDest;
     const QStringList names = m_jobExtractNames;
     const QStringList implicitParents = m_jobImplicitParents;
+    const bool skipExisting = m_jobSkipExisting;
+    const QHash<QString, QString> seenIdentities =
+        m_jobSeenIdentities;
     m_jobExtractDest.clear();
     m_jobExtractNames.clear();
     m_jobImplicitParents.clear();
     m_jobPreExistingFolders.clear();
     m_jobExtractNameSet.clear();
+    m_jobSeenIdentities.clear();
+    m_jobDestIdentity.clear();
+    m_jobSkipExisting = false;
     int stripped = 0, worldWritable = 0, failed = 0;
     int implicitStripped = 0, specialRemoved = 0;
     // Written entries first, then the implicit parent folders
@@ -984,43 +1111,73 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     // they did not exist — a pre-existing folder is the user's
     // own and never appears here). Implicit parents only count
     // when they are real folders now, never a link the extract
-    // or something else put there.
-    QStringList all = names;
+    // or something else put there. All traversal is
+    // fd-relative with O_NOFOLLOW per component: a parent
+    // folder swapped for a symlink mid-job fails the walk, so
+    // the strip can never chmod/unlink through it into the
+    // link target's tree.
+    const Fd destFd(openDestDir(dest));
+    if (destFd.fd < 0) {
+        // Destination gone or swapped for a link: nothing can
+        // be reached without following it, so nothing is
+        // touched. Only warn when something is still there.
+        struct stat st {};
+        if (!names.isEmpty()
+                && ::lstat(QFile::encodeName(dest).constData(),
+                           &st) == 0)
+            return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from the extracted items — check them before running anything extracted.");
+        return QString();
+    }
+    QStringList normalisedNames;
+    for (const QString& name : names) {
+        const QString rel = normalisedEntryPath(name);
+        if (!rel.isEmpty()) normalisedNames << rel;
+    }
+    QStringList all = normalisedNames;
     for (const QString& parent : implicitParents)
         if (!all.contains(parent)) all << parent;
-    for (const QString& name : all) {
-        const bool implicit = implicitParents.contains(name)
-            && !names.contains(name);
-        const QString path = dest + QLatin1Char('/') + name;
+    for (const QString& rel : all) {
+        const bool implicit = implicitParents.contains(rel)
+            && !normalisedNames.contains(rel);
+        Fd parent;
+        QByteArray leaf;
+        if (!openParentRel(destFd.fd, rel, parent, leaf))
+            continue; // swapped/missing parent: not reachable, not ours
         struct stat st {};
-        if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
+        if (::fstatat(parent.fd, leaf.constData(), &st,
+                      AT_SYMLINK_NOFOLLOW) != 0)
             continue; // not written (skipped/missing): nothing to strip
         // Links keep no mode of their own here, and chmod would
         // follow to the target — never touch them (a link entry
         // was verified inside the destination by the probe).
         if (S_ISLNK(st.st_mode)) continue;
+        // Skip mode: a listed path whose identity changed
+        // since the monitor first saw this job's file there
+        // was replaced by another app after the tool wrote
+        // it — not this job's to chmod or remove.
+        if (skipExisting && !implicit) {
+            const auto seen = seenIdentities.constFind(rel);
+            if (seen != seenIdentities.constEnd()
+                    && *seen != identityOf(st))
+                continue;
+        }
         if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
             // A device/fifo/socket landed despite the probe's
             // special-entry refusal: do not leave it in place.
             // Only entries this job wrote reach here (skipped
             // conflicts are excluded), so removing the name
             // cannot take a file the user chose to keep.
-            if (!implicit && ::unlink(
-                    QFile::encodeName(path).constData()) == 0)
+            if (!implicit
+                    && ::unlinkat(parent.fd, leaf.constData(),
+                                  0) == 0)
                 ++specialRemoved;
             else
                 ++failed;
             continue;
         }
         if (implicit && !S_ISDIR(st.st_mode)) continue;
-        // A restored security.capability xattr is setuid by
-        // another name. Extraction never asks for xattrs, but
-        // strip it if a tool restored one anyway.
-        ::lremovexattr(QFile::encodeName(path).constData(),
-                       "security.capability");
         const bool special = st.st_mode & mode_t(07000);
         const bool otherWrite = st.st_mode & S_IWOTH;
-        if (!special && !otherWrite) continue;
         // Only the dangerous bits go (setuid/setgid/sticky --
         // the Files 07000 sweep -- plus other-write);
         // group-writable and exec stay as recorded. An item
@@ -1028,7 +1185,43 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         // chmod removes both).
         const mode_t mode = st.st_mode & mode_t(07777)
             & ~mode_t(07000 | S_IWOTH);
-        if (::chmod(QFile::encodeName(path).constData(), mode) == 0) {
+        // Open the leaf itself no-follow and act on the fd, so
+        // the inode judged is the inode changed.
+        // O_NONBLOCK: a leaf swapped for a fifo after the
+        // fstatat must not block the open (the fstat below
+        // then rejects it).
+        Fd leafFd(::openat(parent.fd, leaf.constData(),
+                           O_RDONLY | O_NOFOLLOW | O_NONBLOCK
+                               | O_CLOEXEC));
+        bool changed = false;
+        if (leafFd.fd >= 0) {
+            struct stat fst {};
+            if (::fstat(leafFd.fd, &fst) != 0
+                    || identityOf(fst) != identityOf(st)
+                    || (!S_ISREG(fst.st_mode)
+                        && !S_ISDIR(fst.st_mode))) {
+                if (special || otherWrite) ++failed;
+                continue;
+            }
+            // A restored security.capability xattr is setuid
+            // by another name. Extraction never asks for
+            // xattrs, but strip it if a tool restored one.
+            ::fremovexattr(leafFd.fd, "security.capability");
+            if (!special && !otherWrite) continue;
+            changed = ::fchmod(leafFd.fd, mode) == 0;
+        } else if (special || otherWrite) {
+            // Unopenable leaf (e.g. 04000): chmod no-follow
+            // via fchmodat2 where available, after confirming
+            // the leaf is still the inode judged above.
+            struct stat again {};
+            changed = ::fstatat(parent.fd, leaf.constData(),
+                                &again, AT_SYMLINK_NOFOLLOW) == 0
+                && identityOf(again) == identityOf(st)
+                && chmodLeafNoFollow(parent.fd, leaf, mode);
+        } else {
+            continue;
+        }
+        if (changed) {
             if (special) ++stripped;
             if (otherWrite) ++worldWritable;
             if (implicit) ++implicitStripped;
@@ -1114,13 +1307,18 @@ QString ArchiveBackend::bombRefusal(const QVariantList& rows,
                           .arg(limits.maxRatio));
     return QString();
 }
-bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
+bool ArchiveBackend::extractTreeWithinLimits(QString* why) {
     const QString dest = m_jobExtractDest;
     if (dest.isEmpty()) return true;
-    struct stat dst {};
-    if (::lstat(QFile::encodeName(dest).constData(), &dst) != 0)
-        return true; // not created yet / already cleaned
-    if (!S_ISDIR(dst.st_mode)) {
+    // Destination opened no-follow: a destination swapped for
+    // a symlink is refused, never walked through. Gone
+    // entirely (not created yet / already cleaned) is fine.
+    const Fd destFd(openDestDir(dest));
+    if (destFd.fd < 0) {
+        struct stat dst {};
+        if (::lstat(QFile::encodeName(dest).constData(), &dst)
+                != 0)
+            return true; // not created yet / already cleaned
         if (why) *why = QStringLiteral("destination replaced");
         return false;
     }
@@ -1138,17 +1336,16 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
     // (any divergence the probe did not know to refuse)
     // still trips the limits. The sweep only trips — it
     // never deletes; cleanup stays listed-only, so a
-    // concurrent file in the fresh folder is kept.
+    // concurrent file in the fresh folder is kept. Both
+    // walks are fd-relative with O_NOFOLLOW per component:
+    // an implicit parent swapped for a symlink fails the
+    // traversal, so bytes behind the link are never judged
+    // as this job's (and a swapped folder in the fresh
+    // sweep is seen as the link itself, never descended).
     const bool freshSweep = m_jobIntoNewFolder;
     QStringList scope;
     if (freshSweep) {
-        QDirIterator it(dest,
-                        QDir::AllEntries | QDir::Hidden
-                            | QDir::System
-                            | QDir::NoDotAndDotDot,
-                        QDirIterator::Subdirectories);
-        while (it.hasNext())
-            scope << it.next().mid(dest.size() + 1);
+        collectScopeRel(destFd.fd, QString(), scope);
     } else {
         scope = QStringList(m_jobExtractNameSet.begin(),
                             m_jobExtractNameSet.end());
@@ -1157,11 +1354,27 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
                 scope << parent;
     }
     for (const QString& rel : scope) {
-        const QString path = dest + QLatin1Char('/') + rel;
         struct stat st {};
-        if (::lstat(QFile::encodeName(path).constData(), &st)
-                != 0)
+        if (!lstatRel(destFd.fd, rel, st))
             continue; // not landed yet; re-judged after
+        // Skip mode identity pin: the first identity seen at
+        // a listed non-folder path is this job's file (the
+        // tool never rewrites in skip mode, duplicates
+        // included). A different identity there later is
+        // another app's replacement — never counted, and
+        // cleanup/strip leave it alone on the same pin.
+        if (m_jobSkipExisting && !S_ISDIR(st.st_mode)) {
+            const QString relNorm = normalisedEntryPath(rel);
+            if (m_jobExtractNameSet.contains(relNorm)) {
+                const auto seen =
+                    m_jobSeenIdentities.constFind(relNorm);
+                if (seen == m_jobSeenIdentities.constEnd())
+                    m_jobSeenIdentities.insert(relNorm,
+                                               identityOf(st));
+                else if (*seen != identityOf(st))
+                    continue;
+            }
+        }
         if (freshSweep && !S_ISREG(st.st_mode)
                 && ++count > limits.maxEntries) {
             if (why)
@@ -1194,9 +1407,7 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
                 return false;
             }
             if (st.st_nlink > 1) {
-                const QString inode = QStringLiteral("%1:%2")
-                    .arg(qulonglong(st.st_dev))
-                    .arg(qulonglong(st.st_ino));
+                const QString inode = identityOf(st);
                 if (countedInodes.contains(inode))
                     continue; // same payload, already judged
                 countedInodes.insert(inode);
@@ -1226,6 +1437,12 @@ QString ArchiveBackend::cleanupPartialExtract() {
     // pre-existing, or created by another app while the
     // extract ran — is not in the listing and stays. A
     // folder that was already there (merged into) stays too.
+    // Traversal is fd-relative with O_NOFOLLOW per component:
+    // an implicit parent swapped for a symlink fails the
+    // walk, so cleanup can never unlink through it into the
+    // link target's tree (the swapped link name itself,
+    // being a listed/implicit path, may still be removed —
+    // unlinkat removes the link, never its target).
     QStringList mine(m_jobExtractNameSet.begin(),
                      m_jobExtractNameSet.end());
     for (const QString& parent : m_jobImplicitParents)
@@ -1236,27 +1453,54 @@ QString ArchiveBackend::cleanupPartialExtract() {
                   return a.count(QLatin1Char('/'))
                       > b.count(QLatin1Char('/'));
               });
+    const Fd destFd(openDestDir(dest));
     int removed = 0, kept = 0;
-    for (const QString& rel : mine) {
-        const QString path = dest + QLatin1Char('/') + rel;
-        struct stat st {};
-        if (::lstat(QFile::encodeName(path).constData(), &st)
-                != 0)
-            continue; // never landed
-        if (S_ISDIR(st.st_mode)
-                && m_jobPreExistingFolders.contains(rel))
-            continue; // merged into the user's own folder
-        const bool ok = S_ISDIR(st.st_mode)
-            ? ::rmdir(QFile::encodeName(path).constData()) == 0
-            : ::unlink(QFile::encodeName(path).constData()) == 0;
-        if (ok) ++removed; else ++kept;
+    if (destFd.fd < 0) {
+        // Destination gone: the partials went with it.
+        // Destination swapped for a link: reach nothing
+        // through it; report the partials as kept.
+        struct stat dst {};
+        if (::lstat(QFile::encodeName(dest).constData(), &dst)
+                == 0)
+            kept = mine.size();
+    } else {
+        for (const QString& rel : mine) {
+            struct stat st {};
+            if (!lstatRel(destFd.fd, rel, st))
+                continue; // never landed / parent swapped away
+            if (S_ISDIR(st.st_mode)
+                    && m_jobPreExistingFolders.contains(rel))
+                continue; // merged into the user's own folder
+            // Skip mode: a listed path replaced by another
+            // app since the monitor pinned this job's file
+            // there is that app's file now — keep it.
+            if (m_jobSkipExisting && !S_ISDIR(st.st_mode)) {
+                const auto seen =
+                    m_jobSeenIdentities.constFind(rel);
+                if (seen != m_jobSeenIdentities.constEnd()
+                        && *seen != identityOf(st))
+                    continue;
+            }
+            const bool ok = unlinkRel(destFd.fd, rel,
+                                      S_ISDIR(st.st_mode));
+            if (ok) ++removed; else ++kept;
+        }
+        // A fresh destination folder this job created goes
+        // whole once emptied; a pre-existing destination
+        // stays. If a concurrent file landed in the fresh
+        // folder, rmdir fails and both stay — that file is
+        // not this job's. Identity-checked: a destination
+        // swapped for another folder/link is not removed.
+        if (m_jobIntoNewFolder) {
+            struct stat dst {};
+            if (::lstat(QFile::encodeName(dest).constData(),
+                        &dst) == 0
+                    && S_ISDIR(dst.st_mode)
+                    && (m_jobDestIdentity.isEmpty()
+                        || identityOf(dst) == m_jobDestIdentity))
+                ::rmdir(QFile::encodeName(dest).constData());
+        }
     }
-    // A fresh destination folder this job created goes whole
-    // once emptied; a pre-existing destination stays. If a
-    // concurrent file landed in the fresh folder, rmdir
-    // fails and both stay — that file is not this job's.
-    if (m_jobIntoNewFolder)
-        ::rmdir(QFile::encodeName(dest).constData());
     m_jobPreExistingFolders.clear();
     m_jobExtractNameSet.clear();
     if (kept > 0)

@@ -246,11 +246,18 @@ private:
                         const QString& dest) const;
     // Judge the bytes actually landing (monitor + post-check):
     // only paths this job wrote or created count, never the
-    // destination's pre-existing contents.
-    bool extractTreeWithinLimits(QString* why) const;
+    // destination's pre-existing contents. Traversal is
+    // fd-relative O_NOFOLLOW per component, so a parent
+    // folder swapped for a symlink is never followed; in
+    // skip mode the first identity seen at a listed path is
+    // pinned (m_jobSeenIdentities) and a later replacement
+    // by another app is not counted. Non-const for the pin.
+    bool extractTreeWithinLimits(QString* why);
     // Remove the partial files this job wrote/created (never a
-    // pre-existing folder or a skipped item). Returns the
-    // status note; clears nothing (the strip sweep follows).
+    // pre-existing folder or a skipped item), fd-relative
+    // O_NOFOLLOW like the monitor. Returns the status note;
+    // clears the name scope (the strip sweep follows and
+    // clears the rest).
     QString cleanupPartialExtract();
     // Async extract probe. startProbeStage runs one stage (30 s
     // timeout, same as the old blocking wait); finishProbeStage
@@ -339,6 +346,21 @@ private:
     // cleanup never rmdirs the user's own folder.
     QSet<QString> m_jobPreExistingFolders;
     QSet<QString> m_jobExtractNameSet;
+    // Skip-existing job: the tool never rewrites a listed
+    // path (duplicates included), so the first identity
+    // (dev:ino) the monitor sees at a listed non-folder path
+    // is this job's file. A different identity there later
+    // is another app's replacement after the tool wrote —
+    // monitor/cleanup/strip leave it alone. (An arrival
+    // before the tool reaches the entry and before the first
+    // monitor scan is still indistinguishable from the
+    // tool's own write; startExtract already excludes every
+    // arrival up to job start.)
+    bool m_jobSkipExisting = false;
+    QHash<QString, QString> m_jobSeenIdentities;
+    // Destination identity at job start, so cleanup only
+    // rmdirs the fresh folder this job actually created.
+    QString m_jobDestIdentity;
     QTimer m_extractMonitor;
     bool m_limitTripped = false;
     QString m_limitWhy;
