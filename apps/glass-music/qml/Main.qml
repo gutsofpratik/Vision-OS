@@ -52,7 +52,7 @@ GlassWindow {
     }
     width: 1120; height: 740
     minimumWidth: win.mini ? 320 : 760
-    minimumHeight: win.mini ? 146 : 520
+    minimumHeight: win.mini ? 162 : 520
     visible: true; title: qsTr("Music")
     // Arrow/Tab focus used to walk below the fold of the track,
     // queue, sidebar and grid flickables (focused row clipped):
@@ -114,7 +114,7 @@ GlassWindow {
         }
     }
 
-    property string view: "home"    // home|radio|store|allplaylists|songs|albums|artists|genres|composers|favourites|recent|playlist
+    property string view: "home"    // home|radio|allplaylists|songs|albums|artists|genres|composers|favourites|recent|playlist
     property string playlistName: ""
     property string albumFilter: ""
     // Albums are name + album artist (backend albumGroupKey): the
@@ -174,10 +174,10 @@ GlassWindow {
     property int savedWidth: 1120
     property int savedHeight: 740
     function miniHeight() {
-        // Mac morph (V1 f371-395): compact 320x146, Large
-        // Artwork 320x276, queue/lyrics grow to 320x920.
+        // Mac morph (V1 f371-395): compact 320x162 (scrub +
+        // time labels), Large Artwork 320x292, queue/lyrics 320x920.
         if (win.showQueue || win.showLyrics) return 920
-        return win.miniLarge ? 276 : 146
+        return win.miniLarge ? 292 : 162
     }
     function toggleMini() {
         if (!win.mini) {
@@ -242,7 +242,6 @@ GlassWindow {
         if (win.view === "home") return qsTr("Home")
         if (win.view === "search") return qsTr("Search")
         if (win.view === "radio") return qsTr("Radio")
-        if (win.view === "store") return qsTr("Store")
         if (win.view === "allplaylists") return qsTr("All Playlists")
         if (win.view === "albums") return qsTr("Albums")
         if (win.view === "artists") return qsTr("Artists")
@@ -461,6 +460,7 @@ GlassWindow {
         // selecting another row then pressing Play used to hijack
         // the playing track. Selection only seeds a cold start.
         if (win.nowPath) Music.togglePlayPause()
+        else if (win.queue.length > 0) Music.togglePlayPause() // Up Next head
         else if (win.selected) win.play(win.selected)
         else if (win.currentTracks.length > 0)
             win.play(win.currentTracks[0].path)
@@ -469,12 +469,13 @@ GlassWindow {
     function nextTrack() {
         // Fresh launch: backend has no context yet, Next was dead
         // while enabled. Seed from the visible list instead.
-        if (!win.nowPath && win.currentTracks.length > 0)
+        if (!win.nowPath && win.queue.length > 0) Music.next()
+        else if (!win.nowPath && win.currentTracks.length > 0)
             win.play(win.currentTracks[0].path)
         else Music.next()
     }
     function fmtTime(ms) {
-        if (!ms || ms <= 0) return "\u2014:\u2014"
+        if (!ms || ms <= 0) return "0:00" // elapsed at start, not unknown
         var total = Math.floor(ms / 1000)
         var m = Math.floor(total / 60), sec = total % 60
         return m + ":" + (sec < 10 ? "0" : "") + sec
@@ -877,14 +878,6 @@ GlassWindow {
                                       && !win.genreFilter && !win.composerFilter
                               onClicked: win.setView("songs") }
                     Item { width: 1; height: 14 }
-                    Text { text: qsTr("Store"); color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold
-                           leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("Store"); icon: "store"
-                              active: win.view === "store"
-                              onClicked: win.setView("store") }
-                    Item { width: 1; height: 14 }
                     Item { width: parent.width; height: 28
                         Text { text: qsTr("Playlists"); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -961,25 +954,12 @@ GlassWindow {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: Music.cancelScan() } }
-            // Account, bottom of sidebar (ref)
+            // Mini Player entry, bottom of sidebar. No account row:
+            // there is no account service behind this library.
             Row { anchors.left: parent.left; anchors.leftMargin: 16
                   anchors.bottom: parent.bottom; anchors.bottomMargin: 14
-                  spacing: 10
-                Rectangle { visible: false; width: 30; height: 30; radius: 15
-                    color: Theme.capsule; border.width: 1; border.color: Theme.hairline
-                    anchors.verticalCenter: parent.verticalCenter
-                    GlassIcon { anchors.centerIn: parent; name: "user"
-                           width: 18; height: 18; weight: "bold"
-                           color: Theme.muted } }
-                Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                    Text { visible: false; text: qsTr("Vision Account"); color: Theme.text
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize
-                           font.weight: Font.DemiBold }
-                    Text { visible: false; text: qsTr("Local library"); color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead } }
                 IconBtn { icon: "mini"; label: qsTr("Mini Player")
                           tipBelow: false
-                          anchors.verticalCenter: parent.verticalCenter
                           onClicked: win.toggleMini() } }
     }
 
@@ -1001,8 +981,7 @@ GlassWindow {
                     width: parent.width - 40; clip: true
                     title: win.viewTitle
                     subtitle: win.view === "home" || win.view === "radio"
-                              || win.view === "search"
-                              || win.view === "store" ? ""
+                              || win.view === "search" ? ""
                         : win.view === "albums"
                         ? (win.albumsCache.length === 1 ? qsTr("1 album")
                                     : qsTr("%1 albums").arg(win.albumsCache.length))
@@ -1091,12 +1070,6 @@ GlassWindow {
                                         text: homeCard.modelData.artist
                                         color: Theme.muted; font.family: Theme.font
                                         font.pixelSize: Theme.callout } } } } } }
-                EmptyState { anchors.centerIn: parent
-                    width: Math.min(340, mainArea.width - 24)
-                    visible: win.view === "store"
-                    icon: "store"
-                    title: qsTr("Store")
-                    detail: qsTr("Get apps and more from the Store app. Music you own lives in your library.") }
                 Flickable { visible: win.view === "radio"
                     anchors.fill: parent; anchors.topMargin: 78; clip: true
                     contentHeight: radioCol.implicitHeight + 36
@@ -1253,7 +1226,7 @@ GlassWindow {
                     detail: qsTr("Use + beside Playlists in the sidebar to create one.") }
                 Column { anchors.centerIn: parent; spacing: 14
                     visible: Music.tracks.length === 0 && win.view !== "home"
-                             && win.view !== "radio" && win.view !== "store"
+                             && win.view !== "radio"
                              && win.view !== "allplaylists"
                     EmptyState { width: Math.min(340, mainArea.width - 24)
                         icon: "music"
@@ -1283,7 +1256,7 @@ GlassWindow {
                              && win.view !== "albums" && win.view !== "artists"
                              && win.view !== "genres" && win.view !== "composers"
                              && win.view !== "home" && win.view !== "radio"
-                             && win.view !== "store" && win.view !== "allplaylists"
+                             && win.view !== "allplaylists"
                              && win.currentTracks.length === 0
                     icon: win.view === "favourites" ? "heart"
                         : win.view === "playlist" ? "list" : "search"
@@ -1330,7 +1303,7 @@ GlassWindow {
                     visible: win.view !== "albums" && win.view !== "artists"
                              && win.view !== "genres" && win.view !== "composers"
                              && win.view !== "home" && win.view !== "radio"
-                             && win.view !== "store" && win.view !== "allplaylists"
+                             && win.view !== "allplaylists"
                              && win.currentTracks.length > 0
                     anchors.fill: parent
                     anchors.topMargin: win.view === "search" ? 136 : 78
@@ -2129,7 +2102,7 @@ GlassWindow {
     Item { id: miniCard; visible: win.mini; z: 5
            anchors.top: parent.top; anchors.left: parent.left
            anchors.right: parent.right
-           height: win.miniLarge ? 276 : 146
+           height: win.miniLarge ? 292 : 162
         Column { anchors.fill: parent; anchors.margins: 12
                  anchors.topMargin: 36; spacing: 6
             Row { width: parent.width; spacing: 12
@@ -2165,23 +2138,57 @@ GlassWindow {
                                : ""
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead } } }
-            Item { width: parent.width; height: 10
-                Rectangle { anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width; height: 3; radius: 2
-                            color: Theme.separator }
-                Rectangle { anchors.verticalCenter: parent.verticalCenter
-                            height: 3; radius: 2; color: win.musicRed
-                            width: parent.width * (Music.durationMs > 0
-                                ? Music.positionMs / Music.durationMs : 0) }
-                MouseArea { anchors.fill: parent; anchors.topMargin: -6
-                            anchors.bottomMargin: -6
-                            enabled: Music.seekable
-                            onClicked: mouse => Music.seek(
-                                Math.max(0, Math.min(1,
-                                    mouse.x / parent.width))
-                                * Music.durationMs) }
-                Accessible.role: Accessible.Slider
-                Accessible.name: qsTr("Seek") }
+            Column { width: parent.width; spacing: 1
+                Item { width: parent.width; height: 12
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width; height: 3; radius: 2
+                                color: Theme.separator }
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter
+                                height: 3; radius: 2; color: win.musicRed
+                                width: parent.width * Math.max(0, Math.min(1,
+                                    win.seekDrag >= 0 ? win.seekDrag
+                                    : Music.durationMs > 0
+                                      ? Music.positionMs / Music.durationMs
+                                      : 0)) }
+                    // Drag scrub shared with the main capsule via
+                    // win.seekDrag, so mini/main/Now Playing never
+                    // show different positions mid-scrub.
+                    MouseArea { anchors.fill: parent; anchors.topMargin: -6
+                                anchors.bottomMargin: -6
+                                enabled: Music.seekable
+                                onPressed: mouse => win.seekDrag =
+                                    Math.max(0, Math.min(1,
+                                        mouse.x / parent.width))
+                                onPositionChanged: mouse => {
+                                    if (pressed) win.seekDrag =
+                                        Math.max(0, Math.min(1,
+                                            mouse.x / parent.width)) }
+                                onReleased: {
+                                    if (win.seekDrag >= 0)
+                                        Music.seek(win.seekDrag
+                                                   * Music.durationMs)
+                                    win.seekDrag = -1 }
+                                onCanceled: win.seekDrag = -1 }
+                    Accessible.role: Accessible.Slider
+                    Accessible.name: qsTr("Seek")
+                    Accessible.description: Music.durationMs > 0
+                        ? qsTr("%1 of %2").arg(win.fmtTime(Music.positionMs))
+                              .arg(win.fmtTime(Music.durationMs)) : "" }
+                Item { width: parent.width; height: 13
+                    Text { anchors.left: parent.left
+                           text: win.fmtTime(win.seekDrag >= 0
+                               ? win.seekDrag * Music.durationMs
+                               : Music.positionMs)
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.caption }
+                    Text { anchors.right: parent.right
+                           text: Music.durationMs > 0
+                               ? "-" + win.fmtTime(Music.durationMs
+                                   - (win.seekDrag >= 0
+                                      ? win.seekDrag * Music.durationMs
+                                      : Music.positionMs)) : ""
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.caption } } }
             Row { anchors.horizontalCenter: parent.horizontalCenter
                   spacing: 4
                 IconBtn { icon: "shuffle"; label: qsTr("Shuffle")

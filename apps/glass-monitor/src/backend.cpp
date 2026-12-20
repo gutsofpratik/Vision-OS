@@ -198,7 +198,7 @@ void MonitorBackend::refresh() {
     QFile la(QStringLiteral("/proc/loadavg"));
     if (la.open(QIODevice::ReadOnly)) {
         QStringList f = QString::fromLatin1(la.readAll()).split(QLatin1Char(' '));
-        if (f.size() >= 3) m_load = f[0] + QStringLiteral(" · ") + f[1] + QStringLiteral(" · ") + f[2];
+        if (f.size() >= 3) m_load = f[0] + QStringLiteral(", ") + f[1] + QStringLiteral(", ") + f[2];
     }
     QString up = readTrim(QStringLiteral("/proc/uptime")).split(QLatin1Char(' ')).value(0);
     qint64 upSec = qint64(up.toDouble());
@@ -460,8 +460,11 @@ void MonitorBackend::refresh() {
 
     // --- Processes
     struct Row { int pid; QString name, user, state; qint64 rss; double cpu;
-                 qint64 cpuTicks; int threads; qint64 ioRead, ioWrite;
-                 double ioReadRate, ioWriteRate; int uid = -1; int ppid = 0;
+                 QString processName, appName, iconPath, groupKey; bool isApp = false;
+                 qint64 cpuTicks = 0; int threads = 0;
+                 qint64 ioRead = -1, ioWrite = -1;
+                 double ioReadRate = -1, ioWriteRate = -1;
+                 int uid = -1; int ppid = 0;
                  double gpuPercent = -1; qint64 gpuMemBytes = -1;
                  qint64 swapKb = 0; double wakeUps = -1; };
     QList<Row> rows;
@@ -484,8 +487,10 @@ void MonitorBackend::refresh() {
     QHash<int, QString> userCache;
     const long hz = sysconf(_SC_CLK_TCK) > 0 ? sysconf(_SC_CLK_TCK) : 100;
     m_threadCount = 0;
+    int scannedProcesses = 0;
     for (const QString& e : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool ok = false; int pid = e.toInt(&ok); if (!ok) continue;
+        ++scannedProcesses;
         QFile st(QStringLiteral("/proc/") + e + QStringLiteral("/status"));
         if (!st.open(QIODevice::ReadOnly)) continue;
         QString name; qint64 rss = 0, swapKb = 0, ctxt = -1; int uid = -1;
@@ -606,11 +611,40 @@ void MonitorBackend::refresh() {
             else user = QString::number(uid);
             userCache.insert(uid, user);
         }
-        if (rss > 0) rows.append({pid, name, user, state, rss, cpu, ticks, threads,
-                                  ioRead, ioWrite, ioRR, ioWR, uid, ppid,
-                                  gpuPercent, gpuMemBytes, swapKb, wakeUps});
+        if (rss > 0) {
+            // mac rows name the owning app: resolve exe/cmdline
+            // against installed .desktop entries (src/appmap.*).
+            // Unmatched processes keep their executable basename;
+            // comm (15-char truncated) is the last resort only.
+            const QString procDir = QStringLiteral("/proc/") + e;
+            const QString exeTarget =
+                QFileInfo(procDir + QStringLiteral("/exe")).symLinkTarget();
+            QStringList cmdline;
+            QFile cf(procDir + QStringLiteral("/cmdline"));
+            if (cf.open(QIODevice::ReadOnly))
+                for (const QByteArray& part : cf.readAll().split('\0'))
+                    if (!part.isEmpty())
+                        cmdline << QString::fromUtf8(part);
+            const QString exeBase =
+                monitorapp::exeBaseName(exeTarget, cmdline, name);
+            const monitorapp::AppInfo app = m_appMap.lookup(exeBase);
+            Row row{pid, app.isApp ? app.appName : exeBase, user, state,
+                    rss, cpu, name, app.appName, app.iconPath,
+                    app.isApp ? QStringLiteral("app:") + app.appName
+                              : QStringLiteral("exe:") + exeBase,
+                    app.isApp};
+            row.cpuTicks = ticks; row.threads = threads;
+            row.ioRead = ioRead; row.ioWrite = ioWrite;
+            row.ioReadRate = ioRR; row.ioWriteRate = ioWR;
+            row.uid = uid; row.ppid = ppid;
+            row.gpuPercent = gpuPercent; row.gpuMemBytes = gpuMemBytes;
+            row.swapKb = swapKb; row.wakeUps = wakeUps;
+            rows.append(row);
+        }
     }
-    m_processCount = rows.size();
+    // Footer Processes = every process on the system (kernel
+    // threads included), not just the rss>0 rows listed/grouped.
+    m_processCount = scannedProcesses;
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         return a.cpu != b.cpu ? a.cpu > b.cpu : a.rss > b.rss; });
     m_procs.clear();
@@ -625,6 +659,11 @@ void MonitorBackend::refresh() {
                   .arg(int(cpuSec) % 60, 2, 10, QLatin1Char('0'));
         m_procs.append(QVariantMap{{QStringLiteral("pid"), r.pid},
             {QStringLiteral("name"), r.name}, {QStringLiteral("user"), r.user},
+            {QStringLiteral("processName"), r.processName},
+            {QStringLiteral("appName"), r.appName},
+            {QStringLiteral("iconPath"), r.iconPath},
+            {QStringLiteral("groupKey"), r.groupKey},
+            {QStringLiteral("isApp"), r.isApp},
             {QStringLiteral("state"), r.state}, {QStringLiteral("threads"), r.threads},
             {QStringLiteral("uid"), r.uid}, {QStringLiteral("ppid"), r.ppid},
             {QStringLiteral("rss"), human(r.rss)}, {QStringLiteral("rssKb"), r.rss},
@@ -823,12 +862,13 @@ QString MonitorBackend::exportCsv() {
             v.prepend(QLatin1Char('\''));
         v.replace(QLatin1Char('"'), QStringLiteral("\"\""));
         return QLatin1Char('"') + v + QLatin1Char('"'); };
-    bool writeOk = f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,swap,wake_ups_per_sec,bytes_read,bytes_written,gpu_percent,gpu_memory\n") >= 0;
+    bool writeOk = f.write("pid,name,process_name,user,state,ppid,threads,cpu_percent,cpu_time,memory,swap,wake_ups_per_sec,bytes_read,bytes_written,gpu_percent,gpu_memory\n") >= 0;
     for (const QVariant& v : m_procs) {
         const QVariantMap r = v.toMap();
         const QStringList cells = {
             r.value(QStringLiteral("pid")).toString(),
             esc(r.value(QStringLiteral("name")).toString()),
+            esc(r.value(QStringLiteral("processName")).toString()),
             esc(r.value(QStringLiteral("user")).toString()),
             r.value(QStringLiteral("state")).toString(),
             r.value(QStringLiteral("ppid")).toString(),
