@@ -167,10 +167,14 @@ check("C1 sign fail-closed gate present",
 for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
             "apps/glass-installer/src/safety.h", "README.md"):
     visionos = read(rel).split("[visionos]")[-1].split("[")[0]
-    check(f"C1 {rel} [visionos] Required TrustedOnly",
-          "SigLevel = Required TrustedOnly" in visionos)
+    # Optional until signed generation verified live: Required here
+    # locks fresh/live installs out while secret re-paste pending.
+    check(f"C1 {rel} [visionos] Optional pre-signed-generation",
+          "SigLevel = Optional" in visionos
+          and "Required TrustedOnly" not in visionos)
 check("C1 v0.2.2 transition migration in glass-keyring scriptlet",
-      "Required TrustedOnly" in read(
+      "PGPSIG" in read("packaging/glass-keyring/glass-keyring.install")
+      and "Required TrustedOnly" in read(
           "packaging/glass-keyring/glass-keyring.install")
       and "install=glass-keyring.install" in read(
           "packaging/glass-keyring/PKGBUILD"))

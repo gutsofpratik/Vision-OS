@@ -177,6 +177,7 @@ int main(int argc, char** argv) {
     const QString fixed = targetPacmanConf(stock);
     CHECK(fixed.contains("[visionos]"));
     CHECK(fixed.contains("gutsofpratik.github.io/Vision-OS"));
+    CHECK(fixed.contains("SigLevel = Optional"));
     CHECK(fixed.indexOf("[visionos]") > fixed.indexOf("[core]"));
     const QString live = stock
         + "[glassos]\nServer = file:///build/repo\n"
@@ -187,6 +188,9 @@ int main(int argc, char** argv) {
     CHECK(!kept.contains("file:///build"));
     CHECK(kept.count("[visionos]") == 1);
     CHECK(kept.contains("[core]"));
+    // Required live config must not lock fresh install out pre-signing
+    CHECK(kept.contains("SigLevel = Optional"));
+    CHECK(!kept.contains("Required TrustedOnly"));
 
     // Dry-run/preview gate: one env switch, parsed by value.
     // "=0" must never enable preview (batch-9 LOW).

@@ -1,12 +1,14 @@
-# C1 transition for already-installed systems (e.g. v0.2.2 ISO):
-# those shipped [visionos] SigLevel = Optional with this keyring
-# trusted, so the first signed generation verifies under Optional.
-# This scriptlet runs inside that signed update; afterwards the
-# config requires signatures. Safe because the sign job is
-# fail-closed: no unsigned generation can ever publish again.
+# C1 transition: flip [visionos] to Required TrustedOnly ONLY when
+# the synced repo db actually carries package signatures (%PGPSIG%).
+# Until a signed generation is verified live (secret re-paste
+# pending Dec 20, 2026) clients stay Optional, so fresh/live/v0.2.2
+# installs are never locked out. First signed generation verifies
+# under Optional; its keyring upgrade sees PGPSIG and flips.
 _migrate_siglevel() {
   conf=/etc/pacman.conf
-  [ -f "$conf" ] || return 0
+  db=/var/lib/pacman/sync/visionos.db
+  [ -f "$conf" ] && [ -f "$db" ] || return 0
+  grep -aq 'PGPSIG' "$db" || return 0
   grep -q '^\[visionos\]' "$conf" || return 0
   tmp=$(mktemp) || return 0
   awk '

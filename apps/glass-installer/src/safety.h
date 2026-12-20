@@ -245,13 +245,22 @@ inline QString targetPacmanConf(const QString& liveConf) {
     QStringList kept;
     bool skipping = false;
     bool hasVisionos = false;
+    bool inVisionos = false;
     for (const QString& line : liveConf.split(QLatin1Char('\n'))) {
         const QString t = line.trimmed();
         if (t.startsWith(QLatin1Char('[')) && t.endsWith(QLatin1Char(']'))) {
             skipping = (t == QStringLiteral("[glassos]"));
             if (t == QStringLiteral("[visionos]")) hasVisionos = true;
+            inVisionos = (t == QStringLiteral("[visionos]"));
         }
-        if (!skipping) kept << line;
+        // Until a signed generation is verified live, never install
+        // a Required [visionos] config: it would lock fresh installs
+        // out of updates (docs/SECURITY_SIGNING.md). glass-keyring
+        // flips to Required once the sync db is actually signed.
+        if (!skipping && inVisionos
+            && t.startsWith(QStringLiteral("SigLevel")))
+            kept << QStringLiteral("SigLevel = Optional");
+        else if (!skipping) kept << line;
     }
     QString out = kept.join(QLatin1Char('\n'));
     if (!out.endsWith(QLatin1Char('\n'))) out += QLatin1Char('\n');
@@ -260,7 +269,7 @@ inline QString targetPacmanConf(const QString& liveConf) {
             "\n# Vision OS updates (Actions-built pacman repo on\n"
             "# GitHub Pages), last so it never shadows official repos.\n"
             "[visionos]\n"
-            "SigLevel = Required TrustedOnly\n"
+            "SigLevel = Optional\n"
             "Server = https://gutsofpratik.github.io/Vision-OS/$arch\n");
     }
     return out;

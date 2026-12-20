@@ -15,7 +15,7 @@ shows system updates automatically. The ISO is only occasional install media.
 
 ```ini
 [visionos]
-SigLevel = Required TrustedOnly
+SigLevel = Optional
 Server = https://gutsofpratik.github.io/Vision-OS/$arch
 ```
 
