@@ -67,7 +67,29 @@ Window {
                                     && Theme.tintT > 0.55
     readonly property bool ccDarkInk: Theme.light
     readonly property color ccInk: Theme.ccInk
-    readonly property color ccMuted: Theme.ccMuted
+    // Batch43: CC pills float on wallpaper (Clear veil is a
+    // charcoal whisper, batch29) and the muted lines --
+    // On/Off subtitles, artist, status, detail bodies -- sat
+    // at white 0.72 with no halo, white-on-pale over the
+    // lavender band in Dark (same class as NC batch38/41 +
+    // Widgets batch42, same study wallpaper proof). NC
+    // recipe: Dark muted ink white 0.88 (still under the
+    // bold titles' full white; Increase Contrast / Light
+    // keep Theme.ccMuted) + Text.Outline black 0.65 halo
+    // on every CC ink/muted line (NC needed 0.8 at 11px on
+    // a transparent plate; CC text is larger and sits on
+    // the veil) + DemiBold muted lines in
+    // Dark only. Light keeps dark ink + Raised white halo
+    // + regular weight. No scrim/slab, Clear/Tinted and
+    // the ccGlass veil untouched.
+    readonly property color ccMuted: Theme.increaseContrast
+        || Theme.light ? Theme.ccMuted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int ccTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color ccHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int ccMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     readonly property color ccGlass: Theme.ccGlass
     readonly property color ccGlassHover: Theme.ccGlassHover
     readonly property color ccOffDisc: win.ccSolid
@@ -737,11 +759,14 @@ Window {
                  anchors.right: parent.right; anchors.rightMargin: 8
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
             Text { text: tile.label; color: win.ccInk
+                style: win.ccTextStyle; styleColor: win.ccHalo
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    Accessible.ignored: true // name/description on tile
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: 16; font.bold: true }
             Text { text: tile.subtitle; visible: tile.subtitle !== ""
+                style: win.ccTextStyle; styleColor: win.ccHalo
+                font.weight: win.ccMutedWeight
                    Accessible.ignored: true
                    color: win.ccMuted; elide: Text.ElideRight; width: parent.width
                    font.family: Theme.font; font.pixelSize: 14 } }
@@ -983,9 +1008,12 @@ Window {
                                            : "Unknown title"
                                        color: win.ccInk; elide: Text.ElideRight
                                        width: parent.width
+                                       style: win.ccTextStyle; styleColor: win.ccHalo
                                        font.family: Theme.font; font.pixelSize: 15
                                        font.bold: true }
                                 Text { visible: Mpris.available
+                                    style: win.ccTextStyle; styleColor: win.ccHalo
+                                    font.weight: win.ccMutedWeight
                                        text: Mpris.artist !== "" ? Mpris.artist
                                            : Mpris.album !== "" ? Mpris.album
                                            : Mpris.playerName
@@ -1198,6 +1226,7 @@ Window {
                             onClicked: if (!dragged)
                                            win.view = "display" }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
+                            style: win.ccTextStyle; styleColor: win.ccHalo
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: win.ccInk
                                font.family: Theme.font; font.pixelSize: 15
@@ -1252,6 +1281,7 @@ Window {
                             onClicked: if (!dragged)
                                            win.view = "sound" }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
+                            style: win.ccTextStyle; styleColor: win.ccHalo
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Sound"; color: win.ccInk
                                font.family: Theme.font; font.pixelSize: 15
@@ -1288,6 +1318,8 @@ Window {
                             onClicked: win.view = "sound" }
                     }
                     Text { text: win.status; color: win.ccMuted
+                        style: win.ccTextStyle; styleColor: win.ccHalo
+                        font.weight: win.ccMutedWeight
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            visible: win.status !== ""
@@ -1331,6 +1363,7 @@ Window {
                                         color: win.ccInk }
                                     Text { anchors.horizontalCenter:
                                                parent.horizontalCenter
+                                           style: win.ccTextStyle; styleColor: win.ccHalo
                                            text: "Add"; color: win.ccMuted
                                            font.family: Theme.font
                                            font.pixelSize: 12
@@ -1399,6 +1432,7 @@ Window {
                             CcGlass { anchors.fill: parent; radius: 15
                                 veil: editBtn.color }
                             Text { id: editText; anchors.centerIn: parent
+                                style: win.ccTextStyle; styleColor: win.ccHalo
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
                                    color: win.ccInk
@@ -1458,6 +1492,7 @@ Window {
                                 anchors.margins: -4
                                 onClicked: win.view = "main" } }
                         Text { anchors.verticalCenter: parent.verticalCenter
+                            style: win.ccTextStyle; styleColor: win.ccHalo
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
                                color: win.ccInk; font.family: Theme.font
@@ -1500,6 +1535,8 @@ Window {
                                 : (System.setBluetooth(!System.bluetoothOn)
                                    ? "" : "Bluetooth couldn't change") } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                        style: win.ccTextStyle; styleColor: win.ccHalo
+                        font.weight: win.ccMutedWeight
                            visible: win.view === "hotspot"
                                     || win.view === "cast"
                            Accessible.role: Accessible.StaticText
@@ -1517,6 +1554,7 @@ Window {
                         border.color: win.ccBorder; border.width: 1
                         CcGlass { anchors.fill: parent; radius: 21 }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
+                            style: win.ccTextStyle; styleColor: win.ccHalo
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: win.view === "display" ? "Brightness" : "Volume"
                                color: win.ccInk; font.family: Theme.font
@@ -1567,10 +1605,14 @@ Window {
                                     ShellPrefs.setAppearanceLight(
                                         Theme.light) } }
                             Text { text: "Dark Mode"
+                                style: win.ccTextStyle; styleColor: win.ccHalo
+                                font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
                             Text { text: Theme.light ? "Off" : "On"
+                                style: win.ccTextStyle; styleColor: win.ccHalo
+                                font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccMuted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
@@ -1582,10 +1624,14 @@ Window {
                                 description: "Open Display settings"
                                 onClicked: win.openSettings("Displays") }
                             Text { text: "Night Shift"
+                                style: win.ccTextStyle; styleColor: win.ccHalo
+                                font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
                             Text { text: "Off"
+                                style: win.ccTextStyle; styleColor: win.ccHalo
+                                font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccMuted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
@@ -1593,6 +1639,8 @@ Window {
                     // Focus detail: state row only, no invented
                     // durations the backend cannot honour.
                     Text { visible: win.view === "focus"
+                        style: win.ccTextStyle; styleColor: win.ccHalo
+                        font.weight: win.ccMutedWeight
                            width: parent.width
                            text: Notifications.focusMode
                                  ? "Banners are held until you turn Focus off. "
@@ -1602,6 +1650,8 @@ Window {
                            font.pixelSize: Theme.callout
                            wrapMode: Text.Wrap }
                     Text { text: win.status; color: win.ccMuted
+                        style: win.ccTextStyle; styleColor: win.ccHalo
+                        font.weight: win.ccMutedWeight
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            visible: win.status !== ""
