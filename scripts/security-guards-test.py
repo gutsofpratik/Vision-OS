@@ -875,6 +875,18 @@ check("D30 screenshot spectacle never PATH-resolved",
       and "GLASS_SCREENSHOT_TEST_HARNESS" in shot_be
       and "scrubbedEnvironment()" in shot_be
       and '"LD_"' in shot_be)
+# --- D31 backend batch44: FailedToStart surfaces restart latch -
+_fts = re.search(r"connect\(&m_proc, &QProcess::errorOccurred.*?\n    \}\);",
+                 store_be, re.S)
+check("D31 store FailedToStart refreshes latch before branches",
+      bool(_fts)
+      and "restartLatchState() == 1" in _fts.group(0)
+      and _fts.group(0).index("restartLatchState() == 1")
+          < _fts.group(0).index("aur update check")
+      and "+ latchNote" in _fts.group(0)
+      and "m_restartRequired = false" not in _fts.group(0))
+check("D31 store sibling failure exits refresh latch",
+      store_be.count("restartLatchState() == 1") >= 11)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

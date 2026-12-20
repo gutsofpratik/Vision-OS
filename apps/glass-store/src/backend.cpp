@@ -1320,6 +1320,20 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         // -- including an install/transaction the watchdog must
         // never time out (batch41).
         m_jobTimer.stop();
+        // Same latch refresh as the finished-failure exits
+        // (batch42 hoist, batch44 parity): Settings may have
+        // latched a kernel restart while this job was starting,
+        // and FailedToStart never reaches finished() -- without
+        // this the restart banner/note stayed hidden until a
+        // later job. Before the branches below so the AUR /
+        // snapshot status lines (systemStatusLine tail) and the
+        // generic status all surface it.
+        if (restartLatchState() == 1) m_restartRequired = true;
+        const QString latchNote = m_restartRequired
+            ? QStringLiteral(" Restart recommended when convenient "
+                             "(kernel/core libraries were updated) "
+                             "— never forced.")
+            : QString();
         const QString why = QStringLiteral("could not start %1: %2")
                                 .arg(m_jobExe, m_proc.errorString());
         if (!m_activeQueueId.isEmpty())
@@ -1347,7 +1361,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             if (m_job == QStringLiteral("system update check"))
                 m_systemPartial = true;
             m_status = why + QStringLiteral(" — %1 did not run; "
-                "nothing is reported as checked or installed.").arg(m_job);
+                "nothing is reported as checked or installed.").arg(m_job)
+                + latchNote;
         }
         emit changed();
         schedulePendingChecks();
@@ -1367,6 +1382,12 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     connect(&m_permProc, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus es) {
         m_permTimer.stop();
+        // Latch refresh (batch44 sibling parity): a restart
+        // latched by Settings during this read must surface in
+        // the banner on this exit, not a later job. Summary
+        // below stays permissions-only; the flag + changed()
+        // carry the banner.
+        if (restartLatchState() == 1) m_restartRequired = true;
         const bool timedOut = m_permTimedOut; m_permTimedOut = false;
         const QString out = QString::fromUtf8(m_permProc.readAll());
         const QString label = m_permStepLabels.isEmpty()
@@ -1466,6 +1487,9 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         // watchdog or it leaks into the next sheet and kills
         // a healthy step (batch41 leak, permissions edition).
         m_permTimer.stop(); m_permTimedOut = false;
+        // Latch refresh (batch44): same omission as the main
+        // job's FailedToStart -- banner surfaces on this exit.
+        if (restartLatchState() == 1) m_restartRequired = true;
         m_permBusy = false; m_permSteps.clear(); m_permStepLabels.clear();
         m_permissions = QVariantMap{
             {QStringLiteral("ok"), false}, {QStringLiteral("title"), m_permTitle},
@@ -1480,6 +1504,15 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             [this](int code, QProcess::ExitStatus es) {
         const QString out = QString::fromUtf8(m_permEditProc.readAll()).trimmed();
         m_permBusy = false;
+        // Latch refresh (batch44 sibling parity): the failure
+        // status below overwrites m_status, so it carries the
+        // restart note like the generic job failure does.
+        if (restartLatchState() == 1) m_restartRequired = true;
+        const QString latchNote = m_restartRequired
+            ? QStringLiteral(" Restart recommended when convenient "
+                             "(kernel/core libraries were updated) "
+                             "— never forced.")
+            : QString();
         if (es == QProcess::NormalExit && code == 0) {
             m_status = QStringLiteral("Permissions updated for %1 — restart "
                                       "the app to apply.").arg(m_permAppId);
@@ -1493,7 +1526,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                                       "changed by guessing.")
                            .arg(m_permAppId).arg(code)
                            .arg(out.isEmpty() ? QString()
-                                              : QStringLiteral(": ") + out.left(300));
+                                              : QStringLiteral(": ") + out.left(300))
+                + latchNote;
             emit changed();
         }
     });
@@ -1501,9 +1535,17 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             [this](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
         m_permBusy = false;
+        // Latch refresh + note (batch44): this status overwrite
+        // must not hide a restart latched during the attempt.
+        if (restartLatchState() == 1) m_restartRequired = true;
+        const QString latchNote = m_restartRequired
+            ? QStringLiteral(" Restart recommended when convenient "
+                             "(kernel/core libraries were updated) "
+                             "— never forced.")
+            : QString();
         m_status = QStringLiteral("Could not start flatpak to change "
                                   "permissions: ")
-            + m_permEditProc.errorString();
+            + m_permEditProc.errorString() + latchNote;
         emit changed();
     });
     loadCache();
