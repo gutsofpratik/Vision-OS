@@ -3591,7 +3591,7 @@ bool FilesModel::inTrash() const {
 QVariantList FilesModel::volumes() const {
     // Finder Locations grammar: the internal disk plus real
     // removable volumes (USB/SD/network mounts the system puts in
-    // /media or /run/media, or a block device mounted under /mnt).
+    // /media or /run/media).
     // Never every mount: tmpfs, /proc, /sys, bind mounts and dev
     // shares (virtiofs/9p under /mnt in a VM) are not places a
     // person chose, and listing them leaks machine plumbing
