@@ -210,42 +210,52 @@ jobs:
         with:
           name: visionos-repo-unsigned
           path: repo
-      - name: Sign packages and create signed repo database
+      - name: Sign if possible and create repo database
         env:
           VISIONOS_SIGNING_KEY: ${{ secrets.VISIONOS_SIGNING_KEY }}
-          # Fail-closed (C1 closed Dec 20 2026): secret set and a
-          # signed generation verified live; a missing secret now
-          # fails the publish instead of shipping unsigned, so
-          # Required TrustedOnly clients can never be stranded by
-          # an unsigned generation (docs/SECURITY_SIGNING.md).
+          # Opportunistic signing only (Pratik, Dec 20 2026: leave
+          # the key, never block on it). A missing or invalid
+          # secret must never stop the publish: sign when the
+          # secret is present AND valid for the trusted key,
+          # otherwise fall back to an unsigned database and
+          # publish UNSIGNED immediately. No fail-closed gate.
         shell: bash
         run: |
           set -euo pipefail
           cd repo/x86_64
-          if [ -z "$VISIONOS_SIGNING_KEY" ]; then
-            echo "::error::VISIONOS_SIGNING_KEY secret absent; refusing unsigned publish (fail-closed)"
-            exit 1
-          fi
-          if [ -n "$VISIONOS_SIGNING_KEY" ]; then
-            export GNUPGHOME="$(mktemp -d)"; chmod 700 "$GNUPGHOME"
-            printf '%s' "$VISIONOS_SIGNING_KEY" | gpg --batch --import
+          rm -f -- *.sig
+          sign_repo() {
+            # Every step checked explicitly: this runs in an `if`
+            # condition, where set -e does not abort on failure.
+            [ -n "$VISIONOS_SIGNING_KEY" ] || return 1
+            export GNUPGHOME="$(mktemp -d)" || return 1
+            chmod 700 "$GNUPGHOME" || return 1
+            printf '%s' "$VISIONOS_SIGNING_KEY" | gpg --batch --import || return 1
             KEY=756C1E5EE276672E7F7893DCB25CA2FA0C531761
-            gpg --list-secret-keys "$KEY" >/dev/null
+            gpg --list-secret-keys "$KEY" >/dev/null || return 1
             for pkg in *.pkg.tar.*; do
               case "$pkg" in *.sig) continue;; esac
               gpg --batch --yes --pinentry-mode loopback --passphrase '' \
-                --detach-sign --no-armor -u "$KEY" "$pkg"
-              test -s "$pkg.sig"
+                --detach-sign --no-armor -u "$KEY" "$pkg" || return 1
+              test -s "$pkg.sig" || return 1
             done
-            repo-add --sign --key "$KEY" visionos.db.tar.gz *.pkg.tar.zst
-            cp visionos.db.tar.gz.sig visionos.db.sig
+            repo-add --sign --key "$KEY" visionos.db.tar.gz *.pkg.tar.zst || return 1
+            cp visionos.db.tar.gz.sig visionos.db.sig || return 1
             cp visionos.files.tar.gz.sig visionos.files.sig 2>/dev/null || true
-            rm -rf "$GNUPGHOME"
             pkgs=$(ls *.pkg.tar.zst | wc -l); sigs=$(ls *.pkg.tar.zst.sig | wc -l)
-            [ "$pkgs" -eq "$sigs" ] && test -s visionos.db.tar.gz.sig \
-              || { echo "::error::signed $sigs/$pkgs packages or db sig missing"; exit 1; }
+            [ "$pkgs" -eq "$sigs" ] && test -s visionos.db.tar.gz.sig || return 1
             echo "signed $sigs packages + database"
+          }
+          if sign_repo; then
+            echo "signed generation"
+          else
+            echo "::warning::signing secret absent or invalid; publishing UNSIGNED (opportunistic signing never blocks publish)"
+            # Drop any partial signatures/database from the failed
+            # attempt so the unsigned generation is clean.
+            rm -f -- *.sig visionos.db.tar.gz visionos.files.tar.gz
+            repo-add visionos.db.tar.gz *.pkg.tar.zst
           fi
+          if [ -n "${GNUPGHOME:-}" ]; then rm -rf "$GNUPGHOME"; fi
           ln -sf visionos.db.tar.gz visionos.db
           ln -sf visionos.files.tar.gz visionos.files
           test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
@@ -254,7 +264,7 @@ jobs:
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: repo
-      - name: Upload signed repo for publish job
+      - name: Upload repo for publish job
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: visionos-repo

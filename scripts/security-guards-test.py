@@ -161,9 +161,13 @@ sign_job = pkgs_yml.split("  sign:")[1].split("  publish:")[0]
 check("C1 sign container pinned by digest",
       "archlinux@sha256:" in sign_job
       and "archlinux:latest" not in sign_job)
-check("C1 sign fail-closed gate present",
-      "refusing unsigned publish (fail-closed)" in sign_job
-      and "publishing UNSIGNED" not in sign_job)
+# Pratik Dec 20 2026: signing is opportunistic only, never a
+# publish gate. Guard the opposite of the old fail-closed check:
+# no refusal path, and the unsigned fallback must stay present.
+check("C1 sign opportunistic, never blocks publish",
+      "refusing unsigned publish" not in sign_job
+      and "publishing UNSIGNED" in sign_job
+      and "repo-add visionos.db.tar.gz" in sign_job)
 for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
             "apps/glass-installer/src/safety.h", "README.md"):
     visionos = read(rel).split("[visionos]")[-1].split("[")[0]
