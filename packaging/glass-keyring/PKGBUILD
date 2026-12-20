@@ -7,7 +7,7 @@
 # Fingerprint: 756C1E5EE276672E7F7893DCB25CA2FA0C531761
 pkgname=glass-keyring
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Vision OS package signing keyring"
 arch=('any')
 url="https://openhorizonlab.org"

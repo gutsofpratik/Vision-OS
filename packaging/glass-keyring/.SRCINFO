@@ -1,7 +1,7 @@
 pkgbase = glass-keyring
 	pkgdesc = Vision OS package signing keyring
 	pkgver = 0.1.0
-	pkgrel = 6
+	pkgrel = 7
 	url = https://openhorizonlab.org
 	arch = any
 	options = !strip
