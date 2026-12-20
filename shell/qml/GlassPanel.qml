@@ -20,6 +20,19 @@ Item {
     // translucent fill, and the dark shade overlays are
     // dropped. Frost + edge highlight only.
     property bool clearPlate: false
+    // In-scene blurred+refracted wallpaper backdrop
+    // (GlassBackdrop, Dock plate): source "" = veil only.
+    // Sits over the shadow, under the body veil/border, so
+    // the alpha-0.04 Clear fill washes the blurred stripes
+    // exactly once. Disabled by the caller while the KWin
+    // effect paints the same glass cross-window (no double
+    // blur) and under Reduce Transparency (solid plate).
+    property string backdropSource: ""
+    property string backdropFill: "fill"
+    property real backdropScreenW: 0
+    property real backdropScreenH: 0
+    property real backdropPlateX: 0
+    property real backdropPlateY: 0
     // false = layout container only (CC pills float on wallpaper):
     // no fill sheen, glow ring or rims behind the content.
     property bool material: true
@@ -81,6 +94,19 @@ Item {
                 radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3]
                     * (root.clearPlate ? 0.35 : 1) }
         } }
+    readonly property bool backdropPainted:
+        backdropLoader.item ? backdropLoader.item.painted : false
+    Loader { id: backdropLoader; anchors.fill: parent
+        active: root.material && root.backdropSource !== ""
+                && !Theme.reduceTransparency
+        sourceComponent: GlassBackdrop {
+            source: root.backdropSource
+            fill: root.backdropFill
+            screenW: root.backdropScreenW
+            screenH: root.backdropScreenH
+            plateX: root.backdropPlateX
+            plateY: root.backdropPlateY
+            radius: root.radius } }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.material ? root.color : "transparent"
         border.width: root.material ? 1 : 0

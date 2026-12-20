@@ -138,6 +138,24 @@ public:
         m_localSettings->sync();
         m_localStamp = fileStamp(m_localFile);
     }
+    // KWin glass effect heartbeat: the effect refreshes
+    // glass-effect-dock-active.txt (throttled) only while it
+    // actually renders the Dock composite. Dock.qml stands
+    // its in-scene Canvas backdrop down while this is fresh,
+    // so blur/refraction render exactly once -- compositor
+    // when it paints (app windows behind the Dock included),
+    // in-scene wallpaper copy when it does not (software
+    // backend / effect not landing, Dec 18 VM state).
+    Q_INVOKABLE bool glassEffectDockActive() const {
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::ConfigLocation)
+            + QStringLiteral("/GlassOS");
+        const QFileInfo info(dir
+            + QStringLiteral("/glass-effect-dock-active.txt"));
+        return info.exists()
+            && info.lastModified().msecsTo(
+                   QDateTime::currentDateTime()) < 15000;
+    }
     // Per-pill refraction rects for the KWin glass effect: CC/Search
     // publish their pill/card rects (window-local logical px
     // [x,y,w,h,radius]) so displacement bends at each pill edge,

@@ -262,6 +262,11 @@ private:
     // every NC/accessibility/banner render wrote past the array.
     quint64 m_renderByKind[int(SurfaceKind::Count)] = {};
     quint64 m_bailByKind[int(SurfaceKind::Count)] = {};
+    // Dock heartbeat throttle (glass-effect-dock-active.txt):
+    // shell stands its in-scene Dock backdrop down while the
+    // file is fresh, so blur/refraction never double. Written
+    // only on an actual Dock composite, at most every 5 s.
+    qint64 m_lastDockHeartbeatMs = 0;
 };
 
 } // namespace Glass

@@ -549,6 +549,24 @@ QtObject {
     // track, two ticks cover the fade geometry.
     readonly property int rectTrackMs: 33
     readonly property int rectTrackTicks: reduceMotion ? 2 : 16
+    // Dock glass blur + refraction, measured on Pratik's video
+    // f-0010 over the same wallpaper (Dec 20: "blur or
+    // refraction alag hai... hamare isme sirf clear nhi hai"):
+    // stripe edge 10-90% width ~6px outside the plate ->
+    // ~8-9px inside the rim (added blur sigma ~2-3px, NOT a
+    // heavy frost -- stripes stay readable through the Dock),
+    // bottom-rim stripe boundary displaced ~+9px (rim sample
+    // shift ~10px across a 12px bezel, OverShifted profile),
+    // interior colours washed/desaturated vs raw wallpaper.
+    // One recipe, two renderers: GlassBackdrop (in-scene
+    // Canvas, software-backend safe) and the KWin effect's
+    // Dock preset (glassparams.h) carry the same numbers;
+    // the effect heartbeat disables the Canvas layer so the
+    // blur never doubles.
+    readonly property real dockBlurSigma: 3.2
+    readonly property real dockBezel: 12
+    readonly property real dockRimShift: 12
+    readonly property real dockSaturation: 0.85
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill

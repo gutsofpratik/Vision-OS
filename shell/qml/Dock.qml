@@ -27,6 +27,7 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "dock"; visible: false; color: "transparent"
+    opacity: ShellState.locked ? 0 : 1
     flags: Qt.FramelessWindowHint
     // Along-axis length; cross-axis surface grows inward (away
     // from the anchored edge) for tooltip/context menu while the
@@ -95,6 +96,58 @@ Window {
         }
         ShellPrefs.publishGlassRects("dock", out)
     }
+    // In-scene glass backdrop (GlassBackdrop): blurred +
+    // refracted wallpaper inside the plate, video f-0010
+    // recipe (Theme.dock*). The KWin effect is the correct
+    // cross-window layer and paints the same recipe when it
+    // actually renders the Dock -- its heartbeat file flips
+    // effectPaintingDock and this layer stands down, so the
+    // blur never doubles and app windows behind the Dock
+    // refract through the compositor instead of being covered
+    // by a wallpaper copy. QA overrides (desktop-proof):
+    // backdropWallpaper/Screen/Surface pin the geometry the
+    // harness composites at; empty/0/-1 = live session values.
+    property string backdropWallpaper: ""
+    property real backdropScreenW: 0
+    property real backdropScreenH: 0
+    property real backdropSurfaceX: -1
+    property real backdropSurfaceY: -1
+    property bool effectPaintingDock: false
+    // Proof/diagnostics: in-scene backdrop actually painted.
+    readonly property bool backdropPainted: plate.backdropPainted
+    property string liveWallpaper: ""
+    function refreshBackdrop() {
+        win.liveWallpaper = ShellPrefs.wallpaperSource(
+            false, Theme.light, "")
+        win.effectPaintingDock =
+            ShellPrefs.glassEffectDockActive()
+    }
+    Timer { interval: 4000; repeat: true; running: true
+            triggeredOnStart: true
+            onTriggered: win.refreshBackdrop() }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      win.refreshBackdrop() } }
+    // Built-in wallpaper pair follows appearance.
+    Connections { target: Theme
+                  function onLightChanged() {
+                      win.refreshBackdrop() } }
+    readonly property real bdScreenW: win.backdropScreenW > 0
+        ? win.backdropScreenW : Screen.width
+    readonly property real bdScreenH: win.backdropScreenH > 0
+        ? win.backdropScreenH : Screen.height
+    // Layer surface anchor (main.cpp): single edge anchor
+    // centres the surface on the other axis.
+    readonly property real bdSurfaceX: win.backdropSurfaceX >= 0
+        ? win.backdropSurfaceX
+        : win.vertical
+          ? (win.dockLeft ? 0 : win.bdScreenW - win.width)
+          : (win.bdScreenW - win.width) / 2
+    readonly property real bdSurfaceY: win.backdropSurfaceY >= 0
+        ? win.backdropSurfaceY
+        : win.vertical
+          ? (win.bdScreenH - win.height) / 2
+          : win.bdScreenH - win.height
     property int rectTrackTicks: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
                             rectTimer.restart() }
@@ -769,6 +822,14 @@ Window {
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
                font.bold: win.hoverLarge } }
     GlassPanel { id: plate; clearPlate: true
+        backdropSource: win.effectPaintingDock ? ""
+            : win.backdropWallpaper !== "" ? win.backdropWallpaper
+            : win.liveWallpaper
+        backdropFill: ShellPrefs.wallpaperFill(false)
+        backdropScreenW: win.bdScreenW
+        backdropScreenH: win.bdScreenH
+        backdropPlateX: win.bdSurfaceX + plate.x
+        backdropPlateY: win.bdSurfaceY + plate.y
         // Stretched along the chosen edge, fixed thickness
         // across it (applyPlateAnchors sets that dimension).
         anchors.left: (!win.vertical || win.dockLeft)

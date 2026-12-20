@@ -300,6 +300,9 @@ QtObject {
     function wallpaperFill() { return "fill" }
     function wallpaperAverageColour() { return "transparent" }
     function publishGlassRects(r) {}
+    // No compositor in the harness: the in-scene Dock
+    // backdrop (GlassBackdrop) is the layer under proof.
+    function glassEffectDockActive() { return false }
 }
 EOF
 cat > "$work/GlassShell/Mpris.qml" <<'EOF'

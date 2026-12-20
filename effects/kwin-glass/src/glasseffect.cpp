@@ -1052,6 +1052,26 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
                                 float(data.opacity() * window->opacity()))) {
             ++m_renderCount;
             ++m_renderByKind[int(kind)];
+            if (kind == SurfaceKind::Dock) {
+                // Heartbeat for the shell: while fresh (<15 s
+                // shell-side), Dock.qml disables its in-scene
+                // Canvas backdrop -- this composite is the one
+                // blur/refraction layer. Throttled file write
+                // on the compositor thread, 5 s cadence.
+                const qint64 nowMs =
+                    QDateTime::currentMSecsSinceEpoch();
+                if (nowMs - m_lastDockHeartbeatMs >= 5000) {
+                    m_lastDockHeartbeatMs = nowMs;
+                    QFile hb(glassConfigDir()
+                        + QStringLiteral(
+                            "/glass-effect-dock-active.txt"));
+                    if (hb.open(QIODevice::WriteOnly
+                                | QIODevice::Truncate)) {
+                        hb.write(QByteArray::number(nowMs));
+                        hb.close();
+                    }
+                }
+            }
         } else {
             ++m_bailByKind[int(kind)];
         }

@@ -32,12 +32,12 @@ cat > "$tmp/test_params.cpp" <<'EOF'
 #include <cmath>
 using namespace Glass;
 int main() {
-    // Current Clear recipe (Dec 19): Dock bezel 12 / rim 10.
+    // Current recipe (Dec 20 measured): Dock bezel 12 / rim 12.
     // These assertions once pinned the pre-Clear 18/12 values
     // and a >=12px Tier A blur, so the script failed against
     // the shipped presets -- keep them on the live recipe.
     auto dock = presetFor(SurfaceKind::Dock);
-    assert(dock.displaced && dock.bezelPx == 12.0f && dock.rimShiftPx == 10.0f);
+    assert(dock.displaced && dock.bezelPx == 12.0f && dock.rimShiftPx == 12.0f);
     auto generic = presetFor(SurfaceKind::GenericWindow);
     assert(!generic.displaced && generic.rimShiftPx == 0.0f);
     GlassOverrides rt; rt.reduceTransparency = true;
@@ -46,10 +46,13 @@ int main() {
     GlassOverrides lp; lp.lowPower = true;
     auto tierA = applyOverrides(dock, lp);
     assert(!tierA.displaced && tierA.blurPx >= 6.0f && tierA.blurPx <= 10.0f);
-    // Material classes (video study 08/cross-A R3): heavy
-    // interior frost, veil counted once in QML so the
-    // compositor tint remainder stays ~0.02-0.03.
-    assert(dock.blurPx >= 12.0f && dock.blurPx <= 18.0f);
+    // Material classes: plates/CC heavy interior frost, veil
+    // counted once in QML so the compositor tint remainder
+    // stays ~0.02-0.03. Dock is the measured exception
+    // (video f-0010 same-wallpaper, Dec 20): light blur,
+    // stripes readable, neutral saturation.
+    assert(dock.blurPx >= 6.0f && dock.blurPx <= 9.0f);
+    assert(dock.saturation <= 1.05f);
     assert(presetFor(SurfaceKind::Search).blurPx >= 18.0f
            && presetFor(SurfaceKind::Search).blurPx <= 30.0f);
     assert(presetFor(SurfaceKind::ControlCentre).blurPx >= 18.0f);
@@ -57,7 +60,7 @@ int main() {
     for (int k = 0; k < int(SurfaceKind::Count); ++k) {
         auto p = presetFor(SurfaceKind(k));
         assert(p.tintStrength <= 0.03f + 1e-6f);
-        assert(p.blurPx >= 12.0f && p.blurPx <= 30.0f);
+        assert(p.blurPx >= 6.0f && p.blurPx <= 30.0f);
         assert(p.specular <= 0.65f + 1e-6f);
     }
     // Tier A / generic fallback rim arc exists but stays ~0.35.
@@ -68,7 +71,7 @@ int main() {
     assert(specularFor(dock, true) < specularFor(dock, false));
     GlassParams wild = dock; wild.dispersionPx = 9.0f; wild.rimShiftPx = 99.0f;
     auto capped = applyOverrides(wild, GlassOverrides{});
-    assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx <= 10.0f);
+    assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx <= 12.0f);
     assert(surfaceKindForRole("glass-dock") == SurfaceKind::Dock);
     assert(surfaceKindForRole("something-else") == SurfaceKind::GenericWindow);
     // Foreground panels keep the lens; background kinds count.
