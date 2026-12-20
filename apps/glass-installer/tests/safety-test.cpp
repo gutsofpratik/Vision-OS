@@ -172,6 +172,39 @@ int main(int argc, char** argv) {
     CHECK(cleanPartitionName("") == "VISION");
     CHECK(cleanPartitionName(";;;") == "___");
 
+    // Disk identity (batch22 P1-1): twin same-model same-size
+    // disks must read differently at the erase click, and a
+    // missing serial/transport is stated, never dropped.
+    {
+        const QString a = diskIdentityText(
+            "Samsung SSD 990 PRO", "512 GB", "/dev/nvme0n1",
+            "nvme", "S7KGNJ0W123456A");
+        const QString b = diskIdentityText(
+            "Samsung SSD 990 PRO", "512 GB", "/dev/nvme1n1",
+            "nvme", "S7KGNJ0W654321B");
+        CHECK(a != b);
+        CHECK(a.contains("/dev/nvme0n1"));
+        CHECK(a.contains("NVME"));
+        CHECK(a.contains("Serial S7KGNJ0W123456A"));
+        const QString vm = diskIdentityText(
+            "", "40 GB", "/dev/vda", "", "");
+        CHECK(vm.contains("Unknown disk 40 GB"));
+        CHECK(vm.contains("/dev/vda"));
+        CHECK(vm.contains("Transport unknown"));
+        CHECK(vm.contains("Serial unavailable"));
+        // Crafted device strings cannot forge extra lines.
+        CHECK(!diskIdentityText("Evil\nDisk", "1 GB", "/dev/sda",
+                                "usb", "X\nY").contains('\n'));
+        CHECK(existingContentsText({})
+              == "Existing partitions: none");
+        const QString contents = existingContentsText(
+            {QStringLiteral("“Windows” (NTFS, 200 GB, /dev/nvme0n1p3)"),
+             QStringLiteral("“EFI” (FAT32, 1 GB, /dev/nvme0n1p1)")});
+        CHECK(contents.contains("Windows"));
+        CHECK(contents.contains("EFI"));
+        CHECK(contents.startsWith("Existing partitions: "));
+    }
+
     // Target pacman.conf: [visionos] guaranteed, [glassos] dropped
     const QString stock = "[core]\nInclude = /etc/pacman.d/mirrorlist\n";
     const QString fixed = targetPacmanConf(stock);

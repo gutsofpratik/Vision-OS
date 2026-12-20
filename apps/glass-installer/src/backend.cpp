@@ -251,7 +251,7 @@ void InstallerBackend::refreshDisks() {
     QProcess p;
     p.start(QStringLiteral("lsblk"),
             {"-J", "-b", "-o",
-             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,FSTYPE,MOUNTPOINTS,LABEL"});
+             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,SERIAL,FSTYPE,MOUNTPOINTS,LABEL,PARTLABEL"});
     if (!p.waitForFinished(5000)) { emit disksChanged(); return; }
     const QJsonArray devs = QJsonDocument::fromJson(p.readAllStandardOutput())
                                 .object().value("blockdevices").toArray();
@@ -296,6 +296,14 @@ void InstallerBackend::refreshDisks() {
                          ? tr("Unknown disk") : o.value("model").toString().trimmed();
         d["sizeText"] = humanSize(size);
         d["transport"] = o.value("tran").toString().toUpper();
+        d["serial"] = installer_safety::cleanIdentityField(
+            o.value("serial").toString(), 64);
+        // Full identity (batch22 P1-1): model+size cannot tell
+        // twin disks apart at the erase click. Row, summary and
+        // erase sheet all show this string verbatim.
+        d["identityText"] = installer_safety::diskIdentityText(
+            d["model"].toString(), d["sizeText"].toString(), path,
+            d["transport"].toString(), d["serial"].toString());
         d["removable"] = o.value("rm").toBool();
         d["refusal"] = refusal;
         d["selectable"] = refusal.isEmpty();
@@ -311,9 +319,19 @@ void InstallerBackend::refreshDisks() {
             pm["path"] = c.value("path").toString();
             // No label: "Partition 2", never the raw device
             // name (vdc1 / nvme0n1p2) in the UI.
-            pm["name"] = c.value("label").toString().isEmpty()
-                             ? tr("Partition %1").arg(parts.size() + 1)
-                             : c.value("label").toString();
+            // Filesystem label first, GPT partition label
+            // second ("Windows" / "EFI system partition"):
+            // either one is how a person recognises what is
+            // about to be erased.
+            pm["label"] = installer_safety::cleanIdentityField(
+                c.value("label").toString());
+            pm["partLabel"] = installer_safety::cleanIdentityField(
+                c.value("partlabel").toString());
+            pm["name"] = !pm["label"].toString().isEmpty()
+                             ? pm["label"].toString()
+                             : !pm["partLabel"].toString().isEmpty()
+                             ? pm["partLabel"].toString()
+                             : tr("Partition %1").arg(parts.size() + 1);
             pm["sizeBytes"] = double(c.value("size").toVariant().toLongLong());
             pm["sizeText"] = humanSize(c.value("size").toVariant().toLongLong());
             pm["fstype"] = c.value("fstype").toString();
@@ -333,6 +351,25 @@ void InstallerBackend::refreshDisks() {
             parts.append(pm);
         }
         d["partitions"] = parts;
+        // Existing contents, named, for summary + erase sheet:
+        // label, format, size and partition path per partition.
+        QStringList contents;
+        for (const QVariant& pv : parts) {
+            const QVariantMap pm = pv.toMap();
+            QString desc = tr("“%1” (%2, %3, %4)")
+                               .arg(pm["name"].toString(),
+                                    pm["formatText"].toString(),
+                                    pm["sizeText"].toString(),
+                                    pm["path"].toString());
+            const QString fsLabel = pm["label"].toString();
+            const QString gptLabel = pm["partLabel"].toString();
+            if (!fsLabel.isEmpty() && !gptLabel.isEmpty()
+                && fsLabel != gptLabel)
+                desc += tr(", partition label “%1”").arg(gptLabel);
+            contents << desc;
+        }
+        d["contentsText"] =
+            installer_safety::existingContentsText(contents);
         m_disks.append(d);
     }
     emit disksChanged();
@@ -388,8 +425,9 @@ void InstallerBackend::prependMntUnmount() {
 
 QStringList InstallerBackend::planFor(const QString& diskPath,
                                       const QString& username) const {
-    // diskPath carries the human disk label from the UI, never a
-    // /dev path: the summary is for a person, not a terminal.
+    // diskPath carries the full disk identity from the UI
+    // (model, size, /dev path, transport, serial — batch22
+    // P1-1), so the plan names the exact physical disk.
     return {
         diskPath.isEmpty()
             ? tr("Erase the selected disk completely — everything on it will be deleted")

@@ -236,6 +236,60 @@ inline QString cleanPartitionName(const QString& name) {
     return out.isEmpty() ? QStringLiteral("VISION") : out;
 }
 
+// Disk identity for the irreversible erase click (batch22 P1-1):
+// model + size alone cannot tell twin same-model same-size disks
+// apart, and there is deliberately no typed confirmation
+// (Pratik, Dec 20). Every surface that names the target — disk
+// row, summary, erase sheet — carries path + transport + serial
+// too. Missing facts are stated, never invented or silently
+// dropped: a VM disk with no serial reads "Serial unavailable",
+// so the user knows that distinguisher is absent and must rely
+// on path/transport/contents. Control characters from device
+// strings are stripped so a crafted label cannot forge lines.
+inline QString cleanIdentityField(const QString& v, int cap = 96) {
+    QString out;
+    for (const QChar c : v.trimmed())
+        if (c.unicode() >= 0x20 && c.unicode() != 0x7f) out += c;
+    return out.trimmed().left(cap);
+}
+
+inline QString diskIdentityText(const QString& model,
+                                const QString& sizeText,
+                                const QString& path,
+                                const QString& transport,
+                                const QString& serial) {
+    const QString m = cleanIdentityField(model);
+    const QString sz = cleanIdentityField(sizeText, 32);
+    const QString dev = cleanIdentityField(path, 64);
+    const QString tran = cleanIdentityField(transport, 32);
+    const QString ser = cleanIdentityField(serial, 64);
+    QStringList parts;
+    parts << (m.isEmpty() ? QStringLiteral("Unknown disk") : m)
+          + (sz.isEmpty() ? QString() : QStringLiteral(" ") + sz);
+    if (!dev.isEmpty()) parts << dev;
+    parts << (tran.isEmpty() ? QStringLiteral("Transport unknown")
+                             : tran.toUpper());
+    parts << (ser.isEmpty() ? QStringLiteral("Serial unavailable")
+                            : QStringLiteral("Serial ") + ser);
+    return parts.join(QStringLiteral("  ·  "));
+}
+
+// Existing-contents line for summary/erase sheet: what is on the
+// disk right now, by partition label, so "the one with Windows
+// on it" is recognisable before it is erased. Empty list is
+// stated as none, not left blank.
+inline QString existingContentsText(const QStringList& partitions) {
+    QStringList clean;
+    for (const QString& part : partitions) {
+        const QString c = cleanIdentityField(part, 160);
+        if (!c.isEmpty()) clean << c;
+    }
+    if (clean.isEmpty())
+        return QStringLiteral("Existing partitions: none");
+    return QStringLiteral("Existing partitions: ")
+        + clean.join(QStringLiteral("; "));
+}
+
 // Compose the TARGET /etc/pacman.conf from the live system's:
 // drop any [glassos] section (build-time file:// repo that does
 // not exist on the installed system) and guarantee a [visionos]

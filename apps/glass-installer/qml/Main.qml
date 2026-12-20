@@ -146,8 +146,10 @@ GlassWindow {
         }
         function onDisksChanged() {
             for (var i = 0; i < Installer.disks.length; i++)
-                if (Installer.disks[i].path === win.diskPath)
+                if (Installer.disks[i].path === win.diskPath) {
                     win.diskObj = Installer.disks[i]
+                    win.diskLabel = Installer.disks[i].identityText
+                }
         }
     }
 
@@ -553,7 +555,7 @@ GlassWindow {
                             Repeater { model: Installer.disks
                                 Column { required property var modelData
                                          spacing: 8; width: 740
-                                    Rectangle { width: 740; height: 76
+                                    Rectangle { width: 740; height: 96
                                         radius: 16
                                         color: win.diskPath === modelData.path
                                                ? Theme.selection
@@ -606,10 +608,23 @@ GlassWindow {
                                                        font.family: Theme.font
                                                        font.pixelSize: 12
                                                        text: modelData.sizeText
-                                                           + (modelData.transport
-                                                              ? "  ·  " + modelData.transport : "")
+                                                           + "  ·  " + (modelData.transport
+                                                              ? modelData.transport
+                                                              : qsTr("Transport unknown"))
                                                            + (modelData.refusal
-                                                              ? "  ·  Protected: " + modelData.refusal : "") } } }
+                                                              ? "  ·  Protected: " + modelData.refusal : "") }
+                                                // Identity line (batch22
+                                                // P1-1): twin same-model
+                                                // disks differ here.
+                                                Text { color: Theme.muted
+                                                       width: 600
+                                                       wrapMode: Text.WordWrap
+                                                       font.family: Theme.font
+                                                       font.pixelSize: 12
+                                                       text: modelData.path
+                                                           + "  ·  " + (modelData.serial
+                                                              ? qsTr("Serial %1").arg(modelData.serial)
+                                                              : qsTr("Serial unavailable")) } } }
                                         Rectangle { visible: win.diskPath === modelData.path
                                             anchors.right: parent.right
                                             anchors.rightMargin: win.inset
@@ -629,8 +644,11 @@ GlassWindow {
                                             enabled: modelData.selectable
                                             onClicked: {
                                                 win.diskPath = modelData.path
-                                                win.diskLabel = modelData.model
-                                                    + " " + modelData.sizeText
+                                                // Full identity, not
+                                                // model+size: summary,
+                                                // plan and erase sheet
+                                                // name this exact disk.
+                                                win.diskLabel = modelData.identityText
                                                 win.diskObj = modelData
                                                 win.partPath = ""; win.partLabel = "" } } }
                                     Row { visible: modelData.partitions.length > 0
@@ -679,7 +697,13 @@ GlassWindow {
                                                font.pixelSize: 12
                                                text: modelData.name + "  ·  "
                                                      + modelData.formatText
-                                                     + "  ·  " + modelData.sizeText } }
+                                                     + "  ·  " + modelData.sizeText
+                                                     + "  ·  " + modelData.path } }
+                                    Text { visible: modelData.partitions.length === 0
+                                           x: 8; color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: 12
+                                           text: qsTr("Existing partitions: none") }
                                 } }
                             Text { visible: Installer.disks.length === 0
                                    color: Theme.danger; font.family: Theme.font
@@ -908,6 +932,21 @@ GlassWindow {
                                             width: win.contentW - win.inset
                                             height: 1
                                             color: Theme.separator } } } } }
+                // Exact target identity + what is on it now
+                // (batch22 P1-1), wrapped in full — the Disk row
+                // above elides, this never does.
+                Column { spacing: 4; x: win.inset
+                         visible: win.diskObj !== null
+                    Text { width: win.contentW - win.inset
+                           wrapMode: Text.WordWrap; lineHeight: 1.35
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: 13; font.weight: Font.DemiBold
+                           text: win.diskObj ? win.diskObj.identityText : "" }
+                    Text { width: win.contentW - win.inset
+                           wrapMode: Text.WordWrap; lineHeight: 1.35
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 13
+                           text: win.diskObj ? win.diskObj.contentsText : "" } }
                 Column { spacing: 4; x: win.inset
                     Repeater { model: Installer.planFor(win.diskLabel,
                                                         win.username)
@@ -1110,6 +1149,19 @@ GlassWindow {
                              : win.sheetKind === "resize"
                              ? qsTr("Resizes “%1”. Shrinking below the space in use can delete data.").arg(win.partLabel)
                              : qsTr("Deletes “%1” and grows the previous partition into its space. Data on it will be lost.").arg(win.partLabel) }
+                // Exact disk + existing contents at the
+                // irreversible click (batch22 P1-1); still no
+                // typed confirmation (Pratik, Dec 20).
+                Column { visible: win.diskObj !== null; spacing: 4
+                    Text { width: 480; wrapMode: Text.WordWrap
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: 13; font.weight: Font.DemiBold
+                           lineHeight: 1.35
+                           text: win.diskObj ? win.diskObj.identityText : "" }
+                    Text { width: 480; wrapMode: Text.WordWrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 13; lineHeight: 1.35
+                           text: win.diskObj ? win.diskObj.contentsText : "" } }
                 Column { visible: win.sheetKind === "add"
                                   || win.sheetKind === "resize"; spacing: 7
                     Text { color: Theme.text; font.family: Theme.font
