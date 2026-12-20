@@ -11,6 +11,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QImage>
+#include <QProcessEnvironment>
 #include <QSettings>
 
 namespace {
@@ -23,12 +24,62 @@ QString formatBytes(qint64 bytes) {
     return QString::number(v, 'f', u == 0 ? 0 : 1) + QLatin1Char(' ')
         + QString::fromLatin1(units[u]);
 }
+// Trusted spectacle only (security batch43, mirrors Archive
+// batch42 / Disks batch41): spectacle was findExecutable
+// (PATH) resolved, so a ~/.local/bin shadow exiting 0 faked a
+// capture -- or really captured the screen itself and kept
+// it, the one tool here whose whole job is reading pixels.
+// Resolve only in trusted system directories, run with a
+// fixed trusted PATH (spectacle's own children cannot be
+// shadowed either) and loader/shell hooks stripped, session
+// env (Wayland/X11) kept. Absent from trusted dirs = honest
+// unavailable, never a PATH fallback. A temp-dir fake is
+// accepted ONLY under explicit GLASS_SCREENSHOT_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); a home shadow never is.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedSpectacle() {
+    if (qEnvironmentVariable("GLASS_SCREENSHOT_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(
+            QStringLiteral("spectacle"));
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QStringLiteral("/spectacle");
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
 } // namespace
 
 ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
     { QSettings settings; m_options = shotoptions::load(settings); }
-    m_available = !QStandardPaths::findExecutable(
-        QStringLiteral("spectacle")).isEmpty();
+    m_available = !trustedSpectacle().isEmpty();
     m_status = m_available
         ? QStringLiteral("Pick a capture mode, then Capture.")
         : QStringLiteral("Capture is unavailable on this system. You can still open an existing image or a recent capture and annotate it.");
@@ -253,7 +304,7 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
         setStatus(QStringLiteral("A capture is already in progress — cancel it first."), true);
         emit changed(); return;
     }
-    QString exe = QStandardPaths::findExecutable(QStringLiteral("spectacle"));
+    QString exe = trustedSpectacle();
     m_available = !exe.isEmpty();
     if (exe.isEmpty()) {
         setStatus(QStringLiteral("Capture is unavailable on this system, so nothing was captured. Open an existing image to annotate."), true);
@@ -283,6 +334,7 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
         : QStringLiteral("Capturing %1…").arg(label), false);
     emit changed();
     m_proc.setStandardInputFile(QProcess::nullDevice());
+    m_proc.setProcessEnvironment(scrubbedEnvironment());
     m_proc.start(exe, args);
 }
 void ShotBackend::cancelCapture() {

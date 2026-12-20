@@ -867,6 +867,14 @@ check("D29 store permissions watchdog cannot leak or re-wedge",
       store_be.count("m_permTimer.stop()") >= 2
       and "m_permSteps.clear()" in store_be
       and "timed out after 60 seconds" in store_be)
+# --- D30 security batch43: screenshot spectacle trusted only -
+shot_be = read("apps/glass-screenshot/src/backend.cpp")
+check("D30 screenshot spectacle never PATH-resolved",
+      'findExecutable(QStringLiteral("spectacle"))' not in shot_be
+      and shot_be.count("trustedSpectacle()") >= 3
+      and "GLASS_SCREENSHOT_TEST_HARNESS" in shot_be
+      and "scrubbedEnvironment()" in shot_be
+      and '"LD_"' in shot_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
