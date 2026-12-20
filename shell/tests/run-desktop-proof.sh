@@ -12,8 +12,8 @@
 #   desktop trio.
 # GLASS_QA_FOCUSED=desktop|files|linux|wine|waydroid|darling picks the
 # focused-app stub (mirroring FocusedApp::applyQaFixture +
-# genericMenus profile titles/items: foreign Window verbs and
-# Close Window are real/enabled, Edit stays "In the app");
+# genericMenus: foreign apps exporting no menus get only the
+# honest-minimum real Window menu, nothing invented);
 # GLASS_QA_OPEN_MENU=<title>
 # opens that menu in the shot. Default: Files, no menu open.
 # Needs Qt6 Quick qml tool (QML_BIN overrides lookup).
@@ -172,7 +172,7 @@ QtObject {
 EOF
 # Focused-app stub values mirror the C++ QA fixtures
 # (focusedapp.cpp applyQaFixture/genericMenus): foreign lanes get
-# profile menus with honest disabled items, Files keeps its Go
+# honest-minimum Window menu only, Files keeps its Go
 # menu. Only the data is stubbed; MenuBar.qml is the real one.
 qa_focused=${GLASS_QA_FOCUSED:-files}
 case "$qa_focused" in
@@ -236,73 +236,12 @@ elif [ "$qa_focused" = files ]; then
         { title: "Go", items: [] },
         { title: "Window", items: [] },
         { title: "Help", items: [] } ]'
-elif [ "$qa_focused" = browser ] || [ "$qa_focused" = linux ] || [ "$qa_focused" = foreign ]; then
-    # Browser category profile (focusedapp.cpp categoryFor):
-    # History/Bookmarks/Tabs/Develop with app shortcuts.
-    qa_is_glass=false; qa_is_foreign=true
-    qa_menus='[
-        { title: "File", items: [
-            { label: "New Tab", action: "app:key:ctrl+t", enabled: true, shortcut: "Ctrl+T" },
-            { label: "New Window", action: "app:key:ctrl+n", enabled: true, shortcut: "Ctrl+N" },
-            { sep: true },
-            { label: "Close Tab", action: "app:key:ctrl+w", enabled: true, shortcut: "Ctrl+W" } ] },
-        { title: "Edit", items: [
-            { label: "Copy", action: "app:key:ctrl+c", enabled: true, shortcut: "Ctrl+C" },
-            { label: "Paste", action: "app:key:ctrl+v", enabled: true, shortcut: "Ctrl+V" },
-            { sep: true },
-            { label: "Find…", action: "app:key:ctrl+f", enabled: true, shortcut: "Ctrl+F" } ] },
-        { title: "View", items: [
-            { label: "Reload Page", action: "app:key:ctrl+r", enabled: true, shortcut: "Ctrl+R" },
-            { label: "Zoom In", action: "app:key:ctrl+plus", enabled: true, shortcut: "Ctrl++" } ] },
-        { title: "History", items: [
-            { label: "Back", action: "app:key:alt+Left", enabled: true, shortcut: "Alt+Left" },
-            { label: "Forward", action: "app:key:alt+Right", enabled: true, shortcut: "Alt+Right" },
-            { sep: true },
-            { label: "Reopen Closed Tab", action: "app:key:ctrl+shift+t", enabled: true, shortcut: "Ctrl+Shift+T" },
-            { label: "History", action: "app:key:ctrl+h", enabled: true, shortcut: "Ctrl+H" },
-            { sep: true },
-            { label: "Clear Browsing Data…", action: "app:key:ctrl+shift+Delete", enabled: true, shortcut: "Ctrl+Shift+Delete" } ] },
-        { title: "Bookmarks", items: [
-            { label: "Bookmark This Tab…", action: "app:key:ctrl+d", enabled: true, shortcut: "Ctrl+D" },
-            { label: "Bookmark All Tabs…", action: "app:key:ctrl+shift+d", enabled: true, shortcut: "Ctrl+Shift+D" },
-            { sep: true },
-            { label: "Bookmarks Manager", action: "app:key:ctrl+shift+o", enabled: true, shortcut: "Ctrl+Shift+O" },
-            { label: "Show Bookmarks Bar", action: "app:key:ctrl+shift+b", enabled: true, shortcut: "Ctrl+Shift+B" } ] },
-        { title: "Tabs", items: [
-            { label: "New Tab", action: "app:key:ctrl+t", enabled: true, shortcut: "Ctrl+T" },
-            { label: "Next Tab", action: "app:key:ctrl+Tab", enabled: true, shortcut: "Ctrl+Tab" },
-            { label: "Previous Tab", action: "app:key:ctrl+shift+Tab", enabled: true, shortcut: "Ctrl+Shift+Tab" } ] },
-        { title: "Develop", items: [
-            { label: "Developer Tools", action: "app:key:F12", enabled: true, shortcut: "F12" },
-            { label: "View Source", action: "app:key:ctrl+u", enabled: true, shortcut: "Ctrl+U" },
-            { label: "JavaScript Console", action: "app:key:ctrl+shift+j", enabled: true, shortcut: "Ctrl+Shift+J" } ] },
-        { title: "Window", items: [
-            { label: "Minimise", action: "app:minimise", enabled: true, detail: "" },
-            { label: "Zoom", action: "app:zoom", enabled: true, detail: "" },
-            { label: "Full Screen", action: "app:fullscreen", enabled: true, detail: "" } ] },
-        { title: "Help", items: [
-            { label: "About Firefox", action: "app:about", enabled: false, detail: "In the app" },
-            { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
 else
+    # Foreign app exporting no menus: honest minimum only
+    # (focusedapp.cpp genericMenus) -- name + real Window menu.
+    # No invented File/Edit/View/History/Bookmarks options.
     qa_is_glass=false; qa_is_foreign=true
     qa_menus='[
-        { title: "File", items: [
-            { label: "Open Files", action: "files", enabled: true, detail: "" },
-            { label: "Open Terminal", action: "terminal", enabled: true, detail: "" },
-            { sep: true },
-            { label: "Close Window", action: "app:close", enabled: true, detail: "" } ] },
-        { title: "Edit", items: [
-            { label: "Undo", action: "app:undo", enabled: false, detail: "In the app" },
-            { label: "Copy", action: "app:copy", enabled: false, detail: "In the app" },
-            { label: "Paste", action: "app:paste", enabled: false, detail: "In the app" },
-            { sep: true },
-            { label: "Search…", action: "search", enabled: true, detail: "" } ] },
-        { title: "View", items: [
-            { label: "Search", action: "search", enabled: true, detail: "" },
-            { label: "Control Centre", action: "controls", enabled: true, detail: "" },
-            { label: "Widgets", action: "widgets", enabled: true, detail: "" },
-            { sep: true },
-            { label: "Light Appearance", action: "appearance", enabled: true, detail: "" } ] },
         { title: "Window", items: [
             { label: "Minimise", action: "app:minimise", enabled: true, detail: "" },
             { label: "Zoom", action: "app:zoom", enabled: true, detail: "" },
@@ -310,10 +249,7 @@ else
             { sep: true },
             { label: "Close Window", action: "app:close", enabled: true, detail: "" },
             { sep: true },
-            { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] },
-        { title: "Help", items: [
-            { label: "About '"$qa_name"'", action: "app:about", enabled: false, detail: "In the app" },
-            { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
+            { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] } ]'
 fi
 cat > "$work/GlassShell/FocusedApp.qml" <<EOF
 pragma Singleton

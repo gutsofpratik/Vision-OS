@@ -172,77 +172,14 @@ static QString runtimeForOrigin(const QString& origin) {
 }
 
 
-// ---- Broader compat: app-category menus (Pratik Dec 20) ----
-// A browser is not a generic window: its top bar must carry
-// History/Bookmarks/Tabs/Develop like macOS Safari/Chrome, an
-// editor Selection/Go/Run, media Playback/Audio/Video/Subtitle,
-// office Insert/Format/Tools, chat Conversation, and so on.
-// dbusmenu apps already publish their real menus; these profile
-// menus are for apps that export nothing (most Wine/Waydroid/
-// Darling windows and non-KDE Linux apps). Items dispatch the
-// app's own keyboard shortcut via wtype (Wayland virtual
-// keyboard, same route dictation uses) -- real commands in the
-// focused app, never faked shell actions. No wtype = items stay
-// visible with their shortcut but disabled "In the app".
-static bool wtypePresent() {
-    static const bool present =
-        !QStandardPaths::findExecutable(QStringLiteral("wtype")).isEmpty();
-    return present;
-}
-static QVariantMap keyItem(const QString& label, const QString& shortcut,
-                           const QString& keySpec) {
-    QVariantMap m = item(label, QStringLiteral("app:key:") + keySpec,
-                         wtypePresent(),
-                         wtypePresent() ? QString()
-                                        : QStringLiteral("In the app"));
-    m[QStringLiteral("shortcut")] = shortcut;
-    return m;
-}
-static QString categoryFor(const QString& appId, const QString& name,
-                           const QString& origin) {
-    const QString id = (appId + QLatin1Char(' ') + name).toLower();
-    auto has = [&id](std::initializer_list<const char*> needles) {
-        for (const char* n : needles)
-            if (id.contains(QLatin1String(n))) return true;
-        return false;
-    };
-    if (has({"firefox","chrome","chromium","brave","microsoft-edge",
-             "msedge","opera","vivaldi","librewolf","waterfox","safari",
-             "arcbrowser","zen-browser","torbrowser","epiphany","falkon"}))
-        return QStringLiteral("browser");
-    if (has({"code","cursor","zed","sublime","atom","kate","gedit",
-             "textedit","notepad","nvim","neovim","vim","emacs","idea",
-             "pycharm","webstorm","android-studio","xcode"}))
-        return QStringLiteral("editor");
-    if (has({"libreoffice","soffice","writer","calc","impress","winword",
-             "excel","powerpnt","onlyoffice","pages","numbers","keynote"}))
-        return QStringLiteral("office");
-    if (has({"vlc","mpv","spotify","plex","jellyfin","obs","kodi",
-             "audacious","rhythmbox","celluloid","totem","quicktime",
-             "itunes","musicbee","foobar"}))
-        return QStringLiteral("media");
-    if (has({"whatsapp","telegram","discord","slack","signal","teams",
-             "element","messenger","skype","zoom","facetime","messages"}))
-        return QStringLiteral("chat");
-    if (has({"thunderbird","outlook","evolution","kmail","geary","mail"}))
-        return QStringLiteral("mail");
-    if (has({"gimp","krita","photoshop","inkscape","illustrator",
-             "affinity","darktable","rawtherapee","preview"}))
-        return QStringLiteral("image");
-    if (has({"dolphin","nautilus","thunar","nemo","pcmanfm","explorer",
-             "finder","files"}))
-        return QStringLiteral("files");
-    if (has({"konsole","gnome-terminal","kitty","alacritty","wezterm",
-             "iterm","terminal","powershell","cmd.exe","windowsterminal"}))
-        return QStringLiteral("terminal");
-    if (origin == QLatin1String("windows-wine")
-        && has({"steam_app","gamescope","minecraft","roblox","valorant",
-                "fortnite","genshin","game"}))
-        return QStringLiteral("game");
-    if (has({"steam","lutris","heroic","minecraft","roblox"}))
-        return QStringLiteral("game");
-    return QStringLiteral("generic");
-}
+// ---- Compat menus: only what exists (Pratik, Dec 20) ----
+// "Ye unnecessary option build mat kro jo hai wahi kro": the top
+// bar shows ONLY menus an app actually exports (native appMenus
+// or real dbusmenu). No invented category grammar (no fabricated
+// browser History/Bookmarks/Tabs/Develop, editor/media/office
+// profiles) and no shortcut dispatch for items the app never
+// published. A foreign app exporting nothing gets the honest
+// minimum: its name in the bar + the real Window menu below.
 
 FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
     m_menus = genericMenus(m_appId, m_appName, m_origin);
@@ -291,294 +228,13 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     const bool windowReal = !desktop;
     const QString noWindow = QStringLiteral("No window");
     const QString inApp = QStringLiteral("In the app");
-    QVariantList file, edit, view, go, window, help, extra;
-    const QString category = categoryFor(appId, name, origin);
-    if (!glass && !desktop && category != QLatin1String("generic")) {
-        // Category profile menus: app-specific grammar + the app's
-        // own shortcuts (see keyItem). Window/Help appended below.
-        if (category == QLatin1String("browser")) {
-            file = {keyItem("New Tab", "Ctrl+T", "ctrl+t"),
-                    keyItem("New Window", "Ctrl+N", "ctrl+n"),
-                    keyItem("New Private Window", "Ctrl+Shift+P", "ctrl+shift+p"),
-                    sep(),
-                    keyItem("Open File…", "Ctrl+O", "ctrl+o"),
-                    keyItem("Save Page As…", "Ctrl+S", "ctrl+s"),
-                    keyItem("Print…", "Ctrl+P", "ctrl+p"), sep(),
-                    keyItem("Close Tab", "Ctrl+W", "ctrl+w"),
-                    item("Close Window", "app:close", windowReal,
-                         windowReal ? QString() : noWindow)};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Find…", "Ctrl+F", "ctrl+f"),
-                    keyItem("Find Next", "Ctrl+G", "ctrl+g"),
-                    keyItem("Find Previous", "Ctrl+Shift+G", "ctrl+shift+g")};
-            view = {keyItem("Reload Page", "Ctrl+R", "ctrl+r"),
-                    keyItem("Force Reload", "Ctrl+Shift+R", "ctrl+shift+r"), sep(),
-                    keyItem("Zoom In", "Ctrl++", "ctrl+plus"),
-                    keyItem("Zoom Out", "Ctrl+-", "ctrl+minus"),
-                    keyItem("Actual Size", "Ctrl+0", "ctrl+0"), sep(),
-                    keyItem("Reader View", "F9", "F9"),
-                    item("Full Screen", "app:fullscreen", windowReal,
-                         windowReal ? QString() : noWindow)};
-            extra = {
-                menu("History", {
-                    keyItem("Back", "Alt+Left", "alt+Left"),
-                    keyItem("Forward", "Alt+Right", "alt+Right"), sep(),
-                    keyItem("Reopen Closed Tab", "Ctrl+Shift+T", "ctrl+shift+t"),
-                    keyItem("History", "Ctrl+H", "ctrl+h"), sep(),
-                    keyItem("Clear Browsing Data…", "Ctrl+Shift+Delete",
-                            "ctrl+shift+Delete")}),
-                menu("Bookmarks", {
-                    keyItem("Bookmark This Tab…", "Ctrl+D", "ctrl+d"),
-                    keyItem("Bookmark All Tabs…", "Ctrl+Shift+D", "ctrl+shift+d"),
-                    sep(),
-                    keyItem("Bookmarks Manager", "Ctrl+Shift+O", "ctrl+shift+o"),
-                    keyItem("Show Bookmarks Bar", "Ctrl+Shift+B", "ctrl+shift+b")}),
-                menu("Tabs", {
-                    keyItem("New Tab", "Ctrl+T", "ctrl+t"),
-                    keyItem("Close Tab", "Ctrl+W", "ctrl+w"), sep(),
-                    keyItem("Next Tab", "Ctrl+Tab", "ctrl+Tab"),
-                    keyItem("Previous Tab", "Ctrl+Shift+Tab", "ctrl+shift+Tab"),
-                    sep(),
-                    keyItem("Reopen Closed Tab", "Ctrl+Shift+T", "ctrl+shift+t")}),
-                menu("Develop", {
-                    keyItem("Developer Tools", "F12", "F12"),
-                    keyItem("View Source", "Ctrl+U", "ctrl+u"),
-                    keyItem("JavaScript Console", "Ctrl+Shift+J", "ctrl+shift+j"),
-                    keyItem("Inspect Element", "Ctrl+Shift+C", "ctrl+shift+c")})};
-        } else if (category == QLatin1String("editor")) {
-            file = {keyItem("New File", "Ctrl+N", "ctrl+n"),
-                    keyItem("Open File…", "Ctrl+O", "ctrl+o"),
-                    keyItem("Save", "Ctrl+S", "ctrl+s"),
-                    keyItem("Save As…", "Ctrl+Shift+S", "ctrl+shift+s"), sep(),
-                    keyItem("Close Editor", "Ctrl+W", "ctrl+w")};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Find…", "Ctrl+F", "ctrl+f"),
-                    keyItem("Replace…", "Ctrl+H", "ctrl+h"),
-                    keyItem("Find in Files…", "Ctrl+Shift+F", "ctrl+shift+f")};
-            view = {keyItem("Command Palette…", "Ctrl+Shift+P", "ctrl+shift+p"),
-                    sep(),
-                    keyItem("Explorer", "Ctrl+Shift+E", "ctrl+shift+e"),
-                    keyItem("Search", "Ctrl+Shift+F", "ctrl+shift+f"),
-                    keyItem("Source Control", "Ctrl+Shift+G", "ctrl+shift+g"),
-                    keyItem("Extensions", "Ctrl+Shift+X", "ctrl+shift+x"), sep(),
-                    keyItem("Terminal", "Ctrl+`", "ctrl+grave")};
-            extra = {
-                menu("Selection", {
-                    keyItem("Select All", "Ctrl+A", "ctrl+a"),
-                    keyItem("Expand Selection", "Shift+Alt+Right", "shift+alt+Right"),
-                    keyItem("Add Cursor Above", "Ctrl+Alt+Up", "ctrl+alt+Up"),
-                    keyItem("Add Cursor Below", "Ctrl+Alt+Down", "ctrl+alt+Down"),
-                    keyItem("Toggle Line Comment", "Ctrl+/", "ctrl+slash")}),
-                menu("Go", {
-                    keyItem("Go to File…", "Ctrl+P", "ctrl+p"),
-                    keyItem("Go to Line…", "Ctrl+G", "ctrl+g"),
-                    keyItem("Go to Symbol…", "Ctrl+Shift+O", "ctrl+shift+o"),
-                    keyItem("Go Back", "Alt+Left", "alt+Left"),
-                    keyItem("Go Forward", "Alt+Right", "alt+Right")}),
-                menu("Run", {
-                    keyItem("Start Debugging", "F5", "F5"),
-                    keyItem("Run Without Debugging", "Ctrl+F5", "ctrl+F5"),
-                    keyItem("Stop", "Shift+F5", "shift+F5"),
-                    keyItem("Toggle Breakpoint", "F9", "F9")}),
-                menu("Terminal", {
-                    keyItem("New Terminal", "Ctrl+Shift+`", "ctrl+shift+grave"),
-                    keyItem("Split Terminal", "Ctrl+Shift+5", "ctrl+shift+5"),
-                    keyItem("Kill Terminal", "Ctrl+Shift+W", "ctrl+shift+w")})};
-        } else if (category == QLatin1String("media")) {
-            file = {keyItem("Open File…", "Ctrl+O", "ctrl+o"),
-                    keyItem("Open Multiple Files…", "Ctrl+Shift+O", "ctrl+shift+o"),
-                    keyItem("Open Network Stream…", "Ctrl+N", "ctrl+n"), sep(),
-                    item("Close Window", "app:close", windowReal,
-                         windowReal ? QString() : noWindow)};
-            edit = {keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Search…", "Ctrl+F", "ctrl+f")};
-            view = {keyItem("Playlist", "Ctrl+L", "ctrl+l"),
-                    keyItem("Minimal Interface", "Ctrl+H", "ctrl+h"), sep(),
-                    item("Full Screen", "app:fullscreen", windowReal,
-                         windowReal ? QString() : noWindow)};
-            extra = {
-                menu("Playback", {
-                    keyItem("Play/Pause", "Space", "space"),
-                    keyItem("Stop", "S", "s"), sep(),
-                    keyItem("Next", "N", "n"),
-                    keyItem("Previous", "P", "p"), sep(),
-                    keyItem("Jump Forward", "Ctrl+Right", "ctrl+Right"),
-                    keyItem("Jump Back", "Ctrl+Left", "ctrl+Left"), sep(),
-                    keyItem("Faster", "]", "bracketright"),
-                    keyItem("Slower", "[", "bracketleft"),
-                    keyItem("Normal Speed", "=", "equal")}),
-                menu("Audio", {
-                    keyItem("Mute", "M", "m"),
-                    keyItem("Volume Up", "Ctrl+Up", "ctrl+Up"),
-                    keyItem("Volume Down", "Ctrl+Down", "ctrl+Down"), sep(),
-                    keyItem("Cycle Audio Track", "B", "b")}),
-                menu("Video", {
-                    keyItem("Full Screen", "F", "f"),
-                    keyItem("Cycle Aspect Ratio", "A", "a"),
-                    keyItem("Cycle Crop", "C", "c"), sep(),
-                    keyItem("Take Snapshot", "Shift+S", "shift+s")}),
-                menu("Subtitle", {
-                    keyItem("Toggle Subtitles", "V", "v"),
-                    keyItem("Cycle Subtitle Track", "Shift+V", "shift+v"),
-                    keyItem("Subtitle Delay +", "H", "h"),
-                    keyItem("Subtitle Delay -", "G", "g")})};
-        } else if (category == QLatin1String("office")) {
-            file = {keyItem("New", "Ctrl+N", "ctrl+n"),
-                    keyItem("Open…", "Ctrl+O", "ctrl+o"),
-                    keyItem("Save", "Ctrl+S", "ctrl+s"),
-                    keyItem("Save As…", "Ctrl+Shift+S", "ctrl+shift+s"),
-                    keyItem("Export as PDF…", "Ctrl+Shift+E", "ctrl+shift+e"),
-                    sep(), keyItem("Print…", "Ctrl+P", "ctrl+p")};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Find…", "Ctrl+F", "ctrl+f"),
-                    keyItem("Find and Replace…", "Ctrl+H", "ctrl+h")};
-            view = {keyItem("Zoom…", "Ctrl+Shift+J", "ctrl+shift+j"),
-                    keyItem("Full Screen", "Ctrl+Shift+J", "ctrl+shift+j"),
-                    sep(), keyItem("Sidebar", "Ctrl+F5", "ctrl+F5"),
-                    keyItem("Styles", "F11", "F11")};
-            extra = {
-                menu("Insert", {
-                    keyItem("Image…", "Alt+I", "alt+i"),
-                    keyItem("Table…", "Ctrl+F12", "ctrl+F12"),
-                    keyItem("Page Break", "Ctrl+Return", "ctrl+Return"),
-                    keyItem("Hyperlink…", "Ctrl+K", "ctrl+k"),
-                    keyItem("Special Character…", "Alt+I", "alt+i")}),
-                menu("Format", {
-                    keyItem("Bold", "Ctrl+B", "ctrl+b"),
-                    keyItem("Italic", "Ctrl+I", "ctrl+i"),
-                    keyItem("Underline", "Ctrl+U", "ctrl+u"), sep(),
-                    keyItem("Align Left", "Ctrl+L", "ctrl+l"),
-                    keyItem("Centre", "Ctrl+E", "ctrl+e"),
-                    keyItem("Align Right", "Ctrl+R", "ctrl+r"),
-                    keyItem("Justify", "Ctrl+J", "ctrl+j")}),
-                menu("Tools", {
-                    keyItem("Spelling…", "F7", "F7"),
-                    keyItem("Word Count…", "Ctrl+Shift+C", "ctrl+shift+c"),
-                    keyItem("Macros…", "Alt+F11", "alt+F11"),
-                    keyItem("Options…", "Alt+F12", "alt+F12")})};
-        } else if (category == QLatin1String("chat")) {
-            file = {keyItem("New Message", "Ctrl+N", "ctrl+n"),
-                    keyItem("New Group", "Ctrl+Shift+N", "ctrl+shift+n"), sep(),
-                    item("Close Window", "app:close", windowReal,
-                         windowReal ? QString() : noWindow)};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Search…", "Ctrl+F", "ctrl+f")};
-            view = {keyItem("Search", "Ctrl+K", "ctrl+k"),
-                    keyItem("Zoom In", "Ctrl++", "ctrl+plus"),
-                    keyItem("Zoom Out", "Ctrl+-", "ctrl+minus")};
-            extra = {menu("Conversation", {
-                keyItem("Search in Conversation", "Ctrl+Shift+F", "ctrl+shift+f"),
-                keyItem("Mute Conversation", "Ctrl+Shift+M", "ctrl+shift+m"),
-                keyItem("Archive Chat", "Ctrl+Shift+A", "ctrl+shift+a"),
-                sep(),
-                keyItem("Voice Call", "Ctrl+Shift+C", "ctrl+shift+c"),
-                keyItem("Video Call", "Ctrl+Shift+V", "ctrl+shift+v")})};
-        } else if (category == QLatin1String("mail")) {
-            file = {keyItem("New Message", "Ctrl+N", "ctrl+n"),
-                    keyItem("Get Messages", "F5", "F5"), sep(),
-                    keyItem("Print…", "Ctrl+P", "ctrl+p")};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Find…", "Ctrl+F", "ctrl+f")};
-            view = {keyItem("Message Pane", "F8", "F8"),
-                    keyItem("Zoom In", "Ctrl++", "ctrl+plus"),
-                    keyItem("Zoom Out", "Ctrl+-", "ctrl+minus")};
-            extra = {
-                menu("Message", {
-                    keyItem("Reply", "Ctrl+R", "ctrl+r"),
-                    keyItem("Reply All", "Ctrl+Shift+R", "ctrl+shift+r"),
-                    keyItem("Forward", "Ctrl+L", "ctrl+l"), sep(),
-                    keyItem("Archive", "A", "a"),
-                    keyItem("Delete", "Delete", "Delete"),
-                    keyItem("Mark as Read", "M", "m")}),
-                menu("Go", {
-                    keyItem("Inbox", "Ctrl+Shift+I", "ctrl+shift+i"),
-                    keyItem("Next Unread", "N", "n"),
-                    keyItem("Previous Message", "P", "p")})};
-        } else if (category == QLatin1String("image")) {
-            file = {keyItem("New…", "Ctrl+N", "ctrl+n"),
-                    keyItem("Open…", "Ctrl+O", "ctrl+o"),
-                    keyItem("Save", "Ctrl+S", "ctrl+s"),
-                    keyItem("Export As…", "Ctrl+Shift+E", "ctrl+shift+e")};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v")};
-            view = {keyItem("Zoom In", "+", "plus"),
-                    keyItem("Zoom Out", "-", "minus"),
-                    keyItem("Fit Image", "Ctrl+Shift+J", "ctrl+shift+j")};
-            extra = {
-                menu("Image", {
-                    keyItem("Scale Image…", "Alt+I", "alt+i"),
-                    keyItem("Crop to Selection", "Alt+I", "alt+i"),
-                    keyItem("Flatten Image", "Alt+I", "alt+i")}),
-                menu("Layer", {
-                    keyItem("New Layer…", "Ctrl+Shift+N", "ctrl+shift+n"),
-                    keyItem("Duplicate Layer", "Ctrl+Shift+D", "ctrl+shift+d"),
-                    keyItem("Merge Down", "Ctrl+E", "ctrl+e")}),
-                menu("Select", {
-                    keyItem("All", "Ctrl+A", "ctrl+a"),
-                    keyItem("None", "Ctrl+Shift+A", "ctrl+shift+a"),
-                    keyItem("Invert", "Ctrl+I", "ctrl+i")}),
-                menu("Filter", {
-                    keyItem("Repeat Last Filter", "Ctrl+F", "ctrl+f"),
-                    keyItem("Re-show Last Filter", "Ctrl+Shift+F", "ctrl+shift+f")})};
-        } else if (category == QLatin1String("game")) {
-            file = {item("Close Window", "app:close", windowReal,
-                         windowReal ? QString() : noWindow)};
-            edit = {item("Search…", "search")};
-            view = {item("Full Screen", "app:fullscreen", windowReal,
-                         windowReal ? QString() : noWindow),
-                    item("Control Centre", "controls")};
-            extra = {menu("Game", {
-                keyItem("Pause / Menu", "Escape", "Escape"),
-                keyItem("Screenshot", "F12", "F12"),
-                keyItem("Overlay", "Shift+Tab", "shift+Tab"),
-                keyItem("Record", "Ctrl+Shift+R", "ctrl+shift+r")})};
-        } else if (category == QLatin1String("terminal")) {
-            file = {keyItem("New Tab", "Ctrl+Shift+T", "ctrl+shift+t"),
-                    keyItem("New Window", "Ctrl+Shift+N", "ctrl+shift+n"),
-                    sep(), keyItem("Close Tab", "Ctrl+Shift+W", "ctrl+shift+w")};
-            edit = {keyItem("Copy", "Ctrl+Shift+C", "ctrl+shift+c"),
-                    keyItem("Paste", "Ctrl+Shift+V", "ctrl+shift+v"), sep(),
-                    keyItem("Find…", "Ctrl+Shift+F", "ctrl+shift+f")};
-            view = {keyItem("Split Right", "Ctrl+Shift+E", "ctrl+shift+e"),
-                    keyItem("Split Below", "Ctrl+Shift+O", "ctrl+shift+o"),
-                    sep(), keyItem("Zoom In", "Ctrl++", "ctrl+plus"),
-                    keyItem("Zoom Out", "Ctrl+-", "ctrl+minus")};
-            extra = {menu("Shell", {
-                keyItem("Clear Scrollback", "Ctrl+Shift+K", "ctrl+shift+k"),
-                keyItem("Interrupt", "Ctrl+C", "ctrl+c"),
-                keyItem("Suspend", "Ctrl+Z", "ctrl+z")})};
-        } else if (category == QLatin1String("files")) {
-            file = {keyItem("New Folder", "Ctrl+Shift+N", "ctrl+shift+n"),
-                    keyItem("New Tab", "Ctrl+T", "ctrl+t"),
-                    keyItem("Open", "Return", "Return"), sep(),
-                    keyItem("Move to Trash", "Delete", "Delete"),
-                    keyItem("Close Tab", "Ctrl+W", "ctrl+w")};
-            edit = {keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                    keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                    keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                    keyItem("Select All", "Ctrl+A", "ctrl+a"),
-                    keyItem("Rename…", "F2", "F2")};
-            view = {keyItem("as Icons", "Ctrl+1", "ctrl+1"),
-                    keyItem("as List", "Ctrl+2", "ctrl+2"),
-                    keyItem("Show Hidden Files", "Ctrl+H", "ctrl+h"),
-                    keyItem("Sort…", "Ctrl+S", "ctrl+s")};
-            go = {keyItem("Back", "Alt+Left", "alt+Left"),
-                  keyItem("Forward", "Alt+Right", "alt+Right"), sep(),
-                  keyItem("Home", "Alt+Home", "alt+Home"),
-                  keyItem("Location…", "Ctrl+L", "ctrl+l")};
-        }
+    QVariantList file, edit, view, go, window, help;
+    if (!glass && !desktop) {
+        // Foreign app exporting no menus (dbusmenu apps never
+        // reach here -- their real menus replace this list):
+        // honest minimum only. File/Edit/View/Go/Help stay
+        // empty; the Window menu built below is real (KWin
+        // verbs on the focused window).
     } else if (appId == QStringLiteral("org.glassos.files") && desktop) {
         // Desktop fallback (Pratik Dec 20: "Ye desktop kyu aara hai
         // top ke"): no window focused = Files is the active app,
@@ -671,18 +327,14 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
         view = {item("Split Right", "app:split-right"),
                 item("Split Below", "app:split-below")};
     } else {
-        // Foreign app (Linux/Wine/Waydroid/Darling host window) or
-        // desktop: the shell cannot inject in-app commands on
-        // Wayland, so Edit/About stay honestly disabled ("In the
-        // app"); shell actions and (foreign) window verbs are real.
+        // Glass app without a dedicated profile, or desktop:
+        // Edit routes to the app itself (glass-ui edit fallback
+        // genuinely handles undo/cut/copy/paste/select-all);
+        // on desktop there is no app, so items stay disabled.
         file = {item("Open Files", "files"), item("Open Terminal", "terminal"),
                 sep(), item("Close Window", "app:close", windowReal,
                             windowReal ? QString() : noWindow)};
-        // Foreign generic Edit dispatches the app's own shortcuts
-        // via wtype when present (real Cut/Copy/Paste in the app);
-        // desktop/glass keep their existing routes.
-        edit = glass || desktop
-            ? QVariantList{item("Undo", "app:undo", glass,
+        edit = {item("Undo", "app:undo", glass,
                      glass ? QString() : noWindow),
                 item("Redo", "app:redo", glass,
                      glass ? QString() : noWindow), sep(),
@@ -694,14 +346,6 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                      glass ? QString() : noWindow), sep(),
                 item("Select All", "app:select-all", glass,
                      glass ? QString() : noWindow), sep(),
-                item("Search…", "search")}
-            : QVariantList{keyItem("Undo", "Ctrl+Z", "ctrl+z"),
-                keyItem("Redo", "Ctrl+Shift+Z", "ctrl+shift+z"), sep(),
-                keyItem("Cut", "Ctrl+X", "ctrl+x"),
-                keyItem("Copy", "Ctrl+C", "ctrl+c"),
-                keyItem("Paste", "Ctrl+V", "ctrl+v"), sep(),
-                keyItem("Select All", "Ctrl+A", "ctrl+a"),
-                keyItem("Find…", "Ctrl+F", "ctrl+f"), sep(),
                 item("Search…", "search")};
         view = {item("Search", "search"), item("Control Centre", "controls"),
                 item("Widgets", "widgets"), sep(),
@@ -728,11 +372,13 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     help = {item("About " + name, "app:about", glass || desktop,
                  (glass || desktop) ? QString() : inApp),
             item("Search Actions…", "search")};
-    QVariantList menus = {menu("File", file), menu("Edit", edit),
-                          menu("View", view)};
+    QVariantList menus;
+    if (!file.isEmpty()) menus << menu("File", file);
+    if (!edit.isEmpty()) menus << menu("Edit", edit);
+    if (!view.isEmpty()) menus << menu("View", view);
     if (!go.isEmpty()) menus << menu("Go", go);
-    menus << extra;
-    menus << menu("Window", window) << menu("Help", help);
+    menus << menu("Window", window);
+    if (glass || desktop) menus << menu("Help", help);
     if (m_genericCache.size() >= 64) m_genericCache.clear();
     m_genericCache.insert(cacheKey, menus);
     return menus;
@@ -782,15 +428,14 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
         {"windowActions", glass ? QStringLiteral("app")
                                 : desktop ? QStringLiteral("none")
                                           : QStringLiteral("kwin-script")},
-        // Broader compat integration (Dec 20): category drives the
-        // app-specific top-bar grammar; the rest records how this
-        // app rides shell services so nothing is a foreign island.
-        {"category", categoryFor(appId, name, origin)},
+        // Menus: only what the app actually exports (Pratik,
+        // Dec 20 -- no invented options). Glass apps publish
+        // appMenus, foreign apps may export dbusmenu; anything
+        // else gets name + real Window menu only.
         {"menuGrammar", glass ? QStringLiteral("published")
-                              : QStringLiteral("category-profile")},
+                              : QStringLiteral("exported-only")},
         {"shortcutDispatch", glass ? QStringLiteral("app-signal")
-                                   : desktop ? QStringLiteral("none")
-                                             : QStringLiteral("wtype")},
+                                   : QStringLiteral("none")},
         {"notifications", QStringLiteral("shell-notification-server")},
         {"tray", QStringLiteral("status-notifier-host")},
         {"clipboard", QStringLiteral("wayland-shared")},
@@ -810,6 +455,22 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
         if (!existing.contains(QStringLiteral("origin"))) {
             for (auto it = policy.begin(); it != policy.end(); ++it)
                 existing[it.key()] = it.value();
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return; // retry next publish
+            f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
+        } else if (existing.contains(QStringLiteral("category"))
+                   || existing.value(QStringLiteral("menuGrammar"))
+                          == QLatin1String("category-profile")) {
+            // Profile written by the invented category-menu
+            // build: strip that grammar, keep user edits.
+            existing.remove(QStringLiteral("category"));
+            existing[QStringLiteral("menuGrammar")] =
+                policy.value(QStringLiteral("menuGrammar"));
+            existing[QStringLiteral("shortcutDispatch")] =
+                policy.value(QStringLiteral("shortcutDispatch"));
+            if (!existing.contains(QStringLiteral("runtime")))
+                existing[QStringLiteral("runtime")] = runtimeForOrigin(
+                    existing.value(QStringLiteral("origin")).toString());
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
                 return; // retry next publish
             f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
@@ -1115,49 +776,6 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
     }
     if (!actionId.startsWith(QStringLiteral("app:"))) return false;
     const QString verb = actionId.mid(4);
-    if (verb.startsWith(QStringLiteral("key:")) && isForeign()) {
-        // App-specific menu item: send the app's own shortcut via
-        // wtype (virtual keyboard). Strict allowlist -- the spec
-        // comes from our profile menus, never from the app.
-        const QStringList parts = verb.mid(4).split(QLatin1Char('+'));
-        if (parts.isEmpty() || parts.size() > 4) return false;
-        static const QSet<QString> mods = {QStringLiteral("ctrl"),
-            QStringLiteral("alt"), QStringLiteral("shift"),
-            QStringLiteral("meta")};
-        static const QSet<QString> named = {QStringLiteral("Tab"),
-            QStringLiteral("Escape"), QStringLiteral("Return"),
-            QStringLiteral("Delete"), QStringLiteral("Left"),
-            QStringLiteral("Right"), QStringLiteral("Up"),
-            QStringLiteral("Down"), QStringLiteral("Home"),
-            QStringLiteral("End"), QStringLiteral("space"),
-            QStringLiteral("plus"), QStringLiteral("minus"),
-            QStringLiteral("equal"), QStringLiteral("slash"),
-            QStringLiteral("grave"), QStringLiteral("bracketleft"),
-            QStringLiteral("bracketright")};
-        const QString key = parts.last();
-        const bool keyOk = named.contains(key)
-            || (key.size() == 1 && key.at(0).isLetterOrNumber())
-            || (key.size() >= 2 && key.at(0) == QLatin1Char('F')
-                && key.mid(1).toInt() >= 1 && key.mid(1).toInt() <= 12);
-        if (!keyOk) return false;
-        QStringList args;
-        for (int i = 0; i + 1 < parts.size(); ++i) {
-            if (!mods.contains(parts.at(i))) return false;
-            args << QStringLiteral("-M") << parts.at(i);
-        }
-        args << QStringLiteral("-k") << key;
-        for (int i = parts.size() - 2; i >= 0; --i)
-            args << QStringLiteral("-m") << parts.at(i);
-        const QString wtype =
-            QStandardPaths::findExecutable(QStringLiteral("wtype"));
-        if (wtype.isEmpty()) return false;
-        // Let the menu close and focus settle back on the app
-        // before the keystroke lands.
-        QTimer::singleShot(140, this, [wtype, args] {
-            QProcess::startDetached(wtype, args);
-        });
-        return true;
-    }
     const bool windowVerb =
         verb == QLatin1String("minimise") || verb == QLatin1String("minimize")
         || verb == QLatin1String("zoom") || verb == QLatin1String("maximize")

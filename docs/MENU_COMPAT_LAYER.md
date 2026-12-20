@@ -162,34 +162,35 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
   `onClosing` interception; `closeGuard` veto hook). Detail:
   `docs/POLISH8_TEAM7.md`.
 
-## Broader compat (Dec 20, Pratik: app-specific options)
+## Compat menus: only what exists (Dec 20, Pratik)
 
-A browser's top bar is not File/Edit/View/Window/Help: category
-profile menus give each app kind its macOS grammar, with the
-app's own shortcuts shown and dispatched via wtype (virtual
-keyboard) into the focused app:
+"Ye unnecessary option build mat kro jo hai wahi kro" — the top
+bar shows **only menus an app actually exports**. The invented
+app-category grammar (browser History/Bookmarks/Tabs/Develop,
+editor Selection/Go/Run, media Playback/Audio/Video/Subtitle,
+office Insert/Format/Tools, chat/mail/image/game profiles) and
+its wtype shortcut dispatch were removed the same day they were
+flagged; do not re-add fabricated options for apps that never
+published them.
 
-- **Browser** — History (Back/Forward/Reopen Closed Tab/Clear
-  Browsing Data), Bookmarks (Bookmark Tab/All Tabs/Manager/Bar),
-  Tabs (Next/Previous), Develop (DevTools/View Source/Console).
-- **Editor** — Selection, Go (File/Line/Symbol), Run (Debug F5),
-  Terminal. **Media** — Playback, Audio, Video, Subtitle.
-  **Office** — Insert, Format, Tools. **Chat** — Conversation
-  (mute/archive/voice/video call). **Mail** — Message, Go.
-  **Image** — Image, Layer, Select, Filter. **Game** — Pause,
-  Screenshot, Overlay. **Terminal/Files** foreign profiles too.
-- Generic foreign Edit (Undo/Cut/Copy/Paste/Select All/Find)
-  dispatches real shortcuts the same way. No wtype = items stay
-  visible with shortcuts, disabled "In the app" — never faked.
-- dbusmenu parsing is recursive (depth 4): submenus, shortcuts,
-  checkmarks, icons and hidden rows survive, so an app exporting
-  its real menus keeps Bookmarks/History/Selection verbatim.
+- **Native Vision apps** publish their real menus (`appMenus`
+  via glass-ui); the default File/Edit/Window/Help set is only
+  actions glass-ui genuinely handles (close, edit fallback on
+  the focused text item, minimise/zoom/fullscreen, About).
+- **Foreign apps** (Linux/Wine/Waydroid/Darling) show their real
+  exported menus when they publish dbusmenu — recursive parsing
+  (depth 4) keeps submenus, shortcuts, checkmarks, icons and
+  hidden rows exactly as published.
+- **Foreign apps exporting nothing** get the honest minimum:
+  app name in the bar + the real Window menu (Minimise / Zoom /
+  Full Screen / Close Window via KWin, Close Shell Panels).
+  No fake File/Edit/View/Help, no disabled "In the app" rows.
 - **Tray**: `TrayHost` owns `org.kde.StatusNotifierWatcher`
   (when free), renders items as menu-bar extras, dispatches
   Activate/SecondaryActivate/Scroll. Notifications ride the
   shell notification server, clipboard/drag-drop are Wayland
   shared, HiDPI is compositor scale, file associations are the
-  mimeapps defaults — all recorded per app in its first-run
-  profile (`category`, `menuGrammar`, `shortcutDispatch`,
+  mimeapps defaults — recorded per app in its first-run profile
+  (`menuGrammar: published|exported-only`, `shortcutDispatch`,
   `notifications`, `tray`, `clipboard`, `dragDrop`, `hidpi`,
   `fileAssociations`).
