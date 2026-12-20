@@ -13,6 +13,7 @@
 #include <QLocale>
 #include <QPointer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSettings>
 #include <QTemporaryFile>
 #include <QThread>
@@ -36,6 +37,61 @@
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
+
+namespace {
+// tesseract (Live Text) and spd-say/espeak (audio descriptions)
+// are never PATH-resolved (security batch46): a ~/.local/bin
+// shadow first on PATH could fake recognised text, read every
+// photo handed to OCR, or speak arbitrary text as the user's
+// accessibility voice. Trusted system dirs only, re-resolved at
+// each use; a temp-dir fake is accepted ONLY under explicit
+// GLASS_PHOTOS_TEST_HARNESS=1 (harnesses cannot write /usr/bin);
+// a home shadow never is. Absent from trusted dirs = honest
+// unavailable, never a fake success.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedPhotosTool(const QStringList& names) {
+    if (qEnvironmentVariable("GLASS_PHOTOS_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        for (const QString& name : names) {
+            const QString found =
+                QStandardPaths::findExecutable(name);
+            if (!found.isEmpty()) {
+                const QString canon =
+                    QFileInfo(found).canonicalFilePath();
+                if (exeIsHarnessFake(canon)) return canon;
+            }
+        }
+    }
+    for (const QString& name : names)
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin",
+                              "/bin"}) {
+            const QString cand = QLatin1String(d)
+                + QLatin1Char('/') + name;
+            if (QFileInfo(cand).isExecutable()) return cand;
+        }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
 
 PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
     loadFavourites();
@@ -1146,8 +1202,8 @@ void PhotosBackend::recogniseLiveText(const QString& path) {
         emit liveTextChanged();
         return;
     }
-    m_liveTextExe = QStandardPaths::findExecutable(
-        QStringLiteral("tesseract"));
+    m_liveTextExe = trustedPhotosTool(
+        {QStringLiteral("tesseract")});
     if (m_liveTextExe.isEmpty()) {
         m_liveTextState = QStringLiteral("error");
         m_liveTextError = GlassLiveText::notInstalledMessage();
@@ -1269,12 +1325,22 @@ void PhotosBackend::recogniseLiveText(const QString& path) {
                                  .arg(proc->errorString()));
             });
     m_liveTextTimeout->start(liveTextTimeoutMs(10000));
+    proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(m_liveTextExe, {QStringLiteral("--list-langs")});
 }
 void PhotosBackend::liveTextStartOcr(int generation,
                                      const QString& imagePath,
                                      const QString& note) {
     m_liveTextTempPath = imagePath;
+    // Re-resolve at use: the binary trusted for --list-langs is
+    // not assumed still present/trusted for the OCR stage.
+    m_liveTextExe = trustedPhotosTool(
+        {QStringLiteral("tesseract")});
+    if (m_liveTextExe.isEmpty()) {
+        liveTextFail(generation,
+                     GlassLiveText::notInstalledMessage());
+        return;
+    }
     m_liveTextStage = QStringLiteral("Live Text recognition");
     QProcess* proc = new QProcess(this);
     m_liveTextProc = proc;
@@ -1318,6 +1384,7 @@ void PhotosBackend::liveTextStartOcr(int generation,
                                  .arg(proc->errorString()));
             });
     m_liveTextTimeout->start(liveTextTimeoutMs(60000));
+    proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(m_liveTextExe,
                 {imagePath, QStringLiteral("stdout"),
                  QStringLiteral("-l"),
@@ -1345,14 +1412,15 @@ bool PhotosBackend::speakDescription(const QString& path) {
     const QString text =
         GlassAudioDescription::spokenText(metadata(path));
     if (text.isEmpty()) return false;
-    for (const QString& tool : {QStringLiteral("spd-say"),
-                                QStringLiteral("espeak-ng"),
-                                QStringLiteral("espeak")}) {
-        const QString exe = QStandardPaths::findExecutable(tool);
-        if (!exe.isEmpty())
-            return QProcess::startDetached(exe, {text.left(500)});
-    }
-    return false;
+    const QString exe = trustedPhotosTool(
+        {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
+         QStringLiteral("espeak")});
+    if (exe.isEmpty()) return false;
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({text.left(500)});
+    proc.setProcessEnvironment(scrubbedEnvironment());
+    return proc.startDetached();
 }
 
 // --- Duplicates ------------------------------------------------------

@@ -1,7 +1,9 @@
 // Live Text harness: pure helpers (pref parsing, --list-langs,
 // language choice) plus the real PhotosBackend pipeline driven
-// against a fake `tesseract` on PATH (deterministic; the sandbox
-// may not have the real one) and, when a real tesseract exists,
+// against a fake `tesseract` on PATH under the explicit
+// GLASS_PHOTOS_TEST_HARNESS=1 opt-in (batch46: tesseract is
+// trusted-dirs only otherwise; deterministic, the sandbox may
+// not have the real one) and, when a real tesseract exists,
 // a real OCR pass over a generated text image. Also covers the
 // shared-pref gate (off = error, no OCR), the missing-tesseract
 // message, cancel, and the timeout. Config is isolated via
@@ -13,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPainter>
@@ -143,6 +146,7 @@ int main(int argc, char* argv[]) {
                           "echo \"args: $*\"\n")),
           "fake tesseract written");
     const QByteArray realPath = qgetenv("PATH");
+    qputenv("GLASS_PHOTOS_TEST_HARNESS", "1");
     qputenv("PATH", (fakeBin + QStringLiteral(":")
                      + QString::fromLocal8Bit(realPath))
                         .toLocal8Bit());
@@ -203,15 +207,31 @@ int main(int argc, char* argv[]) {
     qunsetenv("FAKE_TESSERACT_SLEEP");
 
     // --- missing tesseract: honest install-fix state ------------------
+    // No harness opt-in and an empty PATH: only a trusted-dirs
+    // tesseract could run now (batch46), so the missing state is
+    // assertable only when the machine has none there.
+    qunsetenv("GLASS_PHOTOS_TEST_HARNESS");
     qputenv("PATH", (work + QStringLiteral("/empty")).toLocal8Bit());
     QDir().mkpath(work + QStringLiteral("/empty"));
-    backend.recogniseLiveText(imagePath);
-    CHECK(backend.liveTextState() == QStringLiteral("error")
-              && backend.liveTextError().contains(
-                     QStringLiteral("tesseract is not installed"))
-              && backend.liveTextError().contains(
-                     QStringLiteral("tesseract-data-eng")),
-          "missing tesseract named with fix");
+    bool trustedTesseract = false;
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"})
+        trustedTesseract = trustedTesseract
+            || QFileInfo(QLatin1String(d)
+                         + QStringLiteral("/tesseract"))
+                   .isExecutable();
+    if (trustedTesseract) {
+        std::printf("NOTE trusted tesseract present; missing-"
+                    "tesseract pass skipped\n");
+    } else {
+        backend.recogniseLiveText(imagePath);
+        CHECK(backend.liveTextState() == QStringLiteral("error")
+                  && backend.liveTextError().contains(
+                         QStringLiteral("tesseract is not installed"))
+                  && backend.liveTextError().contains(
+                         QStringLiteral("tesseract-data-eng")),
+              "missing tesseract named with fix");
+    }
 
     // --- real tesseract, when the machine has one ---------------------
     qputenv("PATH", realPath);

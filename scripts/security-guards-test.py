@@ -918,5 +918,15 @@ check("D34 recorder pw-record/arecord never PATH-resolved",
       and "setProcessEnvironment(scrubbedEnvironment())" in rec_be
       and '"LD_"' in rec_be)
 
+# --- D35 security batch46: photos tools trusted only ---------
+photos_be = read("apps/glass-photos/src/backend.cpp")
+check("D35 photos tesseract/speech never PATH-resolved",
+      'findExecutable(\n        QStringLiteral("tesseract"))' not in photos_be
+      and "findExecutable(tool)" not in photos_be
+      and photos_be.count("trustedPhotosTool(") >= 4
+      and "GLASS_PHOTOS_TEST_HARNESS" in photos_be
+      and photos_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 3
+      and '"LD_"' in photos_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
