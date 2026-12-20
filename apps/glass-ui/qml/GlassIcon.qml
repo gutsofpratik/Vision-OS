@@ -31,6 +31,10 @@ Item {
     property string name: "search"
     property string weight: ""
     property color color: Theme.text
+    // Optional legibility halo (menu bar over pale wallpaper,
+    // batch10 P1): dark underlay copies offset 1px each way.
+    // Transparent (default) = no underlay, zero cost.
+    property color haloColor: "transparent"
     property real size: 16
     // Battery fill level 0-100 for name "battery"; -1 = full glyph.
     property int level: -1
@@ -93,6 +97,22 @@ Item {
     // on every tint flip; white glyphs skip it entirely.
     readonly property string _hex: root._white ? ""
         : "#" + root.color.toString().slice(-6)
+    Repeater {
+        model: root.haloColor.a > 0.01 && root.known && !root._primitive
+            ? [[0, 1], [0, -1], [1, 0], [-1, 0]] : []
+        Image {
+            required property var modelData
+            x: modelData[0]; y: modelData[1]
+            width: root.width; height: root.height
+            source: IconTint.tintedSource(root._source,
+                        "#" + root.haloColor.toString().slice(-6))
+            opacity: root.haloColor.a
+            fillMode: Image.PreserveAspectFit
+            smooth: true; asynchronous: true; cache: true
+            sourceSize.width: root._raster
+            sourceSize.height: root._raster
+        }
+    }
     Image {
         id: glyph
         anchors.fill: parent

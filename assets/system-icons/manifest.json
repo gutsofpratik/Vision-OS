@@ -403,7 +403,7 @@
    "svg": "mactahoe/mute.svg"
   },
   "nearby": {
-   "mactahoe_symbolic": "network-wireless-signal-excellent-symbolic",
+   "mactahoe_symbolic": "airdrop-symbolic (authored in MacTahoe register; upstream has none, was wifi duplicate)",
    "svg": "mactahoe/nearby.svg"
   },
   "next": {

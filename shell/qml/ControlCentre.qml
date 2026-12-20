@@ -148,7 +148,7 @@ Window {
     readonly property var catalogue: [
         { key: "wifi", label: "Wi-Fi", icon: "wifi", cat: "Connectivity" },
         { key: "bluetooth", label: "Bluetooth", icon: "bluetooth", cat: "Connectivity" },
-        { key: "nearby", label: "AirDrop", icon: "nearby", macGlyph: "airdrop", cat: "Connectivity" },
+        { key: "nearby", label: "AirDrop", icon: "nearby", cat: "Connectivity" },
         { key: "mirror", label: "Screen Mirroring", icon: "mirror", macGlyph: "mirror", cat: "Connectivity" },
         { key: "focus", label: "Focus", icon: "focus", cat: "Focus" },
         { key: "dark", label: "Dark Mode", icon: "appearance", cat: "Display & Brightness" },
@@ -845,7 +845,7 @@ Window {
                             Capsule { width: parent.width
                                 visible: win.isShown("nearby")
                                 editKey: "nearby"
-                                label: "AirDrop"; macGlyph: "airdrop"
+                                label: "AirDrop"; icon: "nearby"
                                 slash: false; holdable: true
                                 on: false; available: false
                                 subtitle: "Off"
@@ -1250,12 +1250,12 @@ Window {
                                 onClicked: win.view = "add" } }
                         Rectangle { id: editBtn
                             property bool glassPill: true
-                            width: Math.max(87, editText.implicitWidth + 20)
-                            height: 23; radius: 12
+                            width: Math.max(118, editText.implicitWidth + 36)
+                            height: 30; radius: 15
                             color: editHover.hovered ? win.ccGlassHover
-                                                     : Qt.rgba(win.ccGlass.r, win.ccGlass.g, win.ccGlass.b, Math.min(0.97, win.ccGlass.a + 0.16))
+                                                     : win.ccGlass
                             border.color: editBtn.activeFocus
-                                ? Theme.focusRing : "transparent"
+                                ? Theme.focusRing : win.ccBorder
                             border.width: editBtn.activeFocus ? 1 : 1
                             scale: editArea.pressed
                                    ? Theme.pressScaleIcon : 1.0
@@ -1278,14 +1278,14 @@ Window {
                             Keys.onSpacePressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onReturnPressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onEnterPressed: win.view = win.view === "edit" ? "main" : "edit"
-                            CcGlass { anchors.fill: parent; radius: 12
+                            CcGlass { anchors.fill: parent; radius: 15
                                 veil: editBtn.color }
                             Text { id: editText; anchors.centerIn: parent
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
                                    color: win.ccInk
                                    font.family: Theme.font
-                                   font.pixelSize: 12
+                                   font.pixelSize: 13
                                    font.weight: Font.DemiBold }
                             HoverHandler { id: editHover }
                             MouseArea { id: editArea; anchors.fill: parent
