@@ -16,7 +16,14 @@ Rectangle {
     // math cannot drift apart. (Measuring the natural line height
     // here instead left the two disagreeing by ~2px per row.)
     readonly property real lineHeight: Math.round(root.fontSize * 1.35)
-    readonly property real charWidth: root.fontSize * 0.62
+    // Measured cell width, not an estimate: the 0.62 guess put
+    // the cursor/input visibly off the prompt glyphs.
+    readonly property real charWidth: metrics.advanceWidth > 0
+        ? metrics.advanceWidth : root.fontSize * 0.62
+    TextMetrics { id: metrics; text: "M"
+        font.family: root.fontFamily.length > 0 ? root.fontFamily
+            : (root.mono ? Theme.monoFont : Theme.font)
+        font.pixelSize: root.fontSize }
     property alias cursorPosition: area.cursorPosition
     property alias selectedText: area.selectedText
     property alias selectionStart: area.selectionStart
@@ -46,6 +53,11 @@ Rectangle {
             flick.contentY = r.y + r.height - flick.height + 20
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
+    function scrollBy(dy) {
+        flick.contentY = Math.max(0, Math.min(
+            flick.contentY + dy,
+            Math.max(0, flick.contentHeight - flick.height))) }
+    signal clicked()
     function selectAll() { area.selectAll() }
     // Scroll so plainText line `line` is at the top (prompt-mark
     // jump). Line height is the same estimate the inline input uses.
@@ -72,5 +84,9 @@ Rectangle {
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Terminal output")
             wrapMode: root.richText.length > 0 ? TextEdit.NoWrap : TextEdit.Wrap
+            selectByMouse: true
+            // Selection must not steal keyboard focus from the
+            // terminal input: report the click, Main refocuses.
+            onActiveFocusChanged: if (activeFocus) root.clicked()
             onTextChanged: root.textEdited() } }
 }

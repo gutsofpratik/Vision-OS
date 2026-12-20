@@ -578,7 +578,6 @@ GlassWindow {
                     function selectAll() { out.selectAll() }
                     Component.onCompleted: {
                         win.paneViews[paneItem.modelData.sid] = paneItem
-                        cmd.text = paneItem.modelData.cmdText || ""
                         if (paneItem.isActive) Qt.callLater(paneItem.focusInput) }
                     Component.onDestruction: delete win.paneViews[paneItem.modelData.sid]
                     // The revision binding alone does not re-evaluate in
@@ -597,15 +596,9 @@ GlassWindow {
                     // the prompt's first glyph). Push from the
                     // live pane like out.text above.
                     function placeInput(live) {
-                        cmd.x = Math.min(9 + (out.richText.length > 0
-                                ? (live.cursorCol || 0) * out.charWidth
-                                : out.endRect.x),
-                                    Math.max(9, paneItem.width - 92))
-                        cmd.y = Math.max(6, Math.min(6 + (out.richText.length > 0
-                                ? (live.cursorLine || 0) * out.lineHeight
-                                  - out.contentY
-                                : out.endRect.y),
-                                Math.max(6, paneItem.height - cmd.height - 6))) }
+                        cmd.cursorX = 8 + (live.cursorCol || 0) * out.charWidth
+                        cmd.cursorY = 6 + (live.cursorLine || 0)
+                            * out.lineHeight - out.contentY }
                     onWidthChanged: { var l = win.tab
                         ? win.tab.panes[paneItem.index] : null
                         if (l) placeInput(l) }
@@ -640,6 +633,7 @@ GlassWindow {
                         bgColor: "transparent"; fgColor: win.profile.fg
                         selectionColor: win.profile.selection
                         fontSize: win.fontSize; border.width: 0
+                        onClicked: Qt.callLater(paneItem.focusInput)
                         // Autoscroll only at the live end: while the
                         // user has jumped to an earlier prompt
                         // (markIdx >= 0) new output must not yank
@@ -650,93 +644,128 @@ GlassWindow {
                             if (!live || live.markIdx === undefined
                                     || live.markIdx < 0)
                                 out.scrollToEnd() } }
-                    // Input inline right after the shell prompt — the
-                    // small prompt top-left, no command bar, no button.
-                    TextInput { id: cmd
-                        // A dead shell's input still took typing
-                        // (and blinked) though Enter silently
-                        // dropped it. Read-only (not disabled, so
-                        // focus/selection survive the exit) with
-                        // no cursor once the shell is gone.
-                        readOnly: (win.revision,
-                                   paneItem.modelData.alive !== true)
-                        cursorVisible: (win.revision,
-                                        paneItem.modelData.alive === true)
-                        // Inline input sits at the VT cursor cell
-                        // (grid render), else after the transcript.
-                        x: Math.min(9 + (out.richText.length > 0
-                                ? (win.revision, paneItem.modelData.cursorCol || 0)
-                                  * out.charWidth : out.endRect.x),
-                                    Math.max(9, paneItem.width - 92))
-                        // Clamp inside the pane: a stale cursor
-                        // line/contentY in the live VM placed the
-                        // input outside the clipped pane, so typing
-                        // registered (Enter ran) but was invisible.
-                        y: Math.max(6, Math.min(6 + (out.richText.length > 0
-                                ? (win.revision, paneItem.modelData.cursorLine || 0)
-                                  * out.lineHeight - out.contentY
-                                : out.endRect.y),
-                                Math.max(6, paneItem.height - cmd.height - 6)))
-                        z: 5; opacity: 1
-                        width: Math.max(40, paneItem.width - cmd.x - 12)
-                        height: Math.round(win.fontSize * 1.35)
-                        verticalAlignment: TextInput.AlignVCenter
-                        clip: true; color: win.profile.fg
-                        font.family: win.effectiveFont
-                        font.pixelSize: win.fontSize
+                    // REAL terminal input: every keystroke goes
+                    // straight to the PTY and the shell echoes it
+                    // in the grid. The old separate TextInput line
+                    // editor was why typing sucked in the VM: text
+                    // rendered offset from the prompt, sudo
+                    // passwords showed in clear, Tab completion /
+                    // arrows / Ctrl keys never reached the shell,
+                    // and Enter was the only thing sent.
+                    Item { id: cmd
+                        anchors.fill: parent; z: 4
+                        focus: true
+                        // Cursor cell, pushed from the live pane by
+                        // placeInput() on every screen change.
+                        property real cursorX: 9
+                        property real cursorY: 6
                         onActiveFocusChanged: {
                             if (activeFocus)
                                 win.setActivePane(paneItem.index)
                             Term.sendFocus(paneItem.modelData.sid,
                                            activeFocus) }
-                        onTextChanged: paneItem.modelData.cmdText = cmd.text
-                        onAccepted: { win.sendLine(paneItem.modelData.sid,
-                                                   cmd.text); cmd.text = "" }
                         Keys.onPressed: function(event) {
                             var sid = paneItem.modelData.sid
-                            if (event.key === Qt.Key_Up) {
-                                var h = win.historyStep(sid, -1)
-                                if (h !== null) { cmd.text = h
-                                    cmd.cursorPosition = cmd.text.length }
-                                event.accepted = true }
-                            else if (event.key === Qt.Key_Down) {
-                                var h2 = win.historyStep(sid, 1)
-                                if (h2 !== null) { cmd.text = h2
-                                    cmd.cursorPosition = cmd.text.length }
-                                event.accepted = true }
-                            else if ((event.modifiers & Qt.ControlModifier)
-                                     && event.key === Qt.Key_C
-                                     && cmd.selectedText.length === 0) {
-                                Term.write(sid, "\u0003"); event.accepted = true }
-                            else if ((event.modifiers & Qt.ControlModifier)
-                                     && event.key === Qt.Key_D
-                                     && cmd.text.length === 0) {
-                                Term.write(sid, "\u0004"); event.accepted = true }
-                            else if ((event.modifiers & Qt.ControlModifier)
-                                     && event.key === Qt.Key_L) {
-                                win.clearPane(sid); event.accepted = true } }
-                        cursorDelegate: Rectangle { id: curRect
-                            width: win.cursorStyle === "bar" ? 2
-                                 : Math.max(7, win.fontSize * 0.62)
-                            height: win.cursorStyle === "underline" ? 2
-                                  : Math.round(win.fontSize * 1.25)
-                            y: win.cursorStyle === "underline"
-                               ? Math.round(win.fontSize * 1.3) : 1
-                            color: win.profile.accent
-                            SequentialAnimation on opacity {
-                                running: cmd.activeFocus && !Theme.reduceMotion
-                                // Rest visible, not mid-blink, unfocused.
-                                onRunningChanged: if (!running)
-                                    curRect.opacity = 0.85
-                                loops: Animation.Infinite
-                                NumberAnimation { from: 0.85; to: 0.15; duration: 530 }
-                                NumberAnimation { from: 0.15; to: 0.85; duration: 530 } } }
+                            var live = win.tab
+                                ? win.tab.panes[paneItem.index] : null
+                            if (!live || !live.alive) return
+                            var ctrl = (event.modifiers & Qt.ControlModifier) !== 0
+                            var shift = (event.modifiers & Qt.ShiftModifier) !== 0
+                            var alt = (event.modifiers & Qt.AltModifier) !== 0
+                            var meta = (event.modifiers & Qt.MetaModifier) !== 0
+                            // Copy/paste: Ctrl+Shift+C/V and Cmd+C/V.
+                            // Plain Ctrl+C stays SIGINT, Ctrl+V stays
+                            // quoted-insert, as in every real terminal.
+                            if ((ctrl && shift && event.key === Qt.Key_C)
+                                    || (meta && event.key === Qt.Key_C)) {
+                                win.copySelection(); event.accepted = true; return }
+                            if ((ctrl && shift && event.key === Qt.Key_V)
+                                    || (meta && event.key === Qt.Key_V)) {
+                                win.pasteClipboard(); event.accepted = true; return }
+                            // Shift+PageUp/Down scrolls scrollback
+                            // locally; plain keys go to the app.
+                            if (shift && event.key === Qt.Key_PageUp) {
+                                out.scrollBy(-out.height * 0.9)
+                                event.accepted = true; return }
+                            if (shift && event.key === Qt.Key_PageDown) {
+                                out.scrollBy(out.height * 0.9)
+                                event.accepted = true; return }
+                            var seq = ""
+                            switch (event.key) {
+                            case Qt.Key_Return:
+                            case Qt.Key_Enter: seq = "\r"; break
+                            case Qt.Key_Backspace: seq = "\u007f"; break
+                            case Qt.Key_Tab: seq = "\t"; break
+                            case Qt.Key_Backtab: seq = "\u001b[Z"; break
+                            case Qt.Key_Escape: seq = "\u001b"; break
+                            case Qt.Key_Up: seq = "\u001b[A"; break
+                            case Qt.Key_Down: seq = "\u001b[B"; break
+                            case Qt.Key_Right: seq = "\u001b[C"; break
+                            case Qt.Key_Left: seq = "\u001b[D"; break
+                            case Qt.Key_Home: seq = "\u001b[H"; break
+                            case Qt.Key_End: seq = "\u001b[F"; break
+                            case Qt.Key_PageUp: seq = "\u001b[5~"; break
+                            case Qt.Key_PageDown: seq = "\u001b[6~"; break
+                            case Qt.Key_Insert: seq = "\u001b[2~"; break
+                            case Qt.Key_Delete: seq = "\u001b[3~"; break
+                            case Qt.Key_F1: seq = "\u001bOP"; break
+                            case Qt.Key_F2: seq = "\u001bOQ"; break
+                            case Qt.Key_F3: seq = "\u001bOR"; break
+                            case Qt.Key_F4: seq = "\u001bOS"; break
+                            case Qt.Key_F5: seq = "\u001b[15~"; break
+                            case Qt.Key_F6: seq = "\u001b[17~"; break
+                            case Qt.Key_F7: seq = "\u001b[18~"; break
+                            case Qt.Key_F8: seq = "\u001b[19~"; break
+                            case Qt.Key_F9: seq = "\u001b[20~"; break
+                            case Qt.Key_F10: seq = "\u001b[21~"; break
+                            case Qt.Key_F11: seq = "\u001b[23~"; break
+                            case Qt.Key_F12: seq = "\u001b[24~"; break
+                            }
+                            if (seq.length > 0) {
+                                if (alt) seq = "\u001b" + seq
+                                Term.write(sid, seq)
+                                out.scrollToEnd()
+                                event.accepted = true; return }
+                            if (ctrl && event.key >= Qt.Key_A
+                                    && event.key <= Qt.Key_Z) {
+                                Term.write(sid, String.fromCharCode(
+                                    event.key - Qt.Key_A + 1))
+                                out.scrollToEnd()
+                                event.accepted = true; return }
+                            if (ctrl && event.key === Qt.Key_Space) {
+                                Term.write(sid, "\u0000")
+                                event.accepted = true; return }
+                            if (event.text.length > 0) {
+                                Term.write(sid, alt
+                                    ? "\u001b" + event.text : event.text)
+                                out.scrollToEnd()
+                                event.accepted = true } }
                         Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Command input") }
-                    Text { visible: cmd.text.length === 0
-                               && !(win.revision >= 0 && paneItem.modelData.alive)
-                           x: cmd.x; y: cmd.y; height: cmd.height
-                           width: Math.max(40, paneItem.width - cmd.x - 12)
+                        Accessible.name: qsTr("Terminal input") }
+                    // Block/bar/underline cursor at the VT cell.
+                    Rectangle { id: curRect; z: 6
+                        visible: (win.revision >= 0
+                                  && paneItem.modelData.alive === true)
+                        x: cmd.cursorX
+                        y: cmd.cursorY + (win.cursorStyle === "underline"
+                               ? Math.round(win.fontSize * 1.3) : 1)
+                        width: win.cursorStyle === "bar" ? 2
+                             : Math.max(7, win.fontSize * 0.62)
+                        height: win.cursorStyle === "underline" ? 2
+                              : Math.round(win.fontSize * 1.25)
+                        color: win.profile.accent
+                        opacity: cmd.activeFocus ? 0.85 : 0.4
+                        SequentialAnimation on opacity {
+                            running: cmd.activeFocus && !Theme.reduceMotion
+                            onRunningChanged: if (!running)
+                                curRect.opacity = cmd.activeFocus ? 0.85 : 0.4
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0.85; to: 0.15; duration: 530 }
+                            NumberAnimation { from: 0.15; to: 0.85; duration: 530 } } }
+                    Text { visible: !(win.revision >= 0 && paneItem.modelData.alive)
+                           x: 9; y: 6
+                           height: Math.round(win.fontSize * 1.35)
+                           width: Math.max(40, paneItem.width - 21)
                            elide: Text.ElideRight
                            verticalAlignment: Text.AlignVCenter
                            text: qsTr("Shell exited — Ctrl+T for a new tab")
