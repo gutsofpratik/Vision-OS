@@ -43,7 +43,11 @@ int main() {
                                 QStringLiteral("pacman"),
                                 QStringLiteral("flatpak"),
                                 QStringLiteral("yay"),
-                                QStringLiteral("paru")}) {
+                                QStringLiteral("paru"),
+                                QStringLiteral("wine"),
+                                QStringLiteral("waydroid"),
+                                QStringLiteral("darling"),
+                                QStringLiteral("fusermount3")}) {
         QFile f(shadowDir + QLatin1Char('/') + name);
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             f.write("#!/bin/sh\nexit 0\n");
@@ -59,7 +63,11 @@ int main() {
                                 QStringLiteral("pacman"),
                                 QStringLiteral("flatpak"),
                                 QStringLiteral("yay"),
-                                QStringLiteral("paru")}) {
+                                QStringLiteral("paru"),
+                                QStringLiteral("wine"),
+                                QStringLiteral("waydroid"),
+                                QStringLiteral("darling"),
+                                QStringLiteral("fusermount3")}) {
         const QString resolved = trustedExe(name);
         CHECK(!resolved.startsWith(shadowDir));
         CHECK(resolved.isEmpty() || isTrustedExePath(resolved));
@@ -94,7 +102,17 @@ int main() {
     // Sanitized tool env (side procs): hooks stripped, trusted
     // dirs first in PATH, session keys like HOME preserved.
     qputenv("LD_AUDIT", "/tmp/evil.so");
+    qputenv("LD_DEBUG_OUTPUT", "/tmp/evil");
     qputenv("NODE_OPTIONS", "--require=/tmp/evil.js");
+    qputenv("BASH_ENV", "/tmp/evil.sh");
+    qputenv("ENV", "/tmp/evil.sh");
+    qputenv("PERL5OPT", "-Mevil");
+    qputenv("RUBYOPT", "-revil");
+    qputenv("GIT_SSH_COMMAND", "/tmp/evil");
+    qputenv("GIT_CONFIG_COUNT", "1");
+    qputenv("GIT_CONFIG_KEY_0", "core.sshCommand");
+    qputenv("SUDO_ASKPASS", "/tmp/evil");
+    qputenv("SSH_ASKPASS", "/tmp/evil");
     const QProcessEnvironment toolEnv = sanitizedToolEnv();
     CHECK(toolEnv.value(QStringLiteral("PATH"))
               .startsWith(trustedPath() + QLatin1Char(':')));
@@ -103,7 +121,44 @@ int main() {
     CHECK(!toolEnv.contains(QStringLiteral("LD_AUDIT")));
     CHECK(!toolEnv.contains(QStringLiteral("PYTHONPATH")));
     CHECK(!toolEnv.contains(QStringLiteral("NODE_OPTIONS")));
+    CHECK(!toolEnv.contains(QStringLiteral("LD_DEBUG_OUTPUT")));
+    CHECK(!toolEnv.contains(QStringLiteral("BASH_ENV")));
+    CHECK(!toolEnv.contains(QStringLiteral("ENV")));
+    CHECK(!toolEnv.contains(QStringLiteral("PERL5OPT")));
+    CHECK(!toolEnv.contains(QStringLiteral("RUBYOPT")));
+    CHECK(!toolEnv.contains(QStringLiteral("GIT_SSH_COMMAND")));
+    CHECK(!toolEnv.contains(QStringLiteral("GIT_CONFIG_COUNT")));
+    CHECK(!toolEnv.contains(QStringLiteral("GIT_CONFIG_KEY_0")));
+    CHECK(!toolEnv.contains(QStringLiteral("SUDO_ASKPASS")));
+    CHECK(!toolEnv.contains(QStringLiteral("SSH_ASKPASS")));
     CHECK(toolEnv.contains(QStringLiteral("HOME")));
+
+    // Caller env additions (run()): WINEPREFIX passes, hooks and
+    // PATH can never be re-added after sanitization (batch 11).
+    QProcessEnvironment callerEnv = sanitizedToolEnv();
+    const QString callerPath = callerEnv.value(QStringLiteral("PATH"));
+    applyCallerEnv(callerEnv,
+                   {QStringLiteral("WINEPREFIX=/tmp/prefix"),
+                    QStringLiteral("LD_PRELOAD=/tmp/evil.so"),
+                    QStringLiteral("LD_LIBRARY_PATH=/tmp/evil"),
+                    QStringLiteral("BASH_ENV=/tmp/evil.sh"),
+                    QStringLiteral("GIT_SSH_COMMAND=/tmp/evil"),
+                    QStringLiteral("SUDO_ASKPASS=/tmp/evil"),
+                    QStringLiteral("PATH=/tmp/evil"),
+                    QStringLiteral("NOEQUALS"),
+                    QStringLiteral("=orphan")});
+    CHECK(callerEnv.value(QStringLiteral("WINEPREFIX"))
+          == QStringLiteral("/tmp/prefix"));
+    CHECK(!callerEnv.contains(QStringLiteral("LD_PRELOAD")));
+    CHECK(!callerEnv.contains(QStringLiteral("LD_LIBRARY_PATH")));
+    CHECK(!callerEnv.contains(QStringLiteral("BASH_ENV")));
+    CHECK(!callerEnv.contains(QStringLiteral("GIT_SSH_COMMAND")));
+    CHECK(!callerEnv.contains(QStringLiteral("SUDO_ASKPASS")));
+    CHECK(callerEnv.value(QStringLiteral("PATH")) == callerPath);
+    CHECK(isHookEnvKey(QStringLiteral("LD_PRELOAD")));
+    CHECK(isHookEnvKey(QStringLiteral("DYLD_INSERT_LIBRARIES")));
+    CHECK(!isHookEnvKey(QStringLiteral("WINEPREFIX")));
+    CHECK(!isHookEnvKey(QStringLiteral("HOME")));
 
     std::printf("trustedexe: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

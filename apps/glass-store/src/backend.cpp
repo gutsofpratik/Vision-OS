@@ -25,6 +25,7 @@ static bool safeId(const QString& v) {
 }
 // pkexec/pacman/flatpak (and every tool handed to pkexec) resolve
 // only in trusted system dirs — never PATH (see trustedexe.h).
+using StoreTrusted::applyCallerEnv;
 using StoreTrusted::isTrustedExePath;
 using StoreTrusted::sanitizedPkexecEnv;
 using StoreTrusted::sanitizedToolEnv;
@@ -69,6 +70,17 @@ static bool runCaptureSync(const QString& exe, const QStringList& args,
     err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
     return proc.exitStatus() == QProcess::NormalExit
         && proc.exitCode() == 0;
+}
+// Routed AppImage/ELF binaries launch detached with the same
+// sanitized env as every other Store process (batch 11): the
+// static QProcess::startDetached(path) inherited the full
+// session env, so LD_PRELOAD hooks and a shadow-first PATH
+// reached a foreign binary the user just routed.
+static bool startDetachedSanitized(const QString& path) {
+    QProcess proc;
+    proc.setProgram(path);
+    proc.setProcessEnvironment(sanitizedToolEnv());
+    return proc.startDetached();
 }
 // nmcli terse mode escapes ':' and '\\' inside fields.
 static QString nmcliUnescape(const QString& v) {
@@ -1271,13 +1283,12 @@ QVariantList StoreBackend::categories() const {
 QVariantList StoreBackend::lanes() const {
     auto lane = [](const QString& name, const QString& tool, const QString& exe,
                    const QString& note) {
-        // pacman/flatpak availability must match what will
-        // actually run (trusted dirs only); compat lane tools
-        // (wine/waydroid/darling) are user tools, PATH is fine.
-        const QString found = (exe == QStringLiteral("pacman")
-                               || exe == QStringLiteral("flatpak"))
-            ? trustedExe(exe)
-            : QStandardPaths::findExecutable(exe);
+        // Availability must match what will actually run:
+        // trusted dirs only for every lane tool, compat lanes
+        // (wine/waydroid/darling) included (batch 11) — all
+        // ship in /usr/bin on Arch, a ~/.local/bin shadow must
+        // not report the lane available or stand in for it.
+        const QString found = trustedExe(exe);
         return QVariantMap{{QStringLiteral("name"), name},
                            {QStringLiteral("tool"), tool},
                            {QStringLiteral("available"), !found.isEmpty()},
@@ -1337,10 +1348,10 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         // Trusted dirs first in PATH, loader/interpreter hooks
         // stripped — same sanitized env as every side process.
         e = sanitizedToolEnv();
-        for (const QString& kv : env) {
-            const int eq = kv.indexOf(QLatin1Char('='));
-            if (eq > 0) e.insert(kv.left(eq), kv.mid(eq + 1));
-        }
+        // Caller additions are hook/PATH-filtered (batch 11):
+        // WINEPREFIX passes, LD_*/BASH_ENV/GIT_SSH_COMMAND/
+        // SUDO_ASKPASS etc. can never be re-added here.
+        applyCallerEnv(e, env);
     }
     m_proc.setProcessEnvironment(e);
     emit changed();
@@ -1699,8 +1710,11 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
         }
     }
     CompatRoute::Verdict v = CompatRoute::analyse(in);
+    // Presence is trusted-dirs only, matching the launch below:
+    // a PATH shadow must not make a missing lane tool look
+    // installed (batch 11).
     const bool toolPresent = v.tool.isEmpty()
-        || !QStandardPaths::findExecutable(v.tool).isEmpty();
+        || !trustedExe(v.tool).isEmpty();
     in.toolPresent = toolPresent;
     CompatRoute::applyGates(v, in);
     QVariantList blockersList, factorsList;
@@ -1776,7 +1790,7 @@ void StoreBackend::routeFile(const QString& rawPath) {
             QStringLiteral("install of %1").arg(QFileInfo(path).fileName()));
     } else if (lane == QStringLiteral("Linux") && ext == QLatin1String("appimage")) {
         QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner);
-        const bool ok = QProcess::startDetached(path, {});
+        const bool ok = startDetachedSanitized(path);
         // startDetached only proves exec started; a FUSE/arch
         // failure exits async, so do not claim it is running.
         m_status = ok ? QStringLiteral("started AppImage %1 — if no window appears, FUSE or CPU architecture is the usual cause").arg(QFileInfo(path).fileName())
@@ -1798,7 +1812,7 @@ void StoreBackend::routeFile(const QString& rawPath) {
                 ? QStringList{QStringLiteral("msiexec"), QStringLiteral("/i"), path}
                 : QStringList{path},
             QStringLiteral("Windows install of %1 (prefix %2)").arg(QFileInfo(path).fileName(), prefix),
-            QStandardPaths::findExecutable(QStringLiteral("wine")),
+            trustedExe(QStringLiteral("wine")),
             {QStringLiteral("WINEPREFIX=") + prefix});
     } else if (lane == QStringLiteral("Android")) {
         if (!QFileInfo::exists(QStringLiteral("/var/lib/waydroid/images/system.img"))) {
@@ -1807,7 +1821,7 @@ void StoreBackend::routeFile(const QString& rawPath) {
         }
         run({QStringLiteral("app"), QStringLiteral("install"), path},
             QStringLiteral("Android install of %1").arg(QFileInfo(path).fileName()),
-            QStandardPaths::findExecutable(QStringLiteral("waydroid")));
+            trustedExe(QStringLiteral("waydroid")));
     } else if (lane == QStringLiteral("macOS")
                && v.value(QStringLiteral("darlingClass")).toString() == QStringLiteral("cli")) {
         // Darling CLI-only gate: only a bare Mach-O reaches here
@@ -1817,11 +1831,11 @@ void StoreBackend::routeFile(const QString& rawPath) {
         // fake success.
         run({QStringLiteral("shell"), path},
             QStringLiteral("Darling experimental CLI run of %1").arg(QFileInfo(path).fileName()),
-            QStandardPaths::findExecutable(QStringLiteral("darling")));
+            trustedExe(QStringLiteral("darling")));
     } else if (lane == QStringLiteral("Linux")
                && v.value(QStringLiteral("format")).toString() == QStringLiteral("elf")) {
         QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner);
-        const bool ok = QProcess::startDetached(path, {});
+        const bool ok = startDetachedSanitized(path);
         m_status = ok ? QStringLiteral("started %1 — if no window appears, missing libraries are the usual cause").arg(QFileInfo(path).fileName())
                       : QStringLiteral("could not launch %1").arg(path);
         emit changed();

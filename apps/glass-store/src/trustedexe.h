@@ -13,6 +13,10 @@
 // must not stand in for it either. The AUR helper (yay/paru) too:
 // a real helper invokes sudo for installs, so a ~/.local/bin shadow
 // could present a fake sudo password prompt (security batch 9).
+// Compat lane tools (wine/waydroid/darling, batch 11) likewise: a
+// waydroid shadow stands in for the client of a privileged
+// container service and can fake install results or a sudo
+// prompt; wine/darling shadows receive the routed foreign binary.
 //
 // Port of Settings' trustedExe()+sanitizedPkexecEnv()
 // (settingsbackend.cpp), deliberately WITHOUT Settings' temp-dir
@@ -80,13 +84,40 @@ inline QProcessEnvironment sanitizedPkexecEnv() {
     return env;
 }
 
+// Loader/interpreter/tool hook keys that must never reach a
+// Store-launched process from the session env or from caller env
+// additions: LD_*/DYLD_* (dynamic loader), BASH_ENV/ENV (makepkg
+// is bash, reached via a real AUR helper), PERL5OPT/RUBYOPT and
+// friends, GIT_SSH_COMMAND/GIT_CONFIG_* (yay fetches PKGBUILDs
+// via git), SUDO_ASKPASS/SSH_ASKPASS (fake password prompts).
+inline bool isHookEnvKey(const QString& key) {
+    if (key.startsWith(QLatin1String("LD_"))
+        || key.startsWith(QLatin1String("DYLD_"))
+        || key.startsWith(QLatin1String("GIT_CONFIG_")))
+        return true;
+    for (const char* hook : {"BASH_ENV", "ENV", "PYTHONPATH",
+                             "PYTHONSTARTUP", "PERL5LIB",
+                             "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                             "NODE_OPTIONS", "GIT_SSH",
+                             "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                             "SSH_ASKPASS"})
+        if (key == QLatin1String(hook)) return true;
+    return false;
+}
+
+inline void stripHookEnv(QProcessEnvironment& env) {
+    for (const QString& key : env.keys())
+        if (isHookEnvKey(key)) env.remove(key);
+}
+
 // Environment for non-privileged trusted tools (flatpak, pacman
-// queries, AUR helper, nmcli/systemctl probes, permission procs):
-// the session environment with trusted dirs first in PATH (so
-// sub-tools like fakeroot/sudo cannot be shadowed from
-// ~/.local/bin; later entries stay for user tools) and
-// loader/interpreter hooks stripped. One helper for every Store
-// process so the hygiene cannot drift per call site.
+// queries, AUR helper, nmcli/systemctl probes, permission procs,
+// compat lane tools, routed AppImage/ELF binaries): the session
+// environment with trusted dirs first in PATH (so sub-tools like
+// fakeroot/sudo cannot be shadowed from ~/.local/bin; later
+// entries stay for user tools) and loader/interpreter hooks
+// stripped. One helper for every Store process so the hygiene
+// cannot drift per call site.
 inline QProcessEnvironment sanitizedToolEnv() {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     const QString path = env.value(QStringLiteral("PATH"));
@@ -94,11 +125,25 @@ inline QProcessEnvironment sanitizedToolEnv() {
                trustedPath()
                    + (path.isEmpty() ? QString()
                                      : QLatin1Char(':') + path));
-    for (const char* hook : {"LD_PRELOAD", "LD_LIBRARY_PATH",
-                             "LD_AUDIT", "PYTHONPATH", "PERL5LIB",
-                             "RUBYLIB", "NODE_OPTIONS"})
-        env.remove(QLatin1String(hook));
+    stripHookEnv(env);
     return env;
+}
+
+// Apply caller env additions ("KEY=value") to an already
+// sanitized environment, refusing hook keys and PATH so a caller
+// can never silently re-add LD_PRELOAD or shadow-first PATH for
+// a trusted tool (security batch 11). Legitimate additions like
+// WINEPREFIX pass through unchanged.
+inline void applyCallerEnv(QProcessEnvironment& env,
+                           const QStringList& additions) {
+    for (const QString& kv : additions) {
+        const int eq = kv.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        const QString key = kv.left(eq);
+        if (key == QStringLiteral("PATH") || isHookEnvKey(key))
+            continue;
+        env.insert(key, kv.mid(eq + 1));
+    }
 }
 
 } // namespace StoreTrusted
