@@ -16,7 +16,8 @@ Flickable {
     id: root
     property string pane: "General"
     property string sub: ""
-    property int prefRev: 0 // bumped on prefSet so row values re-read
+    property int prefRev: 0
+    property double _lastRefreshMs: 0 // bumped on prefSet so row values re-read
     // Wallpaper (shared store, common/glasswallpaper.h): the shell
     // desktop + lock screen render exactly these keys, live.
     property string wpError: ""
@@ -269,6 +270,14 @@ Flickable {
     function inList(v, list) { return list.indexOf(v) >= 0 }
     function refreshReal() {
         if (!root.visible) return
+        // onPaneChanged + onVisibleChanged both fire on a
+        // cross-group select; without this guard every select
+        // spawned the backend refresh set twice (Dec 20 2026
+        // select lag). One refresh per 120 ms is plenty: the
+        // pane/sub it reads cannot legitimately change faster.
+        var nowMs = Date.now()
+        if (nowMs - root._lastRefreshMs < 120) return
+        root._lastRefreshMs = nowMs
         PersonalInput.refresh()
         if (root.sub === "login-items") Backend.refreshLoginItems()
         if (root.pane === "Appearance" || root.pane === "Desktop & Dock"

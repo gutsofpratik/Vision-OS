@@ -16,6 +16,10 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QVector>
+#include <QMetaObject>
+#include <QPointer>
+#include <memory>
+#include <thread>
 #include <pwd.h>
 #include <unistd.h>
 
@@ -546,8 +550,161 @@ void PersonalInputBackend::fail(const QString& message) {
     emit changed();
 }
 void PersonalInputBackend::refresh() {
-    readAll();
-    emit changed();
+    if (m_refreshInFlight) {
+        m_refreshQueued = true;
+        return;
+    }
+    m_refreshInFlight = true;
+    const quint64 gen = m_stateGen;
+    QPointer<PersonalInputBackend> self(this);
+    std::thread([self, gen] {
+        // Worker thread: ctor runs the synchronous readAll()
+        // (subprocess probes) here, never on the UI thread.
+        auto snap = std::make_unique<PersonalInputBackend>();
+        if (!self) return;
+        QMetaObject::invokeMethod(
+            self.data(),
+            [self, gen, snap = std::move(snap)]() mutable {
+                if (!self) return;
+                self->m_refreshInFlight = false;
+                if (self->m_stateGen == gen) {
+                    self->copyStateFrom(*snap);
+                    emit self->changed();
+                }
+                // else: a setter re-read landed while the
+                // snapshot was taken; it is newer, keep it and
+                // refresh again below.
+                if (self->m_refreshQueued
+                    || self->m_stateGen != gen) {
+                    self->m_refreshQueued = false;
+                    self->refresh();
+                }
+            },
+            Qt::QueuedConnection);
+    }).detach();
+}
+// Copy every readAll()-populated member from a worker snapshot.
+// m_error/m_status are deliberately NOT copied: they belong to
+// the live object's last setter/fail, a fresh snapshot has none.
+// Keep this list in sync with the member declarations in the
+// header (generated from them, Dec 20 2026).
+void PersonalInputBackend::copyStateFrom(
+    const PersonalInputBackend& other) {
+    m_minimiseEffect = other.m_minimiseEffect;
+    m_titlebarDoubleClick = other.m_titlebarDoubleClick;
+    m_recentMax = other.m_recentMax;
+    m_overviewShortcut = other.m_overviewShortcut;
+    for (int i = 0; i < 4; ++i) m_hotCorners[i] = other.m_hotCorners[i];
+    m_localeRegion = other.m_localeRegion;
+    m_localeTemperature = other.m_localeTemperature;
+    m_localeMeasurement = other.m_localeMeasurement;
+    m_localeFirstDay = other.m_localeFirstDay;
+    m_localeNumberFormat = other.m_localeNumberFormat;
+    m_dictEnglish = other.m_dictEnglish;
+    m_dictHindi = other.m_dictHindi;
+    m_dictMarathi = other.m_dictMarathi;
+    m_thesaurus = other.m_thesaurus;
+    m_modifierControl = other.m_modifierControl;
+    m_modifierOption = other.m_modifierOption;
+    m_modifierCommand = other.m_modifierCommand;
+    m_inputLayouts = other.m_inputLayouts;
+    m_trackpadSecondary = other.m_trackpadSecondary;
+    m_mouseSide = other.m_mouseSide;
+    m_tiling = other.m_tiling;
+    m_autoSwitchLayout = other.m_autoSwitchLayout;
+    m_middleEmulation = other.m_middleEmulation;
+    m_manageDefaultPrinter = other.m_manageDefaultPrinter;
+    m_stickyKeys = other.m_stickyKeys;
+    m_slowKeys = other.m_slowKeys;
+    m_mouseKeys = other.m_mouseKeys;
+    m_flashAlerts = other.m_flashAlerts;
+    m_zoomEffect = other.m_zoomEffect;
+    m_invertColours = other.m_invertColours;
+    m_screenReader = other.m_screenReader;
+    m_announceTime = other.m_announceTime;
+    m_textHighlight = other.m_textHighlight;
+    m_preferredLanguages = other.m_preferredLanguages;
+    m_sharedFolders = other.m_sharedFolders;
+    m_backgroundServices = other.m_backgroundServices;
+    m_dragStyle = other.m_dragStyle;
+    m_mouseDevices = other.m_mouseDevices;
+    m_castTargets = other.m_castTargets;
+    m_automationSummary = other.m_automationSummary;
+    m_firewallBlockAll = other.m_firewallBlockAll;
+    m_secretService = other.m_secretService;
+    m_wifiProfiles = other.m_wifiProfiles;
+    m_deletedPasswords = other.m_deletedPasswords;
+    m_calendarSystem = other.m_calendarSystem;
+    m_searchShortcut = other.m_searchShortcut;
+    m_addedExtensions = other.m_addedExtensions;
+    m_privateFolders = other.m_privateFolders;
+    m_backupAuto = other.m_backupAuto;
+    m_lastBackup = other.m_lastBackup;
+    m_oldestBackup = other.m_oldestBackup;
+    m_rootVolume = other.m_rootVolume;
+    m_backupOnBattery = other.m_backupOnBattery;
+    m_backupNotifyOldDeleted = other.m_backupNotifyOldDeleted;
+    m_efiBootOptions = other.m_efiBootOptions;
+    m_efiBootNext = other.m_efiBootNext;
+    m_efiError = other.m_efiError;
+    m_secretCollections = other.m_secretCollections;
+    m_archiveUnused = other.m_archiveUnused;
+    m_fnStandardKeys = other.m_fnStandardKeys;
+    m_tiledMargins = other.m_tiledMargins;
+    m_colourFilters = other.m_colourFilters;
+    m_zoomFocusTracking = other.m_zoomFocusTracking;
+    m_zoomScrollGesture = other.m_zoomScrollGesture;
+    m_groupWindows = other.m_groupWindows;
+    m_separateSpaces = other.m_separateSpaces;
+    m_trackpadGuard = other.m_trackpadGuard;
+    m_zoomStyle = other.m_zoomStyle;
+    m_overviewGesture = other.m_overviewGesture;
+    m_perAppRules = other.m_perAppRules;
+    m_walletFill = other.m_walletFill;
+    m_developerMode = other.m_developerMode;
+    m_sharedClipboard = other.m_sharedClipboard;
+    m_phoneNotifications = other.m_phoneNotifications;
+    m_handoffShare = other.m_handoffShare;
+    m_pairedDevices = other.m_pairedDevices;
+    m_appExpose = other.m_appExpose;
+    m_showWindowsMode = other.m_showWindowsMode;
+    m_regulatoryInfo = other.m_regulatoryInfo;
+    m_translationLanguages = other.m_translationLanguages;
+    m_zoomStep = other.m_zoomStep;
+    m_preferTabs = other.m_preferTabs;
+    m_closeWindowsOnQuit = other.m_closeWindowsOnQuit;
+    m_switchToSpace = other.m_switchToSpace;
+    m_autoTimeZone = other.m_autoTimeZone;
+    m_deviceProfiles = other.m_deviceProfiles;
+    m_enrolmentStatus = other.m_enrolmentStatus;
+    m_managedBy = other.m_managedBy;
+    m_snapshotOptions = other.m_snapshotOptions;
+    m_snapshotRestore = other.m_snapshotRestore;
+    m_accountSummary = other.m_accountSummary;
+    m_warrantyCoverage = other.m_warrantyCoverage;
+    m_warrantyRemind = other.m_warrantyRemind;
+    m_airplayReceiver = other.m_airplayReceiver;
+    m_airplayAllow = other.m_airplayAllow;
+    m_verificationCodes = other.m_verificationCodes;
+    m_targetDiskMode = other.m_targetDiskMode;
+    m_warrantyCheck = other.m_warrantyCheck;
+    m_warrantyRepair = other.m_warrantyRepair;
+    m_autofillSummary = other.m_autofillSummary;
+    m_passwordSharing = other.m_passwordSharing;
+    m_accessibilityShortcut = other.m_accessibilityShortcut;
+    m_airplayRequirePin = other.m_airplayRequirePin;
+    m_headphoneAccommodations = other.m_headphoneAccommodations;
+    m_screenTimeShare = other.m_screenTimeShare;
+    m_liveCaptions = other.m_liveCaptions;
+    m_headPointer = other.m_headPointer;
+    m_autofillCards = other.m_autofillCards;
+    m_diagnosticsReport = other.m_diagnosticsReport;
+    m_familyLocationSharing = other.m_familyLocationSharing;
+    m_autofillPasskeys = other.m_autofillPasskeys;
+    m_familyPurchaseSharing = other.m_familyPurchaseSharing;
+    m_familySubscriptionSharing = other.m_familySubscriptionSharing;
+    m_fnKeyAction = other.m_fnKeyAction;
+    m_backupExcludeFolders = other.m_backupExcludeFolders;
 }
 
 static QString cornerLabel(const QString& value) {
@@ -1105,6 +1262,7 @@ static QString vdirsyncerConfigPath() {
 }
 
 void PersonalInputBackend::readAll() {
+    ++m_stateGen;
     const QString kwin = kwinPath();
     const bool lamp = asBool(iniGet(kwin, QStringLiteral("Plugins"),
                                     QStringLiteral("magiclampEnabled"),

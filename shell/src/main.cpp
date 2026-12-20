@@ -1,6 +1,9 @@
 // Vision shell: one Qt6/QML process, layer-shell surfaces under KWin.
+#include <QDateTime>
+#include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QTimer>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QUrl>
@@ -190,8 +193,37 @@ static void configure(QQuickWindow* w) {
                                  .toString().isEmpty());
 #endif
 }
+// Watchdog heartbeat (Dec 20 2026, Pratik VMware: shell crash/
+// hang -> black screen, no restart). The supervisor
+// (glass-session-shell) only ever wait()ed for exit, so a shell
+// whose UI thread wedged stayed alive with black/stale surfaces
+// forever. A 1 s timer on the GUI thread rewrites
+// $XDG_RUNTIME_DIR/glass-shell.heartbeat ("<pid> <epoch>"); if
+// the GUI thread wedges the file goes stale and the supervisor
+// kills + restarts the shell (into the lock when locked, guard
+// covering). Written once immediately so a startup wedge past
+// the supervisor grace is also detectable.
+static void writeHeartbeat() {
+    const QString dir
+        = QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR"));
+    if (dir.isEmpty()) return;
+    QFile f(dir + QStringLiteral("/glass-shell.heartbeat"));
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(QByteArray::number(QCoreApplication::applicationPid())
+                + ' '
+                + QByteArray::number(
+                      QDateTime::currentSecsSinceEpoch())
+                + '\n');
+    }
+}
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
+    writeHeartbeat();
+    QTimer heartbeat;
+    heartbeat.setInterval(1000);
+    QObject::connect(&heartbeat, &QTimer::timeout, &app,
+                     [] { writeHeartbeat(); });
+    heartbeat.start();
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-shell"));
     QQmlApplicationEngine engine;

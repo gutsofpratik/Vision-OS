@@ -82,7 +82,8 @@ Flickable {
     id: root
     property string pane: "Wi-Fi"
     property string sub: ""
-    property int prefRev: 0 // bumped on prefSet so row values re-read
+    property int prefRev: 0
+    property double _lastRefreshMs: 0 // bumped on prefSet so row values re-read
     // "Make inactive services visible" is a real Settings filter:
     // off hides every interface whose operstate is not "up".
     readonly property bool showInactiveServices: {
@@ -234,6 +235,14 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
     function mapVal(map, key) { return map[key] }
     function refreshReal() {
         if (!root.visible) return
+        // onPaneChanged + onVisibleChanged both fire on a
+        // cross-group select; without this guard every select
+        // spawned the backend refresh set twice (Dec 20 2026
+        // select lag). One refresh per 120 ms is plenty: the
+        // pane/sub it reads cannot legitimately change faster.
+        var nowMs = Date.now()
+        if (nowMs - root._lastRefreshMs < 120) return
+        root._lastRefreshMs = nowMs
         if (root.sub === "wifi-known"
                 || root.sub === "wifi-advanced")
             Backend.refreshKnownWifi()

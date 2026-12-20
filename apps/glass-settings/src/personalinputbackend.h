@@ -877,6 +877,23 @@ private:
     // purchases=true: app library file; false: remotes file.
     void setFamilyLibrarySharing(bool purchases, bool on);
     void readAll();
+    // Async refresh (pane-select path): readAll() spawns ~17
+    // synchronous subprocesses (systemctl/busctl/nmcli/
+    // avahi-browse/bluetoothctl/efibootmgr/firewall-cmd, 3-5 s
+    // timeouts each). Running it on the UI thread on every pane
+    // select froze Settings for seconds in the VM -- the
+    // "Settings select karne par lag/crash" report (Dec 20
+    // 2026). refresh() therefore snapshots on a worker thread
+    // (a throwaway backend whose ctor runs readAll there) and
+    // copies the state back on the UI thread; repeat calls
+    // while one is in flight coalesce into one follow-up.
+    // m_stateGen bumps on every synchronous readAll (ctor,
+    // setters, fail) so a snapshot taken before a setter's
+    // re-read can never overwrite the setter's newer state.
+    void copyStateFrom(const PersonalInputBackend& other);
+    bool m_refreshInFlight = false;
+    bool m_refreshQueued = false;
+    quint64 m_stateGen = 0;
     QString m_error, m_status;
     QString m_minimiseEffect, m_titlebarDoubleClick, m_recentMax;
     QString m_overviewShortcut;

@@ -15,91 +15,172 @@ systemctl --user daemon-reload 2>/dev/null || true
 # --no-block: a slow/failed autostart unit (installer, polkit
 # agent) must never delay or block the shell itself painting.
 systemctl --user start --no-block glass-session.target 2>/dev/null || true
-# Supervisor: glass-lockguard (fail-closed lock cover) + shell.
-# Locking persists a marker in $XDG_RUNTIME_DIR (shell/src/
-# lockstate.h). While that marker exists the session is locked:
-# the guard blacks out every output whenever the shell is dead
-# or has not re-mapped its lock surfaces, the shell restarts
-# IMMEDIATELY and INTO the lock, and the crash give-up below
-# never applies -- giving up or sleeping while locked would
-# expose the desktop (the old fail-open). Only PAM unlock in
-# the shell clears the marker.
+# Supervisor/watchdog: glass-lockguard (fail-closed lock cover)
+# + shell. Locking persists a marker in $XDG_RUNTIME_DIR
+# (shell/src/lockstate.h). While that marker exists the session
+# is locked: the guard blacks out every output whenever the
+# shell is dead or has not re-mapped its lock surfaces, the
+# shell restarts INTO the lock, and giving up never applies --
+# giving up while locked would expose the desktop (the old
+# fail-open). Only PAM unlock in the shell clears the marker.
+#
+# Dec 20 2026 (Pratik, VMware): "Vision crash ke baad black
+# screen, shell restart nahi hota." Two holes caused that:
+#   1. HANG, not crash: a shell whose UI thread wedges (GPU/
+#      software-render stall, blocking call) stays ALIVE with
+#      stale/black surfaces, so a supervisor that only wait()s
+#      for exit never restarts it. The shell now writes a 1 s
+#      heartbeat (shell/src/main.cpp); a heartbeat stale past
+#      GLASS_SHELL_HANG_SECS (default 10 s, after a startup
+#      grace) is a hang: TERM, 3 s, KILL, restart.
+#   2. GIVE-UP: 5 rapid unlocked crashes used to end the
+#      supervisor, KWin exited with its session client, and
+#      the user got a black screen / greeter bounce instead of
+#      a shell. The shell now ALWAYS restarts, with capped
+#      exponential backoff (1,2,4,...30 s) so a crash loop is
+#      not a restart storm; a shell that ran >=60 s resets the
+#      count. Only a clean exit (logout) ends the session.
 SHELL_BIN="${GLASS_SHELL_BIN:-glass-shell}"
 GUARD_BIN="${GLASS_LOCKGUARD_BIN:-glass-lockguard}"
+HANG_SECS="${GLASS_SHELL_HANG_SECS:-10}"
+START_GRACE="${GLASS_SHELL_START_GRACE:-20}"
+BACKOFF_MAX="${GLASS_SHELL_BACKOFF_MAX:-30}"
 runtime="${XDG_RUNTIME_DIR:-}"
 marker="$runtime/glass-lock-state"
 pidfile="$runtime/glass-shell.pid"
+heartbeat="$runtime/glass-shell.heartbeat"
 locked() {
   [ -n "$runtime" ] && [ -f "$marker" ] || return 1
   # Ignore a stale marker from another session of this user.
-  local sess
-  sess=$(sed -n 's/^session=//p' "$marker" 2>/dev/null | head -n1)
+  local sess="" line
+  while IFS= read -r line; do
+    case "$line" in session=*) sess="${line#session=}" ;; esac
+  done < "$marker" 2>/dev/null
   [ -z "$sess" ] || [ -z "${XDG_SESSION_ID:-}" ] || [ "$sess" = "$XDG_SESSION_ID" ]
 }
+log() { echo "glass-session-shell: $(date -Is) $*" >&2; }
 guard_pid=""
 shell_pid=""
+stopping=0
+alive() { # pid -> running and not a zombie awaiting wait
+  # Builtins only: this runs every poll tick, and fork+exec
+  # per check made crash restart take ~1 s in slow VMs.
+  [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
+  if [ -r "/proc/$1/stat" ]; then
+    local stat rest
+    IFS= read -r stat < "/proc/$1/stat" 2>/dev/null || return 1
+    rest="${stat##*) }"
+    [ "${rest%% *}" = "Z" ] && return 1
+  fi
+  return 0
+}
+nap() { # interruptible sleep: TERM trap fires during backoff
+  sleep "$1" & local nap_pid=$!
+  wait "$nap_pid" 2>/dev/null
+  kill "$nap_pid" 2>/dev/null || true
+}
 start_guard() {
   command -v "$GUARD_BIN" >/dev/null 2>&1 || {
-    echo "glass-session-shell: $GUARD_BIN missing; lock cover unavailable" >&2
+    log "$GUARD_BIN missing; lock cover unavailable"
     guard_pid=""; return; }
   "$GUARD_BIN" & guard_pid=$!
 }
 start_shell() {
+  # A heartbeat from the previous incarnation must not make a
+  # fresh shell look hung (or a hung one look alive).
+  [ -n "$runtime" ] && rm -f "$heartbeat" 2>/dev/null || true
   "$SHELL_BIN" & shell_pid=$!
   [ -n "$runtime" ] && printf '%s\n' "$shell_pid" > "$pidfile" 2>/dev/null || true
 }
+cleanup() {
+  stopping=1
+  [ -n "$shell_pid" ] && kill "$shell_pid" 2>/dev/null || true
+  [ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null || true
+  [ -n "$runtime" ] && rm -f "$pidfile" "$heartbeat" || true
+}
+trap 'cleanup; exit 0' TERM INT
 start_guard
 crashes=0
 guard_crashes=0
-while :; do
-  started=$(date +%s)
+while [ "$stopping" -eq 0 ]; do
+  started=$EPOCHSECONDS
   start_shell
-  # Wait for whichever of guard/shell dies first; relaunch the
-  # guard ahead of the shell so the cover is never the missing
-  # piece while locked.
-  while :; do
-    wait -n 2>/dev/null
-    if [ -n "$guard_pid" ] && ! kill -0 "$guard_pid" 2>/dev/null; then
-      echo "glass-session-shell: lockguard exited; restarting" >&2
+  hang=0
+  stable=0
+  # Poll, never bare wait: exit, guard death and heartbeat
+  # staleness are all restart triggers.
+  while alive "$shell_pid"; do
+    if [ -n "$guard_pid" ] && ! alive "$guard_pid"; then
+      wait "$guard_pid" 2>/dev/null
       guard_crashes=$((guard_crashes+1))
-      [ "$guard_crashes" -gt 10 ] && sleep 1
+      log "lockguard exited (crash $guard_crashes); restarting"
+      # Cover first, ahead of the shell, so the black cover is
+      # never the missing piece while locked; backoff only
+      # after repeated rapid guard deaths.
+      [ "$guard_crashes" -gt 5 ] && nap 1
       start_guard
-      continue
     fi
-    break
+    now=$EPOCHSECONDS
+    age=$((now - started))
+    if [ "$stable" -eq 0 ] && [ "$age" -ge 60 ]; then
+      stable=1; crashes=0; guard_crashes=0
+    fi
+    if [ "$age" -ge "$START_GRACE" ] && [ -n "$runtime" ]; then
+      hb_pid=""; hb_epoch=0
+      if [ -f "$heartbeat" ]; then
+        read -r hb_pid hb_epoch < "$heartbeat" 2>/dev/null || true
+        case "$hb_epoch" in ''|*[!0-9]*) hb_epoch=0 ;; esac
+      fi
+      stale=0
+      if [ "$hb_pid" != "$shell_pid" ]; then
+        # No heartbeat from THIS shell past the startup grace:
+        # it wedged before its event loop ever ticked.
+        stale=1
+      elif [ $((now - hb_epoch)) -gt "$HANG_SECS" ]; then
+        stale=1
+      fi
+      if [ "$stale" -eq 1 ]; then
+        hang=1
+        log "shell pid=$shell_pid HUNG (heartbeat stale, age=${age}s); terminating"
+        kill -TERM "$shell_pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5 6; do
+          alive "$shell_pid" || break
+          nap 0.5
+        done
+        if alive "$shell_pid"; then
+          log "shell pid=$shell_pid ignored TERM; killing"
+          kill -KILL "$shell_pid" 2>/dev/null || true
+        fi
+        break
+      fi
+    fi
+    nap 0.25
   done
   wait "$shell_pid" 2>/dev/null; rc=$?
-  guard_crashes=0
-  [ "$rc" -eq 0 ] && break
+  shell_pid=""
+  [ "$stopping" -eq 1 ] && break
+  if [ "$rc" -eq 0 ] && [ "$hang" -eq 0 ]; then
+    log "shell exited cleanly; ending session"
+    break
+  fi
+  reason="rc=$rc"
+  [ "$rc" -gt 128 ] && reason="signal $((rc - 128))"
+  [ "$hang" -eq 1 ] && reason="hang (watchdog kill)"
   if locked; then
-    echo "glass-session-shell: shell exited rc=$rc while LOCKED; restarting into lock" >&2
-    crashes=0
+    # Restart into the lock; the guard covers the window.
+    # First restarts are immediate, then a 1 s cap stops a
+    # locked crash loop starving the unlock attempt.
+    crashes=$((crashes+1))
+    log "shell exited $reason while LOCKED (crash $crashes); restarting into lock"
+    [ "$crashes" -gt 3 ] && nap 1
     continue
   fi
-  # A shell that ran stably for a minute before dying is a new
-  # incident, not the fifth strike of a crash loop from days
-  # ago: only rapid-fire crashes count toward giving up (which
-  # ends the whole KWin session).
-  if [ $(( $(date +%s) - started )) -ge 60 ]; then crashes=0; fi
+  # A shell that ran stably for a minute is a new incident.
+  if [ $(( EPOCHSECONDS - started )) -ge 60 ]; then crashes=0; fi
   crashes=$((crashes+1))
-  # NEVER give up (Pratik VM Dec 20: shell crash = black screen,
-  # no restart): giving up ends the KWin session and leaves a
-  # black screen with no way back short of reboot. Restart
-  # forever with capped backoff; a stable run resets the count
-  # above, so a one-off crash restarts in 1s.
-  delay=$crashes
-  max_delay=${GLASS_SHELL_RESTART_DELAY_MAX:-10}
-  # Validate the env override (security batch27): a non-numeric
-  # or huge value made the -gt test error out and left delay
-  # growing unbounded -- sleep effectively forever, the black
-  # screen this loop exists to prevent. 0 stays allowed (tests).
-  case "$max_delay" in
-    ''|*[!0-9]*) max_delay=10 ;;
-    *) [ "$max_delay" -gt 60 ] && max_delay=60 ;;
-  esac
-  [ "$delay" -gt "$max_delay" ] && delay=$max_delay
-  echo "glass-session-shell: shell exited rc=$rc (crash $crashes); restarting in ${delay}s" >&2
-  sleep "$delay"
+  backoff=$((1 << (crashes - 1)))
+  [ "$backoff" -gt "$BACKOFF_MAX" ] && backoff="$BACKOFF_MAX"
+  log "shell exited $reason (crash $crashes); restarting in ${backoff}s"
+  nap "$backoff"
 done
-[ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null || true
-[ -n "$runtime" ] && rm -f "$pidfile" || true
+cleanup

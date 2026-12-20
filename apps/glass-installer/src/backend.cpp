@@ -781,10 +781,26 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                             "important_packages = [\"linux\", \"linux-lts\", "
                             "\"systemd\", \"glibc\", \"pacman\", \"snapper\", "
                             "\"kwin\", \"sddm\"]\n"));
-    add(confLabel, {"install", "-Dm755", "/usr/local/bin/glass-session",
+    // Session launcher + supervisor: prefer the package-owned
+    // /usr/bin copies (glass-shell, updated by pacman) over the
+    // ISO profile copies in /usr/local/bin, so the installed
+    // system starts with the newest watchdog (Dec 20 2026).
+    // Destination stays /usr/local/bin: the SDDM session
+    // desktop Execs that path, and the glass-shell .install
+    // scriptlet keeps it synced on every upgrade.
+    const QString sessionSrc =
+        QFileInfo::exists(QStringLiteral("/usr/bin/glass-session"))
+            ? QStringLiteral("/usr/bin/glass-session")
+            : QStringLiteral("/usr/local/bin/glass-session");
+    const QString supervisorSrc =
+        QFileInfo::exists(
+            QStringLiteral("/usr/bin/glass-session-shell"))
+            ? QStringLiteral("/usr/bin/glass-session-shell")
+            : QStringLiteral("/usr/local/bin/glass-session-shell");
+    add(confLabel, {"install", "-Dm755", sessionSrc,
                     "/mnt/usr/local/bin/glass-session"});
     add(confLabel,
-        {"install", "-Dm755", "/usr/local/bin/glass-session-shell",
+        {"install", "-Dm755", supervisorSrc,
          "/mnt/usr/local/bin/glass-session-shell"});
     add(confLabel,
         {"install", "-Dm644",

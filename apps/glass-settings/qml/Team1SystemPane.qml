@@ -47,7 +47,8 @@ Flickable {
     id: root
     property string pane: "Sound"
     property string sub: ""
-    property int prefRev: 0 // bumped on prefSet so row values re-read
+    property int prefRev: 0
+    property double _lastRefreshMs: 0 // bumped on prefSet so row values re-read
     property string subTitle: ""
     property var stack: []
     contentHeight: col.implicitHeight + 48; clip: true
@@ -206,6 +207,14 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         return m !== undefined ? m : { on: true, mediated: false } }
     function refreshReal() {
         if (!root.visible) return
+        // onPaneChanged + onVisibleChanged both fire on a
+        // cross-group select; without this guard every select
+        // spawned the backend refresh set twice (Dec 20 2026
+        // select lag). One refresh per 120 ms is plenty: the
+        // pane/sub it reads cannot legitimately change faster.
+        var nowMs = Date.now()
+        if (nowMs - root._lastRefreshMs < 120) return
+        root._lastRefreshMs = nowMs
         if (root.pane === "Wi-Fi") Backend.refreshWifi(false)
         else if (root.pane === "Bluetooth") Backend.refreshBluetooth()
         else if (root.pane === "Sound") {
