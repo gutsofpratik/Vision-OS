@@ -849,10 +849,12 @@ Window {
         return []
     }
     // app:* actions belong to the focused app (menu compat layer):
-    // FocusedApp.invokeAction strips the prefix and broadcasts it to
-    // the app (GlassWindow handles close/minimise/zoom/fullscreen/
+    // FocusedApp.invokeAction strips the prefix and dispatches it
+    // directed to the verified, focus-bound publisher connection
+    // (MenuAction; refused when none is bound -- never broadcast).
+    // GlassWindow handles close/minimise/zoom/fullscreen/
     // back/undo/redo/about + standard edit actions itself, the rest
-    // arrive as menuAction). dbusmenu items carry their dbusId.
+    // arrive as menuAction. dbusmenu items carry their dbusId.
     // (polish8: run() previously dropped every app:* action,
     // so File/Edit/Window menu clicks did nothing at all.)
     function run(action, dbusId) {

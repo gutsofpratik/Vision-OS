@@ -5,6 +5,7 @@
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QFileInfo>
+#include <QTimer>
 #include <unistd.h>
 namespace {
 // D-Bus names as statics: publishFocused runs per canUndo flip
@@ -24,19 +25,161 @@ GlassAppMenu::GlassAppMenu(QObject* parent) : QObject(parent) {
 GlassAppMenu::~GlassAppMenu() = default;
 
 namespace {
-// Fire-and-forget method call as a bare message: QDBusInterface
-// construction introspects the shell service (a blocking round
-// trip on first publish, i.e. on the typing path) and the cached
-// interface stayed invalid forever if the shell was not up yet,
-// silently dropping every later publish. A message needs neither:
-// absent shell = one dropped async call, next publish retries.
-void callShell(const QString& method, const QVariantList& args) {
-    QDBusMessage msg = QDBusMessage::createMethodCall(
-        kService, kPath, kService, method);
-    msg.setArguments(args);
-    QDBusConnection::sessionBus().asyncCall(msg);
+// Same trusted-shell rule in both directions (MenuAction
+// caller check + publish-side owner check): same uid, and
+// the exe is the INSTALLED glass-shell -- basename alone
+// let any same-uid ~/glass-shell copy pass. /usr or /opt.
+bool trustedShellPid(int pid) {
+    if (pid <= 0)
+        return false;
+    const QString exe = QFileInfo(
+        QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget();
+    return QFileInfo(QStringLiteral("/proc/%1").arg(pid)).ownerId()
+               == uint(::getuid())
+        && QFileInfo(exe).fileName() == QLatin1String("glass-shell")
+        && (exe.startsWith(QStringLiteral("/usr/"))
+            || exe.startsWith(QStringLiteral("/opt/")));
 }
+// Bounded hold/retry while the shell name is absent or
+// squatted: 20 attempts x 500 ms, then stop until the next
+// publish or an owner change re-arms verification.
+constexpr int kMaxVerifyAttempts = 20;
+constexpr int kVerifyRetryMs = 500;
 } // namespace
+
+void GlassAppMenu::flushPendingToVerifiedShell() {
+    if (!m_hasPending || m_verifiedShell.isEmpty())
+        return;
+    // Bare message to the verified UNIQUE name (no
+    // QDBusInterface introspection round trip on the typing
+    // path, and the recipient cannot change under us the
+    // way the well-known name's owner could).
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        m_verifiedShell, kPath, kService, m_pendingMethod);
+    msg.setArguments(m_pendingArgs);
+    QDBusConnection::sessionBus().asyncCall(msg);
+    m_hasPending = false;
+    m_pendingMethod.clear();
+    m_pendingArgs.clear();
+}
+
+void GlassAppMenu::scheduleVerifyRetry() {
+    if (!m_hasPending || m_verifyAttempts >= kMaxVerifyAttempts)
+        return; // held until next publish / owner change
+    if (!m_retryTimer) {
+        m_retryTimer = new QTimer(this);
+        m_retryTimer->setSingleShot(true);
+        connect(m_retryTimer, &QTimer::timeout, this,
+                &GlassAppMenu::verifyAndFlush);
+    }
+    m_retryTimer->start(kVerifyRetryMs);
+}
+
+void GlassAppMenu::verifyAndFlush() {
+    if (!m_hasPending || m_verifyInFlight)
+        return;
+    if (!m_verifiedShell.isEmpty()
+            && trustedShellPid(m_verifiedShellPid)) {
+        flushPendingToVerifiedShell();
+        return;
+    }
+    m_verifiedShell.clear();
+    m_verifiedShellPid = 0;
+    m_verifyInFlight = true;
+    ++m_verifyAttempts;
+    QDBusMessage query = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("GetNameOwner"));
+    query << kService;
+    auto* watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(query, 2000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher] {
+        watcher->deleteLater();
+        const QString unique =
+            !watcher->isError()
+                    && !watcher->reply().arguments().isEmpty()
+                ? watcher->reply().arguments().at(0).toString()
+                : QString();
+        if (unique.isEmpty()) {
+            m_verifyInFlight = false;
+            scheduleVerifyRetry(); // shell not up yet: hold
+            return;
+        }
+        QDBusMessage pidQuery = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("/org/freedesktop/DBus"),
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("GetConnectionUnixProcessID"));
+        pidQuery << unique;
+        auto* pidWatcher = new QDBusPendingCallWatcher(
+            QDBusConnection::sessionBus().asyncCall(pidQuery, 2000),
+            this);
+        connect(pidWatcher, &QDBusPendingCallWatcher::finished,
+                this, [this, pidWatcher, unique] {
+            pidWatcher->deleteLater();
+            m_verifyInFlight = false;
+            const int pid =
+                !pidWatcher->isError()
+                        && !pidWatcher->reply().arguments().isEmpty()
+                    ? int(pidWatcher->reply().arguments().at(0)
+                              .toUInt())
+                    : 0;
+            if (!trustedShellPid(pid)) {
+                // Squatter (or unverifiable owner): the held
+                // payload is NEVER sent to it.
+                scheduleVerifyRetry();
+                return;
+            }
+            m_verifiedShell = unique;
+            m_verifiedShellPid = pid;
+            flushPendingToVerifiedShell();
+        });
+    });
+}
+
+void GlassAppMenu::onShellNameOwnerChanged(const QString& name,
+                                           const QString&,
+                                           const QString&) {
+    if (name != kService)
+        return;
+    m_verifiedShell.clear();
+    m_verifiedShellPid = 0;
+    if (!m_hasPending && m_published
+            && m_lastMethod == kSetFocused) {
+        // Shell restarted under a new owner: it never saw
+        // our publish, so re-send the live payload (after
+        // verifying the new owner is really the shell).
+        m_pendingMethod = m_lastMethod;
+        m_pendingArgs = m_lastArgs;
+        m_hasPending = true;
+    }
+    if (m_hasPending) {
+        m_verifyAttempts = 0;
+        verifyAndFlush();
+    }
+}
+
+void GlassAppMenu::sendToShell(const QString& method,
+                               const QVariantList& args) {
+    m_lastMethod = method;
+    m_lastArgs = args;
+    m_pendingMethod = method;
+    m_pendingArgs = args;
+    m_hasPending = true;
+    m_verifyAttempts = 0;
+    if (!m_ownerWatch) {
+        m_ownerWatch = QDBusConnection::sessionBus().connect(
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("/org/freedesktop/DBus"),
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("NameOwnerChanged"), this,
+            SLOT(onShellNameOwnerChanged(QString,QString,QString)));
+    }
+    verifyAndFlush();
+}
 
 void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                                   const QString& title, const QString& menusJson,
@@ -106,7 +249,7 @@ void GlassAppMenu::publishImpl(QObject* publisher,
     m_lastBack = canBack; m_lastUndo = canUndo; m_lastRedo = canRedo;
     m_published = true;
     if (identityChanged) emit changed();
-    callShell(kSetFocused, {id, appName, title, menusJson,
+    sendToShell(kSetFocused, {id, appName, title, menusJson,
                             canBack, canUndo, canRedo});
 }
 
@@ -127,7 +270,7 @@ void GlassAppMenu::resignFocused(const QString& appId) {
     // forever, and appId/appName properties stayed stale.
     m_appId.clear(); m_appName.clear();
     emit changed();
-    callShell(kClearFocused, {appId});
+    sendToShell(kClearFocused, {appId});
 }
 
 void GlassAppMenu::MenuAction(const QString& appId,
@@ -141,23 +284,11 @@ void GlassAppMenu::MenuAction(const QString& appId,
     const QString sender = msg.service();
     setDelayedReply(true);
     auto deliver = [this, msg, appId, actionId](int pid) {
-        // Re-validate on EVERY call, cache hit included: uid
-        // from /proc owner (pid reuse must not inherit trust)
-        // and the exe must be the INSTALLED glass-shell --
-        // basename alone let any same-uid ~/glass-shell copy
-        // dispatch menu verbs. Same trusted-path rule the
-        // shell side applies to KWin (isKwinExe): /usr or /opt.
-        const QString exe = pid > 0 ? QFileInfo(
-            QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget()
-            : QString();
-        const bool trustedShell =
-            pid > 0
-            && QFileInfo(QStringLiteral("/proc/%1").arg(pid)).ownerId()
-                   == uint(::getuid())
-            && QFileInfo(exe).fileName() == QLatin1String("glass-shell")
-            && (exe.startsWith(QStringLiteral("/usr/"))
-                || exe.startsWith(QStringLiteral("/opt/")));
-        if (trustedShell)
+        // Re-validate on EVERY call, cache hit included (pid
+        // reuse must not inherit trust): trustedShellPid is
+        // the same uid + installed-exe rule the publish side
+        // applies to the ShellMenu name owner.
+        if (trustedShellPid(pid))
             onShellAction(appId, actionId);
         QDBusConnection::sessionBus().send(msg.createReply());
     };

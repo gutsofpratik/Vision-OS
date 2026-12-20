@@ -8,7 +8,10 @@
 //     recent:sh -c menu row must be rejected;
 //   * SetFocusedWindow claiming a focused window must be
 //     rejected (only the compositor may report focus);
-//   * ClearFocusedApp must be rejected.
+//   * ClearFocusedApp must be rejected;
+//   * a pre-shell squatter of org.glassos.ShellMenu must
+//     receive no Glass publish/resign at all (publish-side
+//     shell-owner verification holds the payload).
 // And the real dbusmenu path must still work: this process
 // registers its own com.canonical.dbusmenu, the (in-process,
 // trusted) focus report binds its pid as focused, its real
@@ -115,6 +118,24 @@ public slots:
     void onAction(const QString&, const QString&) { ++count; }
 };
 
+// Pre-shell squatter of org.glassos.ShellMenu: counts the
+// publishes/clears it receives. Publish-side owner
+// verification must keep both at zero -- the payload
+// (appId/title/menus) is held, never leaked to whoever
+// claimed the well-known name first.
+class SquatterMenu : public QObject, protected QDBusContext {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.glassos.ShellMenu")
+public:
+    int setCount = 0;
+    int clearCount = 0;
+public slots:
+    void SetFocusedApp(const QString&, const QString&,
+                       const QString&, const QString&,
+                       bool, bool, bool) { ++setCount; }
+    void ClearFocusedApp(const QString&) { ++clearCount; }
+};
+
 static void callAsync(QDBusConnection bus, const QDBusMessage& msg) {
     // Same process hosts server + client: a blocking call
     // would deadlock the single thread, so send async and spin.
@@ -133,6 +154,59 @@ static void callAsync(QDBusConnection bus, const QDBusMessage& msg) {
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     qDBusRegisterMetaType<MenuNode>();
+    // Squatter-receive phase, before any shell exists: a
+    // same-uid process claims org.glassos.ShellMenu first.
+    // A Glass app publishing now must NOT deliver its
+    // appId/title/menus (or its resign) to the squatter;
+    // the owner exe (this test binary, not an installed
+    // glass-shell) fails verification and the payload is
+    // held with bounded retry instead.
+    {
+        SquatterMenu squatter;
+        QDBusConnection squatBus = QDBusConnection::connectToBus(
+            QDBusConnection::SessionBus,
+            QStringLiteral("menu-auth-squatter"));
+        expect(squatBus.isConnected(), "squatter bus connected");
+        expect(squatBus.registerObject(
+                   QStringLiteral("/org/glassos/ShellMenu"),
+                   &squatter, QDBusConnection::ExportAllSlots),
+               "squatter object exported");
+        expect(squatBus.registerService(
+                   QStringLiteral("org.glassos.ShellMenu")),
+               "squatter claimed ShellMenu name");
+        {
+            GlassAppMenu earlyMenu;
+            earlyMenu.publishFocused(
+                QStringLiteral("org.glassos.files"),
+                QStringLiteral("Files"),
+                QStringLiteral("Secret Documents"),
+                QStringLiteral(
+                    "[{\"title\":\"File\",\"items\":[{\"label\":"
+                    "\"New\",\"action\":\"app:new\"}]}]"),
+                false, false, false);
+            spin(1600); // verify + several bounded retries
+            expect(squatter.setCount == 0,
+                   "squatter received no SetFocusedApp publish");
+            earlyMenu.publishFocused(
+                QStringLiteral("org.glassos.files"),
+                QStringLiteral("Files"),
+                QStringLiteral("Other Secret"),
+                QStringLiteral("[]"), false, true, false);
+            spin(1200);
+            expect(squatter.setCount == 0,
+                   "squatter received no re-publish either");
+            earlyMenu.resignFocused(
+                QStringLiteral("org.glassos.files"));
+            spin(1200);
+            expect(squatter.clearCount == 0,
+                   "squatter received no ClearFocusedApp");
+        } // earlyMenu destroyed: held payload + timer die
+        squatBus.unregisterService(
+            QStringLiteral("org.glassos.ShellMenu"));
+        QDBusConnection::disconnectFromBus(
+            QStringLiteral("menu-auth-squatter"));
+        spin();
+    }
     FocusedApp fa; // registers org.glassos.ShellMenu + registrar
     QDBusConnection client =
         QDBusConnection::connectToBus(QDBusConnection::SessionBus,

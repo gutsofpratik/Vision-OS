@@ -5,6 +5,8 @@
 #include <QString>
 #include <QDBusContext>
 #include <QHash>
+#include <QVariantList>
+class QTimer;
 
 // Glass app menu API (menu-bar compatibility layer, Pratik Dec 18).
 // Every GlassWindow publishes itself to the shell menu bar on
@@ -57,6 +59,13 @@ signals:
     void changed();
     void actionInvoked(const QString& actionId);
 private slots:
+    // org.freedesktop.DBus.NameOwnerChanged for the shell's
+    // well-known name: the verified-owner cache is only valid
+    // for one owner, and a held publish must be re-verified
+    // (and a live publish re-sent) when the owner changes.
+    void onShellNameOwnerChanged(const QString& name,
+                                 const QString& oldOwner,
+                                 const QString& newOwner);
     void onShellAction(const QString& appId, const QString& actionId) {
         // m_published + non-empty: after resign m_appId is empty
         // and an empty-id action matched it forever.
@@ -69,6 +78,22 @@ private:
                      const QString& appName, const QString& title,
                      const QString& menusJson, bool canBack,
                      bool canUndo, bool canRedo);
+    // Publish-side shell-owner verification: SetFocusedApp /
+    // ClearFocusedApp carry appId/title/menus, so they must
+    // never be sent to whoever squatted org.glassos.ShellMenu
+    // before the shell started. The well-known name's owner
+    // is resolved to its unique name, its pid is credential-
+    // checked (same uid + installed glass-shell exe under
+    // /usr|/opt as MenuAction), and the call goes to the
+    // UNIQUE name so the owner cannot change between verify
+    // and send. Unverified/absent owner: the latest payload
+    // is held and retried bounded (plus on owner change),
+    // never leaked to the squatter.
+    void sendToShell(const QString& method,
+                     const QVariantList& args);
+    void verifyAndFlush();
+    void scheduleVerifyRetry();
+    void flushPendingToVerifiedShell();
     QString m_appId, m_appName;
     // QPointer: a publisher destroyed without resigning left
     // a dangling raw pointer, and a new window allocated at
@@ -86,4 +111,19 @@ private:
     QHash<QString, int> m_shellPids; // verified shell senders
     bool m_registered = false; // AppMenu object registration
                                // deferred to first publish (.cpp)
+    // Verified shell owner (unique bus name + pid); cleared
+    // on every NameOwnerChanged for the well-known name and
+    // re-checked against /proc on each send (pid reuse).
+    QString m_verifiedShell;
+    int m_verifiedShellPid = 0;
+    bool m_ownerWatch = false; // NameOwnerChanged subscribed
+    // Latest unsent publish/clear (full-state payloads, so
+    // latest wins) + last payload for re-send to a shell
+    // that restarted under a new owner.
+    QString m_pendingMethod, m_lastMethod;
+    QVariantList m_pendingArgs, m_lastArgs;
+    bool m_hasPending = false;
+    bool m_verifyInFlight = false;
+    int m_verifyAttempts = 0;
+    QTimer* m_retryTimer = nullptr;
 };
