@@ -4,12 +4,65 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 
+namespace {
+// pw-record/arecord are never PATH-resolved (security batch45):
+// a ~/.local/bin shadow first on PATH could fake a recording
+// (exit 0, junk WAV) or really capture the microphone itself
+// and keep it. Trusted system dirs only; a temp-dir fake is
+// accepted ONLY under explicit GLASS_RECORDER_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); a home shadow never is.
+// Absent from trusted dirs = honest unavailable.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedRecorderTool() {
+    const QStringList names{QStringLiteral("pw-record"),
+                            QStringLiteral("arecord")};
+    if (qEnvironmentVariable("GLASS_RECORDER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        for (const QString& name : names) {
+            const QString found =
+                QStandardPaths::findExecutable(name);
+            if (!found.isEmpty()) {
+                const QString canon =
+                    QFileInfo(found).canonicalFilePath();
+                if (exeIsHarnessFake(canon)) return canon;
+            }
+        }
+    }
+    for (const QString& name : names)
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+            const QString cand = QLatin1String(d)
+                + QLatin1Char('/') + name;
+            if (QFileInfo(cand).isExecutable()) return cand;
+        }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
+
 RecorderBackend::RecorderBackend(QObject* parent) : QObject(parent) {
-    m_tool = QStandardPaths::findExecutable(QStringLiteral("pw-record"));
-    if (m_tool.isEmpty())
-        m_tool = QStandardPaths::findExecutable(QStringLiteral("arecord"));
+    m_tool = trustedRecorderTool();
     refresh();
 }
 QString RecorderBackend::folder() const {
@@ -32,6 +85,7 @@ void RecorderBackend::refresh() {
 }
 void RecorderBackend::startRecording() {
     if (m_recording) return;
+    m_tool = trustedRecorderTool();
     if (m_tool.isEmpty()) {
         m_error = QStringLiteral("No recorder found: neither pw-record (PipeWire) "
                                  "nor arecord (ALSA) is installed, so nothing can record.");
@@ -66,6 +120,7 @@ void RecorderBackend::startRecording() {
     else
         args = {m_currentPath};
     m_error.clear();
+    m_proc->setProcessEnvironment(scrubbedEnvironment());
     m_proc->start(m_tool, args);
     m_recording = true;
     emit changed();

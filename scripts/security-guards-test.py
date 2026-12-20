@@ -908,6 +908,15 @@ check("D33 store success tail carries latch note once",
       "Terminal success status carries the latch note" in store_be
       and 'contains(QStringLiteral(' in store_be
       and "success exit, same as failure" in store_be)
+# --- D34 security batch45: recorder tools trusted only -------
+rec_be = read("apps/glass-recorder/src/backend.cpp")
+check("D34 recorder pw-record/arecord never PATH-resolved",
+      'findExecutable(QStringLiteral("pw-record"))' not in rec_be
+      and 'findExecutable(QStringLiteral("arecord"))' not in rec_be
+      and rec_be.count("trustedRecorderTool()") >= 3
+      and "GLASS_RECORDER_TEST_HARNESS" in rec_be
+      and "setProcessEnvironment(scrubbedEnvironment())" in rec_be
+      and '"LD_"' in rec_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
