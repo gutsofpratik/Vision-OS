@@ -48,7 +48,7 @@ cat > "$work/bin/fake-shell" <<'EOF'
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
 echo "shell-start $n" >> "$XDG_RUNTIME_DIR/log"
-[ "$n" -ge 8 ] && exit 0
+[ "$n" -ge 8 ] && { echo logout > "$XDG_RUNTIME_DIR/glass-session-end"; exit 0; }
 exit 1
 EOF
 chmod +x "$work/bin/fake-shell"
@@ -106,6 +106,7 @@ cat > "$work/bin/fake-shell" <<'EOF'
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
 sleep 2
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
 exit 0
 EOF
 chmod +x "$work/bin/fake-shell"
@@ -139,6 +140,7 @@ if [ "$n" -eq 1 ]; then
 fi
 echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
 sleep 1
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
 exit 0
 EOF
 chmod +x "$work/bin/fake-shell"
@@ -229,6 +231,7 @@ while [ "$i" -lt 6 ]; do
     echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
     sleep 0.3; i=$((i+1))
 done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
 exit 0
 EOF
 chmod +x "$work/bin/fake-shell"
@@ -250,7 +253,7 @@ cat > "$work/bin/fake-shell" <<'EOF'
 #!/bin/sh
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
-[ "$n" -ge 2 ] && exit 0
+[ "$n" -ge 2 ] && { echo logout > "$XDG_RUNTIME_DIR/glass-session-end"; exit 0; }
 printf '%s 0\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
 trap 'exit 1' TERM
 while :; do sleep 0.2; done
@@ -285,6 +288,7 @@ while [ "$i" -lt 4 ]; do
     echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
     sleep 0.3; i=$((i+1))
 done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
 exit 0
 EOF
 chmod +x "$work/bin/fake-shell"
@@ -294,5 +298,25 @@ check "torn read: exactly one incarnation" \
     test "$(cat "$work/run/count")" -eq 1
 check "torn read: no HUNG logged" \
     sh -c "! grep -q HUNG '$work/err9'"
+
+
+# Case: rc=0 WITHOUT logout marker = crash in disguise
+# (last-window-closed / Qt.quit black screen): restart;
+# rc=0 WITH marker ends the session.
+rm -f "$work/run/glass-lock-state" "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+[ "$n" -ge 3 ] && echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_BACKOFF_MAX=1 timeout 25 bash "$sup" \
+    2>"$work/err-rc0" || true
+check "rc0 no marker: restarted, marker exit ends session" \
+    test "$(cat "$work/run/count")" -eq 3
+check "rc0 no marker: logged as crash" \
+    grep -q "without logout marker" "$work/err-rc0"
 
 exit "$fail"

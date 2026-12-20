@@ -2006,6 +2006,10 @@ bool SystemController::logoutSession() {
         "glass-shell: logout: falling back to clean shell "
         "exit to end the session\n");
     GlassLock::clearMarker();
+    // Tell the supervisor this clean exit is intentional:
+    // without the marker it restarts the shell (crash/hang
+    // recovery), with it the session ends to the greeter.
+    GlassLock::markSessionEnd();
     setLockedHint(false);
     QTimer::singleShot(0, this,
                        [] { QCoreApplication::quit(); });

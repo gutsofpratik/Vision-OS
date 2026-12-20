@@ -234,6 +234,15 @@ static void writeHeartbeat(bool starting = false) {
 }
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
+    // The shell owns the session: closing/hiding the last QML
+    // window (output unplug in a VM, surface teardown) must
+    // NEVER quit the process. Qt's default
+    // quitOnLastWindowClosed exited rc=0 and the supervisor
+    // read a clean logout -- KWin ended with its session
+    // client, black screen, no restart (Pratik VM Dec 20).
+    // lockguard already sets this; the shell was missing it.
+    // Logout quits explicitly (session-end marker).
+    app.setQuitOnLastWindowClosed(false);
     writeHeartbeat(true);
     QTimer heartbeat;
     heartbeat.setInterval(1000);

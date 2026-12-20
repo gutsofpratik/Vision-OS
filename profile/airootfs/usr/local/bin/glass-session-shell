@@ -76,6 +76,7 @@ runtime="${XDG_RUNTIME_DIR:-}"
 marker="$runtime/glass-lock-state"
 pidfile="$runtime/glass-shell.pid"
 heartbeat="$runtime/glass-shell.heartbeat"
+endmarker="$runtime/glass-session-end"
 locked() {
   [ -n "$runtime" ] && [ -f "$marker" ] || return 1
   # Ignore a stale marker from another session of this user.
@@ -115,7 +116,7 @@ start_guard() {
 start_shell() {
   # A heartbeat from the previous incarnation must not make a
   # fresh shell look hung (or a hung one look alive).
-  [ -n "$runtime" ] && rm -f "$heartbeat" 2>/dev/null || true
+  [ -n "$runtime" ] && rm -f "$heartbeat" "$endmarker" 2>/dev/null || true
   "$SHELL_BIN" & shell_pid=$!
   [ -n "$runtime" ] && printf '%s\n' "$shell_pid" > "$pidfile" 2>/dev/null || true
 }
@@ -209,9 +210,19 @@ while [ "$stopping" -eq 0 ]; do
   wait "$shell_pid" 2>/dev/null; rc=$?
   shell_pid=""
   [ "$stopping" -eq 1 ] && break
-  if [ "$rc" -eq 0 ] && [ "$hang" -eq 0 ]; then
-    log "shell exited cleanly; ending session"
+  # Clean exit ends the session ONLY when the shell asked
+  # for it (logout fallback writes $endmarker first). Any
+  # other rc=0 -- last-window-closed, QML Qt.quit, engine
+  # teardown -- is a crash in disguise: restart, never
+  # black-screen the user (Pratik VM Dec 20).
+  if [ "$rc" -eq 0 ] && [ "$hang" -eq 0 ] \
+      && [ -n "$runtime" ] && [ -f "$endmarker" ]; then
+    log "shell exited cleanly (logout); ending session"
     break
+  fi
+  if [ "$rc" -eq 0 ] && [ "$hang" -eq 0 ]; then
+    log "shell exited rc=0 without logout marker; treating as crash"
+    rc=1
   fi
   reason="rc=$rc"
   [ "$rc" -gt 128 ] && reason="signal $((rc - 128))"

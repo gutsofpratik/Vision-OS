@@ -63,6 +63,27 @@ inline QString shellPidPath() {
     return dir.isEmpty() ? QString()
                          : dir + QStringLiteral("/glass-shell.pid");
 }
+// Intentional session end (logout fallback): the supervisor
+// restarts the shell on ANY exit -- crash, hang-kill, even a
+// clean rc=0 (Qt quitOnLastWindowClosed / QML Qt.quit used to
+// end the KWin session = black screen, no restart, Pratik VM
+// Dec 20) -- EXCEPT when this marker exists, written only by
+// the logout fallback right before it quits on purpose.
+// Supervisor removes it before every shell launch, so only a
+// marker from the current run counts.
+inline QString sessionEndPath() {
+    const QString dir = runtimeDir();
+    return dir.isEmpty() ? QString()
+                         : dir + QStringLiteral("/glass-session-end");
+}
+inline bool markSessionEnd() {
+    const QString path = sessionEndPath();
+    if (path.isEmpty()) return false;
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray body = "logout\n";
+    return f.write(body) == body.size() && f.commit();
+}
 inline QString currentSession() {
     return QString::fromLocal8Bit(qgetenv("XDG_SESSION_ID"));
 }
