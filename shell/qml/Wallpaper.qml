@@ -666,10 +666,27 @@ Window {
                             wrapMode: Text.Wrap
                             horizontalAlignment: win.deskLabelRight
                                 ? Text.AlignLeft : Text.AlignHCenter
+                            // Batch46: desktop labels float on
+                            // the wallpaper with NO veil at all
+                            // (weakest surface in the shell);
+                            // white 10px + Raised offset shadow
+                            // washed out on the pale lavender
+                            // band, same study wallpaper, both
+                            // modes (same class as NC batch38/41,
+                            // Widgets 42, CC 43, Accessibility
+                            // 44, Launcher 45; banner toast /
+                            // Stage strip sit on glassStrong,
+                            // legible class, not duplicated).
+                            // mac grammar keeps the label white
+                            // in Light too, so ink stays white
+                            // both modes; established halo:
+                            // Text.Outline black 0.65 + DemiBold.
+                            // No scrim/slab/pill invented.
                             color: "white"
-                            style: Text.Raised
-                            styleColor: Qt.rgba(0, 0, 0, 0.55)
+                            style: Text.Outline
+                            styleColor: Qt.rgba(0, 0, 0, 0.65)
                             font.family: Theme.font
+                            font.weight: Font.DemiBold
                             font.pixelSize: win.deskTextSize } }
                     Text { visible: win.deskShowInfo
                            x: win.deskLabelRight
@@ -681,10 +698,13 @@ Window {
                                : Math.max(1, Math.round(
                                      Number(deskItem.fileSize) / 1024))
                                  + " KB"
+                           // Batch46: same no-veil halo as the
+                           // label above (info line is smaller).
                            color: "white"
-                           style: Text.Raised
-                           styleColor: Qt.rgba(0, 0, 0, 0.55)
+                           style: Text.Outline
+                           styleColor: Qt.rgba(0, 0, 0, 0.65)
                            font.family: Theme.font
+                           font.weight: Font.DemiBold
                            font.pixelSize: Math.max(8, win.deskTextSize - 1) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: deskItem.fileName
