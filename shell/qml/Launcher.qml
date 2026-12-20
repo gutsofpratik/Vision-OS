@@ -305,7 +305,8 @@ Window {
     onWidthChanged: win.trackRects()
     // prepare() can run before the surface is mapped; re-assert focus
     // once visible so the first arrow/Enter is never lost.
-    onVisibleChanged: if (visible && win.open) field.forceActiveFocus()
+    onVisibleChanged: if (visible && win.open) {
+        win.requestActivate(); field.forceActiveFocus() }
     GlassPanel { id: panel; objectName: "launcherPanel"
         backdropSurface: "launcher"; backdropAnchor: "centre"
         swipePages: win.open

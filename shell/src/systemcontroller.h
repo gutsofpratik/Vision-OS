@@ -356,9 +356,15 @@ private:
     // setter must not synchronously spawn every other backend
     // probe on the UI thread. refresh() remains the full panel-
     // open refresh and emits once after all five slices.
+    // Async probes: refresh* never block the UI thread (see
+    // .cpp -- synchronous nmcli/bluetoothctl/wpctl with 3 s
+    // timeouts froze Control Centre's first open in the VM).
     void refreshWifi();
     void refreshBluetooth();
     void refreshVolume();
+    QProcess* m_wifiProbe = nullptr;
+    QProcess* m_btProbe = nullptr;
+    QProcess* m_volProbe = nullptr;
     void refreshBrightness();
     void refreshBattery();
     void watchColourFilters();

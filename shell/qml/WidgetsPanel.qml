@@ -372,6 +372,15 @@ Window {
 
     // No outer container/title (mac grammar): cards float on
     // wallpaper like CC pills; Edit Widgets pill at the bottom.
+    // Click-away (mac grammar): a click on the panel surface
+    // outside its content closes it. Without this a mapped but
+    // invisible/stuck panel had no pointer recovery at all --
+    // its transparent surface swallowed icon clicks and only
+    // Escape (if the surface held keys) could dismiss it
+    // (Pratik Dec 20 2026). Content controls sit above (z)
+    // and consume their own clicks first.
+    MouseArea { anchors.fill: parent; z: -1
+                onClicked: ShellState.widgetsOpen = false }
     GlassPanel { id: panel; radius: Theme.radiusControlCard
         color: "transparent"; borderColor: "transparent"
         shadow: false; material: false
@@ -990,7 +999,7 @@ Window {
     Shortcut { sequence: "End"; enabled: win.open && !win.editing
                onActivated: win.scrollBy(flick.contentHeight) }
     onVisibleChanged: {
-        if (visible) { win.enteredIds = ({})
+        if (visible) { win.requestActivate(); win.enteredIds = ({})
                        win.refreshClock(); System.refreshBatteryOnly() }
         else { win.editing = false; win.endDrag(false) }
     }

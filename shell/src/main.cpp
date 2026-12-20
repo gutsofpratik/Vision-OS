@@ -7,6 +7,7 @@
 #include "glassscreenshot.h"
 #include "glasswallpaper.h"
 #include <QQuickWindow>
+#include <QRegion>
 #ifdef GLASS_HAVE_LAYER_SHELL
 #include <LayerShellQt/Window>
 #endif
@@ -65,7 +66,38 @@ static void watchMenuKeyboard(QQuickWindow* w, const char* signal,
     auto* watcher = new MenuKeyboardWatcher(w, property);
     QObject::connect(w, signal, watcher, SLOT(changed()));
 }
+// Input region for top-anchored Overlay panels (surfaces.h
+// inputMaskTopInset): exclude the 28px menu-bar strip so the
+// transparent top of a mapped panel can never swallow Search /
+// Control Centre / clock icon clicks (Pratik Dec 20 2026: icons
+// dead while a panel surface was mapped over the bar). On
+// Wayland QWindow::setMask becomes the wl_surface input region;
+// panel content is padded >=40px, so no painted/clickable pixel
+// is cut. Re-applied on resize (CC width/height spring between
+// views, banners grow with the toast stack).
+static void applyInputMask(QQuickWindow* w) {
+    const int inset
+        = ShellSurfaces::inputMaskTopInset(w->objectName());
+    if (inset <= 0) return;
+    if (w->width() > 0 && w->height() > inset)
+        w->setMask(QRegion(0, inset, w->width(),
+                           w->height() - inset));
+}
+static void watchInputMask(QQuickWindow* w) {
+    if (ShellSurfaces::inputMaskTopInset(w->objectName()) <= 0)
+        return;
+    if (w->property("_glassMaskWatched").toBool()) return;
+    w->setProperty("_glassMaskWatched", true);
+    QObject::connect(w, &QQuickWindow::widthChanged, w,
+                     [w] { applyInputMask(w); });
+    QObject::connect(w, &QQuickWindow::heightChanged, w,
+                     [w] { applyInputMask(w); });
+    applyInputMask(w);
+}
 static void configure(QQuickWindow* w) {
+    // Mask first, unconditionally: it must also hold in the
+    // plain-window fallback (same stacking, same dead icons).
+    watchInputMask(w);
     const QString name = w->objectName();
 #ifndef GLASS_HAVE_LAYER_SHELL
     // Compile/test fallback only (no Qt6 LayerShellQt on this distro):

@@ -767,6 +767,15 @@ Window {
 
     // Clear CC: pills float directly on wallpaper, no panel slab
     // behind them (screenshot study); each pill is its own glass.
+    // Click-away (mac grammar): a click on the panel surface
+    // outside its content closes it. Without this a mapped but
+    // invisible/stuck panel had no pointer recovery at all --
+    // its transparent surface swallowed icon clicks and only
+    // Escape (if the surface held keys) could dismiss it
+    // (Pratik Dec 20 2026). Content controls sit above (z)
+    // and consume their own clicks first.
+    MouseArea { anchors.fill: parent; z: -1
+                onClicked: ShellState.controlCentreOpen = false }
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
         opacity: win.open ? 1 : 0
@@ -1703,6 +1712,12 @@ Window {
     }
     onVisibleChanged: {
         if (visible) {
+        // Take keyboard focus on open: layer-shell OnDemand
+        // alone grants focus only on interaction WITH this
+        // surface, and the opening click landed on the menu
+        // bar -- without this, typing/Escape went to the app
+        // behind until the panel itself was clicked.
+        win.requestActivate()
             win.status = ""; win.loadPrefs(); System.refresh()
             cascadeAnim.restart()
         } else if (ShellPrefs.getString("qa/cc-view", "") === "") {

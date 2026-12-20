@@ -1079,30 +1079,85 @@ QString SystemController::backlightDir() const {
         : root+QLatin1Char('/')+entries.first();
     return m_backlightDir;
 }
+// Panel-open refresh probes run ASYNC. They used to be
+// synchronous run() calls (3 s timeout each) on the UI thread
+// from ControlCentre.onVisibleChanged -> System.refresh():
+// in the VM, where nmcli/bluetoothctl/wpctl can stall on
+// missing NetworkManager/BlueZ/PipeWire, first CC open froze
+// the shell for up to ~9 s before painting -- "icon dabane
+// par khulta hi nahi" (Pratik, Dec 20 2026), and a second
+// impatient click then toggled it shut. Now the panel paints
+// immediately with last-known state; each probe updates its
+// slice + emits changed() when it lands (killed at 3 s, same
+// bound as before). Setters still run() synchronously so
+// their ok/failure answer stays honest, then re-probe async.
+static QProcess* startProbe(QObject* parent, const QString& prog,
+                            const QStringList& args) {
+    auto* pr = new QProcess(parent);
+    pr->setStandardErrorFile(QProcess::nullDevice());
+    QObject::connect(pr, &QProcess::errorOccurred, pr,
+                     [pr](QProcess::ProcessError) {
+                         // FailedToStart never emits finished();
+                         // report through the same path once.
+                         if (pr->state() == QProcess::NotRunning)
+                             emit pr->finished(-1,
+                                 QProcess::CrashExit);
+                     });
+    QTimer::singleShot(3000, pr, [pr] {
+        if (pr->state() != QProcess::NotRunning) pr->kill();
+    });
+    pr->start(prog, args);
+    return pr;
+}
 void SystemController::refreshWifi(){
-    QString o;
-    m_wifiAvail=run(QStringLiteral("nmcli"),
-                    {QStringLiteral("radio"),
-                     QStringLiteral("wifi")},&o);
-    m_wifi=m_wifiAvail && o==QLatin1String("enabled");
+    if (m_wifiProbe) return; // one in flight; it will land
+    m_wifiProbe = startProbe(this, QStringLiteral("nmcli"),
+        {QStringLiteral("radio"), QStringLiteral("wifi")});
+    connect(m_wifiProbe, &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus st) {
+        const QString o = QString::fromUtf8(
+            m_wifiProbe->readAllStandardOutput()).trimmed();
+        m_wifiAvail = st == QProcess::NormalExit && code == 0;
+        m_wifi = m_wifiAvail && o == QLatin1String("enabled");
+        m_wifiProbe->deleteLater(); m_wifiProbe = nullptr;
+        emit changed();
+    });
 }
 void SystemController::refreshBluetooth(){
-    QString o;
-    m_btAvail=run(QStringLiteral("bluetoothctl"),
-                  {QStringLiteral("show")},&o);
-    m_bt=m_btAvail && o.contains(QStringLiteral("Powered: yes"));
+    if (m_btProbe) return;
+    m_btProbe = startProbe(this, QStringLiteral("bluetoothctl"),
+        {QStringLiteral("show")});
+    connect(m_btProbe, &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus st) {
+        const QString o = QString::fromUtf8(
+            m_btProbe->readAllStandardOutput()).trimmed();
+        m_btAvail = st == QProcess::NormalExit && code == 0;
+        m_bt = m_btAvail
+            && o.contains(QStringLiteral("Powered: yes"));
+        m_btProbe->deleteLater(); m_btProbe = nullptr;
+        emit changed();
+    });
 }
 void SystemController::refreshVolume(){
-    QString o;
-    m_vol=-1; m_muted=false;
-    if(run(QStringLiteral("wpctl"),
-           {QStringLiteral("get-volume"),
-            QStringLiteral("@DEFAULT_AUDIO_SINK@")},&o)){
-        const QStringList p=o.split(QLatin1Char(' '));
-        if(p.size()>=2)
-            m_vol=qBound(0,qRound(p[1].toDouble()*100),100);
-        m_muted=o.contains(QStringLiteral("[MUTED]"));
-    }
+    if (m_volProbe) return;
+    m_volProbe = startProbe(this, QStringLiteral("wpctl"),
+        {QStringLiteral("get-volume"),
+         QStringLiteral("@DEFAULT_AUDIO_SINK@")});
+    connect(m_volProbe, &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus st) {
+        const QString o = QString::fromUtf8(
+            m_volProbe->readAllStandardOutput()).trimmed();
+        m_vol = -1; m_muted = false;
+        if (st == QProcess::NormalExit && code == 0) {
+            const QStringList parts = o.split(QLatin1Char(' '));
+            if (parts.size() >= 2)
+                m_vol = qBound(0,
+                    qRound(parts[1].toDouble() * 100), 100);
+            m_muted = o.contains(QStringLiteral("[MUTED]"));
+        }
+        m_volProbe->deleteLater(); m_volProbe = nullptr;
+        emit changed();
+    });
 }
 void SystemController::refreshBrightness(){
     m_bright=-1;
@@ -1167,11 +1222,11 @@ void SystemController::refresh(){
     // the targeted slices so one slider commit no longer spawns
     // nmcli + bluetoothctl + wpctl synchronously on the UI
     // thread and re-scans backlight/battery sysfs.
-    // The three process-spawning slices are gated to one run per
-    // 2 s: reopening CC / toggling panels in quick succession
-    // re-spawned all three synchronously on the UI thread each
-    // time for state that cannot visibly change that fast
-    // (setters still refresh their own slice immediately, and
+    // The three probe slices are async (above) and gated to
+    // one spawn per 2 s: reopening CC / toggling panels in
+    // quick succession re-spawned all three each time for
+    // state that cannot visibly change that fast (setters
+    // still re-probe their own slice immediately, and the
     // sysfs slices below always run).
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (now - m_lastProcessRefreshMs >= 2000) {
