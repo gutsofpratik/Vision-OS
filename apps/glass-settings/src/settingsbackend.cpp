@@ -588,8 +588,8 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
     const QString exe = QStandardPaths::findExecutable(program);
     if (exe.isEmpty()) {
         CmdResult r;
-        r.error = tr("%1 is not installed, so this pane cannot work yet. %2")
-                      .arg(program, missingHint);
+        Q_UNUSED(missingHint)
+        r.error = tr("This setting is unavailable on this computer.");
         cb(r);
         return;
     }
@@ -606,8 +606,7 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
         CmdResult r;
         r.out = QString::fromUtf8(proc->readAllStandardOutput());
         r.err = QString::fromUtf8(proc->readAllStandardError());
-        r.error = tr("%1 did not answer within %2 seconds and was stopped.")
-                      .arg(program).arg(timeoutMs / 1000);
+        r.error = tr("This is taking too long. Try again.");
         finish(r);
     });
     connect(proc, &QProcess::finished, this,
@@ -620,7 +619,7 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
             const QString detail = !r.err.trimmed().isEmpty() ? r.err.trimmed()
                                                               : r.out.trimmed();
             r.error = detail.isEmpty()
-                ? tr("%1 failed (exit %2) with no message.").arg(program).arg(exitCode)
+                ? tr("The change could not be completed.")
                 : detail;
         }
         finish(r);
@@ -629,7 +628,7 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
             [finish, program](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return; // finished/timeout cover the rest
         CmdResult r;
-        r.error = tr("%1 could not be started.").arg(program);
+        r.error = tr("This setting is unavailable on this computer.");
         finish(r);
     });
     if (stdinData.isEmpty())

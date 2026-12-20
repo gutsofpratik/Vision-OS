@@ -3743,8 +3743,7 @@ void PersonalInputBackend::resetNetwork() {
     m_error.clear(); m_status.clear();
     if (QStandardPaths::findExecutable(QStringLiteral("nmcli"))
             .isEmpty()) {
-        fail(tr("nmcli is not installed, so network profiles "
-                "cannot be forgotten here."));
+        fail(tr("Wi-Fi is unavailable on this computer."));
         return;
     }
     auto listUuids = [](QStringList& uuids, QString& error) {
