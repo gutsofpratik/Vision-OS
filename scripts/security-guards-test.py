@@ -510,8 +510,31 @@ check("D8 crash-loop breaker + honest marker",
       '"$crashes" -ge 8' in supervisor
       and "glass-crash-loop" in supervisor
       and "keeps crashing" in supervisor
-      and 'nap "$BREAKER_SECS"' in supervisor
+      and 'breaker_nap "$pause_secs"' in supervisor
       and "crash-loop pause over" in supervisor)
+# Lane B Dec 20 (signal 11 x8): live+unlocked breaker must not
+# bury the installer under the exclusive-keyboard cover, the
+# first pause caps at 60 s, a guard missing at start is
+# retried by the main loop, glass-session never execs an
+# unchecked supervisor path, and .install refuses a directory
+# destination (mv -f into it used to succeed silently).
+session = read("profile/airootfs/usr/local/bin/glass-session")
+check("D8 live breaker leaves installer usable",
+      "live_session" in supervisor
+      and "archisolabel" in supervisor
+      and "glass-installer-autostart.service" in supervisor
+      and "live_unlocked" in supervisor)
+check("D8 first breaker pause capped",
+      "breaker_trips" in supervisor
+      and "pause_secs=60" in supervisor)
+check("D8 late guard retried in main loop",
+      "lockguard now available" in supervisor)
+check("D8 session supervisor fallback checked",
+      "SUPERVISOR_STAGED" in session
+      and '[[ ! -x "$SUPERVISOR_BIN" ]]' in session)
+check("D8 install refuses directory destination",
+      '[ -d "$dest" ]' in shell_install
+      and "refusing to stage" in shell_install)
 check("D8 stable requires heartbeat tick",
       '"$ticked" -eq 1' in supervisor)
 check("D8 guard paints crash-loop message",
@@ -531,8 +554,9 @@ check("D9 crash marker canonical template only",
       and "count < 8" in lockstate
       and "canonicalReason" in lockstate)
 check("D9 breaker nap monitors guard",
-      'breaker_nap "$BREAKER_SECS"' in supervisor
+      'breaker_nap "$pause_secs"' in supervisor
       and "during crash-loop pause" in supervisor
+      and "\n    nap \"$pause_secs\"" not in supervisor
       and "\n    nap \"$BREAKER_SECS\"" not in supervisor)
 check("D9 crash marker mktemp no symlink tmp",
       'mktemp "$runtime/.glass-crash-loop.XXXXXX"' in supervisor

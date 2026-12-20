@@ -24,8 +24,12 @@
 # when the unowned copy it replaces was. Failures fail the
 # scriptlet honestly (previous copy still kept by the mv
 # design) instead of a green transaction over stale files.
+# Args are for the supervisor test harness only; pacman calls
+# post_install/post_upgrade below, which pass none and get the
+# real base + filesystem root.
 _install_session_defaults() {
-  base=/usr/share/glassos/defaults
+  base="${1:-/usr/share/glassos/defaults}"
+  destroot="${2:-}"
   [ -d "$base" ] || return 0
   rc=0
   for f in etc/xdg/xdg-desktop-portal/glass-portals.conf \
@@ -34,15 +38,31 @@ _install_session_defaults() {
            usr/share/wayland-sessions/glass.desktop \
            usr/lib/systemd/user/glass-session.target; do
     if [ -f "$base/$f" ]; then
-      dir="/$(dirname "$f")"
+      dir="$destroot/$(dirname "$f")"
+      dest="$destroot/$f"
       mkdir -p "$dir" || { rc=1; continue; }
+      # mv -f tmp DEST where DEST is a directory (or a symlink
+      # to one) moves tmp INTO it and returns success: the
+      # transaction went green while /usr/local/bin/glass-
+      # session-shell stayed a directory and the next login
+      # black-screened. Refuse honestly instead of deleting a
+      # directory tree from a root scriptlet.
+      if [ -d "$dest" ]; then
+        echo "glass-shell: $dest is a directory; refusing to stage session file over it" >&2
+        rc=1
+        continue
+      fi
       tmp="$dir/.glass-new-$$-$(basename "$f")"
       case "$f" in usr/local/bin/*) mode=755 ;; *) mode=644 ;; esac
       if install -m"$mode" -o root -g root "$base/$f" "$tmp"; then
-        mv -f "$tmp" "/$f" || { rm -f "$tmp"; rc=1; }
+        # Flush the temp before the rename: without it a power
+        # loss right after mv can leave a zero-length session
+        # script at the live path (delayed allocation).
+        sync "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$dest" || { rm -f "$tmp"; rc=1; }
       else
         rm -f "$tmp"
-        echo "glass-shell: failed to stage /$f; previous copy kept" >&2
+        echo "glass-shell: failed to stage $dest; previous copy kept" >&2
         rc=1
       fi
     fi

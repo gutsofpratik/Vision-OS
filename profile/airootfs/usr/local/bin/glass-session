@@ -52,4 +52,19 @@ fi
 
 # KWin owns compositing; the shell is a layer-shell client (menu bar, Dock,
 # launcher, search, control centre, notifications, lock screen).
-exec kwin_wayland --xwayland --exit-with-session=/usr/local/bin/glass-session-shell
+# The supervisor path was exec'd unchecked: if the .install
+# atomic copy had failed (or the airootfs copy was lost) KWin's
+# session client died instantly and the login bounced to a
+# black screen/greeter loop with no shell and no installer.
+# Fall back to the package's staged copy, then to bare KWin.
+SUPERVISOR_BIN="${GLASS_SUPERVISOR_BIN:-/usr/local/bin/glass-session-shell}"
+SUPERVISOR_STAGED="${GLASS_SUPERVISOR_STAGED:-/usr/share/glassos/defaults/usr/local/bin/glass-session-shell}"
+if [[ ! -x "$SUPERVISOR_BIN" && -x "$SUPERVISOR_STAGED" ]]; then
+  echo "glass-session: $SUPERVISOR_BIN missing/not executable; using staged supervisor $SUPERVISOR_STAGED" >&2
+  SUPERVISOR_BIN="$SUPERVISOR_STAGED"
+fi
+if [[ ! -x "$SUPERVISOR_BIN" ]]; then
+  echo "glass-session: supervisor $SUPERVISOR_BIN missing/not executable; starting bare KWin" >&2
+  exec kwin_wayland --xwayland --exit-with-session=konsole
+fi
+exec kwin_wayland --xwayland --exit-with-session="$SUPERVISOR_BIN"

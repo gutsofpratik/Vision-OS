@@ -19,9 +19,10 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/run"
 export XDG_RUNTIME_DIR="$work/run" XDG_SESSION_ID=sess-test
 # systemctl/dbus stubs: supervisor setup calls must be no-ops.
-for c in systemctl dbus-update-activation-environment; do
-    printf '#!/bin/sh\nexit 0\n' > "$work/bin/$c"; chmod +x "$work/bin/$c"
-done
+printf '#!/bin/sh\necho "$@" >> "$XDG_RUNTIME_DIR/systemctl.log"\nexit 0\n' \
+    > "$work/bin/systemctl"; chmod +x "$work/bin/systemctl"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/dbus-update-activation-environment"
+chmod +x "$work/bin/dbus-update-activation-environment"
 export PATH="$work/bin:$PATH"
 fail=0
 check() { # name condition...
@@ -346,6 +347,8 @@ check "crash loop: flashing stops at 8 rapid exits" \
     test "$(cat "$work/run/count")" -eq 8
 check "crash loop: honest message marker for guard cover" \
     grep -q "keeps crashing" "$work/run/glass-crash-loop"
+check "crash loop: first trip pause capped at 60s, not 300" \
+    grep -q "paused for 60 seconds" "$work/run/glass-crash-loop"
 check "crash loop: logged" grep -q "CRASH LOOP" "$work/err-loop"
 check "crash loop: supervisor alive, session not ended" \
     kill -0 "$sup_pid"
@@ -649,5 +652,123 @@ check "legacy hb: slow load not killed, one incarnation" \
     test "$(cat "$work/run/count")" -eq 1
 check "legacy hb: no HUNG logged" \
     sh -c "! grep -q HUNG '$work/err-legacy'"
+
+# Case: LIVE installer session, shell segfaults x8 (signal 11,
+# Pratik Dec 20). The breaker must NOT write the cover marker:
+# the guard's Overlay/exclusive-keyboard cover would bury the
+# installer for every 300 s pause cycle and the ISO could
+# never install. Shell restarting still pauses (no flashing),
+# and the installer unit is relaunched.
+printf 'quiet archisolabel=VISION_202612\n' > "$work/cmdline"
+rm -f "$work/run/count" "$work/run/glass-crash-loop" \
+    "$work/run/systemctl.log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
+kill -SEGV $$
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_KERNEL_CMDLINE="$work/cmdline" GLASS_SHELL_BACKOFF_MAX=1 \
+    bash "$sup" 2>"$work/err-live-loop" &
+sup_pid=$!
+i=0
+while [ $i -lt 40 ] && [ "$(cat "$work/run/count" 2>/dev/null || echo 0)" -lt 8 ]; do
+    sleep 0.5; i=$((i+1))
+done
+sleep 3
+check "live segfault loop: flashing stops at 8" \
+    test "$(cat "$work/run/count")" -eq 8
+check "live segfault loop: signal 11 logged" \
+    grep -q "signal 11" "$work/err-live-loop"
+check "live segfault loop: NO cover marker over installer" \
+    test ! -f "$work/run/glass-crash-loop"
+check "live segfault loop: installer relaunched" \
+    grep -q "start --no-block glass-installer-autostart" \
+        "$work/run/systemctl.log"
+check "live segfault loop: supervisor alive" kill -0 "$sup_pid"
+kill -TERM "$sup_pid"; wait "$sup_pid" || true
+
+# Case: guard binary MISSING at session start, appears later
+# (partial update landing mid-session). The main poll loop
+# used to retry an empty guard only inside breaker_nap, so a
+# locked session had no cover for its whole lifetime.
+rm -f "$work/run/count" "$work/run/log" "$work/bin/late-guard"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+sleep 4
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_LOCKGUARD_BIN=late-guard timeout 20 bash "$sup" \
+    2>"$work/err-late-guard" &
+sup_pid=$!
+sleep 1
+cp "$work/bin/fake-guard" "$work/bin/late-guard"
+chmod +x "$work/bin/late-guard"
+wait "$sup_pid" || true
+check "late guard: started once binary appears" \
+    grep -q "guard-start" "$work/run/log"
+check "late guard: logged" \
+    grep -q "lockguard now available" "$work/err-late-guard"
+
+# Case: glass-session supervisor fallback. Missing live
+# supervisor + staged package copy -> staged copy is KWin's
+# session client; both missing -> bare KWin/konsole, never an
+# unchecked exec that bounces the login to black.
+sess="$root/profile/airootfs/usr/local/bin/glass-session"
+mkdir -p "$work/home"
+printf '#!/bin/sh\necho "$@" > "$XDG_RUNTIME_DIR/kwin.args"\n' \
+    > "$work/bin/kwin_wayland"; chmod +x "$work/bin/kwin_wayland"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/glass-shell"
+chmod +x "$work/bin/glass-shell"
+printf '#!/bin/sh\nexit 0\n' > "$work/staged-supervisor"
+chmod +x "$work/staged-supervisor"
+HOME="$work/home" GLASS_SUPERVISOR_BIN="$work/no-such-supervisor" \
+    GLASS_SUPERVISOR_STAGED="$work/staged-supervisor" \
+    bash "$sess" >/dev/null 2>&1 || true
+check "session: staged supervisor fallback" \
+    grep -q "exit-with-session=$work/staged-supervisor" \
+        "$work/run/kwin.args"
+HOME="$work/home" GLASS_SUPERVISOR_BIN="$work/no-such-supervisor" \
+    GLASS_SUPERVISOR_STAGED="$work/no-such-staged" \
+    bash "$sess" >/dev/null 2>&1 || true
+check "session: both missing -> bare KWin konsole" \
+    grep -q "exit-with-session=konsole" "$work/run/kwin.args"
+
+# Case: glass-shell.install atomic copy. Destination as a
+# DIRECTORY used to make mv -f succeed by moving the temp
+# INTO it (green transaction, session script still a dir,
+# next login black). Must fail honestly, leave no temp
+# inside, and a normal destination must be replaced.
+if [ "$(id -u)" -eq 0 ]; then
+    mkdir -p "$work/base/usr/local/bin" \
+        "$work/root/usr/local/bin/glass-session-shell"
+    printf '#!/bin/sh\necho new-supervisor\n' \
+        > "$work/base/usr/local/bin/glass-session-shell"
+    install_rc=0
+    ( . "$root/packaging/glass-shell/glass-shell.install"
+      _install_session_defaults "$work/base" "$work/root" ) \
+        >/dev/null 2>&1 || install_rc=$?
+    check "install: directory destination fails honestly" \
+        test "$install_rc" -ne 0
+    check "install: no temp moved inside directory" \
+        sh -c 'test -z "$(ls -A "$1")"' _ \
+            "$work/root/usr/local/bin/glass-session-shell"
+    rm -rf "$work/root/usr/local/bin/glass-session-shell"
+    printf 'old-supervisor\n' \
+        > "$work/root/usr/local/bin/glass-session-shell"
+    install_rc=0
+    ( . "$root/packaging/glass-shell/glass-shell.install"
+      _install_session_defaults "$work/base" "$work/root" ) \
+        >/dev/null 2>&1 || install_rc=$?
+    check "install: normal destination replaced atomically" \
+        sh -c '[ "$1" -eq 0 ] && grep -q new-supervisor "$2" && [ -x "$2" ]' _ \
+            "$install_rc" "$work/root/usr/local/bin/glass-session-shell"
+else
+    echo "SKIP install cases (scriptlet runs as root)"
+fi
+
 
 exit "$fail"

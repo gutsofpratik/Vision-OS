@@ -138,6 +138,19 @@ locked() {
   [ -z "$sess" ] || [ -z "${XDG_SESSION_ID:-}" ] || [ "$sess" = "$XDG_SESSION_ID" ]
 }
 log() { echo "glass-session-shell: $(date -Is) $*" >&2; }
+# Live (installer) session: the shell is decoration, the
+# installer window is the point. The crash-loop cover is an
+# Overlay surface with exclusive keyboard, so writing the
+# marker on a live boot buries the installer under a black
+# screen for the whole breaker pause, retry after retry --
+# a segfaulting shell made the ISO uninstallable (signal 11
+# x8, Dec 20). Live + unlocked therefore gets NO cover (the
+# lock cover is untouched: locked still covers), and the
+# breaker relaunches the installer unit instead.
+live_session() {
+  grep -q archisolabel \
+    "${GLASS_KERNEL_CMDLINE:-/proc/cmdline}" 2>/dev/null
+}
 guard_pid=""
 shell_pid=""
 stopping=0
@@ -243,6 +256,7 @@ trap 'cleanup; exit 0' TERM INT
 [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
 start_guard
 crashes=0
+breaker_trips=0
 guard_crashes=0
 while [ "$stopping" -eq 0 ]; do
   mono_now; started_mono=$MONO_CS
@@ -277,6 +291,16 @@ while [ "$stopping" -eq 0 ]; do
       # after repeated rapid guard deaths.
       [ "$guard_crashes" -gt 5 ] && nap 1
       start_guard
+    elif [ -z "$guard_pid" ] \
+        && command -v "$GUARD_BIN" >/dev/null 2>&1; then
+      # Guard binary missing at session start (partial update,
+      # package landing mid-session) used to mean NO lock cover
+      # for the whole session: the death branch above needs a
+      # pid, and only breaker_nap retried an empty guard. Retry
+      # here too; command -v is a builtin, so polling is cheap
+      # and a still-missing binary logs nothing per tick.
+      log "lockguard now available; starting"
+      start_guard
     fi
     mono_now; now_mono=$MONO_CS
     age=$(( (now_mono - started_mono) / 100 ))
@@ -286,7 +310,7 @@ while [ "$stopping" -eq 0 ]; do
     # timeout loop never backs off / trips the breaker.
     if [ "$stable" -eq 0 ] && [ "$ticked" -eq 1 ] \
         && [ "$age" -ge 60 ]; then
-      stable=1; crashes=0; guard_crashes=0
+      stable=1; crashes=0; breaker_trips=0; guard_crashes=0
       [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
     fi
     if [ -n "$runtime" ]; then
@@ -449,6 +473,7 @@ while [ "$stopping" -eq 0 ]; do
   if [ "$ticked" -eq 1 ] \
       && [ $(( (MONO_CS - started_mono) / 100 )) -ge 60 ]; then
     crashes=0
+    breaker_trips=0
   fi
   crashes=$((crashes+1))
   if [ "$crashes" -ge 8 ]; then
@@ -464,15 +489,43 @@ while [ "$stopping" -eq 0 ]; do
     # the marker and the cover lifts. Session is NOT ended:
     # ending it under autologin just bounces back into the
     # same loop at the greeter.
+    # First trip pauses at most 60 s, later trips the full
+    # BREAKER_SECS: a transient (update still landing) should
+    # heal within a minute, not sit on a black cover for five
+    # (signal 11 x8, Dec 20 -- the 300 s first pause read as
+    # a dead machine). A deterministic crash re-trips at once
+    # and only then earns the long pause.
+    breaker_trips=$((breaker_trips+1))
+    pause_secs="$BREAKER_SECS"
+    if [ "$breaker_trips" -eq 1 ] && [ "$pause_secs" -gt 60 ]; then
+      pause_secs=60
+    fi
     msg="Vision shell keeps crashing ($crashes times, last: $reason)."
-    if [ "$BREAKER_SECS" -eq 300 ]; then pause="5 minutes"
-    else pause="$BREAKER_SECS seconds"; fi
+    if [ "$pause_secs" -eq 300 ]; then pause="5 minutes"
+    else pause="$pause_secs seconds"; fi
     msg="$msg Restarting is paused for $pause so the screen stops flashing; it will retry on its own."
-    if locked; then
+    is_locked=0; locked && is_locked=1
+    if [ "$is_locked" -eq 1 ]; then
       msg="$msg Your session stays locked meanwhile."
     fi
     msg="$msg If this keeps happening, restart the computer."
-    if [ -n "$runtime" ]; then
+    # Live + unlocked: no cover marker (see live_session) --
+    # the installer must stay visible and clickable while the
+    # shell is paused, and relaunch it in case its autostart
+    # unit already exhausted its start limit. Locked live
+    # sessions keep the cover exactly like installed ones.
+    live_unlocked=0
+    if [ "$is_locked" -eq 0 ] && live_session; then
+      live_unlocked=1
+    fi
+    if [ "$live_unlocked" -eq 1 ]; then
+      [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
+      log "live session: no crash cover, installer stays usable; relaunching installer"
+      systemctl --user reset-failed \
+        glass-installer-autostart.service 2>/dev/null || true
+      systemctl --user start --no-block \
+        glass-installer-autostart.service 2>/dev/null || true
+    elif [ -n "$runtime" ]; then
       # mktemp (O_EXCL), never a predictable .tmp name: a
       # planted symlink at glass-crash-loop.tmp would make
       # the printf truncate its target and the mv install
@@ -486,7 +539,7 @@ while [ "$stopping" -eq 0 ]; do
       fi
     fi
     log "CRASH LOOP: $msg"
-    breaker_nap "$BREAKER_SECS"
+    breaker_nap "$pause_secs"
     # Retry with the cover LIFTED: the marker also covers a
     # healthy retrying shell for its first 60 s (stable-clear
     # only), so a healed transient stayed black and a locked
