@@ -1072,7 +1072,14 @@ GlassWindow {
                                    font.pixelSize: Theme.subhead
                                    lineHeight: 1.35 } } }
                 }
+                // No camera, no capture controls: Mode/Capture
+                // (quality, format, resolution, mirror, burst,
+                // effect) used to sit greyed-dead in this panel
+                // with no device — same rule as the hidden
+                // shutter/timer capsule (jo hai wahi). Devices
+                // and Save to stay: both are real without one.
                 Column { width: parent.width; spacing: 8
+                    visible: !!win.device
                     Text { text: qsTr("Mode"); color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
@@ -1155,6 +1162,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
                 Column { width: parent.width; spacing: 8
+                    visible: !!win.device
                     Text { text: qsTr("Capture"); color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead

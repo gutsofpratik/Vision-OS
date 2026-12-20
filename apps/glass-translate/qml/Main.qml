@@ -23,12 +23,17 @@ GlassWindow {
     appId: "org.glassos.Translate"; appName: qsTr("Translate")
     // Clear History already has its destructive GlassDialog confirm
     // (clearDialog below); no second surface is forced.
-    appMenus: [
+    // No backend, no menu row: a greyed dead item is an invented
+    // control (jo hai wahi). Translate Image / Dictate / Listen
+    // rows exist only when their backend does — same rule the
+    // pane buttons already follow. Stop Speaking only while
+    // actually speaking.
+    function buildAppMenus() {
+        var menus = [
         { title: qsTr("File"), items: [
             { label: qsTr("History"), action: "app:history" },
             { label: qsTr("Favourites"), action: "app:favourites" },
             { sep: true },
-            { label: qsTr("Translate Image…"), action: "app:from-image", enabled: Translator.ocrAvailable },
             { label: qsTr("Import Text…"), action: "app:import-text" },
             { label: qsTr("Import Glossary…"), action: "app:import-glossary" },
             { sep: true },
@@ -45,8 +50,6 @@ GlassWindow {
             { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" },
             { sep: true },
-            { label: qsTr("Dictate"), action: "app:dictate", enabled: Translator.dictationAvailable || Translator.dictationState !== "idle" },
-            { sep: true },
             { label: qsTr("Copy Translation"), action: "app:copy-translation" },
             { label: qsTr("Copy Both"), action: "app:copy-both" },
             { label: qsTr("Favourite Translation"), action: "app:favourite" },
@@ -58,10 +61,6 @@ GlassWindow {
               action: "app:clipboard-watch" } ] },
         { title: qsTr("View"), items: [
             { label: qsTr("Swap Languages"), action: "app:swap" },
-            { sep: true },
-            { label: qsTr("Listen to Source"), action: "app:listen-source", enabled: Translator.speechAvailable },
-            { label: qsTr("Listen to Translation"), action: "app:listen-target", enabled: Translator.speechAvailable },
-            { label: qsTr("Stop Speaking"), action: "app:stop-speaking" },
             { sep: true },
             { label: qsTr("Flashcards from Favourites"),
               action: "app:flashcards" },
@@ -80,6 +79,29 @@ GlassWindow {
             { label: qsTr("Full Screen"), action: "app:fullscreen" } ] },
         { title: qsTr("Help"), items: [
             { label: qsTr("About Translate"), action: "app:about" } ] } ]
+        if (Translator.ocrAvailable)
+            menus[0].items.splice(3, 0,
+                { label: qsTr("Translate Image…"),
+                  action: "app:from-image" })
+        if (Translator.dictationAvailable
+                || Translator.dictationState !== "idle")
+            menus[1].items.splice(3, 0, { sep: true },
+                { label: qsTr("Dictate"), action: "app:dictate" })
+        if (Translator.speechAvailable) {
+            var listen = [{ sep: true },
+                { label: qsTr("Listen to Source"),
+                  action: "app:listen-source" },
+                { label: qsTr("Listen to Translation"),
+                  action: "app:listen-target" }]
+            if (Translator.speaking)
+                listen.push({ label: qsTr("Stop Speaking"),
+                              action: "app:stop-speaking" })
+            for (var i = listen.length - 1; i >= 0; --i)
+                menus[2].items.splice(1, 0, listen[i])
+        }
+        return menus
+    }
+    appMenus: win.buildAppMenus()
     onMenuAction: actionId => {
         if (actionId === "history") { win.sideTab = "history"; win.sideOpen = true }
         else if (actionId === "favourites") { win.sideTab = "favourites"; win.sideOpen = true }
