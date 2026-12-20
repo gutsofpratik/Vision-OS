@@ -205,10 +205,14 @@ QtObject {
     // than content), while content stays pure/opaque above.
     // Milky white only as glassAlpha -> Tinted in light,
     // charcoal tint in dark (Pratik Dec 19 rule).
+    // HEAVILY FROSTED, not clear-through (Pratik Dec 20, video
+    // f-0232 sampled: sidebar 245-255 near-white, faint tint
+    // only; round2 f-0386 dark: near-black frost). Alpha 0.55
+    // showed raw wallpaper stripes -- nothing like video.
     readonly property color sidebarGlass: solidGlass
-        ? (dark ? "#191919" : "#ececf0")
-        : dark ? Qt.rgba(0.06, 0.06, 0.07, 0.55 + glassAlpha * 0.35)
-               : Qt.rgba(0.96, 0.96, 0.97, 0.55 + glassAlpha * 0.40)
+        ? (dark ? "#191919" : "#f4f4f6")
+        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.93 + glassAlpha * 0.05)
+               : Qt.rgba(0.98, 0.98, 0.99, 0.93 + glassAlpha * 0.05)
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
@@ -347,10 +351,10 @@ QtObject {
     readonly property int subhead: 11
     readonly property int caption: 10
     readonly property int margin: 20
-    readonly property int sidebarRow: 30
+    readonly property int sidebarRow: 28
     readonly property int radius: 18
     readonly property int radiusSmall: 10
-    readonly property int sidebarWidth: 232
+    readonly property int sidebarWidth: 196 // video f-0232: ~175/1015 window
     readonly property int toolbarHeight: 44
     // Window chrome (GlassWindow): corner radius in normal state (0 when
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
