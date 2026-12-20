@@ -746,19 +746,21 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         const int attempts = item.value(QStringLiteral("attempts")).toInt() + 1;
                         item[QStringLiteral("attempts")] = attempts;
                         item[QStringLiteral("lastError")] = out.trimmed().right(500);
-                        if (!netErr || attempts >= 3) {
+                        if (!netErr) {
+                            // A real refusal (bad package, conflict)
+                            // will not fix itself: park for manual
+                            // retry. A network failure NEVER gives
+                            // up (Pratik Dec 20) -- it retries with
+                            // capped backoff until it lands or the
+                            // user removes it.
                             item[QStringLiteral("state")] = QStringLiteral("failed");
                             item[QStringLiteral("nextRetryAt")] = 0;
-                            queueNote = netErr
-                                ? QStringLiteral(" Gave up auto-retrying after %1 attempts — retry or remove it under Updates.").arg(attempts)
-                                : QStringLiteral(" Not auto-retried: this does not look like a network problem. See Updates to retry or remove it.");
+                            queueNote = QStringLiteral(" Not auto-retried: this does not look like a network problem. See Updates to retry or remove it.");
                         } else {
-                            // Back off: without this the 5s timer burned
-                            // all 3 attempts within seconds, long before
-                            // a dropped connection could return.
                             item[QStringLiteral("state")] = QStringLiteral("queued");
                             item[QStringLiteral("nextRetryAt")] =
-                                QDateTime::currentSecsSinceEpoch() + 30LL * attempts;
+                                QDateTime::currentSecsSinceEpoch()
+                                + qMin(30LL * attempts, 1800LL);
                             queueNote = QStringLiteral(" Queued again for when the connection returns (attempt %1).").arg(attempts);
                         }
                     }
@@ -1626,11 +1628,6 @@ void StoreBackend::detail(const QString& remote, const QString& appId) {
     }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
-    if (knownOffline()) {
-        m_status = QStringLiteral("You're offline — remote details for %1 can't be "
-            "fetched. The cached row data is what's shown; nothing is invented.").arg(appId);
-        emit changed(); return;
-    }
     run({QStringLiteral("remote-info"), QStringLiteral("--user"), remote, appId},
         QStringLiteral("detail for %1").arg(appId));
 }
@@ -1641,11 +1638,6 @@ void StoreBackend::dryRun(const QString& remote, const QString& appId) {
     }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
-    if (knownOffline()) {
-        m_status = QStringLiteral("You're offline — a Flatpak dry run needs the "
-            "remote, so sizes can't be checked. Install will queue instead.");
-        emit changed(); return;
-    }
     run({QStringLiteral("install"), QStringLiteral("--user"), QStringLiteral("--dry-run"),
          QStringLiteral("--noninteractive"), remote, appId},
         QStringLiteral("dry run of %1 from %2").arg(appId, remote));
@@ -1657,17 +1649,6 @@ void StoreBackend::install(const QString& remote, const QString& appId) {
     }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
-    if (knownOffline()) {
-        enqueue(QStringLiteral("install"), QStringLiteral("Flatpak"), remote, appId,
-                QStringLiteral("Install %1 from %2").arg(appId, remote));
-        m_status = QStringLiteral("You're offline — install of %1 is queued and will "
-            "retry when the connection returns. It is not installed yet.").arg(appId);
-        emit changed(); return;
-    }
-    if (meteredGate(QStringLiteral("install"), QStringLiteral("Flatpak"),
-                    remote, appId,
-                    QStringLiteral("Install %1 from %2").arg(appId, remote)))
-        return;
     m_pendingJobKind = QStringLiteral("install");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
@@ -1734,17 +1715,6 @@ void StoreBackend::checkUpdates() {
          QStringLiteral("--columns=name,application,version")}, QStringLiteral("update check"));
 }
 void StoreBackend::applyUpdates() {
-    if (knownOffline()) {
-        enqueue(QStringLiteral("update-all"), QStringLiteral("Flatpak"), QString(),
-                QString(), QStringLiteral("Update all Flatpak apps"));
-        m_status = QStringLiteral("You're offline — Flatpak updates are queued and "
-            "will retry when the connection returns. Nothing is updated yet.");
-        emit changed(); return;
-    }
-    if (meteredGate(QStringLiteral("update-all"), QStringLiteral("Flatpak"),
-                    QString(), QString(),
-                    QStringLiteral("Update all Flatpak apps")))
-        return;
     m_pendingJobKind = QStringLiteral("update-all");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
@@ -1842,16 +1812,10 @@ void StoreBackend::routeFile(const QString& rawPath) {
              QStringLiteral("-U"), QStringLiteral("--noconfirm"), path},
             QStringLiteral("Arch package install of %1").arg(QFileInfo(path).fileName()), pk);
     } else if (lane == QStringLiteral("Linux") && (ext == QLatin1String("flatpakref") || ext == QLatin1String("flatpak"))) {
-        // A .flatpakref pulls the app + runtimes over the network,
-        // so the metered gate applies. It cannot join the persisted
-        // queue (no remote/id pair), so it pauses in place with the
-        // reason instead of pretending to be queued.
-        refreshDownloadPolicy(true, false);
-        if (downloadsPausedForMetered()) {
-            m_status = QStringLiteral("Paused: this connection is metered and Settings disallows metered downloads, so %1 was not installed. Retry on an unmetered connection, or allow metered downloads in Settings > Apps.")
-                           .arg(QFileInfo(path).fileName());
-            emit changed(); return;
-        }
+        // Explicit user action: no metered/offline pre-gate
+        // (Pratik Dec 20: useless safety checks hata do). The
+        // metered pause still applies to automatic queued
+        // retries in processQueue().
         run({QStringLiteral("install"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), path},
             QStringLiteral("install of %1").arg(QFileInfo(path).fileName()));
@@ -1973,17 +1937,6 @@ void StoreBackend::updateOne(const QString& appId) {
     if (!safeId(appId)) {
         m_status = QStringLiteral("refused: unsafe app id"); emit changed(); return;
     }
-    if (knownOffline()) {
-        enqueue(QStringLiteral("update-one"), QStringLiteral("Flatpak"), QString(),
-                appId, QStringLiteral("Update %1").arg(appId));
-        m_status = QStringLiteral("You're offline — update of %1 is queued and will "
-            "retry when the connection returns. It is not updated yet.").arg(appId);
-        emit changed(); return;
-    }
-    if (meteredGate(QStringLiteral("update-one"), QStringLiteral("Flatpak"),
-                    QString(), appId,
-                    QStringLiteral("Update %1").arg(appId)))
-        return;
     m_pendingJobKind = QStringLiteral("update-one");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote.clear(); m_pendingJobAppId = appId;
@@ -2081,20 +2034,6 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
         m_status = QStringLiteral("pkexec not found in a trusted system directory; Arch installs need admin authorisation, nothing faked.");
         emit changed(); return;
     }
-    if (knownOffline()) {
-        // Queued, but retry is manual: it needs admin authorisation,
-        // which should never pop up unprompted when Wi-Fi returns.
-        enqueue(QStringLiteral("install"), QStringLiteral("Arch"), remote, appId,
-                QStringLiteral("Install %1 (Arch)").arg(archTarget(remote, appId)));
-        m_status = QStringLiteral("You're offline — Arch install of %1 is queued. "
-            "Retry it from Updates when you're back online (admin authorisation "
-            "will be asked then). It is not installed yet.").arg(appId);
-        emit changed(); return;
-    }
-    if (meteredGate(QStringLiteral("install"), QStringLiteral("Arch"),
-                    remote, appId,
-                    QStringLiteral("Install %1 (Arch)").arg(archTarget(remote, appId))))
-        return;
     m_pendingJobKind = QStringLiteral("install");
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
@@ -2271,20 +2210,6 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
         m_status = QStringLiteral("pkexec not found in a trusted system directory; system updates need admin authorisation, nothing faked.");
         emit changed(); return;
     }
-    if (knownOffline()) {
-        // Queued, manual retry only: snapshot + admin authorisation
-        // must be confirmed by the user when they're back online.
-        enqueue(QStringLiteral("system-update"), QStringLiteral("Arch"), QString(),
-                QString(), QStringLiteral("System update (Arch, snapshot first)"));
-        m_status = QStringLiteral("You're offline — the system update is queued. "
-            "Retry it from Updates when you're back online; a snapshot is taken "
-            "first and admin authorisation asked then. Nothing is updated yet.");
-        emit changed(); return;
-    }
-    if (meteredGate(QStringLiteral("system-update"), QStringLiteral("Arch"),
-                    QString(), QString(),
-                    QStringLiteral("System update (Arch, snapshot first)")))
-        return;
     m_pendingJobKind = QStringLiteral("system-update");
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
@@ -2430,7 +2355,8 @@ void StoreBackend::setOnline(bool online, bool known) {
         QTimer::singleShot(0, this, [this] { processQueue(); });
     } else if (known && !online && !wasOffline) {
         m_status = QStringLiteral("You appear to be offline — cached results are "
-            "labelled, and installs/updates will queue instead of failing.");
+            "labelled. Installs/updates still try; real network failures "
+            "queue and retry automatically.");
     }
     emit changed();
 }
@@ -2443,8 +2369,9 @@ QString StoreBackend::connectivityText() const {
     return (m_online
         ? QStringLiteral("Online — network reachable. A captive portal can still "
                          "block downloads; failures stay verbatim and queue for retry.")
-        : QStringLiteral("Offline — showing cached data where labelled; installs "
-                         "and updates queue and retry when you're back online."))
+        : QStringLiteral("Offline (reachability report) — showing cached data "
+                         "where labelled. Installs/updates still try; real "
+                         "network failures queue and retry automatically."))
         + suffix;
 }
 QString StoreBackend::resultsCacheText() const {
@@ -2597,8 +2524,9 @@ QString StoreBackend::meteredText() const {
     else if (downloadsPausedForMetered())
         text = QStringLiteral(
             "This connection is metered (%1) and Settings > Apps "
-            "disallows metered downloads — installs and updates "
-            "queue and retry on an unmetered connection.")
+            "disallows metered downloads — automatic queued retries "
+            "wait for an unmetered connection. Anything you tap "
+            "yourself still runs.")
             .arg(m_meteredDetail);
     else if (meteredStateKnown())
         text = QStringLiteral(
@@ -2615,24 +2543,6 @@ QString StoreBackend::meteredText() const {
     if (m_meteredForced)
         text += QStringLiteral(" (test override)");
     return text;
-}
-bool StoreBackend::meteredGate(const QString& kind,
-                               const QString& source,
-                               const QString& remote,
-                               const QString& appId,
-                               const QString& label) {
-    refreshDownloadPolicy(true, false); // fresh probe on a real ask
-    if (!downloadsPausedForMetered()) return false;
-    enqueue(kind, source, remote, appId, label,
-            QStringLiteral("Paused: metered connection"));
-    m_meteredPauseNotified = true;
-    m_status = QStringLiteral(
-        "Paused — this connection is metered (%1) and Settings > "
-        "Apps disallows metered downloads. %2 is queued and will "
-        "retry on an unmetered connection; nothing is downloaded "
-        "yet.").arg(m_meteredDetail, label);
-    emit changed();
-    return true;
 }
 void StoreBackend::reconcileOffloadTimer() {
     const QString unitDir =
@@ -2971,9 +2881,9 @@ void StoreBackend::clearCache() {
 }
 
 // Queue: persisted, deduped by kind+source+app. Flatpak items retry
-// automatically when online (max 3 attempts, then they wait for a
-// manual retry); Arch/system items always need a manual tap because
-// they ask for admin authorisation (and a snapshot confirm).
+// automatically and never give up on network failures (capped
+// backoff, Pratik Dec 20); Arch/system items always need a manual
+// tap because they ask for admin authorisation.
 void StoreBackend::loadQueue() {
     const QJsonArray arr = QJsonDocument::fromJson(
         storeSettings().value(QStringLiteral("queue/actions")).toByteArray()).array();
@@ -3011,9 +2921,8 @@ QString StoreBackend::enqueue(const QString& kind, const QString& source,
     for (QVariant& v : m_queue) {
         QVariantMap item = v.toMap();
         if (item.value(QStringLiteral("id")).toString() != id) continue;
-        // Re-queueing a gave-up/cancelled item is a fresh user ask:
-        // reset its attempt cap, or processQueue would skip it forever
-        // (attempts >= 3) while the UI claimed it was queued.
+        // Re-queueing a failed/cancelled item is a fresh user ask:
+        // reset its backoff so it retries promptly.
         if (item.value(QStringLiteral("state")).toString() == QStringLiteral("failed"))
             item[QStringLiteral("attempts")] = countAttempt ? 1 : 0;
         else if (countAttempt)
@@ -3094,11 +3003,10 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
              QStringLiteral("--noninteractive")},
             QStringLiteral("Flatpak update (queued retry)"));
     } else if (kind == QStringLiteral("system-update")) {
-        // Manual retry is the confirmation; snapshot rules still apply
-        // inside applySystemUpdate (allowNoSnapshot=false here, so a
-        // no-snapper system refuses and says why, item stays queued).
+        // Manual retry is the confirmation. Updates are never
+        // blocked: no snapshot tool still updates directly.
         applySystemUpdate(false);
-        if (!m_busy) { // refused (e.g. no snapshot tool): keep queued
+        if (!m_busy) { // could not start (e.g. AUR-only): keep queued
             m_activeQueueId.clear(); m_pendingJobKind.clear();
             return false;
         }
@@ -3113,8 +3021,13 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
     return m_busy;
 }
 void StoreBackend::processQueue() {
-    if (m_busy || knownOffline() || m_queue.isEmpty()) return;
-    // Metered gate: queued downloads wait for an unmetered
+    // No knownOffline() gate: reachability guesses (Local/Site
+    // behind VM NAT) used to strand the queue forever while the
+    // network worked. Attempt; a real network failure re-queues
+    // with backoff and never gives up.
+    if (m_busy || m_queue.isEmpty()) return;
+    // Metered gate (automatic retries only): queued downloads
+    // wait for an unmetered
     // connection (the 5s timer re-probes while work waits). Say so
     // once per pause, not on every tick.
     refreshDownloadPolicy(false, false);
@@ -3140,7 +3053,6 @@ void StoreBackend::processQueue() {
         if (!item.value(QStringLiteral("auto")).toBool()) continue;
         if (item.value(QStringLiteral("state")).toString() != QStringLiteral("queued"))
             continue;
-        if (item.value(QStringLiteral("attempts")).toInt() >= 3) continue;
         if (item.value(QStringLiteral("nextRetryAt")).toLongLong()
                 > QDateTime::currentSecsSinceEpoch())
             continue; // backing off after a network failure
@@ -3171,24 +3083,13 @@ void StoreBackend::retryQueued(const QString& id) {
         m_status = QStringLiteral("busy: %1 still running").arg(m_job);
         emit changed(); return;
     }
-    if (knownOffline()) {
-        m_status = QStringLiteral("Still offline — the queued action stays queued. "
-                                  "Nothing is installed yet.");
-        emit changed(); return;
-    }
     for (QVariant& v : m_queue) {
         QVariantMap item = v.toMap();
         if (item.value(QStringLiteral("id")).toString() != id) continue;
-        // Manual retry is not a metered override: the Settings
-        // pref still gates it, and the item stays queued.
-        if (meteredGate(item.value(QStringLiteral("kind")).toString(),
-                        item.value(QStringLiteral("source")).toString(),
-                        item.value(QStringLiteral("remote")).toString(),
-                        item.value(QStringLiteral("appId")).toString(),
-                        item.value(QStringLiteral("label")).toString()))
-            return;
+        // Manual retry is an explicit user action: no offline/
+        // metered pre-gate (Pratik Dec 20).
         item[QStringLiteral("state")] = QStringLiteral("queued");
-        item[QStringLiteral("attempts")] = 0; // manual retry resets the cap
+        item[QStringLiteral("attempts")] = 0; // manual retry resets backoff
         item[QStringLiteral("nextRetryAt")] = 0; // ...and any backoff
         v = item; saveQueue();
         startQueued(item);
@@ -3297,19 +3198,6 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
                        {QStringLiteral("override"), QStringLiteral("--user"),
                         QStringLiteral("--show")}};
     } else {
-        if (knownOffline()) {
-            m_permissions = QVariantMap{
-                {QStringLiteral("ok"), false}, {QStringLiteral("title"), appId},
-                {QStringLiteral("note"), QString()},
-                {QStringLiteral("rows"), QVariantList()},
-                {QStringLiteral("raw"), QString()},
-                {QStringLiteral("summary"),
-                 QStringLiteral("You're offline — the permissions this app declares "
-                                "live in the remote metadata and can't be fetched. "
-                                "Nothing is guessed; check again when online, or "
-                                "after installing under Installed.")}};
-            emit changed(); return;
-        }
         m_permNote = QStringLiteral("Declared by the package metadata on %1, "
             "before install. Overrides don't exist yet; after installing, "
             "Installed shows the effective permissions.").arg(remote);

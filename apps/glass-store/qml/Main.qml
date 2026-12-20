@@ -143,9 +143,9 @@ GlassWindow {
         if (!app) return ""
         const src = win.sourceOf(app)
         const offline = Store.connectivityKnown && !Store.online
-            ? qsTr(" You're offline: Install queues this and retries "
-                   + "when the connection returns — it is not "
-                   + "installed yet.") : ""
+            ? qsTr(" You appear offline: Install still tries, and "
+                   + "a real network failure queues it for "
+                   + "automatic retry.") : ""
         if (src === "Arch") {
             const repo = win.remoteOf(app)
             return qsTr("Arch package %1. Installing asks for "
@@ -514,7 +514,7 @@ GlassWindow {
                            text: ((Store.connectivityKnown && !Store.online)
                                       ? qsTr("You're offline. ") : "")
                                  + (Store.downloadsPausedForMetered
-                                      ? qsTr("Metered connection — downloads are paused by Settings > Apps and queue until an unmetered connection. ") : "")
+                                      ? qsTr("Metered connection — automatic queued retries wait for an unmetered connection (Settings > Apps); anything you tap still runs. ") : "")
                                  + ((win.browsePage && Store.resultsFromCache)
                                       ? Store.resultsCacheText + " " : "")
                                  + (Store.queuedActions.length > 0
@@ -1355,7 +1355,7 @@ GlassWindow {
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
-                                   text: qsTr("The last search and update lists are kept on this device so the Store still works offline; they are always labelled with their age. Installs and updates requested offline queue under Updates and retry when you're back — Flatpak automatically, Arch and system updates only when you tap Retry.") }
+                                   text: qsTr("The last search and update lists are kept on this device so the Store still works offline; they are always labelled with their age. Installs and updates still try when you appear offline; real network failures queue under Updates and retry — Flatpak automatically without giving up, Arch and system updates when you tap Retry.") }
                             GlassButton { label: qsTr("Clear Cache")
                                           enabled: !Store.busy
                                           onClicked: Store.clearCache() } } }

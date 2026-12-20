@@ -12384,13 +12384,9 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
 }
 void SettingsBackend::setBackgroundUpdates(bool on) {
     if (m_wiredBusy) return;
-    if (on && QStandardPaths::findExecutable(
-                  QStringLiteral("snapper")).isEmpty()) {
-        wiredFail(tr("Snapshot-first: no snapper found, so "
-                     "background updates were not enabled. Install "
-                     "snapper on Btrfs, then retry."));
-        return;
-    }
+    // No snapper requirement (Pratik Dec 20: useless safety
+    // checks hata do; updates are never blocked). The snapshot
+    // in the service is best-effort only.
     if (on && QStandardPaths::findExecutable(
                   QStringLiteral("pacman")).isEmpty()) {
         wiredFail(tr("pacman is not installed, so background "
@@ -12403,7 +12399,7 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
         "Wants=network-online.target\n\n"
         "[Service]\nType=oneshot\n"
         "ExecStart=/bin/sh -c \"%1 -c root create --description "
-        "'Vision background update' && %2 -Syu --noconfirm\"\n")
+        "'Vision background update' || true; %2 -Syu --noconfirm\"\n")
         .arg(exeOr(QStringLiteral("snapper")),
              exeOr(QStringLiteral("pacman")));
     const QString timer = QStringLiteral(
@@ -12586,18 +12582,12 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         return;
     }
     const bool download = kind == QStringLiteral("download");
-    if (!download && on
-        && QStandardPaths::findExecutable(
-               QStringLiteral("snapper")).isEmpty()) {
-        wiredFail(tr("Snapshot-first: no snapper found, so "
-                     "automatic system updates were not "
-                     "enabled. Install snapper on Btrfs, then "
-                     "retry."));
-        return;
-    }
-    // Download-only never installs (-w); install snapshots
-    // first, exactly like Background security updates but
-    // daily. Both are full pacman runs -- Arch has no
+    // No snapper requirement (Pratik Dec 20): automatic updates
+    // are never blocked by a missing/failed snapshot; the
+    // snapshot in the service is best-effort only.
+    // Download-only never installs (-w); install tries a
+    // snapshot first, exactly like Background security updates
+    // but daily. Both are full pacman runs -- Arch has no
     // partial/security-only channel, the rows say so.
     const QString service = download
         ? QStringLiteral(
@@ -12613,7 +12603,7 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
               "Wants=network-online.target\n\n"
               "[Service]\nType=oneshot\n"
               "ExecStart=/bin/sh -c \"%1 -c root create "
-              "--description 'Vision automatic update' && "
+              "--description 'Vision automatic update' || true; "
               "%2 -Syu --noconfirm\"\n")
               .arg(exeOr(QStringLiteral("snapper")),
                    exeOr(QStringLiteral("pacman")));

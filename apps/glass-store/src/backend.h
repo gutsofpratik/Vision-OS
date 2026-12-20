@@ -296,11 +296,6 @@ private:
     // offload timer when the pref changed (or on startup).
     void refreshDownloadPolicy(bool forceMetered = false,
                                bool reconcileOffload = false);
-    // True when this download must wait: enqueues it (deduped,
-    // persisted) and sets a clear status instead of downloading.
-    bool meteredGate(const QString& kind, const QString& source,
-                     const QString& remote, const QString& appId,
-                     const QString& label);
     void reconcileOffloadTimer();
     bool m_allowMetered = false;   // Settings pref, default off
     bool m_offloadPref = false;    // Settings pref, default off
