@@ -39,7 +39,7 @@ qt_add_qml_module(glass-shell
     URI GlassShell VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassShell
     SOURCES src/appsmodel.h src/systemcontroller.h
-        src/notificationserver.h src/shellprefs.h src/focusedapp.h src/mpris.h src/trayhost.h
+        src/notificationserver.h src/shellprefs.h src/trustedtool.h src/focusedapp.h src/mpris.h src/trayhost.h
         src/locksurfaces.h src/surfacehost.h
     QML_FILES
         qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml qml/GlassBackdrop.qml

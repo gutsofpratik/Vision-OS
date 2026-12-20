@@ -1,6 +1,7 @@
 #include "systemcontroller.h"
 #include "glasswallpaper.h"
 #include "lockstate.h"
+#include "trustedtool.h"
 #include <QCoreApplication>
 #include <QStandardPaths>
 #include <QClipboard>
@@ -459,7 +460,13 @@ void SystemController::refreshCapsLock(){
 }
 bool SystemController::run(const QString& prog,const QStringList& args,QString* out,
                            int timeoutMs) const {
-    QProcess pr; pr.start(prog,args);
+    // Trusted tools (nmcli/systemctl/passwd/...) never PATH-
+    // resolved: a ~/.local/bin shadow must not fake their
+    // result (trustedtool.h). Absent trusted = honest false.
+    QProcess pr;
+    const QString exe=GlassTrusted::resolveForSpawn(pr,prog);
+    if(exe.isEmpty()) return false;
+    pr.start(exe,args);
     if(!pr.waitForFinished(timeoutMs)) return false;
     if(out) *out=QString::fromUtf8(pr.readAllStandardOutput()).trimmed();
     return pr.exitStatus()==QProcess::NormalExit && pr.exitCode()==0;
@@ -519,7 +526,7 @@ void SystemController::refreshNetwork(){
     static int polls=0;
     static bool nmcliPresent=false;
     if(polls%20==0)
-        nmcliPresent=!QStandardPaths::findExecutable(
+        nmcliPresent=!GlassTrusted::trustedExe(
             QStringLiteral("nmcli")).isEmpty();
     ++polls;
     QString o;
@@ -853,7 +860,10 @@ void kwinReconfigure(){
     // Detached and silenced: no session bus / no KWin is a normal
     // state (value applies at next sign-in), not a panel error.
     QProcess p;
-    p.setProgram(QStringLiteral("busctl"));
+    const QString busctl=GlassTrusted::resolveForSpawn(
+        p,QStringLiteral("busctl"));
+    if(busctl.isEmpty()) return;
+    p.setProgram(busctl);
     p.setArguments({QStringLiteral("--user"),QStringLiteral("call"),
                     QStringLiteral("org.kde.KWin"),
                     QStringLiteral("/KWin"),
@@ -925,10 +935,10 @@ bool SystemController::setScreenReader(bool on){
                    QStringLiteral("ScreenReader"),
                    QStringLiteral("Enabled"),QStringLiteral("false")))
             return false;
-        const QString pkill=
-            QStandardPaths::findExecutable(QStringLiteral("pkill"));
+        QProcess p;
+        const QString pkill=GlassTrusted::resolveForSpawn(
+            p,QStringLiteral("pkill"));
         if(!pkill.isEmpty()){
-            QProcess p;
             p.start(pkill,{QStringLiteral("-x"),
                            QStringLiteral("orca")});
             p.waitForFinished(3000);
@@ -1213,7 +1223,17 @@ static QProcess* startProbe(QObject* parent, const QString& prog,
     QTimer::singleShot(3000, pr, [pr] {
         if (pr->state() != QProcess::NotRunning) pr->kill();
     });
-    pr->start(prog, args);
+    const QString exe = GlassTrusted::resolveForSpawn(*pr, prog);
+    if (exe.isEmpty()) {
+        // No trusted tool: report through finished() once,
+        // async so the caller has connected its handler --
+        // same contract as FailedToStart above.
+        QTimer::singleShot(0, pr, [pr] {
+            emit pr->finished(-1, QProcess::CrashExit);
+        });
+        return pr;
+    }
+    pr->start(exe, args);
     return pr;
 }
 void SystemController::refreshWifi(){
@@ -2239,7 +2259,14 @@ bool SystemController::sessionAction(const QString& action){
         notifyShell(m_sessionMessage, QString());
         emit sessionActionFinished(action,false,m_sessionMessage);
     });
-    proc->start(prog,args);
+    const QString exe=GlassTrusted::resolveForSpawn(*proc,prog);
+    if(exe.isEmpty()){
+        // No trusted systemctl: surface through the same
+        // FailedToStart path (async: handler connected above).
+        QTimer::singleShot(0,proc,[proc]{
+            emit proc->errorOccurred(QProcess::FailedToStart);
+        });
+    }else proc->start(exe,args);
     if(action!=QLatin1String("sleep")){
         // loginctl/systemctl answer in well under this; a hung
         // one must surface as failure behind the lock, not
@@ -2772,7 +2799,9 @@ bool SystemController::checkPhonePresence(){
         // lock still asks for the password -- presence is not
         // authentication, and the Settings row says so.
         m_inhibit=new QProcess(this);
-        m_inhibit->start(QStringLiteral("systemd-inhibit"),
+        const QString inhibit=GlassTrusted::resolveForSpawn(
+            *m_inhibit,QStringLiteral("systemd-inhibit"));
+        if(!inhibit.isEmpty()) m_inhibit->start(inhibit,
             {QStringLiteral("--what=idle"),
              QStringLiteral("--who=Vision OS"),
              QStringLiteral("--why=Phone nearby (Use watch/"

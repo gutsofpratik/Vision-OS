@@ -165,11 +165,18 @@ static bool asBool(const QString& v, bool fallback) {
 }
 // KWin reads kwinrc/kcminputrc on reconfigure; if it is not running
 // the stored value applies at next sign-in (rows say so).
+static QString trustedExe(const QString& name);
+static QProcessEnvironment trustedToolEnv(const QString& exe);
 static void kwinReconfigure() {
     // Detached and silenced: no session bus / no KWin is a normal
     // state (value applies at next sign-in), not a pane error.
+    // busctl is trusted-only (below): never PATH-resolved, a
+    // ~/.local/bin shadow must not run as the reconfigure call.
+    const QString busctl = trustedExe(QStringLiteral("busctl"));
+    if (busctl.isEmpty()) return;
     QProcess p;
-    p.setProgram(QStringLiteral("busctl"));
+    p.setProcessEnvironment(trustedToolEnv(busctl));
+    p.setProgram(busctl);
     p.setArguments({QStringLiteral("--user"), QStringLiteral("call"),
                     QStringLiteral("org.kde.KWin"),
                     QStringLiteral("/KWin"),

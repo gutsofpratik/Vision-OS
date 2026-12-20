@@ -771,5 +771,27 @@ check("D22 settings failed check keeps earlier restart note",
       settings_be.count("restartLatchNote()") >= 4
       and "Update check failed" in settings_be)
 
+# --- D23 security batch40: shell trusted tools ---------------
+shell_sys = read("shell/src/systemcontroller.cpp")
+shell_notif = read("shell/src/notificationserver.cpp")
+shell_prefs = read("shell/src/shellprefs.h")
+shell_trusted = read("shell/src/trustedtool.h")
+settings_pi = read("apps/glass-settings/src/personalinputbackend.cpp")
+_bare = re.compile(
+    r'(?:start|setProgram|startDetached)\(\s*QStringLiteral\("'
+    r'(?:nmcli|bluetoothctl|wpctl|pactl|brightnessctl|'
+    r'kscreen-doctor|busctl|systemctl|loginctl|passwd|'
+    r'systemd-inhibit|pw-dump)"\)')
+check("D23 no bare trusted-tool spawn (shell+settings kwin)",
+      not any(_bare.search(s) for s in
+              (shell_sys, shell_notif, shell_prefs, settings_pi)))
+check("D23 shell run/probe/session resolve trusted",
+      shell_sys.count("GlassTrusted::resolveForSpawn") >= 6
+      and "GLASS_SHELL_TEST_HARNESS" in shell_trusted
+      and '"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"'
+          in shell_trusted)
+check("D23 settings kwinReconfigure uses trusted busctl",
+      "trustedExe(QStringLiteral(\"busctl\"))" in settings_pi)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

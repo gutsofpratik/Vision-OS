@@ -1,4 +1,5 @@
 #include "notificationserver.h"
+#include "trustedtool.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QDBusAbstractAdaptor>
@@ -1250,9 +1251,9 @@ static bool sharingToolPresent(const char* tool) {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (now - probedAtMs >= 600000 || probedAtMs == 0) {
         probedAtMs = now;
-        pwPresent = !QStandardPaths::findExecutable(
+        pwPresent = !GlassTrusted::trustedExe(
                          QStringLiteral("pw-dump")).isEmpty();
-        ksPresent = !QStandardPaths::findExecutable(
+        ksPresent = !GlassTrusted::trustedExe(
                          QStringLiteral("kscreen-doctor")).isEmpty();
     }
     return std::strcmp(tool, "pw-dump") == 0 ? pwPresent : ksPresent;
@@ -1328,7 +1329,8 @@ void NotificationServer::pollSharing() {
             return;
         }
         QTimer::singleShot(3000, ks, [ks] { ks->kill(); });
-        ks->start(QStringLiteral("kscreen-doctor"),
+        ks->start(GlassTrusted::resolveForSpawn(
+                      *ks, QStringLiteral("kscreen-doctor")),
                   {QStringLiteral("-j")});
     });
     connect(pw, &QProcess::errorOccurred, this,
@@ -1344,6 +1346,7 @@ void NotificationServer::pollSharing() {
             setSharingActive(remote);
     });
     QTimer::singleShot(3000, pw, [pw] { pw->kill(); });
-    pw->start(QStringLiteral("pw-dump"), {});
+    pw->start(GlassTrusted::resolveForSpawn(
+                  *pw, QStringLiteral("pw-dump")), {});
 }
 #include "notificationserver.moc"

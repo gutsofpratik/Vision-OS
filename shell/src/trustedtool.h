@@ -1,0 +1,117 @@
+#pragma once
+#include <QFileInfo>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
+#include <QString>
+#include <QStringList>
+
+// Trusted-tool resolution for the shell (security batch40).
+// Settings already refuses to PATH-resolve secret-bearing /
+// privileged / system-mutating tools (nmcli, systemctl, busctl,
+// ...): a user-writable directory early in PATH (~/.local/bin in
+// many session setups) could shadow them and fake a privileged
+// result -- a fake systemctl reporting "restarting", a fake
+// passwd reporting a passwordless account, a fake nmcli
+// answering the panel probes. The shell spawned the same tools
+// bare. They now resolve only in trusted system directories and
+// run with a fixed trusted PATH (their own child lookups, e.g.
+// systemd-inhibit -> sleep, cannot be shadowed either) with
+// loader hooks stripped. Absent from trusted dirs = honest
+// refusal, never a PATH fallback. The one exception mirrors
+// Settings: a temp-dir fake is accepted ONLY when the test
+// harness explicitly opts in with GLASS_SHELL_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); mere absence of a trusted
+// binary never enables it, and a home-directory shadow is never
+// accepted either way. User-app launches (orca, spd-say,
+// paplay, xdg-open) stay PATH-resolved on purpose.
+namespace GlassTrusted {
+
+inline const QString& trustedPath() {
+    static const QString path = QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin");
+    return path;
+}
+
+inline bool isTrustedTool(const QString& program) {
+    static const QStringList tools = {
+        QStringLiteral("nmcli"), QStringLiteral("bluetoothctl"),
+        QStringLiteral("wpctl"), QStringLiteral("pactl"),
+        QStringLiteral("brightnessctl"),
+        QStringLiteral("kscreen-doctor"),
+        QStringLiteral("busctl"), QStringLiteral("systemctl"),
+        QStringLiteral("loginctl"), QStringLiteral("passwd"),
+        QStringLiteral("systemd-inhibit"),
+        QStringLiteral("pw-dump"), QStringLiteral("pkill"),
+        QStringLiteral("kdeconnect-cli")};
+    return tools.contains(program);
+}
+
+inline bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+
+// Absolute trusted path for `name`, or empty = refuse to run.
+inline QString trustedExe(const QString& name) {
+    if (name.contains(QLatin1Char('/'))) {
+        const QFileInfo fi(name);
+        if (!fi.isAbsolute() || !fi.isExecutable()) return QString();
+        const QString dir = fi.absolutePath();
+        for (const QString& d :
+             trustedPath().split(QLatin1Char(':')))
+            if (dir == d) return name;
+        return QString();
+    }
+    if (qEnvironmentVariable("GLASS_SHELL_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const QString& d : trustedPath().split(QLatin1Char(':'))) {
+        const QString cand = d + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+
+inline QProcessEnvironment trustedToolEnv(const QString& exe) {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"),
+               exeIsHarnessFake(exe)
+                   ? trustedPath() + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : trustedPath());
+    return env;
+}
+
+// Resolve `program` for spawning: trusted tools become their
+// trusted absolute path (empty = refuse), anything else passes
+// through unchanged (user-app launches, harness fixture paths
+// already absolute). Sets the sanitized env on `proc` for
+// trusted tools.
+inline QString resolveForSpawn(QProcess& proc,
+                               const QString& program) {
+    if (!isTrustedTool(program)) return program;
+    const QString exe = trustedExe(program);
+    if (!exe.isEmpty())
+        proc.setProcessEnvironment(trustedToolEnv(exe));
+    return exe;
+}
+
+} // namespace GlassTrusted

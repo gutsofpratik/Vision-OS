@@ -24,6 +24,7 @@
 #include <unistd.h>
 #endif
 #include "glasswallpaper.h"
+#include "trustedtool.h"
 // Tiny QSettings bridge for QML (widget layout etc.). Qt.labs.settings is
 // not present in every Qt install we compile against, so persistence goes
 // through C++ QSettings like the rest of the shell. Org/app names are set
@@ -478,7 +479,10 @@ public:
         m_lastGlassDark = darkAppearance;
         m_lastGlassStamp = fileStamp(path);
         QProcess proc;
-        proc.setProgram(QStringLiteral("busctl"));
+        const QString busctl = GlassTrusted::resolveForSpawn(
+            proc, QStringLiteral("busctl"));
+        if (busctl.isEmpty()) return;
+        proc.setProgram(busctl);
         proc.setArguments({QStringLiteral("--user"),
             QStringLiteral("call"), QStringLiteral("org.kde.KWin"),
             QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"),

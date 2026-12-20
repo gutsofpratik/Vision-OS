@@ -14,6 +14,7 @@
 #include "shellprefs.h"
 #include "surfaces.h"
 #include "lockstate.h"
+#include "trustedtool.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -627,6 +628,10 @@ int main(int argc, char** argv) {
     // (kwinrc) and Screen reader (kaccessrc + autostart) toggles.
     // Fake spd-say/orca on PATH record/sleep instead of speaking.
     const QString fakeBin = conf + "/fake-bin";
+    // Trusted tools (kscreen-doctor/systemctl/wpctl fakes below)
+    // resolve only in trusted dirs; temp-dir fakes need the
+    // explicit harness opt-in (trustedtool.h, batch40).
+    qputenv("GLASS_SHELL_TEST_HARNESS", "1");
     writeFile(fakeBin + "/spd-say",
               "#!/bin/sh\necho \"$@\" >> \"$GLASS_TEST_SPEECH_LOG\"\n");
     writeFile(fakeBin + "/orca", "#!/bin/sh\nexec sleep 5\n");
@@ -989,6 +994,24 @@ int main(int argc, char** argv) {
            "autolock: Never is never due");
     expect(SystemController::idleAutolockDue(60000, 1, -30),
            "autolock: negative grace is zero");
+    // Trusted-tool shadow (batch40): a fake passwd early in
+    // PATH claiming NP must not make the account passwordless
+    // without the harness opt-in; with it, the temp fake wins.
+    writeFile(fakeBin + "/passwd",
+              "#!/bin/sh\necho \"$2 NP 01/01/1970 0 99999 7 -1\"\n");
+    QFile::setPermissions(fakeBin + "/passwd",
+                          QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    qunsetenv("GLASS_SHELL_TEST_HARNESS");
+    expect(GlassTrusted::trustedExe(QStringLiteral("passwd"))
+               != fakeBin + "/passwd",
+           "trusted: PATH passwd shadow refused without harness");
+    expect(!sys.passwordlessAccount(),
+           "trusted: fake NP passwd does not unlock empty Enter");
+    qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+    expect(sys.passwordlessAccount(),
+           "trusted: harness temp passwd fake honoured");
     // Session actions (batch25 P1-A remainder): systemctl
     // exit status checked, failure surfaced, never silent.
     // Fake systemctl on PATH (fakeBin is already first):
