@@ -11,12 +11,15 @@
 # Finder decision (Pratik, Dec 19, 2026): Files -> apps/file-manager,
 # the Finder-style face, superseding the earlier no-trademark-glyph
 # alias rule for this one Dock/Files app icon; see README.md.
-# Other Apple-trademark glyphs (App Store "A", Photos flower,
-# Tue/1 calendar, Apple-logo drive) are still not aliased.
-# Store + ActivityMonitor rows below are the fallback targets;
-# install-theme.sh replaces both alias symlinks with Vision's
-# own original artwork from overrides/ (blue storefront,
-# graphite multi-trace activity graph; redesigned Dec 20, 2026).
+# Store + Activity Monitor (Pratik, Dec 20, 2026: "why don't we
+# are using from the GitHub app icon repo?" — the in-house
+# overrides read cheap and were deleted): both use the MacTahoe
+# repo's own icons — Store -> apps/softwarecenter (the repo's
+# blue App Store squircle), ActivityMonitor ->
+# apps/utilities-system-monitor (the repo's activity graph).
+# No in-house artwork anywhere in this theme. Other
+# Apple-trademark glyphs (Photos flower, Tue/1 calendar,
+# Apple-logo drive) are still not aliased.
 org.glassos.About	apps/help-about
 org.glassos.Archive	apps/archive-manager
 org.glassos.Calculator	apps/accessories-calculator
@@ -32,7 +35,7 @@ org.glassos.Photos	apps/accessories-image-viewer
 org.glassos.Reminders	apps/stock_tasks
 org.glassos.Screenshot	apps/accessories-screenshot
 org.glassos.Settings	apps/preferences-system
-org.glassos.Store	apps/software-manager
+org.glassos.Store	apps/softwarecenter
 org.glassos.Terminal	apps/utilities-terminal
 org.glassos.TextEditor	apps/accessories-text-editor
 org.glassos.Translate	apps/translator

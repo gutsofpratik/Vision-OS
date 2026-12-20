@@ -46,22 +46,6 @@ while IFS=$'\t' read -r alias target; do
   # resolvers must walk theme inheritance, not a hicolor shortcut.
 done < "$ALIASES"
 
-# --- Vision originals: overrides/ next to aliases.tsv holds
-# original artwork (Store storefront, Activity Monitor traces)
-# that replaces the upstream alias target for those two apps
-# (orange-box software-manager / near-black system-monitor).
-# Real files, not symlinks; light/dark variants inherit them.
-OVERRIDES="$(dirname "$ALIASES")/overrides"
-if [ -d "$OVERRIDES" ]; then
-  (cd "$OVERRIDES" && find . -name '*.svg' -print) |
-  while IFS= read -r rel; do
-    rel=${rel#./}
-    mkdir -p "$DEST/MacTahoe/$(dirname "$rel")"
-    rm -f "$DEST/MacTahoe/$rel"
-    cp "$OVERRIDES/$rel" "$DEST/MacTahoe/$rel"
-  done
-fi
-
 # --- light variant: inherits base, status icons recoloured dark ---
 cp "$SRC/COPYING" "$SRC/AUTHORS" "$DEST/MacTahoe-light/"
 mkdir -p "$DEST/MacTahoe-light/status"

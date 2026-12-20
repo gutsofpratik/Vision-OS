@@ -114,14 +114,18 @@ check_absent "$DEST/icons/Vision" "old Phosphor Vision theme"
 check "$DEST/icons/MacTahoe-dark/places/scalable/user-trash.svg" "dark trash"
 check "$DEST/icons/MacTahoe-dark/places/scalable/user-trash-full.svg" \
   "dark trash full"
-# Vision originals override the Store/ActivityMonitor aliases
-# as real files (not symlinks to the upstream glyphs)
-for a in org.glassos.Store org.glassos.ActivityMonitor; do
-  f="$DEST/icons/MacTahoe/apps/scalable/$a.svg"
-  if [ -f "$f" ] && [ ! -L "$f" ]; then
-    echo "ok   override $a is a real file"
-  else echo "MISS override $a not a real file"; fail=1; fi
+# Store/ActivityMonitor use the MacTahoe repo's own icons
+# (Pratik, Dec 20, 2026 — in-house overrides deleted): alias
+# symlinks to softwarecenter / utilities-system-monitor.
+for spec in "org.glassos.Store ../../apps/scalable/softwarecenter.svg" \
+            "org.glassos.ActivityMonitor ../../apps/scalable/utilities-system-monitor.svg"; do
+  set -- $spec
+  link=$(readlink "$DEST/icons/MacTahoe/apps/scalable/$1.svg" || true)
+  if [ "$link" = "$2" ]; then
+    echo "ok   installed $1 -> $2 (repo icon)"
+  else echo "MISS installed $1 -> $link (want $2)"; fail=1; fi
 done
+check_absent "$PWD/assets/icon-theme-src/overrides" "in-house icon overrides"
 # no broken symlinks in the alias layer
 broken=$(find "$DEST/icons/MacTahoe/apps/scalable" -xtype l | wc -l)
 echo "broken alias symlinks: $broken"

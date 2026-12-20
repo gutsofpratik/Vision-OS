@@ -6,12 +6,14 @@
 # install-theme.sh copies src/+links/ and adds org.glassos.* aliases
 # (assets/icon-theme-src/aliases.tsv, the single source of truth;
 # generic apps/* targets, Finder face for Files per Dec 19 decision;
-# Store/ActivityMonitor replaced by Vision originals in overrides/).
+# Store -> apps/softwarecenter + ActivityMonitor ->
+# apps/utilities-system-monitor, the repo's own icons; in-house
+# overrides deleted Dec 20, 2026 per Pratik).
 # System symbols are MacTahoe symbolic (status/actions/... dirs). GPL-3.0: COPYING/AUTHORS ship in every
 # theme dir + /usr/share/licenses; source = upstream repo + aliases.
 pkgname=glass-icon-theme
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)"
 arch=('any')
 url="https://github.com/vinceliuice/MacTahoe-icon-theme"

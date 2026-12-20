@@ -1,4 +1,4 @@
-# Glass OS icon theme — MacTahoe (locked Dec 18, 2026)
+# Vision OS icon theme — MacTahoe (locked Dec 18, 2026)
 
 Pratik's call: find a GitHub repo that already has icons, mac-related,
 premium; "recreation nahi karna hai, mehnat bachao" — locked the first
@@ -50,35 +50,32 @@ re-ask). Hunt notes: `docs/ICON_REPOS.md`, `docs/ICON_REPOS_MAC.md`.
   ships Apple glyphs under upstream names for third-party apps.
   Pruning those names at install time is a packaging option for
   Pratik, not recreation work.
+- Store + Activity Monitor use the MacTahoe repo's own icons
+  (Pratik, Dec 20, 2026: "Or ye kaunsa sasta icon use kr rahe ho
+  bhai activity monitor and app store why don't we are using
+  from the GitHub app icon repo?"): the in-house overrides
+  (`overrides/apps/scalable/org.glassos.{Store,ActivityMonitor}.svg`,
+  Dec 19-20) read cheap next to the repo Dock icons and were
+  deleted. Store aliases to `apps/softwarecenter`
+  (upstream `src/apps/scalable/softwarecenter.svg`, the repo's
+  blue App Store squircle) and Activity Monitor to
+  `apps/utilities-system-monitor` (upstream
+  `src/apps/scalable/utilities-system-monitor.svg`, the repo's
+  activity-graph squircle) — same full-bleed squircle grid and
+  optical size as the neighbouring repo icons, no in-house
+  artwork anywhere in this theme. Every surface (Dock,
+  Launcher, Search, Store listing, window/taskbar) resolves the
+  same `org.glassos.*` theme name, so the alias is the single
+  source at all sizes. Like the Finder decision above, this is
+  Pratik's explicit call to use the repo icon as-is.
 - Other Apple-trademark glyphs in the repo are still not aliased:
-  App Store "A" (softwarecenter/discover/pamac/mintinstall), Photos
-  flower (shotwell — Photos uses `accessories-image-viewer`),
-  Tue/1 calendar (calendar-blue-31 instead), Apple-logo drive
-  (gnome-disks/gparted/partitionmanager — Disks uses `partitions`),
-  Intel-logo info icons (About uses `help-about`). Note: the full
-  upstream theme still contains those glyphs under their upstream
-  names for third-party apps; Vision OS's own apps and Dock never
-  reference them.
-- Store + Activity Monitor originals (Dec 19, 2026; redesigned
-  Dec 20, 2026 after Pratik called both flat tiles cheap next to
-  the MacTahoe Dock icons): the upstream
-  `software-manager`/`synaptic` orange box and the near-black
-  `utilities-system-monitor` plate read wrong in the Dock, so
-  `overrides/apps/scalable/org.glassos.{Store,ActivityMonitor}.svg`
-  holds Vision's own original artwork on the same 8px-margin
-  grid as the neighbouring Dock icons — rich blue squircle with
-  a dimensional storefront (striped scalloped awning, glass
-  window, glowing app tiles; no letter, no App Store glyph),
-  and a graphite squircle with scope grid + three activity
-  traces (vivid green lead with area fill and peak halo, cyan
-  and amber secondaries). Drawn for this project, not copied
-  from any Apple asset. Every surface (Dock, Launcher, Search,
-  Store listing, window/taskbar) resolves the same
-  `org.glassos.*` theme name, so the override is the single
-  source at all sizes. `install-theme.sh` copies them over the alias symlinks
-  (aliases.tsv rows remain the fallback targets); QA fixtures in
-  Dock/Launcher/SearchOverlay reference the `org.glassos.*`
-  names directly.
+  Photos flower (shotwell — Photos uses
+  `accessories-image-viewer`), Tue/1 calendar (calendar-blue-31
+  instead), Apple-logo drive
+  (gnome-disks/gparted/partitionmanager — Disks uses
+  `partitions`), Intel-logo info icons (About uses
+  `help-about`). Note: the full upstream theme still contains
+  those glyphs under their upstream names for third-party apps.
 - Default theme: `MacTahoe-dark` (dark appearance) via
   `profile/airootfs/etc/xdg/kdeglobals` + GTK settings; light
   appearance should switch to `MacTahoe-light` (shell/settings wiring
