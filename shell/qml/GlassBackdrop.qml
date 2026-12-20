@@ -79,7 +79,11 @@ Item {
     // surfaces cost one mapToItem per tick, no repaint.
     property real lastPlateX: -99999
     property real lastPlateY: -99999
-    Timer { interval: 400; repeat: true
+    // 50ms, not 400: a snapped menu/dialog otherwise kept the
+    // old-position backdrop sample (dark patch) for up to
+    // 400ms behind it -- the black trail (Pratik Dec 20).
+    // mapToItem per tick is cheap; repaint only on >1px move.
+    Timer { interval: 50; repeat: true
             running: root.surface !== "" && root.visible && root.winVisible
             onTriggered: {
                 root.refreshPlate()
@@ -201,10 +205,28 @@ Item {
                                  sharpCanvas.loadImage(root.effSource)
                                  tempCanvas.loadImage(root.effSource) }
                              root.schedule() }
-    onWidthChanged: root.schedule()
-    onHeightChanged: root.schedule()
-    onPlateXChanged: root.schedule()
-    onPlateYChanged: root.schedule()
+    // Large jumps (menu switch, context dialog open at a new
+    // icon) repaint NOW; small per-frame moves (Dock slide)
+    // keep the debounce so the canvas is not repainted every
+    // frame. A debounced repaint after a snap showed the
+    // stale dark sample behind the panel (black trail).
+    property real lastSchedX: -99999
+    property real lastSchedY: -99999
+    property real lastSchedW: -1
+    property real lastSchedH: -1
+    function scheduleJump() {
+        var jump = Math.abs(root.plateX - root.lastSchedX) > 8
+            || Math.abs(root.plateY - root.lastSchedY) > 8
+            || Math.abs(root.width - root.lastSchedW) > 8
+            || Math.abs(root.height - root.lastSchedH) > 8
+        root.lastSchedX = root.plateX; root.lastSchedY = root.plateY
+        root.lastSchedW = root.width; root.lastSchedH = root.height
+        if (jump && root.painted) root.repaint()
+        else root.schedule() }
+    onWidthChanged: root.scheduleJump()
+    onHeightChanged: root.scheduleJump()
+    onPlateXChanged: root.scheduleJump()
+    onPlateYChanged: root.scheduleJump()
     onScreenWChanged: root.schedule()
     onScreenHChanged: root.schedule()
     onRadiusChanged: root.schedule()

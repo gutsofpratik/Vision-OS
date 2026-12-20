@@ -172,6 +172,11 @@ Window {
     }
     property int rectTrackTicks: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            // Publish NOW: waiting for the first
+                            // 33ms tick left the KWin glass rect
+                            // (dark blur) trailing behind a snapped
+                            // menu -- Pratik Dec 20 black trail.
+                            win.publishRects()
                             rectTimer.restart() }
     Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
             onTriggered: { win.publishRects()
@@ -1498,20 +1503,14 @@ Window {
     MouseArea { width: win.width; height: win.height
                 visible: win.openMenu !== ""
                 onClicked: win.closeAll() }
-    // Tracking pill glides behind the open/hovered title instead of
-    // each title fading its own background in place.
+    // Tracking pill sits behind the open/hovered title. It SNAPS:
+    // the old spring glide (x+width) lagged the pointer by up to
+    // 220px at VM frame rates, a black capsule trailing behind
+    // the hover (Pratik Dec 20). macOS title highlight is instant.
     Rectangle { id: titlePill; y: 3; height: 22; radius: 11
         x: win.titlePillX; width: win.titlePillW
         color: win.barHover
         opacity: win.titlePillShown ? 1 : 0
-        Behavior on x { enabled: titlePill.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springSnap
-            damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on width { enabled: titlePill.opacity > 0.5
-                            && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springSnap
-            damping: Theme.springDamping; epsilon: 0.1 } }
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.hoverMs } } }
     Row { id: titleRow; anchors.left: parent.left; anchors.leftMargin: 12
@@ -2202,21 +2201,18 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         opacity: win.openMenu !== "" ? 1 : 0
         scale: win.openMenu !== "" ? 1 : 0.97
         transformOrigin: Item.TopLeft
-        Behavior on x { enabled: menuPanel.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on height { enabled: menuPanel.opacity > 0.5
-                             && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
+        // x/height SNAP on title switch (no spring glide): the
+        // gliding panel + its shadow/backdrop trailed ~190px
+        // behind the hover at VM frame rates (black trail,
+        // Pratik Dec 20). macOS menus track instantly.
         Behavior on opacity { NumberAnimation {
             duration: win.openMenu !== "" ? Theme.popInMs : Theme.popOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.002 } }
-        // Sliding highlight pill (one pill glides between rows).
+            NumberAnimation { duration: win.openMenu !== ""
+                              ? Theme.popInMs : Theme.popOutMs
+                              easing.type: Easing.OutQuint } }
+        // Highlight pill: snaps row to row (mac tracking).
         Rectangle { id: menuPill; x: 6; width: menuPanel.width - 12
             height: 28; radius: Theme.radiusChip
             color: Theme.accent
@@ -2227,12 +2223,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                      && !win.shownItems[win.highlight].sep
                      && win.shownItems[win.highlight].enabled !== false
                      ? 1 : 0
-            Behavior on y { enabled: menuPill.opacity > 0.5
-                            && !Theme.reduceMotion
-                SpringAnimation { spring: Theme.springSnap
-                damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
-                duration: Theme.reduceMotion ? 0 : 90 } } }
+                duration: Theme.hoverMs } } }
         Flickable { id: menuFlick; anchors.fill: parent
             anchors.margins: 6; clip: true
             contentHeight: menuCol.implicitHeight
@@ -2393,35 +2385,21 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
         transformOrigin: Item.TopLeft
-        Behavior on x { enabled: submenuPanel.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on y { enabled: submenuPanel.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on height { enabled: submenuPanel.opacity > 0.5
-                             && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
+        // Geometry snaps (see menuPanel: no glide trail).
         Behavior on opacity { NumberAnimation {
             duration: win.submenu.length > 0 ? Theme.popInMs : Theme.popOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.002 } }
+            NumberAnimation { duration: win.submenu.length > 0
+                              ? Theme.popInMs : Theme.popOutMs
+                              easing.type: Easing.OutQuint } }
         Rectangle { id: subPill; x: 6; width: submenuPanel.width - 12
             height: 28
             radius: Theme.radiusChip; color: Theme.accent
             y: 6 + win.subHighlightRow * 28
             opacity: win.submenu.length > 0 && win.subHighlight >= 0 ? 1 : 0
-            Behavior on y { enabled: subPill.opacity > 0.5
-                            && !Theme.reduceMotion
-                SpringAnimation { spring: Theme.springSnap
-                damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
-                duration: Theme.reduceMotion ? 0 : 90 } } }
+                duration: Theme.hoverMs } } }
         Column { id: subCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0

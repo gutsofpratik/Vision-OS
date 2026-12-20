@@ -66,12 +66,10 @@ Window {
               : 112 * win.uiScale
     width: win.vertical ? win.dockThickness : win.dockLength
     height: win.vertical ? win.dockLength : win.dockThickness
-    Behavior on height { enabled: !Theme.reduceMotion
-        SpringAnimation { spring: Theme.springPanel
-        damping: Theme.springDamping; epsilon: 0.25 } }
-    Behavior on width { enabled: !Theme.reduceMotion
-        SpringAnimation { spring: Theme.springPanel
-        damping: Theme.springDamping; epsilon: 0.25 } }
+    // Surface size SNAPS: spring-animating the layer surface
+    // left the context dialog + shadow trailing behind the
+    // growing surface at VM frame rates (black trail behind
+    // the Dock right-click dialog, Pratik Dec 20).
     // Per-rect refraction: the surface is 112px thick (plate 56 +
     // tooltip room) and grows for the context menu, so whole-surface
     // glass veiled/blurred the transparent band above the plate and
@@ -167,6 +165,7 @@ Window {
           : win.bdScreenH - win.height
     property int rectTrackTicks: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            win.publishRects() // now, not in 33ms
                             rectTimer.restart() }
     Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
             onTriggered: { win.publishRects()
@@ -780,9 +779,6 @@ Window {
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : 80
             easing.type: Easing.OutQuint } }
-        Behavior on scale { enabled: !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springSnap
-            damping: Theme.springDamping; epsilon: 0.002 } }
         // Bottom: centred over the icon. Side: beside the plate,
         // on the inward side (surface grows to fit, see
         // dockThickness).
@@ -791,16 +787,8 @@ Window {
                            : plate.x - width - 10)
            : Math.max(2, Math.min(win.hoverCentre - width / 2,
                                   win.width - width - 2))
-        // Glide between icons only while shown; a fresh tooltip must
-        // appear at its icon, not slide in from the previous one.
-        Behavior on x { enabled: tooltip.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springSnap
-            damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on width { enabled: tooltip.opacity > 0.5
-                            && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springSnap
-            damping: Theme.springDamping; epsilon: 0.1 } }
+        // Snaps icon to icon (sweep switches instantly, above);
+        // a spring glide trailed behind the hover.
         // Bottom: above the magnified icon top, whatever the
         // magnification. Side: centred on the icon along the
         // plate, clamped inside the surface.
@@ -810,10 +798,6 @@ Window {
            : plate.y + (plate.height + win.iconSize) / 2
              - win.iconSize * win.scaleFor(win.hoverCentre - plate.x)
              - 30 - (win.hoverLarge ? 22 : 0)
-        Behavior on y { enabled: tooltip.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springDock
-            damping: Theme.springDamping; epsilon: 0.1 } }
         width: tipText.implicitWidth + (win.hoverLarge ? 36 : 20)
         height: win.hoverLarge ? 46 : 24
         radius: height / 2
@@ -1462,8 +1446,9 @@ Window {
         Behavior on opacity { NumberAnimation { duration: Theme.popInMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.002 } }
+            NumberAnimation { duration: win.contextName !== ""
+                              ? Theme.popInMs : Theme.popOutMs
+                              easing.type: Easing.OutQuint } }
         width: 200; height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         x: win.vertical
@@ -1471,18 +1456,11 @@ Window {
                            : plate.x - width - 10)
            : Math.max(2, Math.min(win.contextCentre - width / 2,
                                   win.width - width - 2))
-        Behavior on x { enabled: contextPanel.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
+        // x/y snap to the icon (no glide trail behind dialog).
         y: win.vertical
            ? Math.max(2, Math.min(win.contextCentre - height / 2,
                                   win.height - height - 2))
            : plate.y - height - 10
-        Behavior on y { enabled: contextPanel.opacity > 0.5
-                        && !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.1 } }
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0
@@ -1569,8 +1547,9 @@ Window {
         Behavior on opacity { NumberAnimation { duration: Theme.popInMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
-            SpringAnimation { spring: Theme.springPanel
-            damping: Theme.springDamping; epsilon: 0.002 } }
+            NumberAnimation { duration: win.stackOpen
+                              ? Theme.popInMs : Theme.popOutMs
+                              easing.type: Easing.OutQuint } }
         width: 272; radius: Theme.radiusMenu
         height: stackCol.implicitHeight + 16
         color: Theme.glassStrong

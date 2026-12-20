@@ -88,6 +88,7 @@ Item {
         visible: root.visible
         x: panel.x; y: panel.y + 5; width: panel.width
         height: panel.height; radius: Theme.radiusPopover
+        scale: panel.scale; transformOrigin: panel.transformOrigin
         color: Theme.shadowSoft; opacity: panel.opacity }
     Rectangle {
         id: panel

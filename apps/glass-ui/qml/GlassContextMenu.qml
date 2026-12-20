@@ -427,11 +427,18 @@ Item {
             // Soft shadow: two offset translucent rounded rects
             // under the panel (compositor shadow is KWin's job
             // for windows; menus draw their own).
+            // Shadows scale WITH the panel: full-size shadows
+            // under a still-scaling panel read as a black
+            // trail/fringe behind the menu (Pratik Dec 20).
             Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
                         height: panel.height; radius: Theme.radiusMenu
+                        scale: panel.scale
+                        transformOrigin: panel.transformOrigin
                         color: Theme.shadowSoft; opacity: panel.opacity }
             Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
                         height: panel.height; radius: Theme.radiusMenu
+                        scale: panel.scale
+                        transformOrigin: panel.transformOrigin
                         color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
             Rectangle {
                 id: panel
@@ -643,6 +650,8 @@ Item {
             Rectangle { x: subPanel.x; y: subPanel.y + 5
                         width: subPanel.width; height: subPanel.height
                         radius: Theme.radiusMenu
+                        scale: subPanel.scale
+                        transformOrigin: subPanel.transformOrigin
                         color: Theme.shadowSoft
                         visible: root._subParent >= 0
                                  || subPanel.opacity > 0.01
@@ -650,6 +659,8 @@ Item {
             Rectangle { x: subPanel.x; y: subPanel.y + 2
                         width: subPanel.width; height: subPanel.height
                         radius: Theme.radiusMenu
+                        scale: subPanel.scale
+                        transformOrigin: subPanel.transformOrigin
                         color: Theme.shadowSoft
                         visible: root._subParent >= 0
                                  || subPanel.opacity > 0.01

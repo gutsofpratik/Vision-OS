@@ -160,6 +160,11 @@ Item {
                     x: panel.x - 2; y: panel.y + shadow.modelData.dy
                     width: panel.width + 4; height: panel.height
                     radius: Theme.radiusDialog + 2
+                    // Scale with the panel, else the full-size
+                    // shadow fringes black behind the scaling
+                    // dialog (Pratik Dec 20 trail).
+                    scale: panel.scale
+                    transformOrigin: panel.transformOrigin
                     color: Theme.shadowSoft
                     opacity: panel.opacity * shadow.modelData.a
                 }
