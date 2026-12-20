@@ -465,7 +465,7 @@ QtObject {
     // Polishing tokens: every surface tunes through these, never
     // literals. Control edges are weaker than panel rims (small
     // controls must not sparkle louder than the panel holding them).
-    readonly property int radiusDock: 22 // ~1/3 plate height (video), not capsule
+    readonly property int radiusDock: 18 // ~1/3 of the 56px plate (video f-0010), not capsule
     readonly property int radiusMenu: 14
     readonly property int radiusTooltip: 12
     readonly property int radiusSmall: 8
@@ -591,10 +591,10 @@ QtObject {
     // Dock preset (glassparams.h) carry the same numbers;
     // the effect heartbeat disables the Canvas layer so the
     // blur never doubles.
-    readonly property real dockBlurSigma: 3.2
+    readonly property real dockBlurSigma: 2.6
     readonly property real dockBezel: 22
     readonly property real dockRimShift: 20
-    readonly property real dockSaturation: 0.85
+    readonly property real dockSaturation: 0.96
     // Rim profile exponent: 2.6 (panel default) concentrates
     // the bend in the outer few px; the Dock rim in f-0010
     // bends across the whole bezel. Batch11 retest: at 1.5

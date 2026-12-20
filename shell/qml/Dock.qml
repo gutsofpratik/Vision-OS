@@ -19,8 +19,11 @@ import GlassUI as GlassUI
 // layer surface to match), real app icons, separator before
 // Downloads/Trash, running dots, warped-ruler magnification inward
 // from a fixed plate (Dec 16 rule: plate thickness/edge never
-// move). Plate 68px, icon 46px: dot band lives INSIDE the
-// plate padding (video dot never touches the plate edge). All geometry below is
+// move). Plate 56px, icon 38px, pitch 45px (video f-0010
+// measured 985x56 / 38 / 45, Dec 20 density audit: the old
+// 68/46/60 read sparse and oversized beside it): dot band
+// lives INSIDE the plate padding (video dot never touches
+// the plate edge). All geometry below is
 // along-axis (cellCentre/pointerX/hoverCentre run along the plate,
 // whichever edge it is on) with the cross-axis derived from
 // vertical/dockLeft, so one delegate set serves all three edges.
@@ -32,10 +35,12 @@ Window {
     // Along-axis length; cross-axis surface grows inward (away
     // from the anchored edge) for tooltip/context menu while the
     // plate stays glued to its edge, never moving on screen.
-    // 124: plate (68) + edge margin (8) + room for the tooltip
+    // 112: plate (56) + edge margin (8) + room for the tooltip
     // beside a fully magnified icon without clipping.
+    // Length: row ((entries+2) cells at pitch + 1px separator)
+    // + 8px plate end padding each side + 4px surface margins.
     readonly property real dockLength:
-        29 + (win.entries.length + 2) * win.pitch
+        25 + (win.entries.length + 2) * win.pitch
     readonly property real dockThickness: win.contextName !== ""
             || win.stackOpen
             ? Math.max(244, (win.vertical
@@ -45,8 +50,8 @@ Window {
                                         stackPanel.height))
                             + win.iconSize + 54)
             : win.vertical && tooltip.opacity > 0.01
-              ? Math.max(124, tooltip.width + win.iconSize + 30)
-              : 124
+              ? Math.max(112, tooltip.width + win.iconSize + 30)
+              : 112
     width: win.vertical ? win.dockThickness : win.dockLength
     height: win.vertical ? win.dockLength : win.dockThickness
     Behavior on height { enabled: !Theme.reduceMotion
@@ -55,7 +60,7 @@ Window {
     Behavior on width { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
-    // Per-rect refraction: the surface is 124px thick (plate 68 +
+    // Per-rect refraction: the surface is 112px thick (plate 56 +
     // tooltip room) and grows for the context menu, so whole-surface
     // glass veiled/blurred the transparent band above the plate and
     // bent at the surface edge. Publish plate (+ tooltip/context
@@ -160,9 +165,13 @@ Window {
     onRevealedChanged: { win.trackRects()
                          if (win.revealed) Apps.refreshRunning() }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
-    // Defaults reproduce the original 46px icon / 64px plate geometry.
-    property real iconSize: 46
-    readonly property real pitch: win.iconSize + 14
+    // Default = video f-0010 density: 38px icon, 45px pitch
+    // (7px gap), 56px plate. Slider maps 28..48px icons.
+    property real iconSize: 38
+    readonly property real pitch: win.iconSize + 7
+    // Cell = icon + 4, Grid spacing 3: cell + spacing = pitch.
+    readonly property real cellWidth: win.iconSize + 4
+    readonly property real cellSpacing: 3
     property bool magnify: true
     property real magAmount: 0.5
     property bool autoHide: false
@@ -210,7 +219,7 @@ Window {
         return isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback
     }
     function refreshPrefs() {
-        win.iconSize = 36 + 20 * win.clamp01(ShellPrefs.sharedGet(
+        win.iconSize = 28 + 20 * win.clamp01(ShellPrefs.sharedGet(
             "customize/desktop-dock-size", 0.5), 0.5)
         win.magnify = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-magnification", ""), true)
@@ -668,12 +677,13 @@ Window {
     readonly property real rowOrigin:
         ((win.vertical ? plate.height : plate.width)
          - (win.vertical ? row.height : row.width)) / 2
-         + (win.iconSize + 6) / 2
+         + win.cellWidth / 2
     function cellCentre(index) {
         return win.rowOrigin + index * win.pitch
     }
     function stackCentre(index) {
-        return win.rowOrigin + win.entries.length * win.pitch + 17
+        return win.rowOrigin + win.entries.length * win.pitch
+               + 1 + 2 * win.cellSpacing
                + index * win.pitch
     }
     // Plate cross-axis thickness per edge (anchors themselves
@@ -686,13 +696,13 @@ Window {
     function applyPlateAnchors() {
         if (!plate) return
         if (win.position !== "bottom")
-            plate.width = win.iconSize + 22
-        else plate.height = win.iconSize + 22
+            plate.width = win.iconSize + 18
+        else plate.height = win.iconSize + 18
     }
     onIconSizeChanged: {
         if (!plate) return
-        if (win.vertical) plate.width = win.iconSize + 22
-        else plate.height = win.iconSize + 22
+        if (win.vertical) plate.width = win.iconSize + 18
+        else plate.height = win.iconSize + 18
     }
     function stackIcon(name) {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
@@ -877,9 +887,9 @@ Window {
         // Cross-axis thickness for the bottom starting state;
         // applyPlateAnchors()/onIconSizeChanged keep it exact
         // on side edges (see there for why it is imperative).
-        height: win.iconSize + 22
+        height: win.iconSize + 18
         radius: Math.min(Theme.radiusDock,
-                         (win.iconSize + 22) / 3)
+                         (win.iconSize + 18) / 3)
         color: Theme.stylePlate
         HoverHandler { id: plateHover
             // Plate coords along the plate, same space as
@@ -901,12 +911,13 @@ Window {
                 onTriggered: if (!plateHover.hovered) win.revealed = false }
         // One column on a side edge, one row on the bottom;
         // delegates are square cells either way.
-        Grid { id: row; anchors.centerIn: parent; spacing: 8
+        Grid { id: row; anchors.centerIn: parent
+            spacing: win.cellSpacing
             columns: win.vertical ? 1 : 100
             Repeater { model: win.entries
                 delegate: Item { id: cell; required property var modelData
                     required property int index
-                    width: win.iconSize + 6; height: win.iconSize + 2
+                    width: win.cellWidth; height: win.iconSize + 2
                     // Screen-reader route to the icon click: the
                     // Dock surface takes no keyboard while idle
                     // (menu-bar grammar), so Accessible press --
@@ -1171,12 +1182,12 @@ Window {
                         // Differentiate without colour: running is a
                         // bar, not just a dot. Sits in the edge gap
                         // beside the icon, never magnified.
-                        width: win.vertical ? 4
-                            : Theme.differentiateWithoutColour ? 14 : 4
+                        width: win.vertical ? 5
+                            : Theme.differentiateWithoutColour ? 14 : 5
                         height: win.vertical
                             ? (Theme.differentiateWithoutColour
-                               ? 14 : 4) : 4
-                        radius: 2
+                               ? 14 : 5) : 5
+                        radius: 2.5
                         color: Theme.chromeInk; opacity: Theme.dockIndicatorOpacity
                         x: win.vertical
                            ? (win.dockLeft ? -5 : parent.width + 1)
@@ -1215,7 +1226,7 @@ Window {
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index
-                    width: win.iconSize + 6; height: win.iconSize + 2
+                    width: win.cellWidth; height: win.iconSize + 2
                     Accessible.role: Accessible.Button
                     Accessible.name: win.stackLabel(stackCell.modelData)
                     Accessible.description: stackCell.modelData === "Trash"

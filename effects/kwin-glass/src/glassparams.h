@@ -75,7 +75,7 @@ inline GlassParams presetFor(SurfaceKind kind)
         // 16 -> 24 so this preset is not silently clamped;
         // bezelEff (half*0.75) still protects small pills.
         // rimCurve 1.4 (batch11): matches Theme.dockRimExponent.
-        return {22.0f, 20.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f, 1.4f};
+        return {22.0f, 20.0f, 6.0f, 1.0f, 0.02f, 0.8f, true, 0.55f, 1.4f};
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:

@@ -116,7 +116,7 @@ static void configure(QQuickWindow* w) {
                             : LS::AnchorBottom});
         // Autohide ON reclaims the space: windows use the full
         // edge, Dock reveals over them (mac grammar). OFF keeps
-        // the 76px reservation. Same shared key Dock.qml reads.
+        // the 64px reservation (56px plate + 8px edge margin). Same shared key Dock.qml reads.
         const QVariant hide = GlassWallpaper::sharedGet(
             QStringLiteral(
                 "customize/desktop-dock-automatically-hide-and-show-the-dock"),
@@ -124,7 +124,7 @@ static void configure(QQuickWindow* w) {
         const bool autoHide = hide.toBool()
             || hide.toString() == QLatin1String("true")
             || hide.toString() == QLatin1String("1");
-        ls->setExclusiveZone(autoHide ? 0 : 76);
+        ls->setExclusiveZone(autoHide ? 0 : 64);
     } else if (name == QLatin1String("search")) {
         // Spotlight grammar: top-centred; QML pads below the menu bar.
         ls->setLayer(LS::LayerOverlay);

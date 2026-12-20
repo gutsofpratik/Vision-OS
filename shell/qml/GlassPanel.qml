@@ -145,7 +145,7 @@ Item {
                       : root.clearPlate
                       ? Qt.rgba(root.borderColor.r, root.borderColor.g,
                                 root.borderColor.b,
-                                root.borderColor.a * 0.55)
+                                root.borderColor.a * 0.85)
                       : root.borderColor
         // Material overlays Loader-built: material:false /
         // Reduce Transparency panels carried five invisible
@@ -205,12 +205,12 @@ Item {
                         GradientStop { position: 0.18
                             color: root.clearPlate
                                 ? Qt.rgba(1, 1, 1, Theme.light
-                                          ? 0.30 : 0.18)
+                                          ? 0.42 : 0.28)
                                 : Theme.specular }
                         GradientStop { position: 0.82
                             color: root.clearPlate
                                 ? Qt.rgba(1, 1, 1, Theme.light
-                                          ? 0.30 : 0.18)
+                                          ? 0.42 : 0.28)
                                 : Theme.specular }
                         GradientStop { position: 1.0; color: "transparent" }
                     } }
@@ -227,11 +227,11 @@ Item {
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.18
                             color: root.clearPlate
-                                ? Qt.rgba(0,0,0,0.04)
+                                ? Qt.rgba(0,0,0,0.08)
                                 : Theme.rimBottom }
                         GradientStop { position: 0.82
                             color: root.clearPlate
-                                ? Qt.rgba(0,0,0,0.04)
+                                ? Qt.rgba(0,0,0,0.08)
                                 : Theme.rimBottom }
                         GradientStop { position: 1.0; color: "transparent" }
                     } }

@@ -1327,22 +1327,21 @@ Window {
                    else if (win.openMenu === "") barHideTimer.restart()
                } }
     // Soft scrim (not a strip): white ink needs a darkening
-    // falloff over pale wallpaper tops; fades out below the
-    // bar so no edge/strip ever reads.
+    // falloff over pale wallpaper tops. It must fade to zero
+    // INSIDE the 28px bar: the old 44px gradient was clipped
+    // by the 28px surface at alpha ~0.24 (light) / 0.07
+    // (dark), leaving a hard strip edge at y=28 (Dec 20
+    // same-wallpaper audit, mean diff 47 light / 15 dark).
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                anchors.top: parent.top; height: 44
+                anchors.top: parent.top; height: 28
                 visible: !win.solidBar
                 gradient: Gradient {
-                    // Adaptive: pale light-mode wallpaper tops
-                    // wash white ink out (Dec 19 screenshot), so
-                    // light appearance gets a firmer falloff;
-                    // dark wallpaper needs only a whisper.
                     GradientStop { position: 0.0
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.40 : 0.14) }
-                    GradientStop { position: 0.55
+                                       Theme.light ? 0.22 : 0.08) }
+                    GradientStop { position: 0.65
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.20 : 0.05) }
+                                       Theme.light ? 0.08 : 0.03) }
                     GradientStop { position: 1.0
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
