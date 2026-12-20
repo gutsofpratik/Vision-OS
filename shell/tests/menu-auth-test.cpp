@@ -15,6 +15,7 @@
 // exported menu appears, a click on a real GetLayout id is
 // dispatched to it, and a forged dbusId is refused.
 #include "focusedapp.h"
+#include "glassappmenu.h"
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -102,6 +103,16 @@ public slots:
     void Event(int id, const QString& type, const QDBusVariant&, uint) {
         if (type == QStringLiteral("clicked")) clickedId = id;
     }
+};
+
+// Counts legacy ActionInvoked broadcasts: after the
+// broadcast-removal fix the shell must emit none, ever.
+class BroadcastListener : public QObject {
+    Q_OBJECT
+public:
+    int count = 0;
+public slots:
+    void onAction(const QString&, const QString&) { ++count; }
 };
 
 static void callAsync(QDBusConnection bus, const QDBusMessage& msg) {
@@ -262,6 +273,79 @@ int main(int argc, char** argv) {
     spin();
     expect(fa.menuSource() != QStringLiteral("glass"),
            "zero-pid report does not keep glass menus");
+
+    // No broadcast fallback + click-time focus binding: with
+    // no verified, focus-bound publisher, a glass verb is
+    // refused and nothing is broadcast for any listener (or
+    // ShellMenu squatter) to claim. Previously this emitted
+    // ActionInvoked up to three times per click.
+    BroadcastListener listener;
+    expect(client.connect(QStringLiteral("org.glassos.ShellMenu"),
+                          QStringLiteral("/org/glassos/ShellMenu"),
+                          QStringLiteral("org.glassos.ShellMenu"),
+                          QStringLiteral("ActionInvoked"),
+                          &listener,
+                          SLOT(onAction(QString,QString))),
+           "broadcast listener match installed");
+    spin();
+    expect(!fa.invokeAction(QStringLiteral("app:undo"), -1),
+           "no verified publisher: glass verb refused");
+    fa.SetFocusedApp(QStringLiteral("org.glassos.files"),
+                     QStringLiteral("Files"),
+                     QStringLiteral("Documents"),
+                     QStringLiteral(
+                         "[{\"title\":\"File\",\"items\":[{\"label\":"
+                         "\"Undo\",\"action\":\"app:undo\"}]}]"),
+                     false, true, false);
+    spin();
+    expect(fa.menuSource() == QStringLiteral("glass"),
+           "glass menus shown again for focus-binding check");
+    // Publisher pid 0 / window pid 0: not focus-bound.
+    expect(!fa.invokeAction(QStringLiteral("app:undo"), -1),
+           "unbound publisher: glass verb refused at click");
+    spin(1000);
+    expect(listener.count == 0,
+           "no ActionInvoked broadcast emitted");
+
+    // App side: a squatter broadcasting ActionInvoked (the
+    // legacy path) must not reach the Glass app at all, and
+    // a directed MenuAction from a non-shell sender is
+    // rejected by the credential check.
+    GlassAppMenu menu;
+    int delivered = 0;
+    QObject::connect(&menu, &GlassAppMenu::actionInvoked,
+                     &menu, [&delivered](const QString&) {
+                         ++delivered;
+                     });
+    menu.publishFocused(QStringLiteral("org.glassos.files"),
+                        QStringLiteral("Files"),
+                        QStringLiteral("Documents"),
+                        QStringLiteral("[]"), false, false, false);
+    spin();
+    {
+        QDBusMessage fake = QDBusMessage::createSignal(
+            QStringLiteral("/org/glassos/ShellMenu"),
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("ActionInvoked"));
+        fake << QStringLiteral("org.glassos.files")
+             << QStringLiteral("close");
+        client.send(fake);
+        spin(1000);
+        expect(delivered == 0,
+               "squatter ActionInvoked broadcast ignored");
+    }
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("/org/glassos/AppMenu"),
+            QStringLiteral("org.glassos.AppMenu"),
+            QStringLiteral("MenuAction"));
+        msg << QStringLiteral("org.glassos.files")
+            << QStringLiteral("undo");
+        callAsync(client, msg);
+        expect(delivered == 0,
+               "directed MenuAction from non-shell rejected");
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -11,14 +11,21 @@ trap 'rm -rf "$work"' EXIT
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" -I"$shell/src" -I"$root/common" "$shell/src/focusedapp.h" \
     -o "$work/moc_focusedapp.cpp"
-"$moc" -I"$shell/src" -I"$root/common" "$here/menu-auth-test.cpp" \
+"$moc" -I"$root/apps/glass-ui/src" -I"$root/common" \
+    "$root/apps/glass-ui/src/glassappmenu.h" \
+    -o "$work/moc_glassappmenu.cpp"
+"$moc" -I"$shell/src" -I"$root/apps/glass-ui/src" \
+    -I"$root/common" "$here/menu-auth-test.cpp" \
     -o "$work/menu-auth-test.moc"
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -Wall -Wextra \
-    -I"$shell/src" -I"$root/common" -I"$work" \
+    -I"$shell/src" -I"$root/apps/glass-ui/src" \
+    -I"$root/common" -I"$work" \
     "$here/menu-auth-test.cpp" \
     "$shell/src/focusedapp.cpp" \
+    "$root/apps/glass-ui/src/glassappmenu.cpp" \
     "$work/moc_focusedapp.cpp" \
+    "$work/moc_glassappmenu.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6DBus) \
     -o "$work/menu-auth-test"
 mkdir -p "$work/home"

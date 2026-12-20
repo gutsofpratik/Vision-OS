@@ -160,7 +160,7 @@ public slots:
                                       bool fullScreen, bool minimized);
 public:
     // Dispatch a menu item. actionId "app:<id>" goes to the focused app
-    // (Glass signal or dbusmenu Event); returns false for shell actions.
+    // (directed MenuAction or dbusmenu Event); false if undeliverable.
     Q_INVOKABLE bool invokeAction(const QString& actionId, int dbusMenuId);
     // com.canonical.AppMenu.Registrar target (via adaptor below).
     // senderService/senderPid are the bus-authenticated identity
@@ -182,8 +182,13 @@ private slots:
     void onDbusLayoutUpdated(uint revision, int parent);
 signals:
     void changed();
-    // Broadcast on the session bus; Glass apps filter by appId.
-    void ActionInvoked(const QString& appId, const QString& actionId);
+    // No ActionInvoked broadcast signal: menu verbs are
+    // dispatched only as directed, credential-checked
+    // org.glassos.AppMenu.MenuAction calls to the verified
+    // publisher connection (see invokeAction). A broadcast
+    // let whoever squatted org.glassos.ShellMenu before the
+    // shell started send close/undo/any verb to every Glass
+    // app, and delivered each real click up to three times.
 private:
     // Peer credentials for the current D-Bus call: unique sender
     // name, pid and uid from the bus daemon (never from the
@@ -207,6 +212,23 @@ private:
     // Swap a registered dbusmenu into the bar iff its owner pid
     // is the compositor-reported focused window. True if shown.
     bool applyDbusMenuForFocused();
+    // Directed menu-verb dispatch: re-resolve the target
+    // connection's bus credentials and send MenuAction only
+    // if pid still matches, /proc owner is this uid, and the
+    // exe is the installed glass-<app> binary for appId
+    // (trusted /usr|/opt path). onUndelivered (if set) runs
+    // instead when the check fails -- never a broadcast.
+    void dispatchMenuAction(const QString& service, int pid,
+                            const QString& appId,
+                            const QString& verb,
+                            std::function<void()> onUndelivered);
+    // Desktop fallback verb: Files was just launched; poll
+    // (bounded) for its verified publisher connection --
+    // applied+focus-bound, or a fresh pending publish from
+    // the activation race -- and deliver directed. Drops
+    // the verb when no verified Files appears in time.
+    void deliverDesktopFilesVerb(const QString& verb,
+                                 int attemptsLeft);
     QVariantList withWindowMenu(const QVariantList& menus);
     void applyQaFixture(const QString& which);
     QVariantList genericMenus(const QString& appId, const QString& name,

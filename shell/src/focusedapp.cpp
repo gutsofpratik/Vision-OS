@@ -170,6 +170,21 @@ static bool validGlassAppId(const QString& appId) {
             return false;
     return true;
 }
+// Click-time publisher revalidation, mirroring the checks
+// MenuAction applies to the shell on the receiving side:
+// same uid (kernel truth from /proc, so pid reuse cannot
+// inherit trust) and the exe must be the INSTALLED
+// glass-<app> binary for the claimed appId -- basename alone
+// would let a ~/glass-files copy receive menu verbs.
+static bool isVerifiedGlassPublisher(int pid,
+                                     const QString& exePath,
+                                     const QString& appId) {
+    return pid > 0
+        && QFileInfo(QStringLiteral("/proc/%1").arg(pid)).ownerId()
+               == uint(::getuid())
+        && trustedInstallPath(exePath)
+        && QFileInfo(exePath).fileName() == expectedGlassExe(appId);
+}
 
 // Origin classification. resourceClass/resourceName are the strong
 // signals (compositor-reported identity); caption is only trusted
@@ -310,9 +325,12 @@ FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
     m_menus = genericMenus(m_appId, m_appName, m_origin);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected()) {
+        // Slots only, no exported signals: there is no
+        // ActionInvoked broadcast for a squatter of this
+        // well-known name (or anyone) to spoof -- verbs go
+        // out as directed MenuAction calls (invokeAction).
         bus.registerObject(QStringLiteral("/org/glassos/ShellMenu"), this,
-                           QDBusConnection::ExportAllSlots |
-                           QDBusConnection::ExportAllSignals);
+                           QDBusConnection::ExportAllSlots);
         bus.registerService(QStringLiteral("org.glassos.ShellMenu"));
         auto* registrar = new AppMenuRegistrar(this);
         bus.registerObject(QStringLiteral("/com/canonical/AppMenu/Registrar"),
@@ -1144,8 +1162,10 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
         // Desktop fallback: Files owns the bar but no Files window
         // is focused, so a menu click must still DO the thing --
         // launch Files at the right place, then deliver the verb
-        // once it is listening (single delayed broadcast: toggle
-        // verbs like Show Inspector must not fire twice). Window
+        // directed to its verified publisher connection once it
+        // publishes (exactly once: toggle verbs like Show
+        // Inspector must not fire twice, and never as a
+        // broadcast a ShellMenu squatter could spoof). Window
         // verbs and Hide have no window: honestly refused (the
         // menus disable them with the reason).
         if (windowVerb || verb == QLatin1String("hide")
@@ -1188,43 +1208,107 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
         QStringList args;
         if (!location.isEmpty()) args << location;
         if (!QProcess::startDetached(exe, args)) return false;
-        if (deliverVerb) {
-            QTimer::singleShot(900, this, [this, verb] {
-                QDBusMessage signal = QDBusMessage::createSignal(
-                    QStringLiteral("/org/glassos/ShellMenu"),
-                    QStringLiteral("org.glassos.ShellMenu"),
-                    QStringLiteral("ActionInvoked"));
-                signal << QStringLiteral("org.glassos.files") << verb;
-                QDBusConnection::sessionBus().send(signal);
-                emit ActionInvoked(QStringLiteral("org.glassos.files"),
-                                   verb);
-            });
-        }
+        if (deliverVerb)
+            deliverDesktopFilesVerb(verb, 20);
         return true;
     }
-    if (!m_publisherService.isEmpty()
-        && m_source == QLatin1String("glass")
-        && QFileInfo(QCoreApplication::applicationFilePath()).fileName()
-               == QLatin1String("glass-shell")) {
-        // Click goes only to the verified publisher connection
-        // -- not broadcast for any listener filtering by appId.
+    if (m_source == QLatin1String("glass")) {
+        // Click-time focus binding, mirroring the dbusmenu
+        // branch: the publisher must still be the exact
+        // process the compositor reports focused. A stale
+        // publisher (focus moved, reporter report still in
+        // async auth, reporter dead with menus retained)
+        // receives nothing.
+        if (m_publisherService.isEmpty() || m_publisherPid <= 0
+            || m_windowPid <= 0
+            || m_publisherPid != m_windowPid
+            || QFileInfo(QCoreApplication::applicationFilePath())
+                       .fileName()
+                   != QLatin1String("glass-shell"))
+            return false;
+        // Directed only, credential-rechecked at click time
+        // (dispatchMenuAction) -- exactly one delivery, no
+        // broadcast copy for listeners filtering by appId.
+        dispatchMenuAction(m_publisherService, m_publisherPid,
+                           m_appId, verb, nullptr);
+        return true;
+    }
+    // No verified Glass publisher (profile/foreign menus):
+    // there is nobody credential-checked to deliver to.
+    // The old fallback broadcast the verb by appId for any
+    // listener to claim -- refused instead, honestly.
+    return false;
+}
+
+void FocusedApp::dispatchMenuAction(
+        const QString& service, int pid, const QString& appId,
+        const QString& verb, std::function<void()> onUndelivered) {
+    withAuthenticatedSender(
+        service, [this, service, pid, appId, verb, onUndelivered](
+                     int authPid, const QString& exePath) {
+        // The connection must still belong to the exact pid
+        // that published, running as the installed binary
+        // for this appId under this uid.
+        if (authPid != pid
+            || !isVerifiedGlassPublisher(pid, exePath, appId)) {
+            if (onUndelivered) onUndelivered();
+            return;
+        }
         QDBusMessage call = QDBusMessage::createMethodCall(
-            m_publisherService, QStringLiteral("/org/glassos/AppMenu"),
+            service, QStringLiteral("/org/glassos/AppMenu"),
             QStringLiteral("org.glassos.AppMenu"),
             QStringLiteral("MenuAction"));
-        call << m_appId << verb;
+        call << appId << verb;
         QDBusConnection::sessionBus().asyncCall(call);
-        emit ActionInvoked(m_appId, verb);
-        return true;
+    });
+}
+
+void FocusedApp::deliverDesktopFilesVerb(const QString& verb,
+                                         int attemptsLeft) {
+    // Candidate: the applied Files publisher, focus-bound to
+    // the window the compositor reports; or a fresh pending
+    // Files publish (identity-verified in SetFocusedApp,
+    // held only for the activation race, same 10 s window)
+    // when the reporter has not confirmed focus yet.
+    QString service;
+    int pid = 0;
+    if (m_source == QLatin1String("glass")
+        && m_appId == QLatin1String("org.glassos.files")
+        && !m_publisherService.isEmpty() && m_publisherPid > 0
+        && m_windowPid > 0 && m_publisherPid == m_windowPid) {
+        service = m_publisherService;
+        pid = m_publisherPid;
+    } else if (m_havePending
+               && m_pending.appId
+                      == QLatin1String("org.glassos.files")
+               && !m_pending.service.isEmpty()
+               && m_pending.pid > 0
+               && QDateTime::currentMSecsSinceEpoch()
+                          - m_pending.atMs
+                      < 10000) {
+        service = m_pending.service;
+        pid = m_pending.pid;
     }
-    QDBusMessage signal = QDBusMessage::createSignal(
-        QStringLiteral("/org/glassos/ShellMenu"),
-        QStringLiteral("org.glassos.ShellMenu"),
-        QStringLiteral("ActionInvoked"));
-    signal << m_appId << verb;
-    QDBusConnection::sessionBus().send(signal);
-    emit ActionInvoked(m_appId, verb);
-    return true;
+    if (pid > 0) {
+        // Credential recheck at delivery; on failure keep
+        // polling briefly in case a fresh Files instance
+        // publishes, then drop -- never broadcast.
+        dispatchMenuAction(
+            service, pid, QStringLiteral("org.glassos.files"),
+            verb, [this, verb, attemptsLeft] {
+                if (attemptsLeft > 0)
+                    QTimer::singleShot(250, this, [this, verb,
+                                                    attemptsLeft] {
+                        deliverDesktopFilesVerb(verb,
+                                                attemptsLeft - 1);
+                    });
+            });
+        return;
+    }
+    if (attemptsLeft <= 0) return; // no verified Files: drop
+    QTimer::singleShot(250, this, [this, verb, attemptsLeft] {
+        deliverDesktopFilesVerb(verb, attemptsLeft - 1);
+    });
 }
 
 void FocusedApp::registerAppMenu(uint windowId, const QString& service,

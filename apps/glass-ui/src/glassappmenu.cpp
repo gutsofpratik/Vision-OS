@@ -11,7 +11,6 @@ namespace {
 // while typing and re-allocated these literals every call.
 const QString kService = QStringLiteral("org.glassos.ShellMenu");
 const QString kPath = QStringLiteral("/org/glassos/ShellMenu");
-const QString kActionInvoked = QStringLiteral("ActionInvoked");
 const QString kSetFocused = QStringLiteral("SetFocusedApp");
 const QString kClearFocused = QStringLiteral("ClearFocusedApp");
 }
@@ -19,8 +18,8 @@ const QString kClearFocused = QStringLiteral("ClearFocusedApp");
 GlassAppMenu::GlassAppMenu(QObject* parent) : QObject(parent) {
     // No D-Bus hookup here: the singleton is created when QML first
     // references it, but shell actions can only arrive after this
-    // app publishes itself -- connect lazily in publishFocused so
-    // a never-publishing process pays no session-bus match rule.
+    // app publishes itself -- register lazily in publishFocused so
+    // a never-publishing process exports nothing on the bus.
 }
 GlassAppMenu::~GlassAppMenu() = default;
 
@@ -81,18 +80,23 @@ void GlassAppMenu::publishImpl(QObject* publisher,
             && canBack == m_lastBack && canUndo == m_lastUndo
             && canRedo == m_lastRedo)
         return; // identical payload: no D-Bus, no signal storm
-    if (!m_connected) {
+    if (!m_registered) {
         // Only latch on success: no session bus yet used to mark
-        // connected forever and actions never arrived.
+        // registered forever and actions never arrived.
         QDBusConnection bus = QDBusConnection::sessionBus();
         // Directed click dispatch target (see MenuAction): the
         // shell calls this exact connection, which it verified
-        // as the focused publisher.
-        bus.registerObject(QStringLiteral("/org/glassos/AppMenu"), this,
-                           QDBusConnection::ExportAllSlots);
-        m_connected = bus.connect(
-            kService, kPath, kService, kActionInvoked, this,
-            SLOT(onShellAction(QString,QString)));
+        // as the focused publisher, and MenuAction in turn
+        // verifies the caller is the installed glass-shell.
+        // There is deliberately NO broadcast ActionInvoked
+        // listener: whoever squats the org.glassos.ShellMenu
+        // well-known name before the shell starts could
+        // otherwise broadcast close/undo/any verb to every
+        // Glass app with no sender credential check at all,
+        // bypassing the directed-path hardening entirely.
+        m_registered = bus.registerObject(
+            QStringLiteral("/org/glassos/AppMenu"), this,
+            QDBusConnection::ExportAllSlots);
     }
     const bool identityChanged = !sameId || !sameName;
     if (!sameId) m_appId = id;

@@ -84,6 +84,6 @@ private:
     bool m_lastBack = false, m_lastUndo = false, m_lastRedo = false;
     bool m_published = false;
     QHash<QString, int> m_shellPids; // verified shell senders
-    bool m_connected = false; // ActionInvoked hookup deferred to
-                              // first publish (see .cpp)
+    bool m_registered = false; // AppMenu object registration
+                               // deferred to first publish (.cpp)
 };
