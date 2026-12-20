@@ -53,10 +53,20 @@ Item {
     function refreshLive() {
         if (root.surface === "") return
         var qa = ShellPrefs.getString("qa/wallpaper", "")
-        root.liveSource = qa !== "" ? qa
+        var src = qa !== "" ? qa
             : ShellPrefs.wallpaperSource(false, Theme.light, "")
-        root.effectPainting = qa !== "" ? false
+        var painting = qa !== "" ? false
             : ShellPrefs.glassEffectActive(root.surface)
+        // Repaint only on a real change: this runs every 4 s per
+        // backdrop instance (CC alone carries ~15), and the old
+        // unconditional schedule() re-ran the full multi-tap blur
+        // paint for every pill on every tick -- a periodic freeze
+        // while a panel sat open (optimisation lane Dec 20).
+        if (src === root.liveSource
+                && painting === root.effectPainting)
+            return
+        root.liveSource = src
+        root.effectPainting = painting
         root.schedule()
     }
     readonly property bool winVisible: root.Window.window

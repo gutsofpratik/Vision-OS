@@ -1789,9 +1789,22 @@ private:
     QString m_wiredError, m_timeSource, m_tzName, m_paperSize;
     QString m_exportStatus, m_capsAction = QStringLiteral("Caps Lock");
     bool m_historySuppress = false; // undo writes are not re-recorded
+    // One cached QSettings for the Settings-local store, re-synced
+    // only when the file stamp moves (ShellPrefs recipe): a fresh
+    // QSettings per prefGet re-parsed the whole store and prefSet
+    // paid parse+write+sync twice (own sync + history sync) --
+    // the Settings select freeze on the VM (bench Dec 20: fresh
+    // 27.6 ms/read, 124 ms/unchanged write under load vs cached
+    // 0.25 ms/read, unchanged write skipped entirely).
+    mutable class QSettings* m_localSettings = nullptr;
+    mutable QString m_localFile;
+    mutable qint64 m_localStamp = -1;
+    QSettings& localSettings() const;
+    void noteLocalWritten() const;
     void recordSettingChange(const QString& store, const QString& key,
                              const QVariant& from, bool fromValid,
-                             const QVariant& to);
+                             const QVariant& to,
+                             bool syncAfter = true);
     QString m_nightSchedule = QStringLiteral("Off");
     bool m_ntp = false, m_ntpKnown = false;
     bool m_mono = false, m_monoKnown = false;

@@ -129,21 +129,44 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     });
 }
 
+QSettings& SettingsBackend::localSettings() const {
+    if (!m_localSettings) {
+        m_localSettings = new QSettings(QStringLiteral("GlassOS"),
+                                        QStringLiteral("glass-settings"));
+        m_localFile = m_localSettings->fileName();
+    }
+    const QFileInfo fi(m_localFile);
+    const qint64 stamp = fi.exists()
+        ? fi.lastModified().toMSecsSinceEpoch() : -1;
+    if (stamp != m_localStamp) {
+        m_localSettings->sync(); // reload other writers' changes
+        m_localStamp = stamp;
+    }
+    return *m_localSettings;
+}
+void SettingsBackend::noteLocalWritten() const {
+    const QFileInfo fi(m_localFile);
+    m_localStamp = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1;
+}
 QVariant SettingsBackend::prefGet(const QString& category, const QString& key,
                                   const QVariant& fallback) const {
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-settings"));
-    return s.value(category + QLatin1Char('/') + key, fallback);
+    return localSettings().value(category + QLatin1Char('/') + key,
+                                 fallback);
 }
 void SettingsBackend::prefSet(const QString& category, const QString& key,
                               const QVariant& value) {
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-settings"));
+    QSettings& s = localSettings();
     const QString full = category + QLatin1Char('/') + key;
     const QVariant from = s.value(full);
+    if (from == value && value.isValid()) return; // no write, no sync
     s.setValue(full, value);
-    s.sync();
+    // History entry rides the same cached store; one sync total
+    // (was: prefSet sync + recordSettingChange parse+sync).
     if (from != value)
         recordSettingChange(QStringLiteral("local"), full, from,
-                            from.isValid(), value);
+                            from.isValid(), value, false);
+    s.sync();
+    noteLocalWritten();
 }
 QVariant SettingsBackend::sharedGet(const QString& key,
                                     const QVariant& fallback) const {
@@ -185,10 +208,10 @@ void SettingsBackend::recordSettingChange(const QString& store,
                                           const QString& key,
                                           const QVariant& from,
                                           bool fromValid,
-                                          const QVariant& to) {
+                                          const QVariant& to,
+                                          bool syncAfter) {
     if (m_historySuppress || historyKeyExcluded(key)) return;
-    QSettings s(QStringLiteral("GlassOS"),
-                QStringLiteral("glass-settings"));
+    QSettings& s = localSettings();
     QJsonArray entries = historyEntries(s);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     // Coalesce a slider drag / rapid re-toggle of the same key:
@@ -206,7 +229,7 @@ void SettingsBackend::recordSettingChange(const QString& store,
             s.setValue(QStringLiteral("settings-history/entries"),
                 QString::fromUtf8(QJsonDocument(entries)
                     .toJson(QJsonDocument::Compact)));
-            s.sync();
+            if (syncAfter) { s.sync(); noteLocalWritten(); }
             emit wiredChanged();
             return;
         }
@@ -224,7 +247,7 @@ void SettingsBackend::recordSettingChange(const QString& store,
     s.setValue(QStringLiteral("settings-history/entries"),
         QString::fromUtf8(QJsonDocument(entries)
             .toJson(QJsonDocument::Compact)));
-    s.sync();
+    if (syncAfter) { s.sync(); noteLocalWritten(); }
     emit wiredChanged();
 }
 static QString historyValueText(const QJsonValue& v) {
@@ -236,8 +259,7 @@ static QString historyValueText(const QJsonValue& v) {
     return text.isEmpty() ? QStringLiteral("(empty)") : text;
 }
 QString SettingsBackend::settingsHistorySummary() const {
-    QSettings s(QStringLiteral("GlassOS"),
-                QStringLiteral("glass-settings"));
+    QSettings& s = localSettings();
     const QJsonArray entries = historyEntries(s);
     if (entries.isEmpty())
         return tr("No changes recorded yet");
@@ -253,8 +275,7 @@ QString SettingsBackend::settingsHistorySummary() const {
             when.toString(QStringLiteral("d MMM HH:mm")));
 }
 void SettingsBackend::undoLastSettingChange() {
-    QSettings s(QStringLiteral("GlassOS"),
-                QStringLiteral("glass-settings"));
+    QSettings& s = localSettings();
     QJsonArray entries = historyEntries(s);
     if (entries.isEmpty()) return;
     const QJsonObject last = entries.last().toObject();
@@ -262,7 +283,6 @@ void SettingsBackend::undoLastSettingChange() {
     s.setValue(QStringLiteral("settings-history/entries"),
         QString::fromUtf8(QJsonDocument(entries)
             .toJson(QJsonDocument::Compact)));
-    s.sync();
     const QString store = last.value(QStringLiteral("store")).toString();
     const QString key = last.value(QStringLiteral("key")).toString();
     const bool fromValid =
@@ -274,10 +294,12 @@ void SettingsBackend::undoLastSettingChange() {
         if (fromValid) GlassWallpaper::sharedSet(key, from);
         else GlassWallpaper::sharedSet(key, QVariant());
     } else if (fromValid) {
-        s.setValue(key, from); s.sync();
+        s.setValue(key, from);
     } else {
-        s.remove(key); s.sync();
+        s.remove(key);
     }
+    s.sync();
+    noteLocalWritten();
     m_historySuppress = false;
     emit wiredChanged();
 }

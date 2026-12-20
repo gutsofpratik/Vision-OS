@@ -1065,7 +1065,11 @@ Window {
                                 width: win.iconSize; height: win.iconSize
                                 source: cell.modelData.icon
                                         ? "file://" + cell.modelData.icon : ""
-                                sourceSize.width: 184; sourceSize.height: 184
+                                // 128 covers max size (48) at max
+                                // magnification (2.5x = 120); the old
+                                // 184 raster was software-scaled down
+                                // to ~38-46 px every hover frame.
+                                sourceSize.width: 128; sourceSize.height: 128
                                 asynchronous: true }
                         Rectangle {
                             readonly property int badge:
@@ -1296,7 +1300,7 @@ Window {
                         Image { id: stackIcon; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
-                                sourceSize.width: 184; sourceSize.height: 184
+                                sourceSize.width: 128; sourceSize.height: 128
                                 asynchronous: true }
                         // Folder colour: tint wash over the Downloads
                         // folder (Accent / Graphite; Automatic = none).
@@ -1315,7 +1319,7 @@ Window {
                         Image { anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIconFull(stackCell.modelData)
-                                sourceSize.width: 184; sourceSize.height: 184
+                                sourceSize.width: 128; sourceSize.height: 128
                                 asynchronous: true
                                 visible: status === Image.Ready }
                         Rectangle { visible: stackCell.modelData === "Trash"

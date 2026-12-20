@@ -19,6 +19,8 @@
 // Customisation keys written by Settings rows live under customize/
 // (key = the Settings row key, e.g. customize/desktop-dock-size).
 #include <QFile>
+#include <QFileInfo>
+#include <QMutex>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -31,14 +33,50 @@ inline QString sharedConfigPath() {
     return QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
            + QStringLiteral("/GlassOS/glass-ui.conf");
 }
+// One cached QSettings per process, re-synced only when the file
+// stamp moves (same recipe as ShellPrefs): a fresh QSettings per
+// call re-parses the whole store, and resolveSource/applyShared/
+// every GlassBackdrop refresh call sharedGet in bunches -- on the
+// VM that parse was the Settings-select / panel-open freeze
+// (bench Dec 20: fresh 27.6 ms/call vs cached+stamp 0.25 ms/call
+// under load, ~109x). The stamp check keeps cross-process writes
+// (Settings -> shell, shell -> apps) visible exactly as before.
+struct SharedStore {
+    QMutex mutex;
+    QSettings settings{QStringLiteral("GlassOS"),
+                       QStringLiteral("glass-ui")};
+    QString file = settings.fileName();
+    qint64 stamp = -1;
+    void refreshIfChanged() {
+        const QFileInfo fi(file);
+        const qint64 m = fi.exists()
+            ? fi.lastModified().toMSecsSinceEpoch() : -1;
+        if (m != stamp) { settings.sync(); stamp = m; }
+    }
+    void noteWritten() {
+        const QFileInfo fi(file);
+        stamp = fi.exists() ? fi.lastModified().toMSecsSinceEpoch() : -1;
+    }
+};
+inline SharedStore& sharedStore() {
+    static SharedStore store;
+    return store;
+}
 inline QVariant sharedGet(const QString& key, const QVariant& fallback) {
-    return QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"))
-        .value(key, fallback);
+    SharedStore& store = sharedStore();
+    QMutexLocker lock(&store.mutex);
+    store.refreshIfChanged();
+    return store.settings.value(key, fallback);
 }
 inline void sharedSet(const QString& key, const QVariant& value) {
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
-    s.setValue(key, value);
-    s.sync(); // shell watches the file; make the write land now
+    SharedStore& store = sharedStore();
+    QMutexLocker lock(&store.mutex);
+    store.refreshIfChanged(); // never clobber another process's keys
+    if (store.settings.value(key) == value && value.isValid())
+        return; // unchanged: no write, no watcher storm in the shell
+    store.settings.setValue(key, value);
+    store.settings.sync(); // shell watches the file; land it now
+    store.noteWritten();
 }
 
 struct Builtin { const char* id; const char* name; };

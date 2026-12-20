@@ -119,6 +119,11 @@ GlassWindow {
            || win.pane === "Advanced") ? inputLoader.item : personalLoader.item
     // Re-read on pane change so Appearance picker applies without
     // reopening Settings.
+    // Search index scan once per keystroke: the results Repeater
+    // and the empty state each called Backend.search() in their
+    // own bindings, rescanning the whole index per evaluation.
+    readonly property var searchHits: search.text.length > 0
+        ? Backend.search(search.text) : []
     readonly property string scrollBarMode: {
         var dep = win.pane
         var v = Backend.prefGet("glass-settings-team1",
@@ -477,7 +482,7 @@ GlassWindow {
                              width: parent.width
                              size: Theme.title1 }
                 Item { width: 1; height: 12 }
-                Repeater { model: Backend.search(search.text)
+                Repeater { model: win.searchHits
                     delegate: Rectangle { id: hit
                         required property string modelData
                         width: parent ? parent.width : 520; height: 46
@@ -517,22 +522,32 @@ GlassWindow {
                                     preventStealing: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.openResult(hit.modelData) } } }
-                EmptyState { visible: Backend.search(search.text).length === 0
+                EmptyState { visible: win.searchHits.length === 0
                              anchors.horizontalCenter: parent.horizontalCenter
                              icon: "search"; title: qsTr("No matches")
                              detail: qsTr("Try “awaz” for Sound, “roshni” for Brightness, or “glass” for Appearance.") } } }
         // Live panes: lazy Loader per group + idle preload (Pratik
         // Dec 20: every click delayed). Startup instantiates only
         // the visible group; remaining groups preload staggered
-        // after first frame, then clicks are instant visibility flips.
+        // after first frame, then clicks are instant visibility
+        // flips. Preload incubation is ASYNC and the stagger is
+        // wide (first at 600 ms, then 800 ms apart): synchronous
+        // instantiation of these 1.3k-3.2k-line groups at 80 ms
+        // intervals froze the window right after open, and clicks
+        // queued behind it read as select lag/crash (optimisation
+        // lane Dec 20). A wanted pane that is still incubating
+        // finishes in the background over the content surface
+        // instead of blocking the click.
         Item { anchors.top: parent.top; anchors.topMargin: 56
                anchors.bottom: parent.bottom
                anchors.left: parent.left; anchors.right: parent.right
             Rectangle { anchors.fill: parent; color: Theme.contentSurface; z: -1 }
             property int preload: 0
-            Timer { interval: 80; repeat: true; running: parent.preload < 4
+            Timer { interval: parent.preload === 0 ? 600 : 800
+                    repeat: true; running: parent.preload < 4
                     onTriggered: parent.preload++ }
             Loader { id: connectLoader; anchors.fill: parent
+                     asynchronous: true
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 1
                      visible: search.text.length === 0 && wanted
@@ -544,6 +559,7 @@ GlassWindow {
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } }
             Loader { id: personalLoader; anchors.fill: parent
+                     asynchronous: true
                      readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 2
                      visible: search.text.length === 0 && wanted
@@ -555,6 +571,7 @@ GlassWindow {
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } }
             Loader { id: systemLoader; anchors.fill: parent
+                     asynchronous: true
                      readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 3
                      visible: search.text.length === 0 && wanted
@@ -566,6 +583,7 @@ GlassWindow {
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } }
             Loader { id: inputLoader; anchors.fill: parent
+                     asynchronous: true
                      readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 4
                      visible: search.text.length === 0 && wanted

@@ -156,4 +156,12 @@ private:
     int m_trashCount = 0;
     QFileSystemWatcher m_trashWatcher;
     QHash<QString,QString> m_iconCache;
+    // One-pass icon index (name -> winning path, same size-major
+    // priority as the old per-icon stat walk): resolving hundreds
+    // of names at shell start was up to ~3,600 QFile::exists per
+    // miss/deep hit, synchronous before first frame. Built lazily
+    // on first named lookup, dropped on reload() with the cache.
+    QHash<QString,QString> m_iconIndex;
+    bool m_iconIndexBuilt = false;
+    void buildIconIndex();
 };
