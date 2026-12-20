@@ -30,12 +30,14 @@
 #include <QPointer>
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QThread>
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QtEndian>
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <cerrno>
 #include <cstring>
@@ -62,17 +64,30 @@ struct DrainedRun {
     bool started = false;
     bool finished = false; // exited on its own before timeout
     bool outTruncated = false;
+    bool watchdogTripped = false; // killed by the watchdog
     int exitCode = -1;
     QByteArray out;
     QByteArray err; // first 64K kept
 };
-static DrainedRun runToolDrained(const QString& program,
-                                 const QStringList& args,
-                                 int timeoutMs, qint64 maxOutKeep) {
+// `watchdog`, when given, is polled while the tool runs;
+// returning false kills the tool (extraction size monitor:
+// declared archive sizes can lie, so the bytes landing on
+// disk are judged as they land, not only beforehand).
+static DrainedRun runToolDrained(
+        const QString& program, const QStringList& args,
+        int timeoutMs, qint64 maxOutKeep,
+        const std::function<bool()>& watchdog = {}) {
     DrainedRun r;
     QProcess proc;
     proc.setProgram(program);
     proc.setArguments(args);
+    // $UNZIP could carry -K (keep setuid bits) and
+    // $TAR_OPTIONS --xattrs/--absolute-names: the argument
+    // list is the whole extraction policy.
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("UNZIP"));
+    env.remove(QStringLiteral("TAR_OPTIONS"));
+    proc.setProcessEnvironment(env);
     proc.setStandardInputFile(QProcess::nullDevice());
     proc.start();
     if (!proc.waitForStarted(5000)) return r;
@@ -95,6 +110,12 @@ static DrainedRun runToolDrained(const QString& program,
     while (proc.state() != QProcess::NotRunning) {
         proc.waitForReadyRead(50); // wakeup only; drain regardless
         drain();
+        if (watchdog && proc.state() != QProcess::NotRunning
+            && !watchdog()) {
+            r.watchdogTripped = true;
+            proc.kill();
+            break;
+        }
         if (proc.state() != QProcess::NotRunning
             && clock.elapsed() > timeoutMs) {
             timedOut = true;
@@ -3754,6 +3775,11 @@ static bool sanitiseExtractedTree(const QString& dst, QString* bad) {
             if (bad) *bad = p;
             return false;
         }
+        // A restored security.capability xattr is setuid by
+        // another name. Extraction never asks for xattrs,
+        // but strip it if a tool restored one anyway.
+        ::lremovexattr(QFile::encodeName(p).constData(),
+                       "security.capability");
         return true;
     };
     if (!checkOne(dst)) return false;
@@ -3764,6 +3790,76 @@ static bool sanitiseExtractedTree(const QString& dst, QString* bad) {
     while (it.hasNext()) {
         it.next();
         if (!checkOne(it.filePath())) return false;
+    }
+    return true;
+}
+// Zip-bomb limits for whole-archive extraction. Declared
+// sizes are judged before extracting (raw entries, duplicates
+// counted: they extract repeatedly), and the bytes actually
+// landing are judged again while/after the tool runs, because
+// declared sizes can lie in both headers at once (verified:
+// unzip extracts the full stream). The ratio rule only bites
+// once the payload is big enough to matter; the absolute caps
+// and the destination's free space bound everything else.
+struct ExtractLimits {
+    qint64 maxEntries = 100000;
+    qint64 maxTotalBytes = qint64(16) * 1024 * 1024 * 1024;
+    qint64 maxFileBytes = qint64(8) * 1024 * 1024 * 1024;
+    qint64 maxRatio = 100; // uncompressed : archive bytes
+    qint64 ratioFloorBytes = qint64(64) * 1024 * 1024;
+};
+static ExtractLimits extractLimits() {
+    ExtractLimits limits;
+    // Test hook: the environment may only LOWER the total cap
+    // (so the size monitor can be exercised with a small
+    // crafted archive); it can never raise a limit.
+    bool ok = false;
+    const qint64 lowered = qEnvironmentVariable(
+        "GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES").toLongLong(&ok);
+    if (ok && lowered > 0)
+        limits.maxTotalBytes = qMin(limits.maxTotalBytes, lowered);
+    return limits;
+}
+// Judge a (partial or finished) extracted tree against the
+// limits by apparent size, lstat throughout, never following
+// a link. A symlink/special entry appearing mid-extraction
+// trips it too: the pre-check refused those, so one landing
+// anyway means the archive diverged from its listing.
+static bool extractedTreeWithinLimits(const QString& dst,
+                                      const ExtractLimits& limits,
+                                      QString* why) {
+    qint64 total = 0, count = 0;
+    QDirIterator it(dst,
+                    QDir::AllEntries | QDir::NoDotAndDotDot
+                        | QDir::Hidden | QDir::System,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        struct stat st {};
+        if (::lstat(QFile::encodeName(it.filePath()).constData(),
+                    &st) != 0)
+            continue; // vanished mid-scan; the sweep re-judges
+        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
+            if (why) *why = QStringLiteral("link or special entry");
+            return false;
+        }
+        if (S_ISREG(st.st_mode)) {
+            // Files only: implicit parent folders the tool
+            // synthesised are not stored entries.
+            if (++count > limits.maxEntries) {
+                if (why) *why = QStringLiteral("too many entries");
+                return false;
+            }
+            if (st.st_size > limits.maxFileBytes) {
+                if (why) *why = QStringLiteral("single file too large");
+                return false;
+            }
+            total += st.st_size;
+            if (total > limits.maxTotalBytes) {
+                if (why) *why = QStringLiteral("extracted size limit");
+                return false;
+            }
+        }
     }
     return true;
 }
@@ -3863,6 +3959,48 @@ bool FilesModel::extractArchiveTo(const QString& path,
                        .arg(fi.fileName()));
         return false;
     }
+    // Zip-bomb pre-check on the declared raw totals (the
+    // runtime monitor below re-judges the actual bytes,
+    // because declared sizes can lie). Ratio is against the
+    // archive file itself, which covers tar.gz and nested
+    // payloads alike.
+    const ExtractLimits limits = extractLimits();
+    const QLocale locale;
+    const auto refuseBomb = [this, &fi](const QString& detail) {
+        emit error(tr("Refused: %1 %2 — extracting it could "
+                      "fill the disk (zip-bomb protection).")
+                       .arg(fi.fileName(), detail));
+        return false;
+    };
+    if (typed.rawEntryCount > limits.maxEntries)
+        return refuseBomb(tr("contains %1 entries (limit %2)")
+                              .arg(typed.rawEntryCount)
+                              .arg(limits.maxEntries));
+    if (typed.maxEntrySize > limits.maxFileBytes)
+        return refuseBomb(tr("contains a %1 file (limit %2)")
+                              .arg(locale.formattedDataSize(
+                                       typed.maxEntrySize),
+                                   locale.formattedDataSize(
+                                       limits.maxFileBytes)));
+    if (typed.totalUncompressed > limits.maxTotalBytes)
+        return refuseBomb(tr("expands to %1 (limit %2)")
+                              .arg(locale.formattedDataSize(
+                                       typed.totalUncompressed),
+                                   locale.formattedDataSize(
+                                       limits.maxTotalBytes)));
+    const qint64 freeBytes =
+        QStorageInfo(destParent).bytesAvailable();
+    if (freeBytes > 0 && typed.totalUncompressed > freeBytes)
+        return refuseBomb(tr("expands to %1 but only %2 is free")
+                              .arg(locale.formattedDataSize(
+                                       typed.totalUncompressed),
+                                   locale.formattedDataSize(freeBytes)));
+    if (typed.totalUncompressed >= limits.ratioFloorBytes
+        && fi.size() > 0
+        && typed.totalUncompressed / fi.size() > limits.maxRatio)
+        return refuseBomb(tr("expands %1× its own size (limit %2×)")
+                              .arg(typed.totalUncompressed / fi.size())
+                              .arg(limits.maxRatio));
     const QString dst = uniquePathIn(destParent, fi.completeBaseName(), true);
     if (!QDir().mkpath(dst)) { emit error(tr("Could not create %1.").arg(dst)); return false; }
     // Never restore the archive's permissions/ownership:
@@ -3873,17 +4011,52 @@ bool FilesModel::extractArchiveTo(const QString& path,
     // strips anything a tool restored anyway.
     const bool isUnzip = QFileInfo(tool).fileName()
         == QStringLiteral("unzip");
+    const bool isBsdTar = QFileInfo(tool).fileName()
+        == QStringLiteral("bsdtar");
+    QStringList extractArgs;
+    if (isUnzip) {
+        extractArgs = {QStringLiteral("-o"), path,
+                       QStringLiteral("-d"), dst};
+    } else {
+        extractArgs = {QStringLiteral("-xf"), path,
+                       QStringLiteral("--no-same-permissions"),
+                       QStringLiteral("--no-same-owner")};
+        // GNU tar spellings; bsdtar restores neither ACLs nor
+        // xattrs unless asked, and the sweep strips a
+        // capability xattr regardless.
+        if (!isBsdTar)
+            extractArgs += {QStringLiteral("--no-acls"),
+                            QStringLiteral("--no-xattrs")};
+        extractArgs += {QStringLiteral("-C"), dst};
+    }
+    // Size monitor: declared sizes can lie, so judge the
+    // tree as it lands (throttled scan) and kill the tool
+    // the moment a limit breaks. The same scan runs again
+    // after a clean exit, so a fast bomb that finishes
+    // between scans is still refused and removed.
+    QString monitorWhy;
+    QElapsedTimer scanClock;
+    scanClock.start();
+    const auto monitor = [&] {
+        if (scanClock.elapsed() < 250) return true;
+        scanClock.restart();
+        return extractedTreeWithinLimits(dst, limits, &monitorWhy);
+    };
     const DrainedRun proc = runToolDrained(
-        tool,
-        isUnzip
-            ? QStringList{QStringLiteral("-o"), path,
-                          QStringLiteral("-d"), dst}
-            : QStringList{QStringLiteral("-xf"), path,
-                          QStringLiteral("--no-same-permissions"),
-                          QStringLiteral("--no-same-owner"),
-                          QStringLiteral("-C"), dst},
-        120000, 1024 * 1024);
+        tool, extractArgs, 120000, 1024 * 1024, monitor);
+    if (proc.watchdogTripped
+        || !extractedTreeWithinLimits(dst, limits, &monitorWhy)) {
+        QDir(dst).removeRecursively();
+        emit error(tr("Refused: %1 broke the extraction limits "
+                      "while extracting (%2); the partial folder "
+                      "was removed.")
+                       .arg(fi.fileName(), monitorWhy));
+        return false;
+    }
     if (!proc.finished || proc.exitCode != 0) {
+        // Never leave a partial tree behind: it may hold the
+        // very link/setuid entries the sweep never judged.
+        QDir(dst).removeRecursively();
         emit error(tr("Extract failed: %1")
                        .arg(QString::fromUtf8(proc.err).trimmed()));
         return false;

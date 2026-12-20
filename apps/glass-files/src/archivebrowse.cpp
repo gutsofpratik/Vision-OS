@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStandardPaths>
@@ -34,6 +35,14 @@ RunResult runTool(const QString& program, const QStringList& args,
     QProcess proc;
     proc.setProgram(program);
     proc.setArguments(args);
+    // Tool option env vars must not widen extraction: $UNZIP
+    // could carry -K (keep setuid bits) and $TAR_OPTIONS
+    // --xattrs/--acls/--absolute-names. The argument list is
+    // the whole policy.
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("UNZIP"));
+    env.remove(QStringLiteral("TAR_OPTIONS"));
+    proc.setProcessEnvironment(env);
     proc.setStandardInputFile(QProcess::nullDevice());
     proc.start();
     if (!proc.waitForStarted(5000)) return r;
@@ -130,6 +139,17 @@ Listing finalise(QList<Entry> raw, bool truncated, int skipped,
     out.hasLinkOrSpecial = linkOrSpecialSeen;
     QHash<QString, int> index;
     for (const Entry& e : raw) {
+        ++out.rawEntryCount;
+        if (!e.isDir) {
+            const qint64 room = qint64(4e18) - out.totalUncompressed;
+            out.totalUncompressed += qMin(qMax<qint64>(e.size, 0), room);
+            out.maxEntrySize = qMax(out.maxEntrySize, e.size);
+        }
+        if (e.compressedSize >= 0) {
+            if (out.totalCompressed < 0) out.totalCompressed = 0;
+            const qint64 room = qint64(4e18) - out.totalCompressed;
+            out.totalCompressed += qMin(e.compressedSize, room);
+        }
         // Judge link/special presence on the raw stored
         // entries, before dedupe: extraction processes every
         // entry in order, so a symlink later overwritten by a
@@ -299,20 +319,20 @@ Listing listZip(const QString& archivePath, int cap) {
     QList<Entry> raw;
     int skipped = 0;
     bool linkOrSpecialSeen = false;
-    bool truncated = count > quint64(cap);
+    // Parse every central record the directory actually
+    // holds, NOT the EOCD entry count: unzip/bsdtar scan the
+    // directory itself, so a count that under-reports would
+    // hide a symlink record from this listing while the
+    // extractor still creates it (verified against unzip).
+    // Any count/directory divergence is a skipped entry, and
+    // whole-archive extraction refuses on skipped entries.
+    bool truncated = count > quint64(cap)
+        || cdSize > quint64(cdRead);
+    quint64 recordsParsed = 0;
     qsizetype at = 0;
-    for (quint64 n = 0; n < count; ++n) {
+    while (at + 46 <= cd.size() && le32(cd, at) == 0x02014b50) {
         if (raw.size() + skipped >= cap) { truncated = true; break; }
-        if (at + 46 > cd.size() || le32(cd, at) != 0x02014b50) {
-            if (n == 0) {
-                fail.error = QStringLiteral(
-                    "%1 is damaged: its directory cannot be read.")
-                                 .arg(QFileInfo(archivePath).fileName());
-                return fail;
-            }
-            truncated = true; // directory ran past the read bound
-            break;
-        }
+        ++recordsParsed;
         const quint16 madeBy = le16(cd, at + 4);
         const quint16 flags = le16(cd, at + 8);
         const quint16 modTime = le16(cd, at + 12);
@@ -353,6 +373,33 @@ Listing listZip(const QString& archivePath, int cap) {
             e += 4 + len;
         }
         at += 46 + nameLen + extraLen + commentLen;
+        // The local header the extractor will actually read
+        // must agree with this central record (name, and the
+        // sizes when they are stored locally): a divergence
+        // means the checked entry is not the extracted entry.
+        // Counted as skipped, so extraction refuses; browsing
+        // still shows the central view. (A size lie repeated
+        // in both headers is caught by the extraction size
+        // monitor, not here.)
+        {
+            bool localOk = localOffset + 30 <= quint64(fileSize)
+                && f.seek(qint64(localOffset));
+            const QByteArray local = localOk ? f.read(30) : QByteArray();
+            localOk = local.size() == 30
+                && le32(local, 0) == 0x04034b50
+                && le16(local, 26) == nameLen
+                && f.read(nameLen) == nameBytes;
+            if (localOk && !(flags & 0x0008)) {
+                const quint32 localCompressed = le32(local, 18);
+                const quint32 localUncompressed = le32(local, 22);
+                if ((localCompressed != 0xFFFFFFFF
+                     && localCompressed != compressed)
+                    || (localUncompressed != 0xFFFFFFFF
+                        && localUncompressed != uncompressed))
+                    localOk = false;
+            }
+            if (!localOk) ++skipped;
+        }
         // Names are UTF-8 when flag bit 11 says so; older tools
         // wrote CP437, which Latin-1 approximates for display.
         // Extraction matches the decoded name, so a name that
@@ -367,14 +414,16 @@ Listing listZip(const QString& archivePath, int cap) {
         }
         bool wasDir = false;
         const QString path = normaliseEntryPath(name, &wasDir);
+        // Link/special type bits are judged whatever creator
+        // the record claims: unzip/bsdtar ignore them for a
+        // non-unix creator today, but extraction safety must
+        // not rest on every tool keeping that rule.
+        const int unixMode = int(extAttrs >> 16);
+        const bool linkOrSpecial = S_ISLNK(unixMode)
+            || ((unixMode & S_IFMT) != 0 && !S_ISREG(unixMode)
+                && !S_ISDIR(unixMode));
         if (path.isEmpty()) {
-            if ((madeBy >> 8) == 3) {
-                const int unixMode = int(extAttrs >> 16);
-                if (S_ISLNK(unixMode)
-                    || (unixMode != 0 && !S_ISREG(unixMode)
-                        && !S_ISDIR(unixMode)))
-                    linkOrSpecialSeen = true;
-            }
+            if (linkOrSpecial) linkOrSpecialSeen = true;
             if (!isRootEntryName(name)) ++skipped;
             continue;
         }
@@ -383,19 +432,29 @@ Listing listZip(const QString& archivePath, int cap) {
         entry.rawPath = name;
         entry.encrypted = (flags & 0x0001) != 0;
         entry.size = qint64(uncompressed);
+        entry.compressedSize = qint64(compressed);
         entry.modified = dosDateTime(modDate, modTime);
         entry.isDir = wasDir;
-        if ((madeBy >> 8) == 3) { // created on unix: mode is real
-            const int unixMode = int(extAttrs >> 16);
+        if ((madeBy >> 8) == 3) // created on unix: mode is real
             entry.mode = unixMode & 07777;
-            if (S_ISDIR(unixMode)) entry.isDir = true;
-            else if (S_ISLNK(unixMode)) entry.isSymlink = true;
-            else if (unixMode != 0 && !S_ISREG(unixMode))
-                entry.isSpecial = true;
-        }
+        if (S_ISDIR(unixMode)) entry.isDir = true;
+        else if (S_ISLNK(unixMode)) entry.isSymlink = true;
+        else if (linkOrSpecial) entry.isSpecial = true;
         if (entry.isDir) entry.size = 0;
         raw.append(entry);
     }
+    if (recordsParsed == 0 && count > 0) {
+        fail.error = QStringLiteral(
+            "%1 is damaged: its directory cannot be read.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    // Directory bytes the record scan did not consume, or a
+    // count that disagrees with the records present: the
+    // extractor may see entries this listing did not judge.
+    if (!truncated
+        && (recordsParsed != count || at != qsizetype(cdSize)))
+        ++skipped;
     return finalise(raw, truncated, skipped, linkOrSpecialSeen);
 }
 

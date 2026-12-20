@@ -242,6 +242,23 @@ check("F1 setuid strip sweep after extract",
 check("F1 unzip never keeps setuid/owner (-K/-X absent)",
       'QStringLiteral("-K")' not in files
       and 'QStringLiteral("-X")' not in files)
+check("F1 zip-bomb limits (count/total/per-file/ratio/free)",
+      "ExtractLimits" in files and "rawEntryCount" in files
+      and "totalUncompressed" in files and "maxRatio" in files
+      and "bytesAvailable" in files)
+check("F1 extraction size monitor + partial-tree removal",
+      "extractedTreeWithinLimits" in files
+      and "watchdogTripped" in files
+      and files.count("removeRecursively") >= 3)
+check("F1 tool option env scrubbed (UNZIP/TAR_OPTIONS)",
+      'env.remove(QStringLiteral("UNZIP"))' in files
+      and 'env.remove(QStringLiteral("TAR_OPTIONS"))' in files
+      and 'env.remove(QStringLiteral("UNZIP"))' in browse)
+check("F1 EOCD count-lie cannot hide central records",
+      "recordsParsed" in browse
+      and "recordsParsed != count" in browse)
+check("F1 capability xattr stripped in sweep",
+      "security.capability" in files)
 
 # --- F2 concurrent pipe drain ---------------------------------------------------
 check("F2 filesmodel drains both pipes concurrently",

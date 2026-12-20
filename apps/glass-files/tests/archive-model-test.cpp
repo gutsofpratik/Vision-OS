@@ -43,6 +43,7 @@ struct ZipFixture {
     QString name;
     QByteArray data;
     quint32 extAttrs = 0; // unix mode << 16 when set
+    bool deflate = false; // store raw-deflated (method 8)
 };
 static bool writeZip(const QString& path,
                      const QList<ZipFixture>& entries) {
@@ -50,25 +51,33 @@ static bool writeZip(const QString& path,
     if (!f.open(QIODevice::WriteOnly)) return false;
     auto w16 = [&](quint16 v) { char b[2]; qToLittleEndian(v, b); f.write(b, 2); };
     auto w32 = [&](quint32 v) { char b[4]; qToLittleEndian(v, b); f.write(b, 4); };
-    struct Central { ZipFixture e; quint32 crc; quint32 offset; };
+    struct Central { ZipFixture e; quint32 crc; quint32 offset;
+                     quint32 storedSize; };
     QList<Central> centrals;
     for (const auto& e : entries) {
         const QByteArray name = e.name.toUtf8();
         const quint32 crc = crc32Of(e.data);
-        centrals.append({e, crc, quint32(f.pos())});
-        w32(0x04034b50); w16(20); w16(0x0800); w16(0);
+        // qCompress: 4-byte length + zlib stream; raw deflate
+        // is the stream minus its 2-byte header/4-byte Adler.
+        const QByteArray stored = e.deflate
+            ? qCompress(e.data, 9).mid(6).chopped(4)
+            : e.data;
+        centrals.append({e, crc, quint32(f.pos()),
+                         quint32(stored.size())});
+        w32(0x04034b50); w16(20); w16(0x0800);
+        w16(e.deflate ? 8 : 0);
         w16(0); w16(0x21);
-        w32(crc); w32(quint32(e.data.size()));
+        w32(crc); w32(quint32(stored.size()));
         w32(quint32(e.data.size()));
         w16(quint16(name.size())); w16(0);
-        f.write(name); f.write(e.data);
+        f.write(name); f.write(stored);
     }
     const quint32 cdStart = quint32(f.pos());
     for (const Central& c : centrals) {
         const QByteArray name = c.e.name.toUtf8();
         w32(0x02014b50); w16((3 << 8) | 20); w16(20); w16(0x0800);
-        w16(0); w16(0); w16(0x21);
-        w32(c.crc); w32(quint32(c.e.data.size()));
+        w16(c.e.deflate ? 8 : 0); w16(0); w16(0x21);
+        w32(c.crc); w32(c.storedSize);
         w32(quint32(c.e.data.size()));
         w16(quint16(name.size())); w16(0); w16(0); w16(0); w16(0);
         w32(c.e.extAttrs); w32(c.offset);
@@ -79,6 +88,25 @@ static bool writeZip(const QString& path,
     w16(quint16(centrals.size())); w16(quint16(centrals.size()));
     w32(cdSize); w32(cdStart); w16(0);
     return true;
+}
+// Patch every local+central uncompressed-size field (crafted
+// declared sizes for the zip-bomb cases).
+static bool patchDeclaredSizes(const QString& path, quint32 size) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    QByteArray bytes = f.readAll();
+    f.close();
+    for (qsizetype i = 0; i + 4 <= bytes.size(); ++i) {
+        const bool local = bytes.mid(i, 4) == QByteArray("PK\x03\x04", 4);
+        const bool central = bytes.mid(i, 4) == QByteArray("PK\x01\x02", 4);
+        if (!local && !central) continue;
+        const qsizetype at = i + (local ? 22 : 24);
+        if (at + 4 <= bytes.size())
+            qToLittleEndian(size, bytes.data() + at);
+    }
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    return f.write(bytes) == bytes.size();
 }
 static QStringList names(FilesModel& m) {
     QStringList out;
@@ -388,6 +416,113 @@ int main(int argc, char** argv) {
         check(QDir(root.filePath("home/many/dir"))
                   .entryList(QDir::Files).size() == 4000,
               "all many-entry files extracted");
+    }
+
+    // Zip-bomb + header-lie extraction security.
+    {
+        root.mkpath("outside");
+        // EOCD count lies (says 1, directory holds 3): the
+        // symlink record must still be judged and refused.
+        const QString countLie = root.filePath("home/countlie.zip");
+        check(writeZip(countLie, {
+            {"ok.txt", "fine"},
+            {"alias", root.filePath("outside").toUtf8(),
+             quint32(0120777) << 16},
+            {"alias/pwned.txt", "PWN"},
+        }), "count-lie zip fixture");
+        {
+            QFile f(countLie);
+            f.open(QIODevice::ReadWrite);
+            QByteArray bytes = f.readAll();
+            const qsizetype eocd = bytes.size() - 22;
+            qToLittleEndian(quint16(1), bytes.data() + eocd + 8);
+            qToLittleEndian(quint16(1), bytes.data() + eocd + 10);
+            f.seek(0); f.write(bytes); f.close();
+        }
+        check(!model.extractPath(countLie),
+              "count-lie symlink zip refuses extraction");
+        check(!QFileInfo(root.filePath("home/countlie")).exists()
+                  && !QFileInfo(root.filePath(
+                         "outside/pwned.txt")).exists(),
+              "count-lie extraction wrote nothing anywhere");
+        // Declared-total bomb via duplicate names: the deduped
+        // listing shows one file, extraction would write five.
+        const QString dupBomb = root.filePath("home/dupbomb.zip");
+        QList<ZipFixture> dups;
+        for (int i = 0; i < 5; ++i)
+            dups.append(ZipFixture{"same.bin", "x"});
+        check(writeZip(dupBomb, dups)
+                  && patchDeclaredSizes(dupBomb, 0xF0000000u),
+              "duplicate bomb fixture");
+        lastError.clear();
+        check(!model.extractPath(dupBomb)
+                  && lastError.contains("zip-bomb"),
+              "duplicate-name declared bomb refuses");
+        check(!QFileInfo(root.filePath("home/dupbomb")).exists(),
+              "declared bomb wrote nothing");
+        // Ratio bomb: 100 MiB declared from a tiny archive.
+        const QString ratioBomb = root.filePath("home/ratiobomb.zip");
+        check(writeZip(ratioBomb, {{"big.bin", "x"}})
+                  && patchDeclaredSizes(ratioBomb, 100u * 1024 * 1024),
+              "ratio bomb fixture");
+        check(!model.extractPath(ratioBomb),
+              "ratio bomb refuses extraction");
+        check(!QFileInfo(root.filePath("home/ratiobomb")).exists(),
+              "ratio bomb wrote nothing");
+        // Size lie in both headers (declared 10, actual 5 MiB):
+        // the runtime/post scan must refuse and remove the tree.
+        // The env hook only lowers the cap for this case.
+        const QString sizeLie = root.filePath("home/sizelie.zip");
+        check(writeZip(sizeLie,
+                       {{"big.bin", QByteArray(5 * 1024 * 1024, '\0'),
+                         0, true}})
+                  && patchDeclaredSizes(sizeLie, 10),
+              "size-lie zip fixture");
+        qputenv("GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES", "1048576");
+        check(!model.extractPath(sizeLie),
+              "size-lie extraction refused by size monitor");
+        qunsetenv("GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES");
+        check(!QFileInfo(root.filePath("home/sizelie")).exists(),
+              "size-lie partial tree removed");
+        // Failed extraction (bad CRC) leaves no partial tree.
+        const QString badCrc = root.filePath("home/badcrc.zip");
+        check(writeZip(badCrc, {{"a.txt", "hello"}}),
+              "bad-crc zip fixture");
+        {
+            QFile f(badCrc);
+            f.open(QIODevice::ReadWrite);
+            QByteArray bytes = f.readAll();
+            qToLittleEndian(quint32(0xDEADBEEF), bytes.data() + 14);
+            const qsizetype central =
+                bytes.indexOf(QByteArray("PK\x01\x02", 4));
+            qToLittleEndian(quint32(0xDEADBEEF),
+                            bytes.data() + central + 16);
+            f.seek(0); f.write(bytes); f.close();
+        }
+        check(!model.extractPath(badCrc),
+              "bad-crc extraction fails");
+        check(!QFileInfo(root.filePath("home/badcrc")).exists(),
+              "failed extraction left no partial tree");
+        // Slip entries refuse; setuid zip extracts stripped.
+        const QString slip = root.filePath("home/slip.zip");
+        check(writeZip(slip, {{"../outside/pwned.txt", "PWN"},
+                              {"/tmp/pwned.txt", "PWN"}}),
+              "slip zip fixture");
+        check(!model.extractPath(slip)
+                  && !QFileInfo(root.filePath(
+                         "outside/pwned.txt")).exists(),
+              "zip-slip entries refuse extraction");
+        const QString suidZip = root.filePath("home/suidzip.zip");
+        check(writeZip(suidZip, {{"tool", "#!/bin/sh\n",
+                                  quint32(0104755) << 16}}),
+              "setuid zip fixture");
+        check(model.extractPath(suidZip), "setuid zip extracts");
+        struct stat st {};
+        check(::stat(QFile::encodeName(
+                         root.filePath("home/suidzip/tool"))
+                         .constData(), &st) == 0
+                  && (st.st_mode & 07000) == 0,
+              "zip setuid bit stripped");
     }
 
     std::printf("%s: %d/%d checks passed\n",
