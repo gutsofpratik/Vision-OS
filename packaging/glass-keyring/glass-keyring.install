@@ -6,20 +6,39 @@
 # appending the whole section if absent). It must never migrate a
 # client to a Required level. The keyring still populates so a
 # future signed generation would verify under Optional.
+#
+# Hardened (security batch22 P2-3): this runs as root, so every
+# external command is an absolute path (no PATH resolution), the
+# rewrite goes to a temp file in /etc and is renamed over
+# pacman.conf atomically (never a truncating cat >), the previous
+# config is kept at pacman.conf.visionos.bak, and section/SigLevel
+# matching trims leading/trailing whitespace like the installer's
+# safety.h targetPacmanConf, so an indented [visionos] or SigLevel
+# is recognised instead of duplicated / left Required.
 _migrate_siglevel() {
   conf=/etc/pacman.conf
   [ -f "$conf" ] || return 0
-  tmp=$(mktemp) || return 0
-  awk '
-    /^\[visionos\]/ { in_v=1; seen=1; done=0; print; next }
-    /^\[/ {
-      if (in_v && !done) print "SigLevel = Optional"
-      in_v=0
+  tmp=$(/usr/bin/mktemp "$conf.visionos.XXXXXX") || return 0
+  if ! /usr/bin/awk '
+    function trim(s) {
+      sub(/^[ \t\r]+/, "", s)
+      sub(/[ \t\r]+$/, "", s)
+      return s
     }
-    in_v && /^SigLevel[ \t]*=/ {
-      print "SigLevel = Optional"; done=1; next
+    {
+      t = trim($0)
+      if (t ~ /^\[[^]]+\]$/) {
+        if (in_v && !done) print "SigLevel = Optional"
+        in_v = (t == "[visionos]")
+        if (in_v) { seen = 1; done = 0 }
+        print
+        next
+      }
+      if (in_v && t ~ /^SigLevel[ \t]*=/) {
+        print "SigLevel = Optional"; done = 1; next
+      }
+      print
     }
-    { print }
     END {
       if (in_v && !done) print "SigLevel = Optional"
       if (!seen) {
@@ -29,14 +48,32 @@ _migrate_siglevel() {
         print "Server = https://gutsofpratik.github.io/Vision-OS/$arch"
       }
     }
-  ' "$conf" > "$tmp" && cat "$tmp" > "$conf"
-  rm -f "$tmp"
+  ' "$conf" > "$tmp"; then
+    /usr/bin/rm -f "$tmp"
+    return 0
+  fi
+  # No change needed: leave pacman.conf and any backup untouched.
+  if /usr/bin/cmp -s "$conf" "$tmp"; then
+    /usr/bin/rm -f "$tmp"
+    return 0
+  fi
+  # mktemp makes 0600; pacman.conf must stay readable with its
+  # original mode/ownership after the rename.
+  /usr/bin/chmod --reference="$conf" "$tmp" 2>/dev/null || /usr/bin/chmod 644 "$tmp"
+  /usr/bin/chown --reference="$conf" "$tmp" 2>/dev/null || true
+  # Backup first; if it fails, do not touch the live config.
+  if ! /usr/bin/cp -p "$conf" "$conf.visionos.bak"; then
+    /usr/bin/rm -f "$tmp"
+    return 0
+  fi
+  # Same-directory rename: atomic, readers never see a partial file.
+  /usr/bin/mv -f "$tmp" "$conf" || /usr/bin/rm -f "$tmp"
 }
 post_install() {
-  pacman-key --populate visionos >/dev/null 2>&1 || true
+  /usr/bin/pacman-key --populate visionos >/dev/null 2>&1 || true
   _migrate_siglevel
 }
 post_upgrade() {
-  pacman-key --populate visionos >/dev/null 2>&1 || true
+  /usr/bin/pacman-key --populate visionos >/dev/null 2>&1 || true
   _migrate_siglevel
 }
