@@ -1,4 +1,4 @@
-# Package signing (security C1) — CLOSED Dec 20, 2026
+# Package signing (security C1) — fail-closed Dec 20, 2026
 
 Key: Vision OS Packages <packages@openhorizonlab.org>
 Fingerprint: 756C1E5EE276672E7F7893DCB25CA2FA0C531761
@@ -10,9 +10,12 @@ packages.yml: build (repo code, no key) -> sign (no checkout/repo
 code, holds key, signs every package + repo database) -> publish
 (write token, no repo code) -> deploy Pages.
 
-State: secret set Dec 20, 2026; first signed generation verified
-live (.sig per package + visionos.db.sig on Pages, gpg verify
-against the shipped public key). The sign job is fail-closed in
+State: secret set Dec 20, 2026, but the first fail-closed run
+(Packages 397) failed in the sign job (exit 2, not the absent-
+secret exit 1): the stored secret value does not import/sign as
+the key above, so it must be re-pasted in full. Nothing published;
+the last unsigned generation stays live and v0.2.2 installs keep
+updating under Optional. The sign job is fail-closed in
 code: a missing secret fails the publish, so no unsigned
 generation can ever ship again. No repo variable is needed.
 
