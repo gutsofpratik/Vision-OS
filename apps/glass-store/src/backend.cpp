@@ -178,6 +178,43 @@ static int pacmanIgnoredCount(const QString& out) {
     }
     return n;
 }
+
+// Packages pacman actually applied, from its own anchored
+// transaction lines "(n/m) upgrading <name> ...". The restart
+// verdict must come from this set, not a blanket claim (Settings
+// advised a kernel restart for an htop-only update) nor the
+// pre-apply pending list alone (Store: a stale/empty list hid a
+// kernel that really applied, and a listed kernel that was held
+// back latched a restart that nothing earned). Empty = output
+// shape unknown; callers fall back to the conservative verdict.
+static QStringList pacmanAppliedNames(const QString& out) {
+    static const QRegularExpression re(QStringLiteral(
+        "^\\(\\d+/\\d+\\) (?:installing|upgrading|reinstalling|"
+        "downgrading|removing) (\\S+)"));
+    QStringList names;
+    for (const QString& line : out.split(QLatin1Char('\n'))) {
+        const auto m = re.match(line.trimmed());
+        if (m.hasMatch()) names.append(m.captured(1));
+    }
+    return names;
+}
+
+// Exact kernel/core names whose application earns a restart
+// recommendation: a bare "linux" prefix also matched
+// linux-firmware/-headers/-tools, crying wolf on updates that
+// need no restart.
+static bool isRestartPackage(const QString& n) {
+    static const QRegularExpression kernel(QStringLiteral(
+        "^linux(-lts|-zen|-hardened|-rt|-rt-lts|-xanmod.*|-cachyos.*)?$"));
+    return (kernel.match(n).hasMatch()
+            && !n.endsWith(QStringLiteral("-headers")))
+        || n == QStringLiteral("systemd") || n == QStringLiteral("glibc")
+        || n == QStringLiteral("nvidia") || n == QStringLiteral("nvidia-lts")
+        || n == QStringLiteral("nvidia-open")
+        || n == QStringLiteral("nvidia-open-lts")
+        || n == QStringLiteral("broadcom-wl")
+        || n == QStringLiteral("virtualbox-host-modules-arch");
+}
 static QVariantList parseRows(const QString& out, int cols) {
     QVariantList rows;
     for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
@@ -1061,7 +1098,17 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             const bool snapshotFailed = hasExactLine(
                 out, QStringLiteral("snapshot failed, updating anyway"));
             const int ignored = pacmanIgnoredCount(out);
-            if (m_rebootRecommended && !nothingToDo) {
+            // Latch from what actually applied: the pending list
+            // can be stale/empty (kernel applied unseen -> no
+            // latch, "no restart needed" was false) or list a
+            // kernel that never applied. Only when the applied
+            // set is unparseable does the pending list decide.
+            const QStringList applied = pacmanAppliedNames(out);
+            bool appliedRestart = false;
+            for (const QString& n : applied)
+                if (isRestartPackage(n)) appliedRestart = true;
+            if (!nothingToDo && (appliedRestart
+                    || (applied.isEmpty() && m_rebootRecommended))) {
                 m_restartRequired = true;
                 storeSettings().setValue(QStringLiteral("restart/bootId"),
                                          currentBootId());
@@ -2174,23 +2221,11 @@ QString StoreBackend::systemStatusLine() const {
 void StoreBackend::noteReboot(const QVariantList& rows) {
     // Pending-list flag only; the post-update latch
     // (m_restartRequired) is separate and never cleared here.
-    // Exact kernel/core names: a bare "linux" prefix also matched
-    // linux-firmware/-headers/-tools, crying wolf on updates that
-    // need no restart.
-    static const QRegularExpression kernel(QStringLiteral(
-        "^linux(-lts|-zen|-hardened|-rt|-rt-lts|-xanmod.*|-cachyos.*)?$"));
     m_rebootRecommended = false;
-    for (const QVariant& v : rows) {
-        const QString n = v.toMap().value(QStringLiteral("appId")).toString();
-        if ((kernel.match(n).hasMatch() && !n.endsWith(QStringLiteral("-headers")))
-            || n == QStringLiteral("systemd") || n == QStringLiteral("glibc")
-            || n == QStringLiteral("nvidia") || n == QStringLiteral("nvidia-lts")
-            || n == QStringLiteral("nvidia-open")
-            || n == QStringLiteral("nvidia-open-lts")
-            || n == QStringLiteral("broadcom-wl")
-            || n == QStringLiteral("virtualbox-host-modules-arch"))
+    for (const QVariant& v : rows)
+        if (isRestartPackage(
+                v.toMap().value(QStringLiteral("appId")).toString()))
             m_rebootRecommended = true;
-    }
 }
 void StoreBackend::finishSystemCheck(bool complete) {
     // Only a complete check (Arch network check + AUR stage)

@@ -2597,6 +2597,26 @@ static int pacmanIgnoredCount(const QString& out) {
     }
     return n;
 }
+
+// Packages pacman actually applied, from its own anchored
+// transaction lines "(n/m) upgrading <name> ...". The restart
+// verdict must come from this set, not a blanket claim (Settings
+// advised a kernel restart for an htop-only update) nor the
+// pre-apply pending list alone (Store: a stale/empty list hid a
+// kernel that really applied, and a listed kernel that was held
+// back latched a restart that nothing earned). Empty = output
+// shape unknown; callers fall back to the conservative verdict.
+static QStringList pacmanAppliedNames(const QString& out) {
+    static const QRegularExpression re(QStringLiteral(
+        "^\\(\\d+/\\d+\\) (?:installing|upgrading|reinstalling|"
+        "downgrading|removing) (\\S+)"));
+    QStringList names;
+    for (const QString& line : out.split(QLatin1Char('\n'))) {
+        const auto m = re.match(line.trimmed());
+        if (m.hasMatch()) names.append(m.captured(1));
+    }
+    return names;
+}
 void SettingsBackend::applySystemUpdates() {
     if (m_sysBusy) return;
     // Direct update: no check-first gate (Pratik Dec 20).
@@ -2697,9 +2717,21 @@ void SettingsBackend::applySystemUpdates() {
             } else {
                 m_sysUpdates.clear();
                 m_sysChecked = false;
+                // Restart advice only when a kernel/core package
+                // actually applied (or the applied set could not
+                // be parsed -- conservative). A non-core-only
+                // update claiming a kernel restart is the same
+                // dishonesty batch35 removed for nothing-to-do.
+                const QStringList applied = pacmanAppliedNames(r.out);
+                bool restart = applied.isEmpty();
+                for (const QString& n : applied)
+                    if (isCorePackage(n)) restart = true;
                 m_sysStatus = (noSnapshot
-                    ? tr("System updated without snapshot. Restart to use the new kernel/core packages.")
-                    : tr("System updated, with a snapshot taken first. Restart to use the new kernel/core packages."))
+                    ? tr("System updated without snapshot.")
+                    : tr("System updated, with a snapshot taken first."))
+                    + (restart
+                        ? tr(" Restart to use the new kernel/core packages.")
+                        : tr(" No restart needed."))
                     + (ignored
                         ? tr(" %1 package(s) were ignored per the pacman configuration and remain outdated.").arg(ignored)
                         : QString());

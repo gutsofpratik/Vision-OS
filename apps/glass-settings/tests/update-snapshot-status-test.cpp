@@ -233,6 +233,39 @@ int main(int argc, char* argv[]) {
               "pacman LC_ALL=C (got '" + v + "')");
     }
 
+    // 12. Restart verdict from what pacman actually applied
+    //     (backend batch36): a non-core-only upgrade must not
+    //     claim a restart is needed for a new kernel/core.
+    steer(QStringLiteral("snapper-exit"), QStringLiteral("0"));
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) htop-3.3-1\n"
+                         "(1/1) upgrading htop "
+                         "[######################] 100%\n"));
+    steer(QStringLiteral("pacman-err"), QString());
+    check(applyAndWait(), "non-core update: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("System updated"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("No restart needed"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("Restart to use")),
+          "non-core update: no restart claim ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 13. A core package in the applied set keeps the restart
+    //     advice.
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (2) htop-3.3-1 linux-6.13-1\n"
+                         "(1/2) upgrading htop "
+                         "[######################] 100%\n"
+                         "(2/2) upgrading linux "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "core update: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Restart to use the new kernel/core")),
+          "core update: restart advice kept ("
+              + backend.systemUpdateStatus() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }
