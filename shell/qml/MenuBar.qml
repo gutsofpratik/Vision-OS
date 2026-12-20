@@ -93,25 +93,47 @@ Window {
     // property it reads.
     // App-name/menu-title adjacency is mac grammar, not a
     // duplicate: Finder shows "Finder File Edit View Go Window
-    // Help", so Files shows "Files File Edit View Go Window
-    // Help" -- the bold app name is the app menu, File is a
-    // different menu with different items. (The Dec 19 stem-
-    // dedupe dropped File/Edit/Help here and merged their items
-    // into the app menu; that broke the grammar Pratik asked
-    // to match.) Only a literal repeat of the same published
-    // title is deduped, first one wins.
+    // Help", so Files shows exactly "Vision Files File Edit
+    // View Go Window Help" (Pratik, Dec 20) -- the bold app
+    // name is the app menu, File is a different menu with
+    // different items. (The Dec 19 stem-dedupe dropped
+    // File/Edit/Help here; that broke the grammar.) What IS
+    // deduped is a literal collision with a title already in
+    // the bar -- Vision, the bold app name, or an earlier
+    // published menu -- compared trimmed, mnemonic-stripped
+    // ("&File"/"_File" from Qt/GTK dbusmenu) and case-folded,
+    // first one wins. The old loop started past Vision/app, so
+    // an app exporting a menu titled like itself (Unity-style
+    // app menus, some dbusmenu apps) showed the name twice:
+    // "Vision Files Files File ...". A colliding menu's items
+    // are not lost: itemsFor("__app__") merges them into the
+    // app menu. Files/File never collide (different keys), so
+    // the Finder grammar above is untouched. Audited Dec 20:
+    // none of the 20 shipped apps publishes a menu titled like
+    // itself (Files File/Edit/View/Go/Window/Help, Terminal
+    // Shell/..., the rest File/Edit/Window/Help or their own
+    // real set); foreign apps show only exported dbusmenu
+    // titles plus the real Window menu (focusedapp.cpp).
+    function _titleLabel(s) {
+        return String(s || "").trim()
+            .replace(/^&(?=[^&])|^_(?=[^_])/, "").trim()
+    }
+    function _titleKey(s) { return win._titleLabel(s).toLowerCase() }
     function refreshTitles() {
+        var appLabel = win._titleLabel(FocusedApp.appName)
         var t = [{ id: "Vision", label: "Vision" },
-                 { id: "__app__", label: FocusedApp.appName }]
+                 { id: "__app__", label: appLabel }]
+        var seen = { "vision": true }
+        seen[appLabel.toLowerCase()] = true
         var menus = FocusedApp.menus
         for (var i = 0; i < menus.length; ++i) {
             var title = menus[i].title
-            if (!title) continue
-            var seen = false
-            for (var j = 2; j < t.length; ++j)
-                if (t[j].label.toLowerCase() === title.toLowerCase())
-                    seen = true
-            if (!seen) t.push({ id: "menu:" + title, label: title })
+            var label = win._titleLabel(title)
+            if (!label || seen[label.toLowerCase()]) continue
+            seen[label.toLowerCase()] = true
+            // Id keeps the raw published title: itemsFor looks
+            // the menu up by exact title in FocusedApp.menus.
+            t.push({ id: "menu:" + title, label: label })
         }
         var sig = t.map(function(x) { return x.id }).join("\u0001")
             + "\u0002" + FocusedApp.appName
@@ -815,12 +837,15 @@ Window {
             // Quit Finder. A foreign app exports no About/
             // Settings to us, so those rows do not exist for it
             // -- Hide (real KWin minimise) and Quit (real KWin
-            // close) are the whole foreign app menu.
-            if (FocusedApp.isForeign) return [
+            // close) are the whole foreign app menu. A published
+            // menu whose title collided with Vision/the app name
+            // (deduped out of the bar by refreshTitles) merges
+            // its real items in here, label/action-deduped
+            // against the rows above, so dedupe loses nothing.
+            var base = FocusedApp.isForeign ? [
             { label: "Hide " + FocusedApp.appName, action: "app:hide" },
             { label: "Quit " + FocusedApp.appName,
-              action: "app:close" } ]
-            return [
+              action: "app:close" } ] : [
             { label: "About " + FocusedApp.appName,
               action: "app:about" },
             { sep: true },
@@ -833,10 +858,43 @@ Window {
             { label: "Quit " + FocusedApp.appName, action: "app:close",
               enabled: FocusedApp.isGlass,
               detail: FocusedApp.isGlass ? "" : "No window" } ]
+            var appKey = win._titleKey(FocusedApp.appName)
+            var have = {}
+            for (var b = 0; b < base.length; ++b) {
+                if (base[b].label)
+                    have["l:" + base[b].label.toLowerCase()] = true
+                if (base[b].action)
+                    have["a:" + base[b].action] = true
+            }
+            var extra = []
+            var published = FocusedApp.menus
+            for (var m = 0; m < published.length; ++m) {
+                var key = win._titleKey(published[m].title)
+                if (key !== appKey && key !== "vision") continue
+                var rows = win.withoutUndoRedo(published[m].items || [])
+                for (var r = 0; r < rows.length; ++r) {
+                    var row = rows[r]
+                    if (!row.label) continue
+                    var lk = "l:" + String(row.label).trim()
+                                 .toLowerCase()
+                    // dbusmenu rows all share app:dbusmenu;
+                    // only app:<verb> actions dedupe by action.
+                    var ak = row.action
+                             && row.action !== "app:dbusmenu"
+                             ? "a:" + row.action : ""
+                    if (have[lk] || (ak && have[ak])) continue
+                    have[lk] = true
+                    if (ak) have[ak] = true
+                    extra.push(row)
+                }
+            }
+            return extra.length > 0
+                   ? base.concat([{ sep: true }], extra) : base
         }
-        // App-published menu: id is "menu:<title>", so a menu
-        // titled exactly like the app (or "Vision"/"Help") is
-        // its own menu, never shadowed by the app/Vision menu.
+        // App-published menu: id is "menu:<title>", looked up by
+        // exact published title. Titles colliding with Vision/
+        // the app name never reach here (refreshTitles dedupes
+        // them into the app menu above).
         var menuTitle = name.indexOf("menu:") === 0
                         ? name.substring(5) : name
         var focused = FocusedApp.menus

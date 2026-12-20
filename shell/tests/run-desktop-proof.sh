@@ -193,6 +193,7 @@ case "$qa_focused" in
     wine) qa_name=Notepad; qa_origin=windows-wine; qa_runtime=wine ;;
     waydroid) qa_name=WhatsApp; qa_origin=android-waydroid; qa_runtime=waydroid ;;
     darling) qa_name=TextEdit; qa_origin=macos-darling; qa_runtime=darling ;;
+    collision) qa_name=Files; qa_origin=glass; qa_runtime=glass ;;
     *) qa_focused=files; qa_name=Files; qa_origin=glass; qa_runtime=glass ;;
 esac
 if [ "$qa_focused" = desktop ]; then
@@ -239,6 +240,28 @@ if [ "$qa_focused" = desktop ]; then
         { title: "Help", items: [
             { label: "About Files", action: "app:about", enabled: true, detail: "" },
             { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
+elif [ "$qa_focused" = collision ]; then
+    # Title-collision regression (Pratik Dec 20, Files/File):
+    # an app exporting menus titled like itself / Vision, plus
+    # mnemonic + case duplicates, must still render exactly
+    # Vision Files File Edit View Go Window Help -- File is a
+    # real menu, not a duplicate of bold Files. Colliding
+    # items merge into the app menu (Preferences survives).
+    qa_is_glass=true; qa_is_foreign=false
+    qa_menus='[
+        { title: "Files", items: [
+            { label: "About Files", action: "app:about", enabled: true, detail: "" },
+            { label: "Preferences\u2026", action: "app:preferences", enabled: true, detail: "" } ] },
+        { title: "Vision", items: [
+            { label: "About Vision", action: "about", enabled: true, detail: "" } ] },
+        { title: "&File", items: [] },
+        { title: "File", items: [] },
+        { title: "Edit", items: [] },
+        { title: "edit", items: [] },
+        { title: "View", items: [] },
+        { title: "Go", items: [] },
+        { title: "Window", items: [] },
+        { title: "Help", items: [] } ]'
 elif [ "$qa_focused" = files ]; then
     qa_is_glass=true; qa_is_foreign=false
     qa_menus='[
