@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -303,6 +304,83 @@ int main(int argc, char** argv) {
            "bare usr is not an install path");
     expect(!isTrustedInstallPath(QString()),
            "empty path untrusted");
+
+    // Symlink vouching refused: paths are canonicalised before
+    // the trusted/exact check, so a link with a system-looking
+    // spelling that resolves into home vouches as the home file.
+    root.mkpath(QStringLiteral("home"));
+    root.mkpath(QStringLiteral("syslink"));
+    root.mkpath(QStringLiteral("link-applications"));
+    const QByteArray oldHome = qgetenv("HOME");
+    qputenv("HOME", root.filePath(QStringLiteral("home")).toUtf8());
+    auto writeFile = [&](const QString& rel) {
+        QFile f(root.filePath(rel));
+        expect(f.open(QIODevice::WriteOnly), "write file");
+        f.write("#!/bin/sh\n");
+        f.close();
+    };
+    writeFile(QStringLiteral("home/glass-music"));
+    expect(QFile::link(root.filePath(QStringLiteral("home/glass-music")),
+                       root.filePath(QStringLiteral("syslink/glass-music"))),
+           "link script into home");
+    // Interpreter script reached through the link: identity is
+    // the canonical home target, not the link spelling, and the
+    // system Music entry refuses it end to end.
+    const QString linkedScript =
+        root.filePath(QStringLiteral("syslink/glass-music"));
+    expectStr(exeIdentityPath(QStringLiteral("/usr/bin/python3"),
+                              {QStringLiteral("python3"), linkedScript}),
+              QFileInfo(root.filePath(QStringLiteral("home/glass-music")))
+                  .canonicalFilePath(),
+              "linked script identity canonicalises into home");
+    expect(!prec.lookup(QStringLiteral("glass-music"), linkedScript).isApp,
+           "linked script does not map as Music");
+    expect(!isTrustedInstallPath(linkedScript),
+           "link into home is not a trusted install path");
+    // Exact Exec= match: a system entry whose program is a link
+    // into home exact-matches nothing, by link or target spelling.
+    writeFile(QStringLiteral("home/snapapp"));
+    root.mkpath(QStringLiteral("linkbin"));
+    expect(QFile::link(root.filePath(QStringLiteral("home/snapapp")),
+                       root.filePath(QStringLiteral("linkbin/snapapp"))),
+           "link exec into home");
+    writeDesk(QStringLiteral("link-applications/snapapp.desktop"),
+              ("[Desktop Entry]\nType=Application\nName=Snap App\nExec="
+               + root.filePath(QStringLiteral("linkbin/snapapp"))
+               + "\nIcon=org.glassos.Music\n").toUtf8());
+    AppMap linked({root.filePath(QStringLiteral("link-applications"))},
+                  {root.filePath(QStringLiteral("icons"))},
+                  /*systemDirCount=*/1);
+    expect(!linked.lookup(QStringLiteral("snapapp"),
+                          root.filePath(QStringLiteral("linkbin/snapapp")))
+                .isApp,
+           "exec link into home does not exact-match");
+    expect(!linked.lookup(QStringLiteral("snapapp"),
+                          root.filePath(QStringLiteral("home/snapapp")))
+                .isApp,
+           "home target does not exact-match");
+    // Legit link still exact-matches: Exec= names a link to the
+    // real binary outside home (snap-style), kernel exe is the
+    // resolved target.
+    root.mkpath(QStringLiteral("realbin"));
+    writeFile(QStringLiteral("realbin/realapp"));
+    expect(QFile::link(root.filePath(QStringLiteral("realbin/realapp")),
+                       root.filePath(QStringLiteral("linkbin/realapp"))),
+           "link exec to real binary");
+    writeDesk(QStringLiteral("link-applications/realapp.desktop"),
+              ("[Desktop Entry]\nType=Application\nName=Real App\nExec="
+               + root.filePath(QStringLiteral("linkbin/realapp"))
+               + "\nIcon=org.glassos.Music\n").toUtf8());
+    AppMap linkedReal({root.filePath(QStringLiteral("link-applications"))},
+                      {root.filePath(QStringLiteral("icons"))},
+                      /*systemDirCount=*/1);
+    expectStr(linkedReal.lookup(QStringLiteral("realapp"),
+                                root.filePath(
+                                    QStringLiteral("realbin/realapp")))
+                  .appName,
+              QStringLiteral("Real App"),
+              "exec link to real binary exact-matches");
+    qputenv("HOME", oldHome);
 
     // Icon= sanitising: traversal / absolute paths outside the
     // icon dirs never resolve to that file; a real icon inside a

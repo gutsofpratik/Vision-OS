@@ -57,8 +57,9 @@ QString exeBaseName(const QString& exeTarget,
 // process-controlled text, so a basename that fell back to it
 // (or to comm) gets no path and cannot claim a system identity.
 // An interpreter's script basename is vouched by the script path
-// itself when absolute (cleaned, so /usr/../home/... cannot
-// borrow trust), never by the interpreter's own trusted path:
+// itself when absolute (cleaned and canonicalised, so neither
+// /usr/../home/... nor a symlink under /usr pointing into home
+// can borrow trust), never by the interpreter's own trusted path:
 // `python3 ~/glass-music` is not Music just because python3
 // lives in /usr/bin. A relative script path vouches for nothing.
 QString exeIdentityPath(const QString& exeTarget,
@@ -66,7 +67,10 @@ QString exeIdentityPath(const QString& exeTarget,
 
 // Trusted install path for system-app identity: /usr/... or
 // /opt/... (path-boundary aware; "/usr-evil/x" is not trusted).
-// The path is cleaned first, so ".." cannot smuggle trust.
+// The path is cleaned and canonicalised first, so neither ".."
+// nor a symlink under /usr pointing into home can smuggle trust.
+// Exact Exec= matching likewise compares canonical forms and
+// refuses a target inside the user's home dir.
 bool isTrustedInstallPath(const QString& exePath);
 
 // Scan application dirs (XDG data dirs + ~/.local/share) once and

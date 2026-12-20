@@ -176,6 +176,32 @@ QString cleanExeTarget(const QString& exeTarget) {
     return target;
 }
 
+// Canonical form of a vouching path: symlinks resolved, so a
+// script reached through a link under /usr that points into a
+// home dir vouches as the home file it really is, not as a
+// system install. A path that does not exist (deleted binary,
+// entry for an uninstalled program) has no canonical form and
+// keeps its cleaned spelling — the kernel exe target of a plain
+// binary is already resolved, so only script/exact-match
+// spellings needed this.
+QString canonicalOrClean(const QString& path) {
+    if (path.isEmpty()) return QString();
+    const QString clean = QDir::cleanPath(cleanExeTarget(path));
+    const QString canon = QFileInfo(clean).canonicalFilePath();
+    return canon.isEmpty() ? clean : canon;
+}
+
+// True when `canon` (already canonicalOrClean'd) sits in the
+// user's home dir. A system entry whose Exec= program resolves
+// into home lends its identity to a user-owned file the user can
+// replace at will, so exact-match vouching refuses it even when
+// both sides canonicalise to the same home target.
+bool underHome(const QString& canon) {
+    const QString home = QFileInfo(QDir::homePath()).canonicalFilePath();
+    return !home.isEmpty() && home != QStringLiteral("/")
+        && canon.startsWith(home + QLatin1Char('/'));
+}
+
 // Script argument of an interpreter cmdline, verbatim, or empty
 // when there is none to name honestly (-c code / -m module: the
 // next token is code, not a program file).
@@ -212,7 +238,7 @@ QString exeBaseName(const QString& exeTarget,
 }
 
 bool isTrustedInstallPath(const QString& exePath) {
-    const QString clean = QDir::cleanPath(cleanExeTarget(exePath));
+    const QString clean = canonicalOrClean(exePath);
     return clean.startsWith(QStringLiteral("/usr/"))
         || clean.startsWith(QStringLiteral("/opt/"));
 }
@@ -233,10 +259,13 @@ QString exeIdentityPath(const QString& exeTarget,
             // against an unknown cwd.
             if (!script.startsWith(QLatin1Char('/')))
                 return QString();
-            return QDir::cleanPath(script);
+            return canonicalOrClean(script);
         }
         // -c/-m: the row names the interpreter itself.
     }
+    // Plain binary: the kernel exe target is already resolved,
+    // so its cleaned spelling is the identity (lookup still
+    // canonicalises before vouching).
     return QDir::cleanPath(target);
 }
 
@@ -449,9 +478,16 @@ AppInfo AppMap::lookup(const QString& exeBase,
         // Exec=/snap/bin/... outside /usr and /opt). A
         // same-basename copy elsewhere — ~/glass-music — keeps
         // its own basename and no icon.
-        const QString clean = QDir::cleanPath(exePath);
+        // Compare canonical forms: an Exec= symlink to the real
+        // binary (snap-style /snap/bin/...) still exact-matches
+        // the kernel-resolved exe, while a link under a trusted
+        // spelling that resolves into home vouches for nothing —
+        // trusted check sees the home target, and exact match
+        // refuses a home target outright.
+        const QString clean = canonicalOrClean(exePath);
         const bool vouched = isTrustedInstallPath(clean)
-            || (!info.execPath.isEmpty() && clean == info.execPath);
+            || (!info.execPath.isEmpty() && !underHome(clean)
+                && clean == canonicalOrClean(info.execPath));
         if (!vouched) return AppInfo{};
     }
     info.iconPath = resolveIcon(info.iconName);
