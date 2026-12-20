@@ -979,9 +979,9 @@ void SettingsBackend::connectWifiOptions(const QString& ssid,
                 }
             if (uuid.isEmpty()) {
                 m_wifiBusy = false;
-                m_wifiError = tr("Joined %1, but its saved profile "
-                    "could not be found, so Remember/Hidden were "
-                    "not written.").arg(ssid);
+                m_wifiError = tr("Joined %1, but your Remember "
+                    "and Hidden choices could not be saved.")
+                    .arg(ssid);
                 emit wifiChanged(); refreshWifi(false); return;
             }
             nmModifyMany(
@@ -994,9 +994,11 @@ void SettingsBackend::connectWifiOptions(const QString& ssid,
                 [this](const QString& writeError) {
                 m_wifiBusy = false;
                 if (!writeError.isEmpty())
-                    m_wifiError = tr("Joined, but writing "
-                        "Remember/Hidden to the profile failed: %1")
-                        .arg(writeError);
+                    // Raw tool text stays out of the pane
+                    // (BackendError grammar): one human line.
+                    Q_UNUSED(writeError);
+                    m_wifiError = tr("Joined, but your Remember "
+                        "and Hidden choices could not be saved.");
                 emit wifiChanged(); refreshWifi(false);
             });
         });
@@ -2051,6 +2053,26 @@ QString SettingsBackend::userName() const {
         pw && pw->pw_name && pw->pw_name[0])
         return QString::fromUtf8(pw->pw_name);
     return tr("(unknown)");
+}
+QString SettingsBackend::userDisplayName() const {
+    // Person name for the sidebar, never the raw login: the
+    // account's full name (GECOS) when set, else the login name.
+    // Root (live/harness sessions) and unknown uids have no
+    // person to name, so the sidebar shows its generic label
+    // instead of leaking "root". userName() stays the uid-derived
+    // login for the security-sensitive callers.
+    const passwd* pw = getpwuid(getuid());
+    if (!pw || !pw->pw_name || !pw->pw_name[0]
+            || qstrcmp(pw->pw_name, "root") == 0)
+        return QString();
+    if (pw->pw_gecos && pw->pw_gecos[0]) {
+        const QString full = QString::fromUtf8(pw->pw_gecos)
+                                 .section(QLatin1Char(','), 0, 0)
+                                 .trimmed();
+        if (!full.isEmpty() && !full.contains(QLatin1Char('&')))
+            return full;
+    }
+    return QString::fromUtf8(pw->pw_name);
 }
 QString SettingsBackend::homePath() const { return QDir::homePath(); }
 

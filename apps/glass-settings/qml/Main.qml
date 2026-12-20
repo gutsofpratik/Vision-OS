@@ -208,8 +208,8 @@ GlassWindow {
                 Keys.onReturnPressed: win.goPane("Users")
                 Keys.onEnterPressed: win.goPane("Users")
                 Accessible.role: Accessible.Button
-                Accessible.name: Backend.userName.length > 0
-                    ? qsTr("%1, local account").arg(Backend.userName)
+                Accessible.name: Backend.userDisplayName.length > 0
+                    ? Backend.userDisplayName
                     : qsTr("Local account")
                 Accessible.onPressAction: win.goPane("Users")
                 Row { spacing: 10; height: 48; leftPadding: 8
@@ -220,21 +220,29 @@ GlassWindow {
                             GradientStop { position: 1; color: Theme.dark ? "#48484a" : "#8e8e93" } }
                         border.color: Qt.rgba(1, 1, 1, 0.25); border.width: 1
                         Text { anchors.centerIn: parent
-                               text: Backend.userName.length > 0
-                                     ? Backend.userName.charAt(0).toUpperCase() : "?"
+                               visible: Backend.userDisplayName.length > 0
+                               text: Backend.userDisplayName.length > 0
+                                     ? Backend.userDisplayName.charAt(0).toUpperCase() : ""
                                color: "white"
                                font.family: Theme.font; font.pixelSize: Theme.title3
-                               font.weight: Font.DemiBold } }
+                               font.weight: Font.DemiBold }
+                        GlassIcon { anchors.centerIn: parent
+                               visible: Backend.userDisplayName.length === 0
+                               name: "user"; width: 18; height: 18
+                               color: "white" } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                              width: 132
-                        Text { text: Backend.userName.length > 0
-                                     ? Backend.userName
+                        Text { text: Backend.userDisplayName.length > 0
+                                     ? Backend.userDisplayName
                                      : qsTr("Local account")
                                color: Theme.text
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
-                        Text { text: qsTr("Local account"); color: Theme.muted
+                        Text { text: Backend.hostName.length > 0
+                                     ? Backend.hostName
+                                     : qsTr("Local account")
+                               color: Theme.muted
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.subhead } }
                 }

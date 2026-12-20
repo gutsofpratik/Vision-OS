@@ -140,6 +140,7 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString cpuArch READ cpuArch CONSTANT)
     Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
     Q_PROPERTY(QString userName READ userName CONSTANT)
+    Q_PROPERTY(QString userDisplayName READ userDisplayName CONSTANT)
     Q_PROPERTY(QString homePath READ homePath CONSTANT)
     Q_PROPERTY(QString initialPane READ initialPane CONSTANT)
     // QA deep links (screenshot proof of subpages/sheets):
@@ -775,6 +776,7 @@ public:
     QString cpuArch() const;
     QString qtVersion() const;
     QString userName() const;
+    QString userDisplayName() const;
     QString homePath() const;
     QString initialPane() const;
     QString initialSub() const;
