@@ -72,6 +72,11 @@ QString normalisedEntryPath(const QString& name) {
 // final component and would happily act on the link target's
 // children. A swapped parent simply fails the traversal
 // (ELOOP/ENOTDIR) and the path is treated as not this job's.
+// A destination swapped for another real folder passes the
+// no-follow open, so each sweep additionally fstat-compares
+// the opened destination fd against the identity recorded
+// at job start (destIdentityVerified) and refuses to judge,
+// unlink or chmod on a mismatch.
 struct Fd {
     int fd = -1;
     explicit Fd(int f = -1) : fd(f) {}
@@ -137,6 +142,25 @@ bool unlinkRel(int destFd, const QString& rel, bool isDir) {
 QString identityOf(const struct stat& st) {
     return QStringLiteral("%1:%2").arg(qulonglong(st.st_dev))
                                   .arg(qulonglong(st.st_ino));
+}
+// Destination identity gate, shared by the monitor / cleanup
+// / strip sweeps: the folder a sweep is about to judge,
+// unlink in or chmod in must be the very folder startExtract
+// recorded (dev:ino), fstat-compared on the opened fd.
+// Opening by path with O_NOFOLLOW only proves the final
+// component is not a link, so a destination renamed away and
+// replaced by another real folder mid-job would otherwise
+// have its listed-name files counted, deleted and chmodded
+// as this job's. An empty recorded identity is unknown,
+// never a pass: startExtract records it for a pre-existing
+// destination and for a fresh folder it just created alike,
+// so empty means recording failed and the folder now at the
+// path was never verified as this job's.
+bool destIdentityVerified(int destFd, const QString& recorded) {
+    if (destFd < 0 || recorded.isEmpty()) return false;
+    struct stat st {};
+    return ::fstat(destFd, &st) == 0
+        && identityOf(st) == recorded;
 }
 // Fresh-folder sweep scope, collected fd-relative: a folder
 // swapped for a symlink is listed as the link itself and
@@ -1094,6 +1118,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     const QStringList names = m_jobExtractNames;
     const QStringList implicitParents = m_jobImplicitParents;
     const bool skipExisting = m_jobSkipExisting;
+    const QString destIdentity = m_jobDestIdentity;
     const QHash<QString, QString> seenIdentities =
         m_jobSeenIdentities;
     m_jobExtractDest.clear();
@@ -1125,6 +1150,15 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         if (!names.isEmpty()
                 && ::lstat(QFile::encodeName(dest).constData(),
                            &st) == 0)
+            return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from the extracted items — check them before running anything extracted.");
+        return QString();
+    }
+    if (!destIdentityVerified(destFd.fd, destIdentity)) {
+        // Destination renamed away and another real folder
+        // put in its place (or its identity was never
+        // recorded): the files at the listed names are not
+        // known to be this job's — chmod/unlink nothing.
+        if (!names.isEmpty() || !implicitParents.isEmpty())
             return QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from the extracted items — check them before running anything extracted.");
         return QString();
     }
@@ -1313,12 +1347,22 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) {
     // Destination opened no-follow: a destination swapped for
     // a symlink is refused, never walked through. Gone
     // entirely (not created yet / already cleaned) is fine.
+    // A destination swapped for another real folder opens
+    // cleanly, so the opened fd is also fstat-compared
+    // against the identity recorded at job start: a mismatch
+    // (or an identity that was never recorded) trips the
+    // monitor like a link swap, and cleanup/strip then
+    // refuse to touch the foreign folder.
     const Fd destFd(openDestDir(dest));
     if (destFd.fd < 0) {
         struct stat dst {};
         if (::lstat(QFile::encodeName(dest).constData(), &dst)
                 != 0)
             return true; // not created yet / already cleaned
+        if (why) *why = QStringLiteral("destination replaced");
+        return false;
+    }
+    if (!destIdentityVerified(destFd.fd, m_jobDestIdentity)) {
         if (why) *why = QStringLiteral("destination replaced");
         return false;
     }
@@ -1463,6 +1507,14 @@ QString ArchiveBackend::cleanupPartialExtract() {
         if (::lstat(QFile::encodeName(dest).constData(), &dst)
                 == 0)
             kept = mine.size();
+    } else if (!destIdentityVerified(destFd.fd,
+                                      m_jobDestIdentity)) {
+        // Destination renamed away and another real folder
+        // put in its place (or its identity was never
+        // recorded): the listed names there are a foreign
+        // folder's files — unlink nothing, and never rmdir
+        // the folder itself.
+        kept = mine.size();
     } else {
         for (const QString& rel : mine) {
             struct stat st {};
@@ -1489,15 +1541,18 @@ QString ArchiveBackend::cleanupPartialExtract() {
         // whole once emptied; a pre-existing destination
         // stays. If a concurrent file landed in the fresh
         // folder, rmdir fails and both stay — that file is
-        // not this job's. Identity-checked: a destination
-        // swapped for another folder/link is not removed.
+        // not this job's. Identity-checked on the path as
+        // well as the opened fd above: a destination swapped
+        // for another folder/link since the open is not
+        // removed, and an identity that was never recorded
+        // is unknown, not a pass.
         if (m_jobIntoNewFolder) {
             struct stat dst {};
             if (::lstat(QFile::encodeName(dest).constData(),
                         &dst) == 0
                     && S_ISDIR(dst.st_mode)
-                    && (m_jobDestIdentity.isEmpty()
-                        || identityOf(dst) == m_jobDestIdentity))
+                    && !m_jobDestIdentity.isEmpty()
+                    && identityOf(dst) == m_jobDestIdentity)
                 ::rmdir(QFile::encodeName(dest).constData());
         }
     }

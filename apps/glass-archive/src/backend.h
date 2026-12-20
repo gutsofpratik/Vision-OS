@@ -235,7 +235,8 @@ private:
     // m_jobExtractDest, plus m_jobImplicitParents — folders the
     // listing never named that the tool created on the way;
     // symlinks, skipped items and pre-existing folders
-    // untouched).
+    // untouched). Refuses outright when the destination
+    // folder's identity no longer matches the job's.
     // Returns the status-line note ("" when nothing carried the
     // bits) and clears the job list.
     QString stripExtractedSpecialBits();
@@ -248,14 +249,19 @@ private:
     // only paths this job wrote or created count, never the
     // destination's pre-existing contents. Traversal is
     // fd-relative O_NOFOLLOW per component, so a parent
-    // folder swapped for a symlink is never followed; in
+    // folder swapped for a symlink is never followed, and
+    // the destination fd is identity-checked against the
+    // job's recorded folder (a real-folder swap trips the
+    // monitor); in
     // skip mode the first identity seen at a listed path is
     // pinned (m_jobSeenIdentities) and a later replacement
     // by another app is not counted. Non-const for the pin.
     bool extractTreeWithinLimits(QString* why);
     // Remove the partial files this job wrote/created (never a
     // pre-existing folder or a skipped item), fd-relative
-    // O_NOFOLLOW like the monitor. Returns the status note;
+    // O_NOFOLLOW like the monitor, and only inside the
+    // destination folder whose identity the job recorded.
+    // Returns the status note;
     // clears the name scope (the strip sweep follows and
     // clears the rest).
     QString cleanupPartialExtract();
@@ -358,8 +364,16 @@ private:
     // arrival up to job start.)
     bool m_jobSkipExisting = false;
     QHash<QString, QString> m_jobSeenIdentities;
-    // Destination identity at job start, so cleanup only
-    // rmdirs the fresh folder this job actually created.
+    // Destination identity (dev:ino) at job start. The
+    // monitor, cleanup and strip sweeps fstat-compare the
+    // destination fd they open by path against it and
+    // refuse to judge, unlink or chmod when it differs —
+    // a destination renamed away and replaced by another
+    // real folder mid-job is a foreign folder, however
+    // cleanly it opens no-follow. Empty (recording failed)
+    // is unknown, never a pass, fresh folder included;
+    // cleanup likewise only rmdirs the fresh folder this
+    // job actually created when the identity matches.
     QString m_jobDestIdentity;
     QTimer m_extractMonitor;
     bool m_limitTripped = false;
