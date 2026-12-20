@@ -1,0 +1,234 @@
+// Compat menu publish-auth integration test (run under a
+// private session bus, see run-menu-auth-test.sh).
+//
+// This process is NOT a Glass app and NOT KWin (its exe is
+// menu-auth-test), so over D-Bus it is exactly the forged
+// publisher of the security finding:
+//   * SetFocusedApp claiming org.glassos.files with a
+//     recent:sh -c menu row must be rejected;
+//   * SetFocusedWindow claiming a focused window must be
+//     rejected (only the compositor may report focus);
+//   * ClearFocusedApp must be rejected.
+// And the real dbusmenu path must still work: this process
+// registers its own com.canonical.dbusmenu, the (in-process,
+// trusted) focus report binds its pid as focused, its real
+// exported menu appears, a click on a real GetLayout id is
+// dispatched to it, and a forged dbusId is refused.
+#include "focusedapp.h"
+#include <QCoreApplication>
+#include <QDBusArgument>
+#include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusObjectPath>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusVariant>
+#include <QThread>
+#include <cstdio>
+#include <unistd.h>
+
+static int checks = 0, failures = 0;
+static void expect(bool cond, const char* what) {
+    ++checks;
+    if (!cond) { ++failures; std::printf("FAIL %s\n", what); }
+    else std::printf("ok   %s\n", what);
+    std::fflush(stdout);
+}
+static void spin(int ms = 300) {
+    for (int i = 0; i < ms / 10; ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(10);
+    }
+}
+
+// Minimal com.canonical.dbusmenu exporter: File > Open (id 2).
+// Layout node marshaled by hand as (ia{sv}av), exactly as a
+// real dbusmenu app sends it.
+struct MenuNode {
+    int id;
+    QVariantMap props;
+    QList<MenuNode> kids;
+};
+Q_DECLARE_METATYPE(MenuNode)
+static QDBusArgument& operator<<(QDBusArgument& arg, const MenuNode& n) {
+    arg.beginStructure();
+    arg << n.id << n.props;
+    arg.beginArray(qMetaTypeId<QDBusVariant>());
+    for (const MenuNode& kid : n.kids) {
+        QDBusVariant variant;
+        variant.setVariant(QVariant::fromValue(kid));
+        arg << variant;
+    }
+    arg.endArray();
+    arg.endStructure();
+    return arg;
+}
+
+static const QDBusArgument& operator>>(const QDBusArgument& arg,
+                                       MenuNode& n) {
+    arg.beginStructure();
+    arg >> n.id >> n.props;
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        QDBusVariant v;
+        arg >> v;
+        n.kids << v.variant().value<MenuNode>();
+    }
+    arg.endArray();
+    arg.endStructure();
+    return arg;
+}
+
+class FakeDbusMenu : public QObject, protected QDBusContext {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "com.canonical.dbusmenu")
+public:
+    int clickedId = -1;
+public slots:
+    void GetLayout(int, int, const QStringList&) {
+        const MenuNode root{0, {}, {
+            {1, {{"label", QStringLiteral("File")},
+                 {"children-display", QStringLiteral("submenu")}}, {
+                {2, {{"label", QStringLiteral("Open")},
+                     {"enabled", true}}, {}}}}}};
+        QDBusArgument layout;
+        layout << root;
+        QDBusMessage reply = message().createReply();
+        reply << uint(1) << QVariant::fromValue(layout);
+        QDBusConnection::sessionBus().send(reply);
+    }
+    void Event(int id, const QString& type, const QDBusVariant&, uint) {
+        if (type == QStringLiteral("clicked")) clickedId = id;
+    }
+};
+
+static void callAsync(QDBusConnection bus, const QDBusMessage& msg) {
+    // Same process hosts server + client: a blocking call
+    // would deadlock the single thread, so send async and spin.
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg));
+    QObject::connect(watcher, &QDBusPendingCallWatcher::finished,
+                     watcher, [watcher] {
+        if (watcher->isError())
+            std::printf("call error: %s %s\n",
+                        qPrintable(watcher->error().name()),
+                        qPrintable(watcher->error().message()));
+        watcher->deleteLater();
+    });
+    spin(1000);
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    qDBusRegisterMetaType<MenuNode>();
+    FocusedApp fa; // registers org.glassos.ShellMenu + registrar
+    QDBusConnection client =
+        QDBusConnection::connectToBus(QDBusConnection::SessionBus,
+                                      QStringLiteral("menu-auth-client"));
+    expect(client.isConnected(), "client bus connected");
+    spin();
+
+    const QString desktopBar = fa.appName();
+    // Forged publish: fake focused app + recent:sh -c row.
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("/org/glassos/ShellMenu"),
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("SetFocusedApp"));
+        msg << QStringLiteral("org.glassos.files")
+            << QStringLiteral("Files") << QStringLiteral("Documents")
+            << QStringLiteral(
+                   "[{\"title\":\"File\",\"items\":[{\"label\":\"Pwn\","
+                   "\"action\":\"recent:sh -c id\"}]}]")
+            << false << false << false;
+        callAsync(client, msg);
+        expect(fa.appName() == desktopBar
+                   && fa.menuSource() != QStringLiteral("glass"),
+               "forged SetFocusedApp rejected");
+    }
+    // Forged focus report: only KWin may report focus.
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("/org/glassos/ShellMenu"),
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("SetFocusedWindow"));
+        msg << QStringLiteral("GitHub — Firefox")
+            << QStringLiteral("org.mozilla.firefox")
+            << QStringLiteral("firefox") << int(::getpid())
+            << false << false;
+        callAsync(client, msg);
+        expect(fa.appName() == desktopBar,
+               "forged SetFocusedWindow rejected");
+    }
+    // Real dbusmenu: register our own exported menu.
+    FakeDbusMenu exporter;
+    expect(client.registerObject(QStringLiteral("/MenuBar"), &exporter,
+                                 QDBusConnection::ExportAllSlots),
+           "dbusmenu object exported");
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("com.canonical.AppMenu.Registrar"),
+            QStringLiteral("/com/canonical/AppMenu/Registrar"),
+            QStringLiteral("com.canonical.AppMenu.Registrar"),
+            QStringLiteral("RegisterWindow"));
+        msg << uint(42) << QDBusObjectPath(QStringLiteral("/MenuBar"));
+        callAsync(client, msg);
+        spin(1000);
+        // Registered but not focused: must not hijack the bar.
+        expect(fa.menuSource() != QStringLiteral("dbusmenu"),
+               "unfocused dbusmenu does not hijack bar");
+    }
+    // Compositor focus binding (in-process trusted report, as
+    // KWin would send): our pid is the focused window.
+    fa.SetFocusedWindow(QStringLiteral("GitHub — Firefox"),
+                        QStringLiteral("org.mozilla.firefox"),
+                        QStringLiteral("firefox"), int(::getpid()),
+                        false, false);
+    spin();
+    expect(fa.menuSource() == QStringLiteral("dbusmenu"),
+           "focused owner's dbusmenu shown");
+    bool realItem = false;
+    for (const QVariant& m : fa.menus()) {
+        const QVariantMap menu = m.toMap();
+        if (menu.value(QStringLiteral("title")).toString()
+                != QStringLiteral("File"))
+            continue;
+        for (const QVariant& i :
+             menu.value(QStringLiteral("items")).toList()) {
+            const QVariantMap it = i.toMap();
+            if (it.value(QStringLiteral("label")).toString()
+                    == QStringLiteral("Open")
+                && it.value(QStringLiteral("dbusId")).toInt() == 2)
+                realItem = true;
+        }
+    }
+    expect(realItem, "real dbusmenu item present with its id");
+    // Forged clear while dbusmenu app focused: rejected.
+    {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("/org/glassos/ShellMenu"),
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("ClearFocusedApp"));
+        msg << QStringLiteral("org.mozilla.firefox");
+        callAsync(client, msg);
+        expect(fa.menuSource() == QStringLiteral("dbusmenu"),
+               "forged ClearFocusedApp rejected");
+    }
+    // Click dispatch: real id reaches the owner, forged refused.
+    expect(!fa.invokeAction(QStringLiteral("app:dbusmenu"), 9999),
+           "forged dbusId refused");
+    spin();
+    expect(exporter.clickedId == -1, "forged click not dispatched");
+    expect(fa.invokeAction(QStringLiteral("app:dbusmenu"), 2),
+           "real dbusId dispatched");
+    spin(1000);
+    expect(exporter.clickedId == 2, "owner received clicked event");
+
+    std::printf("%d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}
+#include "menu-auth-test.moc"

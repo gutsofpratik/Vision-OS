@@ -1,7 +1,11 @@
 #include "glassappmenu.h"
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QFileInfo>
+#include <unistd.h>
 namespace {
 // D-Bus names as statics: publishFocused runs per canUndo flip
 // while typing and re-allocated these literals every call.
@@ -80,7 +84,13 @@ void GlassAppMenu::publishImpl(QObject* publisher,
     if (!m_connected) {
         // Only latch on success: no session bus yet used to mark
         // connected forever and actions never arrived.
-        m_connected = QDBusConnection::sessionBus().connect(
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        // Directed click dispatch target (see MenuAction): the
+        // shell calls this exact connection, which it verified
+        // as the focused publisher.
+        bus.registerObject(QStringLiteral("/org/glassos/AppMenu"), this,
+                           QDBusConnection::ExportAllSlots);
+        m_connected = bus.connect(
             kService, kPath, kService, kActionInvoked, this,
             SLOT(onShellAction(QString,QString)));
     }
@@ -114,4 +124,54 @@ void GlassAppMenu::resignFocused(const QString& appId) {
     m_appId.clear(); m_appName.clear();
     emit changed();
     callShell(kClearFocused, {appId});
+}
+
+void GlassAppMenu::MenuAction(const QString& appId,
+                              const QString& actionId) {
+    if (!calledFromDBus()) { onShellAction(appId, actionId); return; }
+    // Only the shell may dispatch menu clicks: same-user peer
+    // credentials from the bus daemon, and the sender process
+    // must be the glass-shell binary. Async credential query:
+    // a synchronous one inside a D-Bus slot deadlocks Qt.
+    const QDBusMessage msg = message();
+    const QString sender = msg.service();
+    setDelayedReply(true);
+    auto deliver = [this, msg, appId, actionId](int pid) {
+        const QString exe = pid > 0 ? QFileInfo(
+            QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget()
+            : QString();
+        if (QFileInfo(exe).fileName() == QLatin1String("glass-shell"))
+            onShellAction(appId, actionId);
+        QDBusConnection::sessionBus().send(msg.createReply());
+    };
+    const int cached = m_shellPids.value(sender, 0);
+    if (cached > 0) { deliver(cached); return; }
+    QDBusMessage query = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("GetConnectionUnixProcessID"));
+    query << sender;
+    auto* watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(query, 2000), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, sender, deliver] {
+        watcher->deleteLater();
+        int pid = 0;
+        if (!watcher->isError()
+            && !watcher->reply().arguments().isEmpty()) {
+            const int candidate =
+                int(watcher->reply().arguments().at(0).toUInt());
+            if (candidate > 0
+                && QFileInfo(QStringLiteral("/proc/%1").arg(candidate))
+                           .ownerId()
+                       == uint(::getuid()))
+                pid = candidate;
+        }
+        if (pid > 0) {
+            if (m_shellPids.size() >= 64) m_shellPids.clear();
+            m_shellPids.insert(sender, pid);
+        }
+        deliver(pid);
+    });
 }
