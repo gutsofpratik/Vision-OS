@@ -103,5 +103,34 @@ _migrate_siglevel 2>/dev/null
   && grep -qx 'SigLevel = Optional' "$TEST_CONF"
 ok $? "main section before Include wins, no duplicate"
 
+# 9. Include backup cannot be created (.bak is a directory, so
+#    the exclusive hardlink backup fails): migration reports
+#    failure, Include left byte-identical, fallback prepended to
+#    main with a warning naming the Include file.
+d=$(case_dir c9); mkdir -p "$d/inc"; chmod 755 "$d/inc"
+printf '[visionos]\nSigLevel = Required\nServer = https://example.invalid/$arch\n' > "$d/inc/visionos.conf"
+cp "$d/inc/visionos.conf" "$d/inc.orig"
+mkdir -p "$d/inc/visionos.conf.visionos.bak"
+TEST_CONF=$d/pacman.conf
+printf '[options]\nInclude = %s/inc/visionos.conf\n' "$d" > "$TEST_CONF"
+_migrate_siglevel 2>"$d/err"
+head -2 "$TEST_CONF" | grep -qx 'SigLevel = Optional' \
+  && grep -q "$d/inc/visionos.conf" "$d/err" \
+  && cmp -s "$d/inc.orig" "$d/inc/visionos.conf"
+ok $? "Include backup failure -> prepended Optional fallback + warning"
+
+# 10. Main backup cannot be created (.bak is a directory): the
+#     exclusive backup aborts the migration, live config stays
+#     byte-identical (no partial/truncating rewrite), warning
+#     is emitted instead of silent success.
+d=$(case_dir c10); TEST_CONF=$d/pacman.conf
+printf '[visionos]\nSigLevel = Required\nServer = https://example.invalid/$arch\n' > "$TEST_CONF"
+cp "$TEST_CONF" "$d/orig"
+mkdir -p "$TEST_CONF.visionos.bak"
+_migrate_siglevel 2>"$d/err"
+cmp -s "$d/orig" "$TEST_CONF" && [ -d "$TEST_CONF.visionos.bak" ] \
+  && grep -q "$TEST_CONF" "$d/err"
+ok $? "main backup failure aborts, config byte-identical + warning"
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]
