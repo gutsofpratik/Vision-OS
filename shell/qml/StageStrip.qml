@@ -393,12 +393,16 @@ Window {
                            font.pixelSize: Theme.title3
                            font.bold: true
                            horizontalAlignment: Text.AlignHCenter }
+                    // Battery: real readings only; battery < 0 means
+                    // no Battery supply found/readable, never a
+                    // fabricated mains/plugged-in claim (WidgetsPanel
+                    // parity).
                     Text { width: parent.width
                            Accessible.ignored: true
                            text: System.battery >= 0
                                ? qsTr("Battery %1%").arg(
                                      System.battery)
-                               : qsTr("Mains power")
+                               : qsTr("No battery")
                            color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
@@ -422,7 +426,7 @@ Window {
                     ? win.stageClock + ", " : "")
                     + (System.battery >= 0
                        ? qsTr("Battery %1%").arg(System.battery)
-                       : qsTr("Mains power"))
+                       : qsTr("No battery"))
                 Accessible.onPressAction:
                     if (!ShellState.locked)
                         ShellState.toggleWidgets() }

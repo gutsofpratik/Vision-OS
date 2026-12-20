@@ -29,6 +29,7 @@ Window {
     property string outPath: ""
     property string wallpaper: ""
     property string openMenu: ""
+    property int openMenuX: 64
 
     MenuBar { id: menuBar }
     Dock { id: dock }
@@ -43,6 +44,8 @@ Window {
                 root.outPath = args[i].substring(6)
             else if (args[i].indexOf("--wallpaper=") === 0)
                 root.wallpaper = args[i].substring(12)
+            else if (args[i].indexOf("--open-menu-x=") === 0)
+                root.openMenuX = Number(args[i].substring(14))
             else if (args[i].indexOf("--open-menu=") === 0)
                 root.openMenu = args[i].substring(12)
         }
@@ -107,10 +110,11 @@ Window {
             dock.backdropSurfaceX = (root.width - dock.width) / 2
             dock.backdropSurfaceY = root.height - 6 - dock.height
             // Open the requested menu through the real title
-            // toggle (app menu sits after Vision, ~64px in), so
+            // toggle (app menu sits after Vision, ~64px in;
+            // --open-menu-x for later titles, e.g. Go ~233), so
             // the shot proves the focused app's own menu items.
             if (root.openMenu !== "")
-                menuBar.toggleTitle(root.openMenu, 64, true)
+                menuBar.toggleTitle(root.openMenu, root.openMenuX, true)
             grabDelay.start()
         }
     }

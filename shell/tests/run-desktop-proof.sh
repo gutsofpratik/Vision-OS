@@ -16,6 +16,8 @@
 # honest-minimum real Window menu, nothing invented);
 # GLASS_QA_OPEN_MENU=<title>
 # opens that menu in the shot. Default: Files, no menu open.
+# GLASS_QA_SEARCH_TEXT=<text> types into Search (surface=search)
+# via the real pendingSearchText handoff; empty = resting state.
 # Needs Qt6 Quick qml tool (QML_BIN overrides lookup).
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -475,7 +477,9 @@ for variant in dark light; do
             "$proof" -- \
             "--surface=$surface" \
             "--variant=$variant" "--out=$out" "--wallpaper=$wall" \
-            "--open-menu=${GLASS_QA_OPEN_MENU:-}"
+            "--open-menu=${GLASS_QA_OPEN_MENU:-}" \
+            "--search-text=${GLASS_QA_SEARCH_TEXT:-}" \
+            "--open-menu-x=${GLASS_QA_OPEN_MENU_X:-64}"
     if [ ! -s "$out" ]; then
         echo "run-desktop-proof: $variant produced no image" >&2
         exit 1

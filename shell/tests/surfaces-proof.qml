@@ -27,6 +27,7 @@ Window {
     property string variant: "dark"
     property string outPath: ""
     property string wallpaper: ""
+    property string searchText: ""
 
     SearchOverlay { id: searchWin }
     Launcher { id: launcherWin }
@@ -55,6 +56,8 @@ Window {
                 root.outPath = args[i].substring(6)
             else if (args[i].indexOf("--wallpaper=") === 0)
                 root.wallpaper = args[i].substring(12)
+            else if (args[i].indexOf("--search-text=") === 0)
+                root.searchText = args[i].substring(14)
         }
         Theme.light = root.variant === "light"
         Theme.reduceMotion = true
@@ -66,7 +69,12 @@ Window {
             win.width = root.width
             win.height = root.height
         }
-        if (root.surface === "search") ShellState.searchOpen = true
+        if (root.surface === "search") {
+            // Typing proof: real pending-handoff path SearchOverlay
+            // itself consumes on visible (emoji/look-up handoff).
+            if (root.searchText !== "")
+                ShellState.pendingSearchText = root.searchText
+            ShellState.searchOpen = true }
         else if (root.surface === "launcher")
             ShellState.launcherOpen = true
         else if (root.surface === "nc")

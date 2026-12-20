@@ -323,7 +323,7 @@ texts announced again after the control's own name/description —
 PillButton, ToggleTile, Control Centre Capsule, NotificationCard
 and Widgets card inner texts are now Accessible.ignored, with the
 card description carrying the actual reading (clock time+date,
-calendar month+today, battery percent/mains, weather high/low/
+calendar month+today, battery percent/no-battery, weather high/low/
 as-of; the 49 calendar grid cells no longer announce singly).
 Lock screen: name/password fields gain Accessible names (they had
 none — only placeholder text), date/time/lock-message/display
