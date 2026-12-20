@@ -474,7 +474,7 @@ Window {
         Accessible.description: circ.holdable
                 && circ.description.indexOf("Hold") < 0
             ? (circ.description !== "" ? circ.description + ". " : "")
-              + "Hold, or press Right when focused, for details."
+              + "Hold, right-click, or press Right when focused, for details."
             : circ.description
         Accessible.checked: circ.on
         Accessible.onPressAction: circ.clicked()
@@ -580,6 +580,10 @@ Window {
         MouseArea { id: circArea; anchors.fill: parent
             enabled: !win.editing
             hoverEnabled: true
+            // mac grammar: click = toggle/status, hold OR
+            // right-click = detail (batch33: right-click was
+            // dead on every holdable control).
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onEntered: circ.dwellStart(mouseX, mouseY)
             onExited: circ.dwellCancel()
             onPositionChanged: mouse => {
@@ -588,13 +592,21 @@ Window {
                     circ.dwellStart(mouse.x, mouse.y) }
             pressAndHoldInterval: 550
             property bool didHold: false
-            onPressed: { didHold = false
-                         if (circ.holdable) holdAnim.restart() }
+            onPressed: mouse => { didHold = false
+                         if (circ.holdable
+                                 && mouse.button === Qt.LeftButton)
+                             holdAnim.restart() }
             onReleased: { holdAnim.stop(); holdReset.restart() }
             onCanceled: { holdAnim.stop(); holdReset.restart() }
-            onPressAndHold: if (circ.holdable) { didHold = true
-                holdAnim.stop(); circ.holdP = 0; circ.held() }
-            onClicked: if (!didHold) circ.clicked() }
+            onPressAndHold: mouse => {
+                if (circ.holdable
+                        && mouse.button === Qt.LeftButton) {
+                    didHold = true
+                    holdAnim.stop(); circ.holdP = 0; circ.held() } }
+            onClicked: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    if (circ.holdable) circ.held() }
+                else if (!didHold) circ.clicked() } }
     }
 
     // Labelled capsule (Wi-Fi / Focus / detail + edit rows): glass pill,
@@ -637,7 +649,7 @@ Window {
         Accessible.name: tile.label
         Accessible.description: tile.holdable
             ? (tile.subtitle !== "" ? tile.subtitle + ". " : "")
-              + "Hold, or press Right when focused, for details."
+              + "Hold, right-click, or press Right when focused, for details."
             : tile.subtitle
         Accessible.checked: tile.on
         Accessible.onPressAction: tile.clicked()
@@ -753,6 +765,7 @@ Window {
         MouseArea { id: tileArea; anchors.fill: parent
             enabled: !win.editing
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             onEntered: tile.dwellStart(mouseX, mouseY)
             onExited: tile.dwellCancel()
             onPositionChanged: mouse => {
@@ -761,13 +774,21 @@ Window {
                     tile.dwellStart(mouse.x, mouse.y) }
             pressAndHoldInterval: 550
             property bool didHold: false
-            onPressed: { didHold = false
-                         if (tile.holdable) tileHoldAnim.restart() }
+            onPressed: mouse => { didHold = false
+                         if (tile.holdable
+                                 && mouse.button === Qt.LeftButton)
+                             tileHoldAnim.restart() }
             onReleased: { tileHoldAnim.stop(); tileHoldReset.restart() }
             onCanceled: { tileHoldAnim.stop(); tileHoldReset.restart() }
-            onPressAndHold: if (tile.holdable) { didHold = true
-                tileHoldAnim.stop(); tile.holdP = 0; tile.held() }
-            onClicked: if (!didHold) tile.clicked() }
+            onPressAndHold: mouse => {
+                if (tile.holdable
+                        && mouse.button === Qt.LeftButton) {
+                    didHold = true
+                    tileHoldAnim.stop(); tile.holdP = 0; tile.held() } }
+            onClicked: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    if (tile.holdable) tile.held() }
+                else if (!didHold) tile.clicked() } }
     }
 
     // Clear CC: pills float directly on wallpaper, no panel slab
@@ -1074,7 +1095,7 @@ Window {
                                     editKey: "mirror"
                                     macGlyph: "mirror"; holdable: true
                                     name: "Screen mirroring"
-                                    description: "Not available. Hold, or press Right when focused, for Screen Cast."
+                                    description: "Not available. Hold, right-click, or press Right when focused, for Screen Cast."
                                     on: false; available: false
                                     onClicked: win.status =
                                         "Screen mirroring isn't available"

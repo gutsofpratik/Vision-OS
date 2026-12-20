@@ -696,11 +696,22 @@ Window {
                     Rectangle { id: sortRow
                         required property var modelData
                         width: parent.width; height: 30; radius: 9
-                        color: sortRowHover.hovered
+                        color: sortRowHover.hovered || sortRow.activeFocus
                             ? Theme.selection : "transparent"
                         Accessible.role: Accessible.Button
                         Accessible.name: sortRow.modelData[1]
                         Accessible.onPressAction:
+                            win.setSortMode(sortRow.modelData[0])
+                        // Keyboard route (batch33): rows were
+                        // pointer/AT only, no focus at all.
+                        activeFocusOnTab: Theme.keyboardNavigation
+                        border.width: sortRow.activeFocus ? 1 : 0
+                        border.color: Theme.focusRing
+                        Keys.onSpacePressed:
+                            win.setSortMode(sortRow.modelData[0])
+                        Keys.onReturnPressed:
+                            win.setSortMode(sortRow.modelData[0])
+                        Keys.onEnterPressed:
                             win.setSortMode(sortRow.modelData[0])
                         Text { anchors.left: parent.left
                             anchors.leftMargin: 10

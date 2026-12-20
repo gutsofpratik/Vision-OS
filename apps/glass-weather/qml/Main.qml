@@ -826,7 +826,9 @@ GlassWindow {
         // ends at y=88); toolbar+6 covered the field itself.
         anchors.top: parent.top; anchors.topMargin: 94
         anchors.left: parent.left; anchors.leftMargin: 20
-        width: 340; radius: 14
+        // Clamp to the window so the popover never overhangs
+        // the right edge on a narrow window (batch33).
+        width: Math.min(340, win.width - 40); radius: 14
         // Near-opaque popover material: glassStrong alone let the
         // sidebar "Current Location" text ghost through the first
         // result row (batch3 click w02). Frost stays via GlassPanel
