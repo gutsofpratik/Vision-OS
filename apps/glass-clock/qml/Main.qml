@@ -800,8 +800,6 @@ GlassWindow {
                                 icon: "x"
                                 label: qsTr("Remove %1").arg(cityRow.modelData.city)
                                 onClicked: Clock.removeZone(cityRow.modelData.id) }
-                            MouseArea { id: cityArea; anchors.fill: parent; z: -1
-                                        hoverEnabled: true }
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left; anchors.leftMargin: 20
                                         anchors.right: parent.right

@@ -377,6 +377,7 @@ Rectangle {
     MouseArea {
         id: segArea
         anchors.fill: parent
+        preventStealing: true // Flickable panes must not eat the click
         enabled: seg.enabled
         hoverEnabled: seg.enabled // no hover delivery while disabled
         cursorShape: Qt.ArrowCursor

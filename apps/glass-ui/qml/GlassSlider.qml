@@ -274,6 +274,7 @@ Item {
     MouseArea {
         id: dragArea
         anchors.fill: parent
+        preventStealing: true // Flickable panes must not eat the drag
         enabled: slider.enabled
         cursorShape: Qt.ArrowCursor
         onPressed: mouse => {

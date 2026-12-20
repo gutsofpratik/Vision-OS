@@ -134,6 +134,7 @@ Rectangle {
     MouseArea {
         id: dragArea
         anchors.fill: parent
+        preventStealing: true // Flickable panes must not eat the click/drag
         enabled: toggle.enabled
         cursorShape: Qt.ArrowCursor
         onPressed: mouse => {
