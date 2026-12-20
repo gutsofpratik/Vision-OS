@@ -2623,18 +2623,45 @@ static int pacmanIgnoredCount(const QString& out) {
 // advised a kernel restart for an htop-only update) nor the
 // pre-apply pending list alone (Store: a stale/empty list hid a
 // kernel that really applied, and a listed kernel that was held
-// back latched a restart that nothing earned). Empty = output
-// shape unknown; callers fall back to the conservative verdict.
-static QStringList pacmanAppliedNames(const QString& out) {
-    static const QRegularExpression re(QStringLiteral(
-        "^\\(\\d+/\\d+\\) (?:installing|upgrading|reinstalling|"
-        "downgrading|removing) (\\S+)"));
+// back latched a restart that nothing earned). Empty or
+// incomplete = output shape unknown/truncated; callers fall
+// back to the conservative verdict, never "no restart".
+struct PacmanApplied {
     QStringList names;
+    // True only when every (n/m) phase in the output runs
+    // 1..m with no gaps and ends at n==m. A partial set (Store
+    // caps parse output at 4M chars; any truncation shape) can
+    // hide a kernel in the unseen tail, so "no core package
+    // seen" must not read as "no restart needed" (batch37).
+    bool complete = false;
+};
+static PacmanApplied pacmanAppliedNames(const QString& out) {
+    static const QRegularExpression re(QStringLiteral(
+        "^\\((\\d+)/(\\d+)\\) (?:installing|upgrading|"
+        "reinstalling|downgrading|removing) (\\S+)"));
+    PacmanApplied applied;
+    int prevN = 0, prevM = 0;
+    bool gap = false;
     for (const QString& line : out.split(QLatin1Char('\n'))) {
         const auto m = re.match(line.trimmed());
-        if (m.hasMatch()) names.append(m.captured(1));
+        if (!m.hasMatch()) continue;
+        const int n = m.captured(1).toInt();
+        const int total = m.captured(2).toInt();
+        // A new phase restarts at 1 only after the previous
+        // phase reached its total; within a phase n steps by 1
+        // under a constant total. Anything else = missing lines.
+        if (n == 1) {
+            if (prevM && prevN != prevM) gap = true;
+        } else if (n != prevN + 1 || total != prevM) {
+            gap = true;
+        }
+        if (n < 1 || total < n) gap = true;
+        prevN = n; prevM = total;
+        applied.names.append(m.captured(3));
     }
-    return names;
+    applied.complete = !applied.names.isEmpty() && !gap
+        && prevN == prevM;
+    return applied;
 }
 void SettingsBackend::applySystemUpdates() {
     if (m_sysBusy) return;
@@ -2741,9 +2768,10 @@ void SettingsBackend::applySystemUpdates() {
                 // be parsed -- conservative). A non-core-only
                 // update claiming a kernel restart is the same
                 // dishonesty batch35 removed for nothing-to-do.
-                const QStringList applied = pacmanAppliedNames(r.out);
-                bool restart = applied.isEmpty();
-                for (const QString& n : applied)
+                const PacmanApplied applied =
+                    pacmanAppliedNames(r.out);
+                bool restart = !applied.complete;
+                for (const QString& n : applied.names)
                     if (isRestartPackage(n)) restart = true;
                 m_sysStatus = (noSnapshot
                     ? tr("System updated without snapshot.")

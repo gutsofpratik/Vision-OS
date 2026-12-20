@@ -728,5 +728,19 @@ check("D18 pacman apply pinned LC_ALL=C (both apps, all branches)",
 check("D18 store nothing-to-do rows not pruned",
       "if (!nothingToDo) pruneUpdateRows" in store_be)
 
+# --- D19 security batch37: delta 5ea8ae23..359650b8 --------
+check("D19 partial applied set never reads no-restart (both apps)",
+      "applied.complete" in settings_be
+      and "applied.complete" in store_be
+      and "prevN == prevM" in settings_be
+      and "prevN == prevM" in store_be)
+check("D19 store parse truncation latches conservatively",
+      "m_parseTruncated" in store_be
+      and "m_parseTruncated = false" in store_be)
+check("D19 settings restart set exact (no linux- prefix wolf)",
+      "isRestartPackage" in settings_be
+      and "nvidia-lts" in settings_be
+      and "if (isCorePackage(n)) restart" not in settings_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

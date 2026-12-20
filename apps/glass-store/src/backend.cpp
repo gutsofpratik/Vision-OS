@@ -185,18 +185,45 @@ static int pacmanIgnoredCount(const QString& out) {
 // advised a kernel restart for an htop-only update) nor the
 // pre-apply pending list alone (Store: a stale/empty list hid a
 // kernel that really applied, and a listed kernel that was held
-// back latched a restart that nothing earned). Empty = output
-// shape unknown; callers fall back to the conservative verdict.
-static QStringList pacmanAppliedNames(const QString& out) {
-    static const QRegularExpression re(QStringLiteral(
-        "^\\(\\d+/\\d+\\) (?:installing|upgrading|reinstalling|"
-        "downgrading|removing) (\\S+)"));
+// back latched a restart that nothing earned). Empty or
+// incomplete = output shape unknown/truncated; callers fall
+// back to the conservative verdict, never "no restart".
+struct PacmanApplied {
     QStringList names;
+    // True only when every (n/m) phase in the output runs
+    // 1..m with no gaps and ends at n==m. A partial set (Store
+    // caps parse output at 4M chars; any truncation shape) can
+    // hide a kernel in the unseen tail, so "no core package
+    // seen" must not read as "no restart needed" (batch37).
+    bool complete = false;
+};
+static PacmanApplied pacmanAppliedNames(const QString& out) {
+    static const QRegularExpression re(QStringLiteral(
+        "^\\((\\d+)/(\\d+)\\) (?:installing|upgrading|"
+        "reinstalling|downgrading|removing) (\\S+)"));
+    PacmanApplied applied;
+    int prevN = 0, prevM = 0;
+    bool gap = false;
     for (const QString& line : out.split(QLatin1Char('\n'))) {
         const auto m = re.match(line.trimmed());
-        if (m.hasMatch()) names.append(m.captured(1));
+        if (!m.hasMatch()) continue;
+        const int n = m.captured(1).toInt();
+        const int total = m.captured(2).toInt();
+        // A new phase restarts at 1 only after the previous
+        // phase reached its total; within a phase n steps by 1
+        // under a constant total. Anything else = missing lines.
+        if (n == 1) {
+            if (prevM && prevN != prevM) gap = true;
+        } else if (n != prevN + 1 || total != prevM) {
+            gap = true;
+        }
+        if (n < 1 || total < n) gap = true;
+        prevN = n; prevM = total;
+        applied.names.append(m.captured(3));
     }
-    return names;
+    applied.complete = !applied.names.isEmpty() && !gap
+        && prevN == prevM;
+    return applied;
 }
 
 // Exact kernel/core names whose application earns a restart
@@ -535,6 +562,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         m_output += chunk;
         if (m_output.size() > 20000) m_output = m_output.right(20000);
         if (m_parseOutput.size() < 4000000) m_parseOutput += chunk;
+        else if (!chunk.isEmpty()) m_parseTruncated = true;
         static const QRegularExpression pct(QStringLiteral("(\\d{1,3})\\s*%"));
         auto it = pct.globalMatch(chunk);
         while (it.hasNext()) m_progress = qBound(0, it.next().captured(1).toInt(), 100);
@@ -1103,12 +1131,17 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // latch, "no restart needed" was false) or list a
             // kernel that never applied. Only when the applied
             // set is unparseable does the pending list decide.
-            const QStringList applied = pacmanAppliedNames(out);
+            const PacmanApplied applied = pacmanAppliedNames(out);
             bool appliedRestart = false;
-            for (const QString& n : applied)
+            for (const QString& n : applied.names)
                 if (isRestartPackage(n)) appliedRestart = true;
+            // Incomplete/truncated applied set: a kernel may sit
+            // in the unseen tail (parse output is capped), so
+            // latch conservatively instead of claiming no
+            // restart. A complete non-core set still does not
+            // latch (batch36); the pending list alone never does.
             if (!nothingToDo && (appliedRestart
-                    || (applied.isEmpty() && m_rebootRecommended))) {
+                    || !applied.complete || m_parseTruncated)) {
                 m_restartRequired = true;
                 storeSettings().setValue(QStringLiteral("restart/bootId"),
                                          currentBootId());
@@ -1486,7 +1519,7 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         emit changed(); return;
     }
     m_job = what; m_jobExe = program; m_busy = true; m_progress = -1;
-    m_output.clear(); m_parseOutput.clear();
+    m_output.clear(); m_parseOutput.clear(); m_parseTruncated = false;
     m_status = QStringLiteral("running %1…").arg(what);
     QProcessEnvironment e;
     if (privileged) {

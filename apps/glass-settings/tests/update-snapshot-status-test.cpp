@@ -297,6 +297,22 @@ int main(int argc, char* argv[]) {
           "nvidia-lts update: restart advice kept ("
               + backend.systemUpdateStatus() + ")");
 
+    // 16. Partial applied set (security batch37): output shows
+    //     (1/3) only -- the kernel may be in the unseen tail
+    //     (Store caps parse output; any truncation shape). A
+    //     partial non-core set must NOT read "No restart needed".
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (3) htop-3.3-1 linux-6.13-1 x-1-1\n"
+                         "(1/3) upgrading htop "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "partial applied: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Restart to use"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("No restart needed")),
+          "partial applied: conservative restart advice ("
+              + backend.systemUpdateStatus() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

@@ -217,6 +217,7 @@ private:
     QString m_snapshotStatus = QStringLiteral("Snapshot status not checked yet.");
     bool m_rebootRecommended = false; // pending list needs restart after update
     bool m_restartRequired = false;   // latched: update applied, restart now
+    bool m_parseTruncated = false;    // parse output hit the 4M cap: tail unseen
     bool m_pendingSystemCheck = false, m_pendingUpdateCheck = false;
     // Latest catalog request (refresh/search/category) made while
     // another job was running. run() drops busy jobs, so without
