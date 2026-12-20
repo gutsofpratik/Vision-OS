@@ -253,6 +253,10 @@ private:
     // Discover on "Loading..." forever -- no timeout existed.
     QTimer m_jobTimer;
     bool m_jobTimedOut = false;
+    // Job instance counter: cancel()'s delayed kill binds to
+    // this, not the job name -- a same-name job started within
+    // the grace window must not inherit the kill (batch41).
+    quint64 m_jobSeq = 0;
     // --- offline / cache / queue state ---
     bool m_online = true;            // meaningful only when known
     bool m_connectivityKnown = false;

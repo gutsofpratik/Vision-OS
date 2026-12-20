@@ -799,6 +799,19 @@ check("D24 settings preflight refusals keep earlier restart note",
       and "cannot be checked" in settings_be)
 check("D24 store apply/check entry refreshes shared latch",
       store_be.count("restartLatchState() == 1") >= 6)
+# --- D26 backend batch41: store watchdog never leaks ---------
+_err = re.search(r"errorOccurred.*?\n    \}\);", store_be, re.S)
+check("D26 store FailedToStart stops read-only watchdog",
+      bool(_err) and "m_jobTimer.stop()" in _err.group(0))
+_ro = re.search(r"const bool readOnly = (.*?);", store_be, re.S)
+check("D26 store watchdog covers every read-only job",
+      bool(_ro) and all(j in _ro.group(1) for j in (
+          "dry run", "arch installed", "installed list",
+          "sources list", "arch repos", "install history",
+          "snapshot status")))
+check("D26 store cancel kill bound to job instance",
+      "m_jobSeq == seq" in store_be
+      and "m_job == job" not in store_be)
 
 # --- D25 security batch41: disks/files trusted tools ---------
 disks_be = read("apps/glass-disks/src/backend.cpp")

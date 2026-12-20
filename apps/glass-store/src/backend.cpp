@@ -926,10 +926,11 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         "libraries changed) — never forced.");
                 }
             }
-            m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4%5")
+            m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4%5%6")
                            .arg(m_job)
                            .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                           .arg(code).arg(queueNote).arg(restartNote);
+                           .arg(code).arg(queueNote).arg(restartNote)
+                           .arg(timeoutNote);
             m_progress = -1; emit changed(); return;
         }
         // A queued action that just succeeded leaves the queue; the
@@ -1296,6 +1297,12 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         // flags, and any chained stage (an AUR helper that fails
         // to start left the system check forever unfinished).
         m_busy = false; m_progress = -1;
+        // finished() never fires on FailedToStart, so the
+        // read-only watchdog armed in run() is still ticking:
+        // left armed it fires during the NEXT job and kills it
+        // -- including an install/transaction the watchdog must
+        // never time out (batch41).
+        m_jobTimer.stop();
         const QString why = QStringLiteral("could not start %1: %2")
                                 .arg(m_jobExe, m_proc.errorString());
         if (!m_activeQueueId.isEmpty())
@@ -1582,6 +1589,7 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         emit changed(); return;
     }
     m_job = what; m_jobExe = program; m_busy = true; m_progress = -1;
+    ++m_jobSeq;
     m_output.clear(); m_parseOutput.clear(); m_parseTruncated = false;
     m_status = QStringLiteral("running %1…").arg(what);
     QProcessEnvironment e;
@@ -1603,16 +1611,26 @@ void StoreBackend::run(const QStringList& args, const QString& what,
     // Watchdog for read-only jobs only: search/category/detail and
     // update checks must never spin forever on a dead network.
     // Installs and pacman transactions are never timed out.
+    // Dry runs are read-only too (flatpak --dry-run / pacman -Sp
+    // still hit the network) and the local reads below wedge
+    // Store busy just as hard when their tool hangs (batch41).
     const bool readOnly = what.startsWith(QStringLiteral("search"))
         || what.startsWith(QStringLiteral("category"))
         || what.startsWith(QStringLiteral("arch search"))
         || what.startsWith(QStringLiteral("arch category"))
         || what.startsWith(QStringLiteral("aur search"))
+        || what.startsWith(QStringLiteral("dry run"))
         || what.contains(QStringLiteral("detail for"))
         || what == QStringLiteral("update check")
         || what == QStringLiteral("arch update check")
         || what == QStringLiteral("system update check")
-        || what == QStringLiteral("aur update check");
+        || what == QStringLiteral("aur update check")
+        || what == QStringLiteral("arch installed")
+        || what == QStringLiteral("installed list")
+        || what == QStringLiteral("sources list")
+        || what == QStringLiteral("arch repos")
+        || what == QStringLiteral("install history")
+        || what == QStringLiteral("snapshot status");
     m_jobTimedOut = false;
     if (readOnly) m_jobTimer.start(60000); else m_jobTimer.stop();
     emit changed();
@@ -1626,9 +1644,12 @@ void StoreBackend::cancel() {
     }
     m_cancelledJob = true;
     m_proc.terminate();
-    const QString job = m_job;
-    QTimer::singleShot(3000, this, [this, job] {
-        if (m_busy && m_job == job) m_proc.kill();
+    // Bind the delayed kill to this job instance: name alone
+    // let a same-name job started inside the grace window
+    // inherit the kill (batch41).
+    const quint64 seq = m_jobSeq;
+    QTimer::singleShot(3000, this, [this, seq] {
+        if (m_busy && m_jobSeq == seq) m_proc.kill();
     });
     m_status = QStringLiteral("cancelling %1…").arg(m_job);
     emit changed();
