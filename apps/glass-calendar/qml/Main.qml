@@ -46,7 +46,7 @@ GlassWindow {
     Timer { id: segSync; interval: 0
             onTriggered: { viewSeg._syncCells(); viewSeg._retargetPill(true) } }
     property string viewMode: "day"          // day | week | month | year
-    property string sidebarMode: "hidden"      // hidden | calendars | invitations
+    property string sidebarMode: "calendars"      // hidden | calendars | invitations
     property string inviteTab: "new"
     readonly property int newInviteCount: Calendar.invitations.filter(
         function(inv) { return !inv.selfPartstat
@@ -1461,7 +1461,7 @@ GlassWindow {
                 CheckRow { label: qsTr("Suggestions"); checkColor: "#e8b93e"
                            checked: win.showSuggestions
                            onToggled: win.showSuggestions = !win.showSuggestions }
-                Text { width: parent.width - 16; x: 8; topPadding: 6
+                Text { visible: false; width: parent.width - 16; x: 8; topPadding: 6
                        wrapMode: Text.Wrap
                        text: Calendar.accountConfigured
                              ? qsTr("Birthdays and suggestions are not provided by CalDAV.")
@@ -2282,7 +2282,7 @@ GlassWindow {
             id: agenda
             anchors.top: parent.top; anchors.bottom: parent.bottom
             anchors.right: parent.right
-            width: (win.viewMode === "day" || win.inspectorOpen) ? 320 : 0
+            width: win.inspectorOpen ? 320 : 0
             visible: width > 4; clip: true; radius: 0
             color: Theme.sidebarGlass; border.width: 0
             Behavior on width { NumberAnimation { duration: Theme.springMs

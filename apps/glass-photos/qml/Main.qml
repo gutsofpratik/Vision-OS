@@ -1417,32 +1417,6 @@ GlassWindow {
                     Column { id: collCol; x: 20; y: 8; spacing: 22
                         width: gridArea.width - 40
                         Row { width: parent.width
-                            Text { text: qsTr("Memories"); color: Theme.text
-                                   font.family: Theme.font
-                                   font.pixelSize: Theme.title2
-                                   font.weight: Font.DemiBold }
-                            GlassIcon { name: "chevron-down"; width: 14
-                                        height: 14; color: Theme.muted
-                                        anchors.verticalCenter: parent.verticalCenter } }
-                        Rectangle { width: parent.width; height: 120
-                            radius: 14; clip: true
-                            gradient: Gradient {
-                                GradientStop { position: 0; color: "#5b7fa6" }
-                                GradientStop { position: 1; color: "#31435c" } }
-                            Column { anchors.left: parent.left
-                                     anchors.leftMargin: 18
-                                     anchors.verticalCenter: parent.verticalCenter
-                                     spacing: 4; width: parent.width - 36
-                                Text { text: qsTr("Memories"); color: "white"
-                                       font.family: Theme.font
-                                       font.pixelSize: Theme.title1
-                                       font.weight: Font.DemiBold }
-                                Text { width: parent.width; wrapMode: Text.Wrap
-                                       text: qsTr("Memory films aren't created yet — your albums below are the real collections.")
-                                       color: Qt.rgba(1,1,1,0.85)
-                                       font.family: Theme.font
-                                       font.pixelSize: Theme.callout } } }
-                        Row { width: parent.width
                             Text { text: qsTr("Pinned"); color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.title2
@@ -1452,12 +1426,12 @@ GlassWindow {
                                         anchors.verticalCenter: parent.verticalCenter } }
                         Row { width: parent.width; spacing: 12
                             Repeater { model: [
-                                { label: qsTr("Favourites"), icon: "heart", sec: "favourites", alb: "favourites", c1: "#c94f6d", c2: "#7c2d44" },
-                                { label: qsTr("Recently Saved"), icon: "clock", sec: "recent", alb: "recents", c1: "#5b8dd9", c2: "#2f4f7f" },
-                                { label: qsTr("Map"), icon: "map", sec: "map", alb: "", c1: "#3f9e8f", c2: "#1f5c52" },
-                                { label: qsTr("Videos"), icon: "video", sec: "videos", alb: "", c1: "#7a6fd0", c2: "#443b85" },
-                                { label: qsTr("Screenshots"), icon: "screenshot", sec: "screenshots", alb: "", c1: "#8a94a6", c2: "#4c5566" },
-                                { label: qsTr("People & Pets"), icon: "people", sec: "people", alb: "", c1: "#d09a4e", c2: "#8a5f24" } ]
+                                { label: qsTr("Favourites"), icon: "heart", sec: "favourites", alb: "favourites", c1: "#8e8e93", c2: "#636366" },
+                                { label: qsTr("Recently Saved"), icon: "clock", sec: "recent", alb: "recents", c1: "#8e8e93", c2: "#636366" },
+                                { label: qsTr("Map"), icon: "map", sec: "map", alb: "", c1: "#8e8e93", c2: "#636366" },
+                                { label: qsTr("Videos"), icon: "video", sec: "videos", alb: "", c1: "#8e8e93", c2: "#636366" },
+                                { label: qsTr("Screenshots"), icon: "screenshot", sec: "screenshots", alb: "", c1: "#8e8e93", c2: "#636366" },
+                                { label: qsTr("People & Pets"), icon: "people", sec: "people", alb: "", c1: "#8e8e93", c2: "#636366" } ]
                                 delegate: Rectangle { id: pinTile
                                     required property var modelData
                                     width: (collCol.width - 60) / 6

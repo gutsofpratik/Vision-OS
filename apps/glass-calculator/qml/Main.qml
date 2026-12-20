@@ -14,9 +14,9 @@ import GlassCalculator
 // (no eval), live preview, DEG/RAD, memory, persistent tape, exact
 // converter, real RPN stack, real 32-bit programmer arithmetic, Math
 // Notes lines evaluated live by the same parser and persisted with the
-// tape/memory/mode in QSettings. Fixed-size window like the reference:
-// green + fullscreen discs greyed, no resize/maximise (GlassWindow
-// resizable:false). Mode menu is the shared GlassContextMenu.
+// tape/memory/mode in QSettings. Compact window like the reference;
+// green zoom/fullscreen are live, keys scale with the window.
+// Mode menu is the shared GlassContextMenu.
 // Original layout code, no assets.
 // mac-closer pass (original implementation): C-vs-AC entry clear,
 // repeat-=, RPN in Scientific, paper-tape toggle/copy (Ctrl+T),
@@ -27,7 +27,7 @@ GlassWindow {
     minimumWidth: 240; minimumHeight: 380
     color: "transparent"
     toolbarHeight: 44
-    resizable: false // fixed-size utility window, per reference
+    resizable: true // green zoom/fullscreen live (keys scale with width)
 
     property string mode: "basic" // basic|scientific|programmer|convert|notes
     property bool rpn: false

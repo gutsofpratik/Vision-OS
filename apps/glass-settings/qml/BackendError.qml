@@ -42,7 +42,8 @@ Rectangle {
                text: root.headline; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: Font.DemiBold }
-        Text { width: parent.width; wrapMode: Text.WordWrap
+        Text { visible: root.headline.length === 0
+               width: parent.width; wrapMode: Text.WordWrap
                text: root.message
                color: root.headline.length > 0 ? Theme.muted : Theme.text
                font.family: Theme.font

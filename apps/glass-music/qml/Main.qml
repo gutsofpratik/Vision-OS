@@ -965,17 +965,17 @@ GlassWindow {
             Row { anchors.left: parent.left; anchors.leftMargin: 16
                   anchors.bottom: parent.bottom; anchors.bottomMargin: 14
                   spacing: 10
-                Rectangle { width: 30; height: 30; radius: 15
+                Rectangle { visible: false; width: 30; height: 30; radius: 15
                     color: Theme.capsule; border.width: 1; border.color: Theme.hairline
                     anchors.verticalCenter: parent.verticalCenter
                     GlassIcon { anchors.centerIn: parent; name: "user"
                            width: 18; height: 18; weight: "bold"
                            color: Theme.muted } }
                 Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                    Text { text: qsTr("Vision Account"); color: Theme.text
+                    Text { visible: false; text: qsTr("Vision Account"); color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
-                    Text { text: qsTr("Local library"); color: Theme.muted
+                    Text { visible: false; text: qsTr("Local library"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead } }
                 IconBtn { icon: "mini"; label: qsTr("Mini Player")
                           tipBelow: false
@@ -1032,60 +1032,6 @@ GlassWindow {
                     contentHeight: homeCol.implicitHeight + 36
                     Column { id: homeCol; x: 20; width: mainArea.width - 40
                              spacing: 22
-                        Rectangle { width: parent.width; height: 172; radius: Theme.radiusCard
-                            clip: true; border.width: 1
-                            border.color: Theme.hairline
-                            gradient: Gradient { orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: "#101012" }
-                                GradientStop { position: 0.55; color: "#1e1e21" }
-                                GradientStop { position: 1; color: "#101012" } }
-                            Rectangle { anchors.top: parent.top
-                                        anchors.topMargin: 1
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.leftMargin: 28
-                                        anchors.rightMargin: 28
-                                        height: 1; color: Theme.specular
-                                        opacity: 0.45 }
-                            Column { anchors.centerIn: parent; spacing: 10
-                                     width: parent.width - 40
-                                Text { anchors.horizontalCenter: parent.horizontalCenter
-                                    width: Math.min(implicitWidth, parent.width)
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: qsTr("Your library. Beautifully quiet.")
-                                    color: "white"; font.family: Theme.font
-                                    font.pixelSize: Theme.title3
-                                    font.weight: Font.DemiBold }
-                                Row { anchors.horizontalCenter: parent.horizontalCenter
-                                      spacing: 14
-                                    GlassIcon { name: "music"; width: 46; height: 46
-                                           color: "white"
-                                           anchors.verticalCenter: parent.verticalCenter }
-                                    Text { text: qsTr("Music"); color: "white"
-                                           font.family: Theme.font; font.pixelSize: 46
-                                           font.weight: Font.Bold
-                                           anchors.verticalCenter: parent.verticalCenter } }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter
-                                    width: Math.min(implicitWidth, parent.width)
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: Music.scanning
-                                        ? qsTr("Scanning your Music folder… %1 songs found")
-                                              .arg(Music.scanCount)
-                                        : Music.tracks.length > 0
-                                        ? qsTr("%1 %2 · %3 %4 · on this device")
-                                              .arg(Music.tracks.length)
-                                              .arg(Music.tracks.length === 1
-                                                   ? qsTr("song") : qsTr("songs"))
-                                              .arg(win.albumsCache.length)
-                                              .arg(win.albumsCache.length === 1
-                                                   ? qsTr("album") : qsTr("albums"))
-                                        : Music.libraryLoaded
-                                        ? qsTr("Add audio to your Music folder to begin.")
-                                        : qsTr("Your library hasn't been scanned yet.")
-                                    color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
-                                    font.pixelSize: Theme.callout } } }
                         Text { visible: Music.tracks.length > 0
                             text: qsTr("Recently Added"); color: Theme.text
                             font.family: Theme.font; font.pixelSize: Theme.title2
@@ -2184,10 +2130,11 @@ GlassWindow {
            anchors.top: parent.top; anchors.left: parent.left
            anchors.right: parent.right
            height: win.miniLarge ? 276 : 146
-        Column { anchors.fill: parent; anchors.margins: 12; spacing: 6
+        Column { anchors.fill: parent; anchors.margins: 12
+                 anchors.topMargin: 36; spacing: 6
             Row { width: parent.width; spacing: 12
-                  height: win.miniLarge ? 168 : 56
-                Artwork { width: win.miniLarge ? 168 : 56
+                  height: win.miniLarge ? 168 : 44
+                Artwork { width: win.miniLarge ? 168 : 44
                           height: width; corner: 10
                           anchors.verticalCenter: parent.verticalCenter
                           seed: win.trackByPath(win.nowPath)

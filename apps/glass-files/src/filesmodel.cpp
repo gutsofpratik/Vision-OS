@@ -3030,8 +3030,21 @@ QStringList FilesModel::pathParts() const {
         return out;
     }
     QStringList out;
-    const QStringList segs = m_dir.absolutePath().split(QLatin1Char('/'),
-                                                        Qt::SkipEmptyParts);
+    const QString abs = m_dir.absolutePath();
+    const QString home = QDir::homePath();
+    if (abs == home || abs.startsWith(home + QLatin1Char('/'))) {
+        out << QStringLiteral("Home") << home;
+        QString acc = home;
+        for (const QString& seg :
+             abs.mid(home.size()).split(QLatin1Char('/'),
+                                        Qt::SkipEmptyParts)) {
+            acc += QLatin1Char('/') + seg;
+            out << seg << acc;
+        }
+        return out;
+    }
+    const QStringList segs = abs.split(QLatin1Char('/'),
+                                       Qt::SkipEmptyParts);
     out << QStringLiteral("Computer") << QStringLiteral("/");
     QString acc;
     for (const QString& seg : segs) {
@@ -3530,8 +3543,11 @@ QVariantList FilesModel::volumes() const {
                 || root.startsWith(QStringLiteral("/etc/")) || root.contains(QStringLiteral("/."))))
             continue;
         const QString device = QString::fromLocal8Bit(v.device());
-        if (!v.isRoot() && !removableArea && seenDevices.contains(device))
+        if (!v.isRoot() && seenDevices.contains(device))
             continue; // bind mounts of an already-listed volume
+        if (root.startsWith(QStringLiteral("/mnt/"))
+            && !device.startsWith(QStringLiteral("/dev/")))
+            continue; // harness/bind area, not a mounted disk
         seenDevices.insert(device);
         QVariantMap m;
         m[QStringLiteral("name")] = v.displayName().isEmpty() ? root : v.displayName();
