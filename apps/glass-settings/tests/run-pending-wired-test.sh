@@ -79,7 +79,7 @@ for exe in whisper-cli parec pactl notify-send eviacam \
     printf '#!/bin/sh\nexit 0\n' > "$work/bin/$exe"
 done
 chmod +x "$work/bin"/*
-PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
+GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     XDG_DOCUMENTS_DIR="$work/home/Documents" \
     GLASS_SETTINGS_SYS_ROOT="$work/sys" \

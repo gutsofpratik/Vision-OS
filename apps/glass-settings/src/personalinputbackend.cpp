@@ -189,9 +189,13 @@ static void kwinReconfigure() {
 // environment (no LD_*/interpreter hooks; only what the polkit
 // agent needs to reach the session). The one exception mirrors
 // the gatedTestRoot temp allowance: a PATH-resolved binary under
-// a temp dir is accepted so the fake-tool test harnesses (which
-// cannot write /usr/bin) keep working; a home-directory shadow
-// is never accepted.
+// a temp dir is accepted ONLY when the fake-tool test harness
+// explicitly opts in with GLASS_SETTINGS_TEST_HARNESS=1 (the
+// harnesses cannot write /usr/bin). Mere absence of a trusted
+// binary never enables it: on a system where polkit was removed,
+// a planted /tmp/pkexec early in PATH must not become the
+// "administrator prompt". A home-directory shadow is never
+// accepted either way.
 static const QString kTrustedPath = QStringLiteral(
     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
 static bool inTrustedDir(const QString& path) {
@@ -211,7 +215,11 @@ static QString trustedExe(const QString& name) {
         const QString cand = d + QLatin1Char('/') + name;
         if (QFileInfo(cand).isExecutable()) return cand;
     }
-    // Fake-tool harness fallback (temp dirs only, see above).
+    // Fake-tool harness fallback (temp dirs only, explicit
+    // harness opt-in only, see above).
+    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return QString();
     const QString found = QStandardPaths::findExecutable(name);
     if (!found.isEmpty()) {
         const QString canon = QFileInfo(found).canonicalFilePath();

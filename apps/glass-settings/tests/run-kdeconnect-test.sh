@@ -31,7 +31,7 @@ echo "\$@" >> "$work/systemctl.log"
 exit 0
 EOF
 chmod +x "$work/bin/pgrep" "$work/bin/systemctl"
-PATH="$work/bin:$PATH" HOME="$work/home" \
+GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:$PATH" HOME="$work/home" \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     KDECONNECT_TEST_SYSTEMCTL_LOG="$work/systemctl.log" \
     KDECONNECT_TEST_RUNNING_FLAG="$work/kdeconnectd-running" \

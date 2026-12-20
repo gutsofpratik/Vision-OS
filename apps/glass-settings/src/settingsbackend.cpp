@@ -567,9 +567,13 @@ QStringList SettingsBackend::search(const QString& query) const {
 // environment (no LD_*/interpreter hooks; only what the polkit
 // agent needs to reach the session). The one exception mirrors
 // the gatedTestRoot temp allowance: a PATH-resolved binary under
-// a temp dir is accepted so the fake-tool test harnesses (which
-// cannot write /usr/bin) keep working; a home-directory shadow
-// is never accepted.
+// a temp dir is accepted ONLY when the fake-tool test harness
+// explicitly opts in with GLASS_SETTINGS_TEST_HARNESS=1 (the
+// harnesses cannot write /usr/bin). Mere absence of a trusted
+// binary never enables it: on a system where polkit was removed,
+// a planted /tmp/pkexec early in PATH must not become the
+// "administrator prompt". A home-directory shadow is never
+// accepted either way.
 static const QString kTrustedPath = QStringLiteral(
     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
 static bool inTrustedDir(const QString& path) {
@@ -589,7 +593,11 @@ static QString trustedExe(const QString& name) {
         const QString cand = d + QLatin1Char('/') + name;
         if (QFileInfo(cand).isExecutable()) return cand;
     }
-    // Fake-tool harness fallback (temp dirs only, see above).
+    // Fake-tool harness fallback (temp dirs only, explicit
+    // harness opt-in only, see above).
+    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return QString();
     const QString found = QStandardPaths::findExecutable(name);
     if (!found.isEmpty()) {
         const QString canon = QFileInfo(found).canonicalFilePath();
@@ -14026,21 +14034,52 @@ void SettingsBackend::readAppSource() {
         m_appSource = tr("Unknown");
         return;
     }
-    bool inOptions = false;
+    // Parse EVERY section, not just [options]: a per-repository
+    // SigLevel overrides the global one in pacman, so reporting
+    // the [options] label alone is false assurance while e.g.
+    // [visionos] SigLevel = Optional (Vision packages are not
+    // signed yet) still accepts unsigned Vision packages under
+    // a "Store only" global setting. The label below therefore
+    // names any repository whose own SigLevel is weaker than
+    // the global claim as exempt. Nothing here rewrites the
+    // [visionos] line: flipping it to Required TrustedOnly
+    // before signed Vision packages exist would break Vision
+    // updates, so until signing lands the exemption is stated,
+    // not hidden.
+    QString section;
     QString sigLevel;
+    // repo name -> its SigLevel, in file order.
+    QList<QPair<QString, QString>> repoLevels;
     for (const QString& line :
          QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
         const QString t = line.trimmed();
-        if (t.startsWith(QLatin1Char('['))) {
-            inOptions = t == QStringLiteral("[options]");
+        if (t.startsWith(QLatin1Char('['))
+            && t.contains(QLatin1Char(']'))) {
+            section = t.mid(1, t.indexOf(QLatin1Char(']')) - 1)
+                          .trimmed();
             continue;
         }
-        if (!inOptions || t.startsWith(QLatin1Char('#')))
+        if (t.startsWith(QLatin1Char('#'))) {
+            // A commented-out section header ends the section
+            // above it; its lines must not be attributed to
+            // the previous repository.
+            if (t.contains(QLatin1Char('['))) section.clear();
             continue;
+        }
+        if (section.isEmpty()) continue;
         static const QRegularExpression re(QStringLiteral(
             "^SigLevel\\s*=\\s*(.+)$"));
         const auto m = re.match(t);
-        if (m.hasMatch()) { sigLevel = m.captured(1).trimmed(); break; }
+        if (!m.hasMatch()) continue;
+        const QString level = m.captured(1).trimmed();
+        if (section == QStringLiteral("options")) {
+            if (sigLevel.isEmpty()) sigLevel = level;
+        } else {
+            bool seen = false;
+            for (const auto& repo : repoLevels)
+                if (repo.first == section) seen = true;
+            if (!seen) repoLevels.append({section, level});
+        }
     }
     if (sigLevel.isEmpty()) {
         // pacman has a compiled default, but Settings will not
@@ -14048,18 +14087,50 @@ void SettingsBackend::readAppSource() {
         m_appSource = tr("Custom (no SigLevel set)");
         return;
     }
-    const QStringList tokens =
-        sigLevel.split(QRegularExpression(QStringLiteral("\\s+")),
-                       Qt::SkipEmptyParts);
-    if (tokens.contains(QStringLiteral("Never")))
-        m_appSource = tr("Anywhere");
-    else if (tokens.contains(QStringLiteral("Required"))
-             && tokens.contains(QStringLiteral("TrustedOnly")))
-        m_appSource = tr("Store only");
-    else if (tokens.contains(QStringLiteral("Required")))
-        m_appSource = tr("Store & known developers");
-    else
+    // Strength of a SigLevel for the package-signature claim
+    // this pane makes: Never < Optional (unsigned accepted)
+    // < Required < Required TrustedOnly. -1 = not a level
+    // this pane can rank, so it never qualifies or clears
+    // the label by guesswork.
+    const auto rank = [](const QString& level) {
+        const QStringList tokens = level.split(
+            QRegularExpression(QStringLiteral("\\s+")),
+            Qt::SkipEmptyParts);
+        if (tokens.contains(QStringLiteral("Never"))) return 0;
+        if (tokens.contains(QStringLiteral("Required"))
+            && tokens.contains(QStringLiteral("TrustedOnly")))
+            return 3;
+        if (tokens.contains(QStringLiteral("Required")))
+            return 2;
+        if (tokens.contains(QStringLiteral("Optional")))
+            return 1;
+        return -1;
+    };
+    const int globalRank = rank(sigLevel);
+    QString label;
+    if (globalRank == 0)
+        label = tr("Anywhere");
+    else if (globalRank == 3)
+        label = tr("Store only");
+    else if (globalRank == 2)
+        label = tr("Store & known developers");
+    else {
         m_appSource = tr("Custom (SigLevel %1)").arg(sigLevel);
+        return;
+    }
+    QStringList exempt;
+    for (const auto& repo : repoLevels) {
+        const int repoRank = rank(repo.second);
+        if (repoRank >= 0 && repoRank < globalRank)
+            exempt.append(
+                repo.first == QStringLiteral("visionos")
+                    ? tr("Vision repo")
+                    : tr("%1 repo").arg(repo.first));
+    }
+    m_appSource = exempt.isEmpty()
+        ? label
+        : tr("%1 (%2 exempt)")
+              .arg(label, exempt.join(QStringLiteral(", ")));
 }
 void SettingsBackend::setAppSource(const QString& label) {
     QString sigLevel;
@@ -14087,7 +14158,12 @@ void SettingsBackend::setAppSource(const QString& label) {
     emit wiredChanged();
     // Replace the first SigLevel in [options], insert one at the
     // end of [options] when absent, or append an [options]
-    // section when the file has none. Other sections untouched.
+    // section when the file has none. Other sections untouched
+    // on purpose: a repository SigLevel (today the unsigned
+    // [visionos] Optional) keeps overriding this global level
+    // until signed packages exist for that repository, and
+    // readAppSource() says so in the label instead of letting
+    // "Store only" claim more than pacman enforces.
     const QString script = QStringLiteral(
         "awk -v sig=\"$2\" '"
         "BEGIN { inOpt=0; seenOpt=0; done=0 } "
@@ -14111,7 +14187,23 @@ void SettingsBackend::setAppSource(const QString& label) {
             m_wiredBusy = false;
             if (!setError.isEmpty())
                 m_wiredError = setError;
-            else if (m_appSource != label)
+            else if (m_appSource == label)
+                m_wiredError.clear();
+            else if (m_appSource.startsWith(
+                         label + QStringLiteral(" (")))
+                // Applied, with a repository exemption the
+                // global level cannot override (unsigned
+                // [visionos] today). Say so plainly rather
+                // than reporting unqualified success.
+                m_wiredError = tr(
+                    "Applications were set to %1. %2: a "
+                    "repository SigLevel in pacman.conf "
+                    "overrides the global level, so packages "
+                    "from the exempt repository are not "
+                    "signature-checked until that repository "
+                    "is signed.")
+                    .arg(label, m_appSource);
+            else
                 m_wiredError = tr(
                     "Applications were set to %1, but "
                     "pacman.conf still reports %2.")

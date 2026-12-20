@@ -47,7 +47,7 @@ touch "$work/markers/$exe"
 EOF
     chmod +x "$work/bin/$exe"
 done
-PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" \
+GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     XDG_DOCUMENTS_DIR="$work/home/Documents" \
     GLASS_SETTINGS_SYS_ROOT="$work/sys" \

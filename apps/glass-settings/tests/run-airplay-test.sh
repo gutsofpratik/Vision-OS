@@ -44,7 +44,7 @@ cat > "$work/bin/uxplay" <<'EOF'
 exit 0
 EOF
 chmod +x "$work/bin/systemctl" "$work/bin/uxplay"
-PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" \
+GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     AIRPLAY_TEST_SYSTEMCTL_LOG="$work/systemctl.log" \
     AIRPLAY_TEST_UXPLAY_STUB="$work/bin/uxplay" \

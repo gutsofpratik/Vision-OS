@@ -1505,8 +1505,15 @@ public:
     // label: Store & known developers|Store only|Anywhere ->
     // pacman.conf [options] SigLevel Required DatabaseOptional |
     // Required TrustedOnly | Never (one pkexec; the SigLevel
-    // re-read confirms). This gates package signatures only; it
-    // does not gate running downloaded apps — the pane says so.
+    // re-read confirms). A per-repository SigLevel overrides
+    // [options] in pacman, so appSource() qualifies the label
+    // with any weaker repository as exempt (today the unsigned
+    // [visionos] Optional) instead of claiming "Store only"
+    // for packages pacman does not signature-check; the
+    // [visionos] line itself is not flipped before signed
+    // Vision packages exist. This gates package signatures
+    // only; it does not gate running downloaded apps — the
+    // pane says so.
     Q_INVOKABLE void setAppSource(const QString& label);
     bool lockdown() const { return m_lockdown; }
     bool lockdownKnown() const { return m_lockdownKnown; }
