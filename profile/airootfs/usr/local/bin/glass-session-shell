@@ -285,6 +285,18 @@ while [ "$stopping" -eq 0 ]; do
   # Poll, never bare wait: exit, guard death and heartbeat
   # staleness are all restart triggers.
   while alive "$shell_pid"; do
+    # The crash-loop marker is authoritative only inside
+    # breaker_nap, where this supervisor wrote it. In the poll
+    # loop the breaker is not tripped, so a marker here is
+    # spoofed (same-uid valid template) or leftover: clear it
+    # or the guard covers a healthy shell indefinitely (the
+    # stable-clear below only fires on the 60 s transition, so
+    # a spoof dropped after that never healed). One stat per
+    # poll; rm only when present.
+    if [ -n "$runtime" ] && [ -f "$crashloop" ]; then
+      rm -f "$crashloop" 2>/dev/null || true
+      log "cleared crash-loop marker outside breaker (spoofed or leftover)"
+    fi
     if [ -n "$guard_pid" ] && ! alive "$guard_pid"; then
       wait "$guard_pid" 2>/dev/null
       guard_crashes=$((guard_crashes+1))

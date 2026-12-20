@@ -584,6 +584,13 @@ private:
     bool m_locked = false;
     QSet<QString> m_lockPresented;
     void reevaluateLockReady();
+    // 1 s authoritative marker re-assertion (lockstate.h
+    // staleUnlockedMarker/lockMarkerNeedsRewrite): a spoofed
+    // or deleted same-uid marker self-heals instead of
+    // covering the unlocked desktop or stranding a locked
+    // crash restart. One small file read per tick.
+    QTimer m_markerTimer;
+    void reassertLockMarker();
     QTimer m_phoneTimer;
     QProcess* m_sessionProc = nullptr; // systemctl in flight
     QString m_sessionAction;           // logout|restart|shutdown|sleep

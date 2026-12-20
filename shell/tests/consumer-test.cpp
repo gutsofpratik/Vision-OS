@@ -396,6 +396,42 @@ int main(int argc, char** argv) {
             expect(pyWeak.state() == QProcess::Running,
                    "weak-identifier process untouched");
             pyWeak.kill(); pyWeak.waitForFinished(3000);
+            // Backend batch34 layer: a flag value ("ignore")
+            // never vouches for a different script, and
+            // code-exec (-c) refuses outright.
+            const QString pyExecW = py + " -W ignore " + script;
+            const QString pyExecC = py
+                + " -c \"import time; time.sleep(30)\"";
+            writeFile(data + "/applications/pyquitw.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyQuitTestW\nExec=" + pyExecW.toUtf8()
+                + "\n");
+            writeFile(data + "/applications/pyquitc.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyQuitTestC\nExec=" + pyExecC.toUtf8()
+                + "\n");
+            apps.reload();
+            QProcess pyTW, pyVW, pyC;
+            pyTW.start(py, {"-W", "ignore", script});
+            pyVW.start(py, {"-W", "ignore", script2});
+            pyC.start(py, {"-c", "import time; time.sleep(30)"});
+            expect(pyTW.waitForStarted(3000)
+                       && pyVW.waitForStarted(3000)
+                       && pyC.waitForStarted(3000),
+                   "flag-value/code-exec fixtures running");
+            spin(300);
+            expect(apps.quitApp(pyExecW),
+                   "quit signals -W script match");
+            expect(pyTW.waitForFinished(3000),
+                   "-W script app exited");
+            expect(pyVW.state() == QProcess::Running,
+                   "flag-value victim survives quit");
+            expect(!apps.quitApp(pyExecC),
+                   "code-exec interpreter quit refused");
+            expect(pyC.state() == QProcess::Running,
+                   "code-exec process untouched by refused quit");
+            pyVW.kill(); pyVW.waitForFinished(3000);
+            pyC.kill(); pyC.waitForFinished(3000);
         }
 
         // Persistence is on disk, not just in memory, and a
@@ -1380,6 +1416,35 @@ int main(int argc, char** argv) {
                            {""}),
                "guard covers empty-named output");
         expect(clearMarker(), "marker cleared after guard cases");
+        // Backend batch34 marker re-assertion: unlocked shell
+        // clears only its own session/pid claim (spoof
+        // self-heals), never another session's; locked shell
+        // rewrites a missing/foreign marker, keeps its own.
+        {
+            Marker spoof; spoof.present = true;
+            spoof.pid = 9999; spoof.session = "sess-1";
+            expect(staleUnlockedMarker(spoof, "sess-1", 4242),
+                   "reassert: own-session spoof cleared unlocked");
+            expect(!staleUnlockedMarker(spoof, "sess-2", 4242),
+                   "reassert: other session marker untouched");
+            Marker ownPid = spoof; ownPid.pid = 4242;
+            ownPid.session = "sess-9";
+            expect(staleUnlockedMarker(ownPid, "sess-1", 4242),
+                   "reassert: own-pid claim cleared unlocked");
+            expect(!staleUnlockedMarker(Marker(), "sess-1", 4242),
+                   "reassert: absent marker nothing to clear");
+            expect(lockMarkerNeedsRewrite(Marker(), "sess-1", 4242),
+                   "reassert: deleted marker rewritten locked");
+            expect(lockMarkerNeedsRewrite(spoof, "sess-1", 4242),
+                   "reassert: foreign-pid marker rewritten locked");
+            Marker mine; mine.present = true; mine.ready = true;
+            mine.pid = 4242; mine.session = "sess-1";
+            expect(!lockMarkerNeedsRewrite(mine, "sess-1", 4242),
+                   "reassert: own ready marker kept locked");
+            Marker wrongSess = mine; wrongSess.session = "sess-2";
+            expect(lockMarkerNeedsRewrite(wrongSess, "sess-1", 4242),
+                   "reassert: wrong-session marker rewritten locked");
+        }
         // Logout session-id resolution (Dec 20 2026 bug):
         // "self"/"auto" are not terminate-session ids and
         // must never reach logind TerminateSession.

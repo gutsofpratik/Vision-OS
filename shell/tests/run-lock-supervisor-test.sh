@@ -770,5 +770,41 @@ else
     echo "SKIP install cases (scriptlet runs as root)"
 fi
 
+# Case: SPOOFED crash-loop marker while the shell is healthy
+# (backend batch34). The marker is authoritative only inside
+# the breaker pause; dropped by a same-uid process during
+# normal running it covered the desktop indefinitely
+# (stable-clear only fires on the 60 s transition).
+# Supervisor poll loop must clear it promptly without
+# restarting the shell.
+rm -f "$work/run/count" "$work/run/log" "$work/run/glass-crash-loop"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
+trap 'exit 0' TERM
+while :; do
+    printf '%s %s\n' "$$" "$(date +%s)" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.2
+done
+EOF
+chmod +x "$work/bin/fake-shell"
+bash "$sup" 2>"$work/err-spoof" &
+sup_pid=$!
+sleep 2
+printf '%s\n' "Vision shell keeps crashing (8 times, last: rc=1). Restarting is paused for 5 minutes so the screen stops flashing; it will retry on its own. If this keeps happening, restart the computer." \
+    > "$work/run/glass-crash-loop"
+i=0
+while [ $i -lt 20 ] && [ -f "$work/run/glass-crash-loop" ]; do
+    sleep 0.5; i=$((i+1))
+done
+check "spoofed crash marker: cleared while shell healthy" \
+    test ! -f "$work/run/glass-crash-loop"
+check "spoofed crash marker: shell not restarted" \
+    test "$(cat "$work/run/count")" -eq 1
+check "spoofed crash marker: logged" \
+    grep -q "outside breaker" "$work/err-spoof"
+kill -TERM "$sup_pid"; wait "$sup_pid" || true
 
 exit "$fail"

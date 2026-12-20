@@ -86,6 +86,10 @@ SystemController::SystemController(QObject* p):QObject(p){
                         [this] { reevaluateLockReady(); });
                 });
     }
+    connect(&m_markerTimer, &QTimer::timeout, this,
+            &SystemController::reassertLockMarker);
+    m_markerTimer.setTimerType(Qt::VeryCoarseTimer);
+    m_markerTimer.start(1000);
     m_speakTimer.setSingleShot(true);
     m_speakTimer.setInterval(700);
     connect(&m_speakTimer, &QTimer::timeout, this,
@@ -296,6 +300,27 @@ void SystemController::reevaluateLockReady(){
         GlassLock::writeMarker(proven,
             QCoreApplication::applicationPid(),
             GlassLock::currentSession(), provenOutputs);
+}
+void SystemController::reassertLockMarker(){
+    // The shell owns its lock state; the runtime-dir marker is
+    // only its crash-recovery record, writable by any same-uid
+    // process. Re-assert it so a one-shot spoof/delete cannot
+    // cover the unlocked desktop (guard exclusive keyboard) or
+    // strand a locked crash restart unlocked. Another
+    // session's marker is never cleared from here.
+    const qint64 ownPid = QCoreApplication::applicationPid();
+    const QString session = GlassLock::currentSession();
+    const GlassLock::Marker m = GlassLock::readMarker();
+    if(m_locked){
+        if(GlassLock::lockMarkerNeedsRewrite(m, session, ownPid)){
+            GlassLock::writeMarker(false, ownPid, session);
+            // Presented proof from this epoch re-upgrades at
+            // once; without it the guard stays mapped.
+            reevaluateLockReady();
+        }
+    }else if(GlassLock::staleUnlockedMarker(m, session, ownPid)){
+        GlassLock::clearMarker();
+    }
 }
 bool SystemController::lockRecoveryNeeded(){
     const bool marker = GlassLock::markerApplies(

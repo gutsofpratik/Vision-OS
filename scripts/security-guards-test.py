@@ -675,5 +675,18 @@ check("D15 Apps scan/icon index off GUI thread",
       and "AppsModel::buildIconIndex" not in apps)
 
 
+# --- D16 backend batch34: marker re-assertion -----------------
+check("D16 lock marker re-asserted by authoritative shell",
+      "staleUnlockedMarker" in lockstate
+      and "lockMarkerNeedsRewrite" in lockstate
+      and "reassertLockMarker" in sysctl
+      and "m_markerTimer.start(1000)" in sysctl)
+check("D16 crash marker cleared outside breaker only",
+      "outside breaker" in supervisor
+      and "breaker_nap" in supervisor)
+check("D16 quitApp code-exec interpreter refusal",
+      'a==QStringLiteral("-c")' in apps
+      and 'a==QStringLiteral("--eval")' in apps)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

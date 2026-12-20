@@ -980,10 +980,22 @@ bool AppsModel::quitApp(const QString& exec){
     };
     auto collectIdentifying=[&]{
         QStringList out;
-        for(const QString& a:parts.mid(programIndex+1))
+        for(const QString& a:parts.mid(programIndex+1)){
+            // Code-exec in interpreter-option position
+            // (before any identifying arg): the "arg" is code
+            // text, not identity -- refuse even if a later
+            // strong arg would pass the batch34 check. After
+            // the script, -c is the app's own config flag.
+            if(out.isEmpty()
+                    &&(a==QStringLiteral("-c")
+                       ||a==QStringLiteral("-e")
+                       ||a==QStringLiteral("--eval")
+                       ||a.startsWith(QStringLiteral("--eval="))))
+                return QStringList();
             if(a.size()>1&&!a.startsWith(QLatin1Char('-'))
                     &&a!=QStringLiteral("run"))
                 out<<a;
+        }
         return out;
     };
     QStringList identifying;

@@ -361,6 +361,40 @@ inline bool lockReadyProven(const QStringList& allOutputs,
     return true;
 }
 
+// Marker re-assertion (backend batch34, same-uid cover-DoS
+// residual narrowed): the marker lives in the per-user runtime
+// dir, so any same-uid process can drop a valid-template
+// "locked" marker while the session is unlocked and the guard
+// covers every output with exclusive keyboard -- permanently,
+// because nothing re-checked it. The shell is authoritative
+// for its own lock state, so it re-asserts once a second:
+// unlocked, a marker claiming THIS session (or this pid) is
+// stale/spoofed and is cleared; a marker for another session
+// is never touched (that session may really be locked).
+// Locked, a missing or foreign-pid marker is rewritten
+// not-ready and presented proof re-upgrades it, so deleting
+// or replacing the marker cannot strand a crash restart
+// unlocked. A same-uid process rewriting in a loop can still
+// fight the re-assertion (accepted residual; only a
+// privileged marker writer closes that), but a one-shot
+// spoof now self-heals within a second instead of covering
+// the desktop until logout.
+inline bool staleUnlockedMarker(const Marker& m,
+                                const QString& session,
+                                qint64 ownPid) {
+    if (!m.present) return false;
+    if (ownPid != 0 && m.pid == ownPid) return true;
+    return !session.isEmpty() && m.session == session;
+}
+inline bool lockMarkerNeedsRewrite(const Marker& m,
+                                   const QString& session,
+                                   qint64 ownPid) {
+    if (!m.present) return true;
+    if (m.pid != ownPid) return true;
+    return !session.isEmpty() && !m.session.isEmpty()
+        && m.session != session;
+}
+
 // Multi-output coverage: outputs that still need a lock/cover
 // surface. Hotplug while locked lands here -- the new output is
 // in `all` but not in `covered`, so it gets a surface before
