@@ -303,6 +303,47 @@ GlassWindow {
         win.openNote(Notes.noteById(id))
         noteTitle.forceActiveFocus()
     }
+    // New Folder must DO something on the click itself (mac
+    // grammar, clicktest batch3 P1): the old pill/+/icon only
+    // focused the name field at the sidebar's foot -- often
+    // below the fold -- and + with an empty name returned
+    // silently, so every New Folder control read as dead.
+    // Now the click creates the folder at once (typed name if
+    // the field has one, else a unique "Untitled Folder"),
+    // selects it, and drops into rename with the name selected
+    // so typing replaces it and Return keeps it.
+    function focusFolderField() {
+        win.sidebarOpen = true
+        win.revealFocus(folderField)
+        folderField.forceFocus()
+        folderField.selectAll() }
+    function newFolder() {
+        win.sidebarOpen = true
+        var name = folderField.text.trim()
+        if (win.renamingFolder.length > 0) {
+            // Field is mid-rename (incl. just-created Untitled):
+            // commit a changed name first, then make the next
+            // folder -- never try to create the rename text as
+            // a second folder (duplicate error on a plain click).
+            if (name.length > 0 && name !== win.renamingFolder
+                    && Notes.renameFolder(win.renamingFolder, name)
+                    && win.folder === win.renamingFolder)
+                win.folder = name
+            win.renamingFolder = ""
+            name = "" }
+        if (name.length === 0) {
+            name = qsTr("Untitled Folder")
+            for (var i = 2; Notes.folders.some(
+                     f => f.toLowerCase() === name.toLowerCase()); ++i)
+                name = qsTr("Untitled Folder %1").arg(i) }
+        if (!Notes.createFolder(name)) {
+            // Duplicate/invalid typed name: error line shows in
+            // the sidebar; keep the text, refocus for fixing.
+            win.focusFolderField(); return }
+        win.folder = name
+        win.renamingFolder = name
+        folderField.text = name
+        win.focusFolderField() }
     function dateBucket(iso) {
         if (!iso) return ""
         var d = new Date(iso), now = new Date()
@@ -404,6 +445,7 @@ GlassWindow {
         property bool revealed: false
         signal accepted()
         function forceFocus() { input.forceActiveFocus() }
+        function selectAll() { input.selectAll() }
         implicitHeight: Theme.fieldH; radius: implicitHeight / 2
         color: Theme.capsule
         border.color: input.activeFocus ? Theme.focusRing : Theme.hairline
@@ -421,6 +463,8 @@ GlassWindow {
                               ? TextInput.Password : TextInput.Normal
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
+                    onActiveFocusChanged: if (activeFocus)
+                        win.revealFocus(field)
                     onAccepted: field.accepted() }
         Rectangle { id: eyeBtn; visible: field.secret
                     anchors.right: parent.right; anchors.rightMargin: 4
@@ -1014,8 +1058,7 @@ GlassWindow {
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("New Folder")
-                  onPicked: { win.menuOpen = ""; win.sidebarOpen = true
-                              folderField.forceFocus() } }
+                  onPicked: { win.menuOpen = ""; win.newFolder() } }
         MenuRow { label: qsTr("Recently Deleted")
                   onPicked: { win.folder = "Recently Deleted"; win.menuOpen = "" } } }
     MenuPop { menuId: "style"; width: 264
@@ -1258,7 +1301,7 @@ GlassWindow {
                             Row { anchors.right: parent.right; spacing: 2
                                 GlassIconButton { icon: "folder"; label: qsTr("New folder")
                                     implicitWidth: 30; implicitHeight: 28
-                                    onClicked: folderField.forceFocus() }
+                                    onClicked: win.newFolder() }
                                 GlassIconButton { icon: "sidebar"; label: qsTr("Hide sidebar")
                                     implicitWidth: 30; implicitHeight: 28
                                     onClicked: win.sidebarOpen = false } }
@@ -1280,7 +1323,8 @@ GlassWindow {
                                         label: qsTr(modelData.name)
                                         icon: modelData.icon
                                         selected: win.folder === modelData.name
-                                        badge: Notes.folderCount(modelData.name)
+                                        badge: { var t = win.rev
+                                                 return Notes.folderCount(modelData.name) }
                                         onClicked: win.folder = modelData.name } } } }
                         Column { width: parent.width; spacing: 4
                             SectionLabel { text: qsTr("Folders")
@@ -1346,7 +1390,7 @@ GlassWindow {
                                                 onClicked: {
                                                     win.renamingFolder = fRow.modelData
                                                     folderField.text = fRow.modelData
-                                                    folderField.forceFocus() } }
+                                                    win.focusFolderField() } }
                                             GlassIconButton { id: fDeleteBtn
                                                 icon: "trash"
                                                 label: qsTr("Delete folder")
@@ -1362,7 +1406,8 @@ GlassWindow {
                                                         && !fRenameBtn.activeFocus
                                                         && !fDeleteBtn.activeFocus)
                                                         || fRow.modelData === "Notes"
-                                               text: Notes.folderCount(fRow.modelData)
+                                               text: { var t = win.rev
+                                                       return Notes.folderCount(fRow.modelData) }
                                                color: Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.subhead }
@@ -1734,7 +1779,8 @@ GlassWindow {
                         SideRow { label: qsTr("Recently Deleted")
                                       icon: "trash"
                                       selected: win.folder === "Recently Deleted"
-                                      badge: Notes.folderCount("Recently Deleted")
+                                      badge: { var t = win.rev
+                                               return Notes.folderCount("Recently Deleted") }
                                       onClicked: win.folder = "Recently Deleted" }
                         Row { width: parent.width; spacing: 6
                             Field { id: folderField
@@ -1751,7 +1797,10 @@ GlassWindow {
                                            ? qsTr("Save folder")
                                            : qsTr("Add folder")
                                     onClicked: {
-                                        if (folderField.text.trim().length === 0) return
+                                        if (win.renamingFolder.length === 0) {
+                                            win.newFolder(); return }
+                                        if (folderField.text.trim().length === 0) {
+                                            win.focusFolderField(); return }
                                         if (win.renamingFolder.length > 0) {
                                             if (Notes.renameFolder(win.renamingFolder,
                                                                    folderField.text)) {
