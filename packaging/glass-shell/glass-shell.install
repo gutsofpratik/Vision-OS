@@ -49,5 +49,36 @@ _install_session_defaults() {
   done
   return $rc
 }
-post_install() { _install_session_defaults; }
-post_upgrade() { _install_session_defaults; }
+# Security batch29 P2 migration: installer/live images used to
+# put the human user in the "input" group -- a persistent
+# /dev/input/event* keylog grant for every process of that
+# user. New installs no longer add it (KWin input is logind
+# seat control; shell evdev readers use the active-seat ACL
+# and degrade honestly without it); drop it from existing
+# human accounts (uid >= 1000) so an update closes the surface
+# without a reinstall. System accounts are left alone, a
+# failure warns and retries next upgrade instead of failing
+# the transaction, and running processes keep their groups
+# until next login either way.
+_drop_input_group() {
+  members=$(getent group input 2>/dev/null | cut -d: -f4)
+  [ -n "$members" ] || return 0
+  oldifs=$IFS; IFS=,
+  for user in $members; do
+    IFS=$oldifs
+    [ -n "$user" ] || continue
+    uid=$(getent passwd "$user" 2>/dev/null | cut -d: -f3)
+    case "$uid" in ''|*[!0-9]*) continue ;; esac
+    [ "$uid" -ge 1000 ] || continue
+    if gpasswd -d "$user" input >/dev/null 2>&1; then
+      echo "glass-shell: removed $user from input group (seat ACL covers evdev; see batch29 P2)"
+    else
+      echo "glass-shell: WARNING could not remove $user from input group; will retry next upgrade" >&2
+    fi
+    IFS=,
+  done
+  IFS=$oldifs
+  return 0
+}
+post_install() { _install_session_defaults; rc=$?; _drop_input_group; return $rc; }
+post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; return $rc; }

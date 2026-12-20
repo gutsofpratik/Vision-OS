@@ -77,6 +77,7 @@ marker="$runtime/glass-lock-state"
 pidfile="$runtime/glass-shell.pid"
 heartbeat="$runtime/glass-shell.heartbeat"
 endmarker="$runtime/glass-session-end"
+crashloop="$runtime/glass-crash-loop"
 locked() {
   [ -n "$runtime" ] && [ -f "$marker" ] || return 1
   # Ignore a stale marker from another session of this user.
@@ -102,10 +103,12 @@ alive() { # pid -> running and not a zombie awaiting wait
   fi
   return 0
 }
+nap_pid=""
 nap() { # interruptible sleep: TERM trap fires during backoff
-  sleep "$1" & local nap_pid=$!
+  sleep "$1" & nap_pid=$!
   wait "$nap_pid" 2>/dev/null
   kill "$nap_pid" 2>/dev/null || true
+  nap_pid=""
 }
 start_guard() {
   command -v "$GUARD_BIN" >/dev/null 2>&1 || {
@@ -122,11 +125,14 @@ start_shell() {
 }
 cleanup() {
   stopping=1
+  # No orphan sleep outliving the session (300 s breaker nap).
+  [ -n "$nap_pid" ] && kill "$nap_pid" 2>/dev/null || true
   [ -n "$shell_pid" ] && kill "$shell_pid" 2>/dev/null || true
   [ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null || true
-  [ -n "$runtime" ] && rm -f "$pidfile" "$heartbeat" || true
+  [ -n "$runtime" ] && rm -f "$pidfile" "$heartbeat" "$crashloop" || true
 }
 trap 'cleanup; exit 0' TERM INT
+[ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
 start_guard
 crashes=0
 guard_crashes=0
@@ -152,8 +158,15 @@ while [ "$stopping" -eq 0 ]; do
     fi
     now=$EPOCHSECONDS
     age=$((now - started))
-    if [ "$stable" -eq 0 ] && [ "$age" -ge 60 ]; then
+    # Stable means TICKED and alive 60 s. Age alone is not
+    # stability: a shell that never ticks is killed at
+    # START_GRACE (90 s > 60), and counting that as stable
+    # reset the crash count every cycle -- the startup-timeout
+    # loop never backed off and never tripped the breaker.
+    if [ "$stable" -eq 0 ] && [ "$ticked" -eq 1 ] \
+        && [ "$age" -ge 60 ]; then
       stable=1; crashes=0; guard_crashes=0
+      [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
     fi
     if [ -n "$runtime" ]; then
       hb_pid=""; hb_epoch=0
@@ -227,18 +240,49 @@ while [ "$stopping" -eq 0 ]; do
   reason="rc=$rc"
   [ "$rc" -gt 128 ] && reason="signal $((rc - 128))"
   [ "$hang" -eq 1 ] && reason="hang (watchdog kill)"
+  # A shell that ticked and ran stably for a minute is a new
+  # incident; a never-ticked shell killed at START_GRACE is
+  # not, however long the grace was.
+  if [ "$ticked" -eq 1 ] \
+      && [ $(( EPOCHSECONDS - started )) -ge 60 ]; then
+    crashes=0
+  fi
+  crashes=$((crashes+1))
+  if [ "$crashes" -ge 8 ]; then
+    # Crash-loop circuit breaker (Pratik Dec 20, after update:
+    # desktop/black/desktop loop). Never-give-up with a 30 s
+    # cap still flashes forever and says nothing. Eight rapid
+    # crashes is not a transient: stop the flashing, put the
+    # honest message on the guard cover (glass-crash-loop
+    # marker; guard paints it, locked or not, so the desktop
+    # is never exposed either way), and retry slowly -- a
+    # transient (update still landing, GPU recovering) heals
+    # on a retry, and a shell that then ticks for 60 s clears
+    # the marker and the cover lifts. Session is NOT ended:
+    # ending it under autologin just bounces back into the
+    # same loop at the greeter.
+    msg="Vision shell keeps crashing ($crashes times, last: $reason)."
+    msg="$msg Restarting is paused for 5 minutes so the screen stops flashing; it will retry on its own."
+    if locked; then
+      msg="$msg Your session stays locked meanwhile."
+    fi
+    msg="$msg If this keeps happening, restart the computer."
+    if [ -n "$runtime" ]; then
+      printf '%s\n' "$msg" > "$crashloop.tmp" 2>/dev/null \
+        && mv -f "$crashloop.tmp" "$crashloop" 2>/dev/null || true
+    fi
+    log "CRASH LOOP: $msg"
+    nap 300
+    continue
+  fi
   if locked; then
     # Restart into the lock; the guard covers the window.
     # First restarts are immediate, then a 1 s cap stops a
     # locked crash loop starving the unlock attempt.
-    crashes=$((crashes+1))
     log "shell exited $reason while LOCKED (crash $crashes); restarting into lock"
     [ "$crashes" -gt 3 ] && nap 1
     continue
   fi
-  # A shell that ran stably for a minute is a new incident.
-  if [ $(( EPOCHSECONDS - started )) -ge 60 ]; then crashes=0; fi
-  crashes=$((crashes+1))
   # Cap the shift itself: 1 << 62+ overflows bash arithmetic to
   # zero/negative, which slipped past the -gt cap and turned a
   # long crash loop into a no-sleep restart storm.

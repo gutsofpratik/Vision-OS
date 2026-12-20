@@ -6,11 +6,15 @@ set -euo pipefail
 # This is a live session only — the future installer creates the real user.
 # render: /dev/dri/renderD* for VAAPI/Vulkan compute (Camera/Music
 # ffmpeg backend, Store/Wine lanes) without relying on seat ACLs.
-for g in wheel audio video render storage network bluetooth lp lpadmin scanner input; do
+# No "input" group (security batch29 P2): persistent evdev
+# keylog surface. KWin input comes from logind seat control;
+# shell evdev readers use the seat ACL (uaccess) of the active
+# session and degrade honestly without it.
+for g in wheel audio video render storage network bluetooth lp lpadmin scanner; do
   getent group "$g" >/dev/null || groupadd "$g"
 done
 if ! id glass >/dev/null 2>&1; then
-  useradd -m -G wheel,audio,video,render,storage,network,bluetooth,lp,lpadmin,scanner,input -s /bin/bash glass
+  useradd -m -G wheel,audio,video,render,storage,network,bluetooth,lp,lpadmin,scanner -s /bin/bash glass
 fi
 passwd -d glass
 # Lock root: empty root password = passwordless TTY root login.

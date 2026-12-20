@@ -16,9 +16,14 @@
 // surfaces, and if the shell then dies this guard already has
 // a pre-created window for that output.
 //
-// No QML, no auth, no text: the guard can only ever paint
-// black, so a bug here cannot fake an unlock. The supervisor
-// (glass-session-shell) restarts it ahead of the shell.
+// No QML, no auth: the guard paints black, plus -- only
+// while the supervisor's crash-loop marker exists -- the
+// plain crash message from that marker, so a shell flashing
+// desktop/black forever instead stops on an honest screen.
+// It still cannot fake an unlock: no input handling, no
+// credential path, text is supervisor-written plain words.
+// The supervisor (glass-session-shell) restarts it ahead of
+// the shell.
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
 #include <QHash>
@@ -33,12 +38,25 @@
 #include "lockstate.h"
 
 namespace {
-// Opaque black, nothing else: no text, no branding, no auth.
+// Crash-loop message from the supervisor marker; empty in
+// every normal state, when the cover is plain black.
+QString crashMessage;
+// Opaque black; crash-loop message text only when set.
 class CoverWindow : public QRasterWindow {
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.fillRect(QRect(0, 0, width(), height()), Qt::black);
+        if (crashMessage.isEmpty()) return;
+        p.setPen(Qt::white);
+        QFont font = p.font();
+        font.setPixelSize(qMax(16, height() / 36));
+        p.setFont(font);
+        const QRect box(width() / 6, height() / 3,
+                        width() * 2 / 3, height() / 3);
+        p.drawText(box,
+                   Qt::AlignCenter | Qt::TextWordWrap,
+                   crashMessage);
     }
 };
 QHash<QScreen*, QWindow*> covers;
@@ -101,8 +119,14 @@ void evaluate(const char* why) {
     const GlassLock::Marker marker = GlassLock::readMarker();
     const qint64 shellPid = GlassLock::readShellPid();
     const bool alive = GlassLock::shellProcessAlive(shellPid);
+    const QString crash = GlassLock::readCrashLoop();
+    const bool messageChanged = crash != crashMessage;
+    crashMessage = crash;
     const bool want = GlassLock::coverNeeded(
-        marker, GlassLock::currentSession(), shellPid, alive);
+            marker, GlassLock::currentSession(), shellPid, alive)
+        || !crashMessage.isEmpty();
+    if (messageChanged && covering)
+        for (QWindow* w : covers) w->requestUpdate();
     if (want != covering) {
         covering = want;
         for (QWindow* w : covers) {

@@ -84,6 +84,28 @@ inline bool markSessionEnd() {
     const QByteArray body = "logout\n";
     return f.write(body) == body.size() && f.commit();
 }
+// Crash-loop marker: written by the supervisor when the shell
+// crashes 8 times rapidly (desktop/black flashing loop). The
+// guard covers every output and paints this message instead
+// of flashing; the supervisor retries slowly and clears the
+// marker once a shell ticks stably for 60 s. Body is the
+// plain message itself, nothing else to parse or trust.
+inline QString crashLoopPath() {
+    const QString dir = runtimeDir();
+    return dir.isEmpty() ? QString()
+                         : dir + QStringLiteral("/glass-crash-loop");
+}
+inline QString parseCrashLoop(const QByteArray& body) {
+    return QString::fromUtf8(body.left(512)).trimmed();
+}
+inline QString readCrashLoop() {
+    const QString path = crashLoopPath();
+    if (path.isEmpty()) return QString();
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    return parseCrashLoop(f.read(512));
+}
+
 inline QString currentSession() {
     return QString::fromLocal8Bit(qgetenv("XDG_SESSION_ID"));
 }

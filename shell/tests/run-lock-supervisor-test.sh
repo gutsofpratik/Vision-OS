@@ -319,4 +319,65 @@ check "rc0 no marker: restarted, marker exit ends session" \
 check "rc0 no marker: logged as crash" \
     grep -q "without logout marker" "$work/err-rc0"
 
+# Case: CRASH-LOOP BREAKER (Pratik Dec 20 after update:
+# desktop/black/desktop loop). Eight rapid rc=0-no-marker
+# exits must STOP the flashing: count freezes at 8, the
+# crash-loop marker carries the honest message for the guard
+# cover, supervisor stays alive (session not ended -- autologin
+# would bounce straight back), TERM cleans the marker up.
+rm -f "$work/run/glass-lock-state" "$work/run/count" "$work/run/log" \
+    "$work/run/glass-crash-loop"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_BACKOFF_MAX=1 bash "$sup" 2>"$work/err-loop" &
+sup_pid=$!
+i=0
+while [ $i -lt 40 ] && [ "$(cat "$work/run/count" 2>/dev/null || echo 0)" -lt 8 ]; do
+    sleep 0.5; i=$((i+1))
+done
+sleep 3
+check "crash loop: flashing stops at 8 rapid exits" \
+    test "$(cat "$work/run/count")" -eq 8
+check "crash loop: honest message marker for guard cover" \
+    grep -q "keeps crashing" "$work/run/glass-crash-loop"
+check "crash loop: logged" grep -q "CRASH LOOP" "$work/err-loop"
+check "crash loop: supervisor alive, session not ended" \
+    kill -0 "$sup_pid"
+kill -TERM "$sup_pid"; wait "$sup_pid" || true
+check "crash loop: TERM removes marker" \
+    test ! -f "$work/run/glass-crash-loop"
+
+# Case: breaker while LOCKED -- same stop, message says the
+# session stays locked, lock marker preserved (never exposed).
+printf 'state=locked\npid=1\nsession=sess-test\n' \
+    > "$work/run/glass-lock-state"
+rm -f "$work/run/count" "$work/run/log" "$work/run/glass-crash-loop"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
+exit 1
+EOF
+chmod +x "$work/bin/fake-shell"
+bash "$sup" 2>"$work/err-loop-locked" &
+sup_pid=$!
+i=0
+while [ $i -lt 40 ] && [ "$(cat "$work/run/count" 2>/dev/null || echo 0)" -lt 8 ]; do
+    sleep 0.5; i=$((i+1))
+done
+sleep 3
+check "locked crash loop: flashing stops at 8" \
+    test "$(cat "$work/run/count")" -eq 8
+check "locked crash loop: message says stays locked" \
+    grep -q "stays locked" "$work/run/glass-crash-loop"
+check "locked crash loop: lock marker preserved" \
+    test -f "$work/run/glass-lock-state"
+kill -TERM "$sup_pid"; wait "$sup_pid" || true
+rm -f "$work/run/glass-lock-state"
+
 exit "$fail"

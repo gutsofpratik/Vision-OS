@@ -1068,6 +1068,17 @@ int main(int argc, char** argv) {
         expect(!coverNeeded(readMarker(), QStringLiteral("sess-1"),
                             4242, false),
                "no cover when unlocked");
+        // Crash-loop marker: plain message, trimmed + capped;
+        // empty/absent = no cover message.
+        expect(parseCrashLoop("  Vision shell keeps crashing.\n")
+                   == QStringLiteral(
+                          "Vision shell keeps crashing."),
+               "crash-loop message parses trimmed");
+        expect(parseCrashLoop("").isEmpty()
+                   && parseCrashLoop(" \n").isEmpty(),
+               "empty crash-loop marker is no message");
+        expect(parseCrashLoop(QByteArray(900, 'x')).size() == 512,
+               "crash-loop message capped");
         // Coverage: every output, hotplug while locked included.
         expect(uncoveredOutputs({"eDP-1", "HDMI-1"}, {"eDP-1"}, true)
                    == QStringList{"HDMI-1"},

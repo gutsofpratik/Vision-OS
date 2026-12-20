@@ -820,9 +820,19 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     add(sysLabel, {"arch-chroot", "/mnt", "passwd", "-l", "root"});
     // argv, not a shell: the full name is free text and must never
     // be shell-interpreted as root (b67f343e; kept + GECOS-cleaned).
+    // NO "input" group (security batch29 P2): membership is a
+    // persistent /dev/input/event* read grant -- any process of
+    // the user can keylog every keyboard, locked or not, on any
+    // seat. It was never what makes keyboard/mouse work: KWin
+    // gets devices from logind as session controller, and the
+    // shell's evdev readers (Caps LED, fn/Control, idle) open
+    // the same nodes through logind's seat ACL (uaccess) while
+    // this session is the active seat -- and every one of them
+    // already degrades honestly without a readable device
+    // (sysfs LED first, logind IdleHint, fn rows never fire).
     add(tr("Creating your account"),
         {"arch-chroot", "/mnt", "useradd", "-m", "-G",
-         "wheel,render,video,input", "-c",
+         "wheel,render,video", "-c",
          gecos.isEmpty() ? username : gecos, username});
     // Store works in --user scope: register Flathub for the new
     // account (a system remote alone is invisible to it). Offline

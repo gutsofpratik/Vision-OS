@@ -486,6 +486,35 @@ check("D7 uxplay no bare unit fallback",
 check("D7 lpstat/lpoptions trusted start",
       'lpstat.start(trustedExe' in personal
       and 'lpoptions.start(trustedExe' in personal)
+# --- D8 input group keylog surface + crash-loop breaker --------
+# Batch29 P2: no human user in "input" (persistent evdev read);
+# seat ACL + honest evdev degradation instead. Existing installs
+# migrated by glass-shell.install. Supervisor breaker stops the
+# desktop/black flashing loop with an on-cover honest message.
+installer = read("apps/glass-installer/src/backend.cpp")
+customize = read("profile/airootfs/root/customize_airootfs.sh")
+shell_install = read("packaging/glass-shell/glass-shell.install")
+supervisor = read("profile/airootfs/usr/local/bin/glass-session-shell")
+guard = read("shell/src/lockguard.cpp")
+check("D8 installer useradd has no input group",
+      '"wheel,render,video"' in installer
+      and "video,input" not in installer)
+check("D8 live useradd has no input group",
+      "scanner,input" not in customize
+      and "scanner input" not in customize)
+check("D8 existing installs drop input group",
+      "_drop_input_group" in shell_install
+      and 'gpasswd -d "$user" input' in shell_install
+      and '"$uid" -ge 1000' in shell_install)
+check("D8 crash-loop breaker + honest marker",
+      '"$crashes" -ge 8' in supervisor
+      and "glass-crash-loop" in supervisor
+      and "keeps crashing" in supervisor
+      and "nap 300" in supervisor)
+check("D8 stable requires heartbeat tick",
+      '"$ticked" -eq 1' in supervisor)
+check("D8 guard paints crash-loop message",
+      "readCrashLoop" in guard and "crashMessage" in guard)
 
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
