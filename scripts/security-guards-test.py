@@ -464,5 +464,29 @@ for name, src in (("settingsbackend", settings),
                   not in src)
 
 
+# --- D7 every runner applies the trusted list (batch30) --------
+# D6 checked list membership only; personalinput runTool never
+# consulted trustedOnlyTool, so its systemctl/pkill calls stayed
+# PATH-resolved. Guard the routing, not just the list.
+check("D7 runTool trusted routing",
+      "static bool runTool" in personal
+      and personal.count("trustedOnlyTool(program)") >= 3
+      and "p.start(program, args)" not in personal)
+for name, src in (("settingsbackend", settings),
+                  ("personalinputbackend", personal)):
+    for tool in ("pactl", "wpctl", "parec", "pkill", "lpstat",
+                 "lpoptions", "upower", "testparm", "ss",
+                 "uxplay"):
+        check(f"D7 {name} trustedOnly {tool}",
+              f'program == QStringLiteral("{tool}")' in src
+              and f'findExecutable(QStringLiteral("{tool}"))'
+                  not in src)
+check("D7 uxplay no bare unit fallback",
+      'uxplay = QStringLiteral("uxplay")' not in personal)
+check("D7 lpstat/lpoptions trusted start",
+      'lpstat.start(trustedExe' in personal
+      and 'lpoptions.start(trustedExe' in personal)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

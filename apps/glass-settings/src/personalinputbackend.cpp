@@ -345,7 +345,17 @@ static bool trustedOnlyTool(const QString& program) {
         || program == QStringLiteral("parecord")
         || program == QStringLiteral("fwupdmgr")
         || program == QStringLiteral("wayvnc")
-        || program == QStringLiteral("geoclue-where-am-i");
+        || program == QStringLiteral("geoclue-where-am-i")
+        || program == QStringLiteral("pactl")
+        || program == QStringLiteral("wpctl")
+        || program == QStringLiteral("parec")
+        || program == QStringLiteral("pkill")
+        || program == QStringLiteral("lpstat")
+        || program == QStringLiteral("lpoptions")
+        || program == QStringLiteral("upower")
+        || program == QStringLiteral("testparm")
+        || program == QStringLiteral("ss")
+        || program == QStringLiteral("uxplay");
 }
 static bool exeIsHarnessFake(const QString& exe) {
     return exe.startsWith(QStringLiteral("/tmp/"))
@@ -2889,7 +2899,7 @@ void PersonalInputBackend::setManageDefaultPrinter(bool on) {
         // Pin the current default as the user default, confirmed
         // by lpoptions writing it back to ~/.cups/lpoptions.
         QProcess lpstat;
-        lpstat.start(QStringLiteral("lpstat"),
+        lpstat.start(trustedExe(QStringLiteral("lpstat")),
                      {QStringLiteral("-d")});
         if (!lpstat.waitForFinished(5000)
             || lpstat.exitCode() != 0) {
@@ -2911,7 +2921,7 @@ void PersonalInputBackend::setManageDefaultPrinter(bool on) {
             return;
         }
         QProcess lpoptions;
-        lpoptions.start(QStringLiteral("lpoptions"),
+        lpoptions.start(trustedExe(QStringLiteral("lpoptions")),
                         {QStringLiteral("-d"), printer});
         if (!lpoptions.waitForFinished(5000)
             || lpoptions.exitCode() != 0) {
@@ -2988,8 +2998,32 @@ static QString announceUnit(const QString& ext) {
 }
 static bool runTool(const QString& program, const QStringList& args,
                     QString& output, int timeoutMs = 8000) {
+    // Same trusted-only routing as runCapture (security batch30:
+    // this runner bypassed it, so its 51 systemctl calls and the
+    // pkill calls were PATH-resolved despite the extended list).
+    const bool trustedOnly = trustedOnlyTool(program);
+    QString exe = trustedOnly ? trustedExe(program) : program;
+    QStringList runArgs = args;
     QProcess p;
-    p.start(program, args);
+    if (trustedOnly && exe.isEmpty()) {
+        output = QObject::tr("%1 was not found in a trusted system "
+                             "directory, so this was not attempted.")
+                     .arg(program);
+        return false;
+    }
+    if (trustedOnly)
+        p.setProcessEnvironment(trustedToolEnv(exe));
+    if (program == QStringLiteral("pkexec")) {
+        if (!hardenPkexec(exe, runArgs)) {
+            output = QObject::tr(
+                "pkexec or the administrator tool it would run was "
+                "not found in a trusted system directory, so this "
+                "change was not attempted.");
+            return false;
+        }
+        p.setProcessEnvironment(sanitizedPkexecEnv());
+    }
+    p.start(exe, runArgs);
     if (!p.waitForFinished(timeoutMs)) {
         output = QObject::tr("%1 did not finish.").arg(program);
         return false;
@@ -5774,9 +5808,16 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
 // AirPlay receiver (see header). The unit is kept when the
 // receiver is turned off so the allow/PIN choices survive.
 bool PersonalInputBackend::writeAirplayUnit(QString& error) {
-    QString uxplay =
-        QStandardPaths::findExecutable(QStringLiteral("uxplay"));
-    if (uxplay.isEmpty()) uxplay = QStringLiteral("uxplay");
+    // Trusted-only like wayvnc (batch30): never bake a bare
+    // PATH-resolved name into the receiver unit.
+    const QString uxplay =
+        trustedExe(QStringLiteral("uxplay"));
+    if (uxplay.isEmpty()) {
+        error = tr("UxPlay was not found in a trusted system "
+                   "directory, so the AirPlay receiver unit was "
+                   "not written.");
+        return false;
+    }
     QString exec = uxplay + QStringLiteral(" -n \"Vision OS\"");
     if (m_airplayAllow == tr("Only allowed devices"))
         exec += QStringLiteral(" -restrict");
@@ -5791,8 +5832,7 @@ bool PersonalInputBackend::writeAirplayUnit(QString& error) {
 
 void PersonalInputBackend::setAirplayReceiver(bool on) {
     m_error.clear(); m_status.clear();
-    if (on && QStandardPaths::findExecutable(
-                  QStringLiteral("uxplay")).isEmpty()) {
+    if (on && trustedExe(QStringLiteral("uxplay")).isEmpty()) {
         fail(tr("UxPlay is not installed, so this computer "
                 "cannot receive AirPlay yet. It is in the AUR "
                 "(uxplay); install it from the Store, then turn "
@@ -6102,11 +6142,9 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
         const QString model = whisperModel();
         if (model.isEmpty())
             missing << tr("a ggml model in ~/.local/share/whisper");
-        const QString parec = QStandardPaths::findExecutable(
-            QStringLiteral("parec"));
+        const QString parec = trustedExe(QStringLiteral("parec"));
         if (parec.isEmpty()) missing << tr("parec (libpulse)");
-        const QString pactl = QStandardPaths::findExecutable(
-            QStringLiteral("pactl"));
+        const QString pactl = trustedExe(QStringLiteral("pactl"));
         if (pactl.isEmpty()) missing << tr("pactl (libpulse)");
         const QString notify = QStandardPaths::findExecutable(
             QStringLiteral("notify-send"));

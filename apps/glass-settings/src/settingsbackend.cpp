@@ -745,7 +745,17 @@ static bool trustedOnlyTool(const QString& program) {
         || program == QStringLiteral("parecord")
         || program == QStringLiteral("fwupdmgr")
         || program == QStringLiteral("wayvnc")
-        || program == QStringLiteral("geoclue-where-am-i");
+        || program == QStringLiteral("geoclue-where-am-i")
+        || program == QStringLiteral("pactl")
+        || program == QStringLiteral("wpctl")
+        || program == QStringLiteral("parec")
+        || program == QStringLiteral("pkill")
+        || program == QStringLiteral("lpstat")
+        || program == QStringLiteral("lpoptions")
+        || program == QStringLiteral("upower")
+        || program == QStringLiteral("testparm")
+        || program == QStringLiteral("ss")
+        || program == QStringLiteral("uxplay");
 }
 static bool exeIsHarnessFake(const QString& exe) {
     return exe.startsWith(QStringLiteral("/tmp/"))
@@ -3760,7 +3770,7 @@ void SettingsBackend::readBattery(std::function<void()> done) {
     // when installed: upower's capacity is the same health figure
     // GNOME shows, and it knows the display-device aggregate.
     m_battery = readBatterySysfs();
-    if (QStandardPaths::findExecutable(QStringLiteral("upower"))
+    if (trustedExe(QStringLiteral("upower"))
             .isEmpty()) {
         if (done) done();
         return;
@@ -10896,7 +10906,7 @@ void SettingsBackend::setBluetoothInternetSharing(bool on) {
 void SettingsBackend::setBtAudioAutoSwitch(bool on) {
     if (m_networkBusy) return;
     const QString pactl =
-        QStandardPaths::findExecutable(QStringLiteral("pactl"));
+        trustedExe(QStringLiteral("pactl"));
     if (pactl.isEmpty()) {
         networkFail(tr("pactl is not installed, so audio device "
                        "switching cannot be set. Install "
@@ -13192,8 +13202,7 @@ void SettingsBackend::readGuestSharedFolders(
     const QString conf = etcRootDir()
         + QStringLiteral("/samba/smb.conf");
     if (!QFile::exists(conf)
-        || QStandardPaths::findExecutable(
-               QStringLiteral("testparm")).isEmpty()) {
+        || trustedExe(QStringLiteral("testparm")).isEmpty()) {
         m_guestFoldersKnown = false;
         m_guestFolders = false;
         if (done) done();
@@ -13227,8 +13236,7 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
     // Existence first: no password prompt for a package that is
     // not installed (same rule as file sharing).
     if (!QFile::exists(conf)
-        || QStandardPaths::findExecutable(
-               QStringLiteral("testparm")).isEmpty()) {
+        || trustedExe(QStringLiteral("testparm")).isEmpty()) {
         m_usersError = tr(
             "Samba is not installed (no smb.conf/testparm), so "
             "guests cannot connect to shared folders. Install "
@@ -13608,7 +13616,7 @@ void SettingsBackend::setSignedAutoAllow(bool on) {
         for (const QString& tool : {QStringLiteral("firewall-cmd"),
                                     QStringLiteral("pacman"),
                                     QStringLiteral("ss")}) {
-            if (QStandardPaths::findExecutable(tool).isEmpty()) {
+            if (trustedExe(tool).isEmpty()) {
                 const QString e = tr(
                     "%1 is not installed, so signed software "
                     "cannot be allowed automatically. Install "
