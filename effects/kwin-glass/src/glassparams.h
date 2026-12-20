@@ -102,7 +102,10 @@ inline GlassParams presetFor(SurfaceKind kind)
         // faint frost; in-scene sigma 3.4->4.2 + veil up
         // a touch, so blur 16->18. Rim shift/curve kept,
         // so the rim bend still reads.
-        return {12.0f, 16.0f, 18.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
+        // Batch17: ghosts still sharper/darker than
+        // f-0057; in-scene sigma 4.2->5.0 + veil up a
+        // touch, so blur 18->20. Rim shift/curve kept.
+        return {12.0f, 16.0f, 20.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
     case SurfaceKind::LockCapsule:
         return {12.0f, 10.0f, 14.0f, 1.32f, 0.02f, 0.8f, true, 0.65f}; // hero capsule
     case SurfaceKind::MenuBar:

@@ -269,6 +269,12 @@ QtObject {
     // unchanged) with ccBlurSigma 3.4->4.2 below. Dark
     // veil stays a dark translucent, never white/milky;
     // Clear stays truly clear, just fainter ghosts.
+    // Batch17 retest: still sharper/darker than f-0057
+    // faint frost (Display std ~27 vs ~17 outside), so
+    // one more small step same direction: Clear veil
+    // light 0.22->0.26, dark 0.26->0.30 (slopes lowered,
+    // Tinted endpoints unchanged: light+Tinted milky,
+    // dark+Tinted charcoal, dark Clear never white).
     // (Was a dark veil +
     // white ink in BOTH modes -- iOS grammar, and the light
     // desktop read as dark slabs on light wallpaper.)
@@ -280,8 +286,8 @@ QtObject {
     readonly property color ccGlass: _solid
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.22 + 0.60 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.26 + 0.52 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.26 + 0.56 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.30 + 0.48 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
                  : Qt.rgba(0.20, 0.20, 0.21, 0.97))
@@ -653,7 +659,10 @@ QtObject {
     // frost, so sigma 3.4->4.2 + veil up a touch (above);
     // ccRimSharp stays 0.7 so the unblurred rim strips
     // keep the bend reading at the edge. KWin blur 16->18.
-    readonly property real ccBlurSigma: 4.2
+    // Batch17: one more small frost step, sigma 4.2->5.0
+    // + veil up a touch (above); ccRimSharp kept 0.7 so
+    // ghosts still bend at the rim. KWin blur 18->20.
+    readonly property real ccBlurSigma: 5.0
     readonly property real ccBezel: 12
     readonly property real ccRimShift: 16
     // Gentler OverShifted exponent than the shared 2.6:

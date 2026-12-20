@@ -285,10 +285,15 @@ Item {
             // Gaussian taps, exact weighted average via
             // remaining-weight alphas (alpha lands at 1).
             var sigma = Math.max(0.5, root.blurSigma)
-            var step = Math.max(1.5, sigma * 0.9)
+            // Denser taps (7x7, step 0.55 sigma): 5x5 at
+            // 0.9 sigma left dotted tap ghosts of the hatch
+            // stripes inside CC pills vs f-0057 smooth faint
+            // frost. Still half-res layers, so 49 taps cost
+            // less than the old 49 full-res taps (9e25e66).
+            var step = Math.max(1.2, sigma * 0.55)
             var taps = []
-            for (var ky = -2; ky <= 2; ++ky)
-                for (var kx = -2; kx <= 2; ++kx) {
+            for (var ky = -3; ky <= 3; ++ky)
+                for (var kx = -3; kx <= 3; ++kx) {
                     var tx = kx * step, ty = ky * step
                     var w = Math.exp(-(tx * tx + ty * ty)
                                      / (2 * sigma * sigma))
@@ -317,7 +322,14 @@ Item {
             root.painted = true
             var ctx = getContext("2d")
             ctx.reset()
-            ctx.scale(root.layerScale, root.layerScale)
+            // NO layerScale here: mainCanvas is full-size and
+            // every dest rect below is in full-size coords
+            // (only the source rects into the half-res layers
+            // carry ls). Scaling the context too (9e25e66)
+            // painted the blurred backdrop into the top-left
+            // half of every pill and left the rest sharp
+            // wallpaper under the veil -- CC hatch ghosts
+            // sharper than outside, Dock band sharp at right.
             ctx.imageSmoothingEnabled = true
             // Rounded-rect clip (arcTo path; roundRect is not
             // in every Qt Canvas).

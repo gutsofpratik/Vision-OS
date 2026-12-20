@@ -55,7 +55,7 @@ int main() {
     assert(dock.saturation <= 1.05f);
     assert(presetFor(SurfaceKind::Search).blurPx >= 18.0f
            && presetFor(SurfaceKind::Search).blurPx <= 30.0f);
-    assert(presetFor(SurfaceKind::ControlCentre).blurPx == 18.0f); // batch15 frost
+    assert(presetFor(SurfaceKind::ControlCentre).blurPx == 20.0f); // batch17 frost
     assert(presetFor(SurfaceKind::Menu).blurPx >= 10.0f && presetFor(SurfaceKind::Menu).blurPx <= 14.0f);
     for (int k = 0; k < int(SurfaceKind::Count); ++k) {
         auto p = presetFor(SurfaceKind(k));
