@@ -160,6 +160,17 @@ check("installer copies no stale live session/config over package files",
       "sessionSrc" not in _backend and "supervisorSrc" not in _backend
       and '"/etc/xdg/"' not in _backend
       and '"/usr/share/wayland-sessions/glass.desktop",' not in _backend)
+check("installer pacstrap never lists nonexistent systemd-boot pkg",
+      '"systemd-boot"' not in _backend
+      and '"pacstrap", "/mnt", "base"' in _backend)
+check("installer failure surfaces real error + drains output",
+      "m_stepOutput" in _backend
+      and "target not found" in _backend
+      and "Step failed: %1 (exit %2)" in _backend)
+check("installer log auto-scrolls to newest line",
+      "scrollToEnd" in read("apps/glass-installer/qml/Main.qml")
+      and "onContentHeightChanged: scrollToEnd()" in
+          read("apps/glass-installer/qml/Main.qml"))
 check("installer verifies install before finishing (Dec 20)",
       "Verifying the installation" in _backend
       and "/mnt/boot/EFI/BOOT/BOOTX64.EFI" in _backend)

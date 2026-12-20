@@ -1093,9 +1093,21 @@ GlassWindow {
                                  onClicked: win.step = 5 } }
                 GroupCard { visible: win.showLog; width: parent.width
                             height: 176; clip: true
-                    Flickable { anchors.fill: parent
+                    Flickable { id: logFlick; anchors.fill: parent
                                 anchors.margins: win.inset
                                 contentHeight: logText.height; clip: true
+                                // Always follow the newest line:
+                                // on failure the real error is at
+                                // the END of the log, and the view
+                                // used to stay parked at the top
+                                // (Pratik, Dec 20).
+                                function scrollToEnd() {
+                                    contentY = Math.max(0,
+                                        contentHeight - height)
+                                }
+                                onContentHeightChanged: scrollToEnd()
+                                onVisibleChanged: if (visible)
+                                    Qt.callLater(scrollToEnd)
                         Text { id: logText; width: 740
                                text: Installer.logText; color: Theme.muted
                                font.family: Theme.monoFont; font.pixelSize: 11

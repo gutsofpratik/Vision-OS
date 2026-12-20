@@ -150,6 +150,9 @@ private:
     bool m_running = false, m_finished = false, m_failed = false;
     double m_progress = 0;
     QString m_status, m_log, m_restartError;
+    // Tail of the current step's output, for surfacing the
+    // real error line when a step fails.
+    QString m_stepOutput;
     qint64 m_startedMs = 0;
     QProcess* m_proc = nullptr;
 };

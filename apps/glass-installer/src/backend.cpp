@@ -669,9 +669,14 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // named explicitly, not left to transitive glass-apps deps,
     // because the enable list below must never reference a unit
     // that is not installed.
+    // NOTE: no systemd-boot package exists in Arch -- bootctl
+    // ships in the systemd package, already pulled in by base.
+    // Listing it made pacstrap abort ("target not found") at
+    // 18% before any download (Pratik, Dec 20). Guarded in
+    // scripts/security-guards-test.py; never re-add it.
     add(tr("Installing Vision OS (this takes a while)"),
         {"pacstrap", "/mnt", "base", "linux", "linux-firmware",
-         "systemd-boot", "btrfs-progs", "dosfstools", "networkmanager",
+         "btrfs-progs", "dosfstools", "networkmanager",
          "sddm", "sudo", "polkit", "pacman-contrib", "fakeroot",
          "snapper", "snap-pac", "reflector", "archlinux-keyring",
          "intel-ucode", "amd-ucode", "fwupd", "flatpak", "firewalld",
@@ -1033,8 +1038,15 @@ void InstallerBackend::runNextStep() {
         m_targetMounted = true;
     m_proc = new QProcess(this);
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
+    m_stepOutput.clear();
     connect(m_proc, &QProcess::readyRead, this, [this] {
-        appendLog(QString::fromUtf8(m_proc->readAll()).trimmed());
+        const QString chunk =
+            QString::fromUtf8(m_proc->readAll());
+        m_stepOutput += chunk;
+        if (m_stepOutput.size() > 65536)
+            m_stepOutput = m_stepOutput.right(65536);
+        const QString trimmed = chunk.trimmed();
+        if (!trimmed.isEmpty()) appendLog(trimmed);
     });
     connect(m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError err) {
@@ -1045,6 +1057,17 @@ void InstallerBackend::runNextStep() {
     });
     connect(m_proc, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus) {
+        // Drain anything still buffered: the real error line
+        // often arrives with process exit, after the last
+        // readyRead, and used to be lost entirely.
+        const QString rest =
+            QString::fromUtf8(m_proc->readAll())
+            + QString::fromUtf8(
+                  m_proc->readAllStandardError());
+        if (!rest.trimmed().isEmpty()) {
+            m_stepOutput += rest;
+            appendLog(rest.trimmed());
+        }
         m_proc->deleteLater(); m_proc = nullptr;
         if (!m_running) return; // cancelled; finish() already ran
         if (code != 0) {
@@ -1062,9 +1085,36 @@ void InstallerBackend::runNextStep() {
                 runNextStep();
                 return;
             }
-            finish(false, tr("Step failed: %1 (%2)")
-                              .arg(m_steps[m_stepIndex].label,
-                                   m_steps[m_stepIndex].argv.join(' ')));
+            // Surface the REAL error line from the step output
+            // (e.g. pacman's "error: target not found: X"),
+            // never just repeat the argv (Pratik, Dec 20).
+            QString realError;
+            const QStringList outLines =
+                m_stepOutput.split('\n');
+            for (const QString& raw : outLines) {
+                const QString line = raw.trimmed();
+                if (line.contains(QStringLiteral("error"),
+                                  Qt::CaseInsensitive)
+                    || line.contains(QStringLiteral("failed"),
+                                     Qt::CaseInsensitive)
+                    || line.contains(QStringLiteral("not found"),
+                                     Qt::CaseInsensitive))
+                    realError = line;
+            }
+            if (realError.isEmpty())
+                for (int i = outLines.size() - 1; i >= 0; --i)
+                    if (!outLines[i].trimmed().isEmpty()) {
+                        realError = outLines[i].trimmed();
+                        break;
+                    }
+            finish(false, realError.isEmpty()
+                ? tr("Step failed: %1 (exit %2)")
+                      .arg(m_steps[m_stepIndex].label)
+                      .arg(code)
+                : tr("Step failed: %1 (exit %2) — %3")
+                      .arg(m_steps[m_stepIndex].label)
+                      .arg(code)
+                      .arg(realError));
             return;
         }
         ++m_stepIndex; runNextStep();
