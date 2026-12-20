@@ -897,5 +897,17 @@ check("D32 camera ffmpeg never PATH-resolved",
       and "setProcessEnvironment(scrubbedEnvironment())" in cam_be
       and '"LD_"' in cam_be)
 
+# --- D33 backend batch45: successful exits surface latch ----
+_fin = re.search(r"connect\(&m_proc, &QProcess::finished.*?"
+                 r"if \(\(es != QProcess::NormalExit", store_be, re.S)
+check("D33 store finished head refreshes latch (success exits too)",
+      bool(_fin) and "restartLatchState() == 1" in _fin.group(0)
+      and "m_restartRequired = false" not in _fin.group(0)
+      and store_be.count("restartLatchState() == 1") >= 12)
+check("D33 store success tail carries latch note once",
+      "Terminal success status carries the latch note" in store_be
+      and 'contains(QStringLiteral(' in store_be
+      and "success exit, same as failure" in store_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

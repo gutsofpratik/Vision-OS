@@ -602,6 +602,17 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     connect(&m_proc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus es) {
         m_busy = false;
         m_jobTimer.stop();
+        // Refresh the shared restart latch on EVERY exit
+        // (batch45): batch42/44 hoisted it into the failure
+        // and FailedToStart exits, but a successful terminal
+        // exit (search/installed/history/dry-run/detail/...)
+        // overwrote m_status with m_restartRequired still
+        // stale-false when Settings latched a kernel restart
+        // during the job -- banner and note stayed hidden
+        // until some later job. At the head, chain-stage
+        // early returns surface the banner too; the success
+        // tail below adds the status note. Never cleared here.
+        if (restartLatchState() == 1) m_restartRequired = true;
         const bool timedOut = m_jobTimedOut; m_jobTimedOut = false;
         const QString timeoutNote = timedOut
             ? QStringLiteral(" It timed out after 60 seconds -- the "
@@ -1299,6 +1310,20 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 QTimer::singleShot(0, this, [this] { refresh(); });
             }
         }
+        // Terminal success status carries the latch note like
+        // the generic failure status does (batch45), unless it
+        // already does: systemStatusLine's tail (snapshot /
+        // system+ AUR check) and the system-update-apply
+        // verdicts phrase the restart themselves.
+        if (m_restartRequired
+                && !m_job.startsWith(
+                    QStringLiteral("system update apply"))
+                && !m_status.contains(QStringLiteral(
+                    "Restart recommended when convenient")))
+            m_status += QStringLiteral(
+                " Restart recommended when convenient "
+                "(kernel/core libraries were updated) "
+                "— never forced.");
         if (!completedQueueLabel.isEmpty())
             m_status += QStringLiteral(" Queued action completed: %1.")
                             .arg(completedQueueLabel);
@@ -1515,7 +1540,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             : QString();
         if (es == QProcess::NormalExit && code == 0) {
             m_status = QStringLiteral("Permissions updated for %1 — restart "
-                                      "the app to apply.").arg(m_permAppId);
+                                      "the app to apply.").arg(m_permAppId)
+                + latchNote; // batch45: success exit, same as failure
             // Reload so every toggle shows the effective state the
             // override really produced, never the tapped guess.
             showPermissions(QStringLiteral("Flatpak"), QString(),
