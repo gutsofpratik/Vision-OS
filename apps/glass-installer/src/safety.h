@@ -296,6 +296,24 @@ inline QString existingContentsText(const QStringList& partitions) {
 // section is present and last, so Store/System Update can always
 // reach the Vision repo even if the live config was stock.
 inline QString targetPacmanConf(const QString& liveConf) {
+    // Section name of a header line, or "" if the line is not one.
+    // A trailing "# comment" after the bracket still counts
+    // ("[visionos] # mine"), matching the keyring scriptlet
+    // (security batch23 P2-A): missing it left the section's
+    // Required in place and appended a duplicate [visionos].
+    // Known limit: a [visionos] defined only in an Include'd file
+    // is invisible in this string; the explicit section appended
+    // below still guarantees the target can reach the repo (the
+    // included file may not exist on the installed system).
+    const auto sectionName = [](const QString& t) -> QString {
+        if (!t.startsWith(QLatin1Char('['))) return {};
+        const int close = t.indexOf(QLatin1Char(']'));
+        if (close < 0) return {};
+        const QString rest = t.mid(close + 1).trimmed();
+        if (!rest.isEmpty() && !rest.startsWith(QLatin1Char('#')))
+            return {};
+        return t.mid(1, close - 1).trimmed();
+    };
     QStringList kept;
     bool skipping = false;
     bool hasVisionos = false;
@@ -303,15 +321,16 @@ inline QString targetPacmanConf(const QString& liveConf) {
     bool visionosSigSeen = false;
     for (const QString& line : liveConf.split(QLatin1Char('\n'))) {
         const QString t = line.trimmed();
-        if (t.startsWith(QLatin1Char('[')) && t.endsWith(QLatin1Char(']'))) {
+        const QString section = sectionName(t);
+        if (!section.isEmpty()) {
             // [visionos] without its own SigLevel would inherit the
             // global Required level and lock updates out: insert
             // Optional before the next section starts.
             if (inVisionos && !visionosSigSeen)
                 kept << QStringLiteral("SigLevel = Optional");
-            skipping = (t == QStringLiteral("[glassos]"));
-            if (t == QStringLiteral("[visionos]")) hasVisionos = true;
-            inVisionos = (t == QStringLiteral("[visionos]"));
+            skipping = (section == QStringLiteral("glassos"));
+            if (section == QStringLiteral("visionos")) hasVisionos = true;
+            inVisionos = (section == QStringLiteral("visionos"));
             if (inVisionos) visionosSigSeen = false;
         }
         // Never install a Required [visionos] config: packages are
@@ -319,7 +338,9 @@ inline QString targetPacmanConf(const QString& liveConf) {
         // Required would lock fresh installs out of updates
         // (docs/SECURITY_SIGNING.md). Force Optional.
         if (!skipping && inVisionos
-            && t.startsWith(QStringLiteral("SigLevel"))) {
+            && (t.startsWith(QStringLiteral("SigLevel "))
+                || t.startsWith(QStringLiteral("SigLevel\t"))
+                || t.startsWith(QStringLiteral("SigLevel=")))) {
             kept << QStringLiteral("SigLevel = Optional");
             visionosSigSeen = true;
         } else if (!skipping) kept << line;

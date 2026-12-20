@@ -234,6 +234,36 @@ int main(int argc, char** argv) {
     CHECK(noSig.contains("SigLevel = Optional"));
     CHECK(noSig.indexOf("SigLevel = Optional")
           < noSig.indexOf("[extra]"));
+    // Trailing-comment headers count (batch23 P2-A): recognised,
+    // forced Optional, never duplicated; [glassos] still dropped.
+    const QString commented = targetPacmanConf(
+        stock
+        + "[glassos] # build repo\nServer = file:///build/repo\n"
+        + "  [visionos] # mine\r\n"
+          "SigLevel = Required TrustedOnly\n"
+          "Server = https://gutsofpratik.github.io/Vision-OS/$arch\n");
+    CHECK(commented.count("[visionos]") == 1);
+    CHECK(commented.contains("[visionos] # mine"));
+    CHECK(commented.contains("SigLevel = Optional"));
+    CHECK(!commented.contains("Required"));
+    CHECK(!commented.contains("[glassos]"));
+    CHECK(!commented.contains("file:///build"));
+    // Duplicate [visionos] (plain + commented): both forced
+    // Optional, no third section appended.
+    const QString dup = targetPacmanConf(
+        "[visionos]\nSigLevel = Required\n"
+        "[visionos]#again\nServer = https://example.invalid/$arch\n");
+    CHECK(dup.count("[visionos]") == 2);
+    CHECK(!dup.contains("Required"));
+    CHECK(dup.count("SigLevel = Optional") == 2);
+    // Include-only config: the included file may not exist on the
+    // target, so an explicit [visionos] is still appended and the
+    // Include line itself is preserved.
+    const QString incOnly = targetPacmanConf(
+        "[options]\nInclude = /etc/pacman.d/visionos.conf\n");
+    CHECK(incOnly.contains("Include = /etc/pacman.d/visionos.conf"));
+    CHECK(incOnly.count("[visionos]") == 1);
+    CHECK(incOnly.contains("SigLevel = Optional"));
 
     // Dry-run/preview gate: one env switch, parsed by value.
     // "=0" must never enable preview (batch-9 LOW).

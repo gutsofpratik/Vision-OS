@@ -7,19 +7,29 @@
 # client to a Required level. The keyring still populates so a
 # future signed generation would verify under Optional.
 #
-# Hardened (security batch22 P2-3): this runs as root, so every
-# external command is an absolute path (no PATH resolution), the
-# rewrite goes to a temp file in /etc and is renamed over
-# pacman.conf atomically (never a truncating cat >), the previous
-# config is kept at pacman.conf.visionos.bak, and section/SigLevel
-# matching trims leading/trailing whitespace like the installer's
-# safety.h targetPacmanConf, so an indented [visionos] or SigLevel
-# is recognised instead of duplicated / left Required.
-_migrate_siglevel() {
-  conf=/etc/pacman.conf
-  [ -f "$conf" ] || return 0
-  tmp=$(/usr/bin/mktemp "$conf.visionos.XXXXXX") || return 0
-  if ! /usr/bin/awk '
+# Hardened (security batch22 P2-3, batch23 P2-A/P2-B): this runs
+# as root, so every external command is an absolute path (no PATH
+# resolution), the rewrite goes to a temp file beside the target
+# and is renamed over it atomically (never a truncating cat >),
+# the previous config is kept at <file>.visionos.bak, and
+# section/SigLevel matching trims leading/trailing whitespace and
+# allows a trailing "# comment" after a section header, like the
+# installer's safety.h targetPacmanConf, so "[visionos] # mine"
+# is recognised instead of left Required with a duplicate section
+# appended. A [visionos] defined in an Include'd file is migrated
+# in that file and never duplicated into the main config. A
+# symlinked config is rewritten through its resolved target (the
+# symlink itself, e.g. config-management, is left in place), and
+# mode/ownership/ACLs/xattrs are copied onto the replacement.
+# Known limits: Include patterns are expanded by the shell (paths
+# with spaces unsupported), relative Includes resolve against
+# /etc, nesting is followed two levels, and a hard-linked config
+# still gets a fresh inode from the atomic rename.
+
+# True if $1 defines a [visionos] section (trailing-comment and
+# indented headers count, commented-out headers do not).
+_has_visionos() {
+  /usr/bin/awk '
     function trim(s) {
       sub(/^[ \t\r]+/, "", s)
       sub(/[ \t\r]+$/, "", s)
@@ -27,9 +37,69 @@ _migrate_siglevel() {
     }
     {
       t = trim($0)
-      if (t ~ /^\[[^]]+\]$/) {
+      if (t ~ /^\[[^]]+\][ \t]*(#.*)?$/) {
+        n = t
+        sub(/^\[/, "", n)
+        sub(/\].*$/, "", n)
+        n = trim(n)
+        if (n == "visionos") found = 1
+      }
+    }
+    END { exit(found ? 0 : 1) }
+  ' "$1" 2>/dev/null
+}
+
+# Print the Include patterns named in $1, one per line.
+_include_patterns() {
+  /usr/bin/awk '
+    function trim(s) {
+      sub(/^[ \t\r]+/, "", s)
+      sub(/[ \t\r]+$/, "", s)
+      return s
+    }
+    {
+      t = trim($0)
+      if (t ~ /^Include[ \t]*=/) {
+        sub(/^Include[ \t]*=[ \t]*/, "", t)
+        sub(/[ \t]*#.*$/, "", t)
+        t = trim(t)
+        if (t != "") print t
+      }
+    }
+  ' "$1" 2>/dev/null
+}
+
+# Rewrite $1 forcing [visionos] SigLevel = Optional. $2 = 1 also
+# appends the whole section when $1 has none. $3 = backup path.
+# Any failure leaves the live config untouched.
+_migrate_file() {
+  _mf_path=$1
+  _mf_append=$2
+  _mf_bak=$3
+  [ -f "$_mf_path" ] || return 0
+  _mf_target=$_mf_path
+  if [ -L "$_mf_path" ]; then
+    # Rewrite the link target atomically; replacing the symlink
+    # itself would silently break config-management and leave the
+    # target on the old (possibly Required) config.
+    _mf_target=$(/usr/bin/readlink -f "$_mf_path" 2>/dev/null) || return 0
+    [ -n "$_mf_target" ] && [ -f "$_mf_target" ] || return 0
+  fi
+  _mf_tmp=$(/usr/bin/mktemp "$_mf_target.visionos.XXXXXX") || return 0
+  if ! /usr/bin/awk -v append="$_mf_append" '
+    function trim(s) {
+      sub(/^[ \t\r]+/, "", s)
+      sub(/[ \t\r]+$/, "", s)
+      return s
+    }
+    {
+      t = trim($0)
+      if (t ~ /^\[[^]]+\][ \t]*(#.*)?$/) {
         if (in_v && !done) print "SigLevel = Optional"
-        in_v = (t == "[visionos]")
+        n = t
+        sub(/^\[/, "", n)
+        sub(/\].*$/, "", n)
+        in_v = (trim(n) == "visionos")
         if (in_v) { seen = 1; done = 0 }
         print
         next
@@ -41,33 +111,103 @@ _migrate_siglevel() {
     }
     END {
       if (in_v && !done) print "SigLevel = Optional"
-      if (!seen) {
+      if (!seen && append) {
         print ""
         print "[visionos]"
         print "SigLevel = Optional"
         print "Server = https://gutsofpratik.github.io/Vision-OS/$arch"
       }
     }
-  ' "$conf" > "$tmp"; then
-    /usr/bin/rm -f "$tmp"
+  ' "$_mf_target" > "$_mf_tmp"; then
+    /usr/bin/rm -f "$_mf_tmp"
     return 0
   fi
-  # No change needed: leave pacman.conf and any backup untouched.
-  if /usr/bin/cmp -s "$conf" "$tmp"; then
-    /usr/bin/rm -f "$tmp"
+  # No change needed: leave the config and any backup untouched.
+  if /usr/bin/cmp -s "$_mf_target" "$_mf_tmp"; then
+    /usr/bin/rm -f "$_mf_tmp"
     return 0
   fi
-  # mktemp makes 0600; pacman.conf must stay readable with its
-  # original mode/ownership after the rename.
-  /usr/bin/chmod --reference="$conf" "$tmp" 2>/dev/null || /usr/bin/chmod 644 "$tmp"
-  /usr/bin/chown --reference="$conf" "$tmp" 2>/dev/null || true
+  # mktemp makes 0600; the replacement must keep the original
+  # mode/ownership and its ACLs/xattrs after the rename.
+  if ! /usr/bin/cp --attributes-only \
+      --preserve=mode,ownership,xattr \
+      "$_mf_target" "$_mf_tmp" 2>/dev/null; then
+    /usr/bin/chmod --reference="$_mf_target" "$_mf_tmp" 2>/dev/null \
+      || /usr/bin/chmod 644 "$_mf_tmp"
+    /usr/bin/chown --reference="$_mf_target" "$_mf_tmp" 2>/dev/null || true
+  fi
   # Backup first; if it fails, do not touch the live config.
-  if ! /usr/bin/cp -p "$conf" "$conf.visionos.bak"; then
-    /usr/bin/rm -f "$tmp"
+  # Never write the backup through a pre-planted symlink.
+  if [ -L "$_mf_bak" ]; then
+    /usr/bin/rm -f "$_mf_bak" || { /usr/bin/rm -f "$_mf_tmp"; return 0; }
+  fi
+  if ! /usr/bin/cp -p "$_mf_target" "$_mf_bak"; then
+    /usr/bin/rm -f "$_mf_tmp"
     return 0
   fi
   # Same-directory rename: atomic, readers never see a partial file.
-  /usr/bin/mv -f "$tmp" "$conf" || /usr/bin/rm -f "$tmp"
+  /usr/bin/mv -f "$_mf_tmp" "$_mf_target" || /usr/bin/rm -f "$_mf_tmp"
+}
+
+_migrate_siglevel() {
+  conf=/etc/pacman.conf
+  [ -f "$conf" ] || return 0
+  # Collect Include'd files (two nesting levels). A [visionos]
+  # defined there is migrated in place and must not be duplicated
+  # into the main config.
+  _inc_files=""
+  _patterns=$(_include_patterns "$conf")
+  _level=0
+  while [ "$_level" -lt 2 ] && [ -n "$_patterns" ]; do
+    _level=$((_level + 1))
+    _next_patterns=""
+    _old_ifs=$IFS
+    IFS='
+'
+    for _pat in $_patterns; do
+      IFS=$_old_ifs
+      case $_pat in
+        /*) ;;
+        *) _pat=/etc/$_pat ;;
+      esac
+      # Unquoted on purpose: pacman Include values may glob.
+      for _f in $_pat; do
+        [ -f "$_f" ] || continue
+        _inc_files="$_inc_files
+$_f"
+        _sub=$(_include_patterns "$_f")
+        if [ -n "$_sub" ]; then
+          _next_patterns="$_next_patterns
+$_sub"
+        fi
+      done
+      IFS='
+'
+    done
+    IFS=$_old_ifs
+    _patterns=$_next_patterns
+  done
+  _inc_has=0
+  _old_ifs=$IFS
+  IFS='
+'
+  for _f in $_inc_files; do
+    IFS=$_old_ifs
+    [ -n "$_f" ] || { IFS='
+'; continue; }
+    if _has_visionos "$_f"; then
+      _inc_has=1
+      _migrate_file "$_f" 0 "$_f.visionos.bak"
+    fi
+    IFS='
+'
+  done
+  IFS=$_old_ifs
+  if [ "$_inc_has" = 1 ]; then
+    _migrate_file "$conf" 0 "$conf.visionos.bak"
+  else
+    _migrate_file "$conf" 1 "$conf.visionos.bak"
+  fi
 }
 post_install() {
   /usr/bin/pacman-key --populate visionos >/dev/null 2>&1 || true
