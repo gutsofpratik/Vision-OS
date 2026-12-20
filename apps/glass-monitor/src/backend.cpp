@@ -627,7 +627,12 @@ void MonitorBackend::refresh() {
                         cmdline << QString::fromUtf8(part);
             const QString exeBase =
                 monitorapp::exeBaseName(exeTarget, cmdline, name);
-            const monitorapp::AppInfo app = m_appMap.lookup(exeBase);
+            // System-app identity needs the executable's real
+            // location to vouch (trusted install path), not just
+            // a matching basename: ~/glass-music is not Music.
+            const monitorapp::AppInfo app = m_appMap.lookup(
+                exeBase,
+                monitorapp::exeIdentityPath(exeTarget, cmdline));
             Row row{pid, app.isApp ? app.appName : exeBase, user, state,
                     rss, cpu, name, app.appName, app.iconPath,
                     app.isApp ? QStringLiteral("app:") + app.appName

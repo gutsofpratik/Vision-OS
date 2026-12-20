@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-monitor && makepkg -f   (glass-ui first)
 pkgname=glass-monitor
 pkgver=0.1.0
-pkgrel=25
+pkgrel=26
 pkgdesc="Vision OS Activity Monitor: CPU, memory and running processes"
 arch=('x86_64')
 url="https://openhorizonlab.org"

@@ -123,17 +123,23 @@ int main(int argc, char** argv) {
     icon.close();
 
     AppMap map({root.filePath(QStringLiteral("applications"))},
-               {root.filePath(QStringLiteral("icons"))});
-    const AppInfo hit = map.lookup(QStringLiteral("glass-music"));
+               {root.filePath(QStringLiteral("icons"))},
+               /*systemDirCount=*/1);
+    const AppInfo hit = map.lookup(
+        QStringLiteral("glass-music"),
+        QStringLiteral("/usr/bin/glass-music"));
     expect(hit.isApp, "lookup hit");
     expectStr(hit.appName, QStringLiteral("Music"), "lookup name");
     expect(hit.iconPath.endsWith(
                QStringLiteral("org.glassos.Music.svg")),
            "icon resolved");
-    const AppInfo byId =
-        map.lookup(QStringLiteral("org.glassos.Music"));
+    const AppInfo byId = map.lookup(
+        QStringLiteral("org.glassos.Music"),
+        QStringLiteral("/usr/bin/org.glassos.Music"));
     expect(byId.isApp, "lookup by desktop id");
-    const AppInfo miss = map.lookup(QStringLiteral("cc1plus"));
+    const AppInfo miss = map.lookup(
+        QStringLiteral("cc1plus"),
+        QStringLiteral("/usr/lib/gcc/cc1plus"));
     expect(!miss.isApp && miss.appName.isEmpty(),
            "unmatched stays honest");
 
@@ -159,13 +165,144 @@ int main(int argc, char** argv) {
               "Exec=my-tool\nIcon=org.glassos.Music\n");
     AppMap prec({root.filePath(QStringLiteral("sys-applications")),
                  root.filePath(QStringLiteral("user-applications"))},
-                {root.filePath(QStringLiteral("icons"))});
-    expectStr(prec.lookup(QStringLiteral("glass-music")).appName,
+                {root.filePath(QStringLiteral("icons"))},
+                /*systemDirCount=*/1);
+    expectStr(prec.lookup(QStringLiteral("glass-music"),
+                          QStringLiteral("/usr/bin/glass-music"))
+                  .appName,
               QStringLiteral("Music"), "system identity wins");
-    expectStr(prec.lookup(QStringLiteral("org.glassos.Music")).appName,
+    expectStr(prec.lookup(QStringLiteral("org.glassos.Music"),
+                          QStringLiteral("/opt/glass/org.glassos.Music"))
+                  .appName,
               QStringLiteral("Music"), "system id wins");
-    expectStr(prec.lookup(QStringLiteral("my-tool")).appName,
+    expectStr(prec.lookup(QStringLiteral("my-tool"),
+                          QStringLiteral("/home/u/bin/my-tool"))
+                  .appName,
               QStringLiteral("My Tool"), "user-only app still maps");
+
+    // Basename-deep spoof refused: a home copy named glass-music
+    // must not borrow the system entry's name/icon, however it is
+    // launched. It shows as itself (unmatched -> basename row).
+    const AppInfo spoof = prec.lookup(
+        QStringLiteral("glass-music"),
+        QStringLiteral("/home/u/glass-music"));
+    expect(!spoof.isApp && spoof.appName.isEmpty()
+               && spoof.iconPath.isEmpty(),
+           "home copy does not map as Music");
+    expect(!prec.lookup(QStringLiteral("glass-music"),
+                        QStringLiteral("/tmp/glass-music"))
+                .isApp,
+           "tmp copy does not map as Music");
+    expect(!prec.lookup(QStringLiteral("glass-music"),
+                        QStringLiteral("/usr-evil/glass-music"))
+                .isApp,
+           "trusted-prefix lookalike refused");
+    expect(!prec.lookup(QStringLiteral("glass-music"),
+                        QStringLiteral("/usr/../home/u/glass-music"))
+                .isApp,
+           "dot-dot cannot borrow trust");
+    expect(!prec.lookup(QStringLiteral("glass-music")).isApp,
+           "no exe path, no system identity");
+    expect(prec.lookup(QStringLiteral("glass-music"),
+                       QStringLiteral("/usr/local/bin/glass-music"))
+               .isApp,
+           "usr/local install maps");
+    expect(prec.lookup(QStringLiteral("glass-music"),
+                       QStringLiteral("/opt/glass/bin/glass-music"))
+               .isApp,
+           "opt install maps");
+    // The user entry claiming glass-music never resurfaces for
+    // the home copy either: system precedence claimed the
+    // basename, and the trusted-path gate refuses the identity
+    // outright instead of falling through to "Evil Music".
+    expect(prec.lookup(QStringLiteral("glass-music"),
+                       QStringLiteral("/home/u/glass-music"))
+                   .appName
+               != QStringLiteral("Evil Music"),
+           "no fallthrough to user spoof entry");
+
+    // Exact Exec= path vouches outside /usr and /opt
+    // (snap-style); a same-basename copy elsewhere does not.
+    root.mkpath(QStringLiteral("snap-applications"));
+    writeDesk(QStringLiteral("snap-applications/snapapp.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Snap App\n"
+              "Exec=/snap/snapapp/current/snapapp %U\n"
+              "Icon=org.glassos.Music\n");
+    AppMap snap({root.filePath(QStringLiteral("snap-applications"))},
+                {root.filePath(QStringLiteral("icons"))},
+                /*systemDirCount=*/1);
+    expectStr(snap.lookup(QStringLiteral("snapapp"),
+                          QStringLiteral(
+                              "/snap/snapapp/current/snapapp"))
+                  .appName,
+              QStringLiteral("Snap App"), "exact Exec path maps");
+    expect(!snap.lookup(QStringLiteral("snapapp"),
+                        QStringLiteral("/home/u/snapapp"))
+                .isApp,
+           "snap basename copy refused");
+
+    // Identity-path derivation: only kernel exe truth vouches.
+    expectStr(exeIdentityPath(QStringLiteral("/usr/bin/glass-music"),
+                              {}),
+              QStringLiteral("/usr/bin/glass-music"),
+              "identity path is exe target");
+    expectStr(exeIdentityPath(
+                  QStringLiteral("/usr/bin/glass-music (deleted)"),
+                  {}),
+              QStringLiteral("/usr/bin/glass-music"),
+              "deleted suffix stripped from identity path");
+    expect(exeIdentityPath(QString(),
+                           {QStringLiteral("/usr/bin/glass-music")})
+               .isEmpty(),
+           "cmdline argv0 cannot vouch");
+    expectStr(exeIdentityPath(
+                  QStringLiteral("/usr/bin/python3"),
+                  {QStringLiteral("python3"),
+                   QStringLiteral("/home/u/glass-music")}),
+              QStringLiteral("/home/u/glass-music"),
+              "interpreter script path vouches, not python");
+    expect(exeIdentityPath(QStringLiteral("/usr/bin/python3"),
+                           {QStringLiteral("python3"),
+                            QStringLiteral("glass-music")})
+               .isEmpty(),
+           "relative script cannot vouch");
+    expectStr(exeIdentityPath(QStringLiteral("/usr/bin/python3"),
+                              {QStringLiteral("python3"),
+                               QStringLiteral("-c"),
+                               QStringLiteral("pass")}),
+              QStringLiteral("/usr/bin/python3"),
+              "-c names the interpreter itself");
+    // End to end: python3 ~/glass-music is not Music, and a
+    // process with only a spoofed argv[0] is not Music either.
+    expect(!prec.lookup(
+                exeBaseName(QStringLiteral("/usr/bin/python3"),
+                            {QStringLiteral("python3"),
+                             QStringLiteral("/home/u/glass-music")},
+                            QStringLiteral("python3")),
+                exeIdentityPath(QStringLiteral("/usr/bin/python3"),
+                                {QStringLiteral("python3"),
+                                 QStringLiteral("/home/u/glass-music")}))
+                .isApp,
+           "script named glass-music is not Music");
+    expect(!prec.lookup(
+                exeBaseName(QString(),
+                            {QStringLiteral("/usr/bin/glass-music")},
+                            QStringLiteral("glass-music")),
+                exeIdentityPath(
+                    QString(),
+                    {QStringLiteral("/usr/bin/glass-music")}))
+                .isApp,
+           "spoofed argv0 is not Music");
+    expect(isTrustedInstallPath(QStringLiteral("/usr/bin/x")),
+           "usr trusted");
+    expect(isTrustedInstallPath(QStringLiteral("/opt/x/bin/y")),
+           "opt trusted");
+    expect(!isTrustedInstallPath(QStringLiteral("/home/u/x")),
+           "home untrusted");
+    expect(!isTrustedInstallPath(QStringLiteral("/usr")),
+           "bare usr is not an install path");
+    expect(!isTrustedInstallPath(QString()),
+           "empty path untrusted");
 
     // Icon= sanitising: traversal / absolute paths outside the
     // icon dirs never resolve to that file; a real icon inside a

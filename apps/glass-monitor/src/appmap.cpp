@@ -42,7 +42,12 @@ bool isWrapper(const QString& base) {
     return wrappers.contains(base);
 }
 
-QString programBase(const QString& exec) {
+// Program token of an Exec= line; *programPath (when given)
+// receives it verbatim iff it is an absolute path — the exact
+// binary the entry launches. Bare names (PATH lookup) and the
+// flatpak/snap synthesised id leave it empty.
+QString programBase(const QString& exec, QString* programPath = nullptr) {
+    if (programPath) programPath->clear();
     const QStringList tokens = splitExec(exec);
     for (int i = 0; i < tokens.size(); i++) {
         QString tok = tokens[i];
@@ -62,6 +67,8 @@ QString programBase(const QString& exec) {
                     .toLower();
             continue;
         }
+        if (programPath && tok.startsWith(QLatin1Char('/')))
+            *programPath = QDir::cleanPath(tok);
         return base;
     }
     return QString();
@@ -138,48 +145,99 @@ bool parseDesktopEntry(const QByteArray& bytes, QString* execBase,
         return false;
     if (!type.isEmpty() && type != QStringLiteral("Application"))
         return false;
-    QString base = programBase(exec);
-    if (base.isEmpty() && !tryExec.isEmpty())
+    QString execPath;
+    QString base = programBase(exec, &execPath);
+    if (base.isEmpty() && !tryExec.isEmpty()) {
         base = QFileInfo(tryExec).fileName();
+        if (tryExec.startsWith(QLatin1Char('/')))
+            execPath = QDir::cleanPath(tryExec);
+    }
     if (base.isEmpty()) return false;
     if (execBase) *execBase = base;
     if (info) {
         info->appName = name;
         info->iconName = icon;
         info->iconPath.clear();
+        info->execPath = execPath;
         info->isApp = true;
+        info->systemEntry = false; // scan() stamps provenance
     }
     return true;
 }
 
-QString exeBaseName(const QString& exeTarget,
-                    const QStringList& cmdline,
-                    const QString& comm) {
+namespace {
+
+// Kernel exe target without the " (deleted)" suffix.
+QString cleanExeTarget(const QString& exeTarget) {
     QString target = exeTarget;
     const QString deleted = QStringLiteral(" (deleted)");
     if (target.endsWith(deleted))
         target.chop(deleted.size());
-    QString base = QFileInfo(target).fileName();
+    return target;
+}
+
+// Script argument of an interpreter cmdline, verbatim, or empty
+// when there is none to name honestly (-c code / -m module: the
+// next token is code, not a program file).
+QString interpreterScript(const QStringList& cmdline) {
+    for (int i = 1; i < cmdline.size(); i++) {
+        const QString arg = cmdline[i];
+        if (arg == QStringLiteral("-c")
+            || arg == QStringLiteral("-m"))
+            break;
+        if (arg.startsWith(QLatin1Char('-'))) continue;
+        if (!QFileInfo(arg).fileName().isEmpty()) return arg;
+        break;
+    }
+    return QString();
+}
+
+} // namespace
+
+QString exeBaseName(const QString& exeTarget,
+                    const QStringList& cmdline,
+                    const QString& comm) {
+    QString base = QFileInfo(cleanExeTarget(exeTarget)).fileName();
     if (base.isEmpty() && !cmdline.isEmpty())
         base = QFileInfo(cmdline.first()).fileName();
     if (isInterpreter(base)) {
         // python3 /path/to/tool.py -> tool.py; -c/-m keep the
         // interpreter name (no program file to name honestly).
-        for (int i = 1; i < cmdline.size(); i++) {
-            const QString arg = cmdline[i];
-            // -c code / -m module: the next token is code, not a
-            // program file — naming the row after it would lie.
-            if (arg == QStringLiteral("-c")
-                || arg == QStringLiteral("-m"))
-                break;
-            if (arg.startsWith(QLatin1Char('-'))) continue;
-            const QString script = QFileInfo(arg).fileName();
-            if (!script.isEmpty()) return script;
-            break;
-        }
+        const QString script = interpreterScript(cmdline);
+        if (!script.isEmpty())
+            return QFileInfo(script).fileName();
     }
     if (base.isEmpty()) base = comm;
     return base;
+}
+
+bool isTrustedInstallPath(const QString& exePath) {
+    const QString clean = QDir::cleanPath(cleanExeTarget(exePath));
+    return clean.startsWith(QStringLiteral("/usr/"))
+        || clean.startsWith(QStringLiteral("/opt/"));
+}
+
+QString exeIdentityPath(const QString& exeTarget,
+                        const QStringList& cmdline) {
+    const QString target = cleanExeTarget(exeTarget);
+    const QString base = QFileInfo(target).fileName();
+    // No kernel exe target: the basename came from cmdline/comm,
+    // both process-controlled. Nothing vouches for it.
+    if (base.isEmpty()) return QString();
+    if (isInterpreter(base)) {
+        const QString script = interpreterScript(cmdline);
+        if (!script.isEmpty()) {
+            // The row names the script, so the script's own
+            // location must vouch — not the interpreter's. Only
+            // an absolute path can; a relative one resolves
+            // against an unknown cwd.
+            if (!script.startsWith(QLatin1Char('/')))
+                return QString();
+            return QDir::cleanPath(script);
+        }
+        // -c/-m: the row names the interpreter itself.
+    }
+    return QDir::cleanPath(target);
 }
 
 AppMap::AppMap() {
@@ -194,10 +252,21 @@ AppMap::AppMap() {
     // the user's own app entry as before.
     const QString userDir =
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+    // Compare canonicalised, not raw strings: a symlinked or
+    // trailing-slashed XDG_DATA_HOME entry must still be
+    // recognised as the user dir, or it would be scanned as a
+    // system dir (wrong precedence, and its entries would demand
+    // a trusted exe path they can never have).
+    auto canonDir = [](const QString& d) {
+        const QString canon = QFileInfo(d).canonicalFilePath();
+        return canon.isEmpty() ? QDir::cleanPath(d) : canon;
+    };
+    const QString userCanon = canonDir(userDir);
     QStringList ordered;
     for (const QString& d : dataDirs)
-        if (d != userDir) ordered << d;
-    if (dataDirs.contains(userDir)) ordered << userDir;
+        if (canonDir(d) != userCanon) ordered << d;
+    const int systemCount = ordered.size();
+    ordered << userDir;
     QStringList appDirs, iconDirs;
     for (const QString& d : ordered) {
         appDirs << d + QStringLiteral("/applications");
@@ -205,17 +274,20 @@ AppMap::AppMap() {
     }
     iconDirs << QStringLiteral("/usr/share/pixmaps");
     m_iconDirs = iconDirs;
-    scan(appDirs);
+    scan(appDirs, systemCount);
 }
 
 AppMap::AppMap(const QStringList& applicationDirs,
-               const QStringList& iconDirs)
+               const QStringList& iconDirs, int systemDirCount)
     : m_iconDirs(iconDirs) {
-    scan(applicationDirs);
+    scan(applicationDirs, systemDirCount);
 }
 
-void AppMap::scan(const QStringList& applicationDirs) {
-    for (const QString& dirPath : applicationDirs) {
+void AppMap::scan(const QStringList& applicationDirs,
+                  int systemDirCount) {
+    for (int dirIndex = 0; dirIndex < applicationDirs.size();
+         dirIndex++) {
+        const QString& dirPath = applicationDirs[dirIndex];
         QDir dir(dirPath);
         if (!dir.exists()) continue;
         const QStringList files = dir.entryList(
@@ -227,6 +299,7 @@ void AppMap::scan(const QStringList& applicationDirs) {
             AppInfo info;
             if (!parseDesktopEntry(f.readAll(), &base, &info))
                 continue;
+            info.systemEntry = dirIndex < systemDirCount;
             // Earlier dirs win (callers pass system dirs before
             // the user dir — see AppMap()); within a dir the
             // first file for a basename wins (deterministic
@@ -364,12 +437,29 @@ QString AppMap::resolveIcon(const QString& iconName) const {
     return found;
 }
 
-AppInfo AppMap::lookup(const QString& exeBase) const {
+AppInfo AppMap::lookup(const QString& exeBase,
+                       const QString& exePath) const {
     auto it = m_byExec.find(exeBase);
     if (it == m_byExec.end()) return AppInfo{};
     AppInfo info = *it;
+    if (info.systemEntry) {
+        // A system app's name/icon is lent only to the real
+        // installed binary: a trusted install path, or exactly
+        // the absolute program the entry launches (snap-style
+        // Exec=/snap/bin/... outside /usr and /opt). A
+        // same-basename copy elsewhere — ~/glass-music — keeps
+        // its own basename and no icon.
+        const QString clean = QDir::cleanPath(exePath);
+        const bool vouched = isTrustedInstallPath(clean)
+            || (!info.execPath.isEmpty() && clean == info.execPath);
+        if (!vouched) return AppInfo{};
+    }
     info.iconPath = resolveIcon(info.iconName);
     return info;
+}
+
+AppInfo AppMap::lookup(const QString& exeBase) const {
+    return lookup(exeBase, QString());
 }
 
 } // namespace monitorapp
