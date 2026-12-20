@@ -801,6 +801,7 @@ bool AppsModel::quitApp(const QString& exec){
     const QStringList parts=QProcess::splitCommand(cmd.trimmed());
     if(parts.isEmpty()) return false;
     QString program=parts.first();
+    int programIndex=0; // args after the real program (env unwrap)
     auto baseName=[](const QString& path){
         return QFileInfo(path).fileName().toLower(); };
     if(baseName(program)==QStringLiteral("env")){
@@ -813,7 +814,8 @@ bool AppsModel::quitApp(const QString& exec){
                     ||t.startsWith(QStringLiteral("--split-string")))
                 return false;
             if(t==QStringLiteral("--")){
-                if(i+1<parts.size()) real=parts[i+1];
+                if(i+1<parts.size()){ real=parts[i+1];
+                                       programIndex=i+1; }
                 break;
             }
             if(t==QStringLiteral("-u")
@@ -824,7 +826,7 @@ bool AppsModel::quitApp(const QString& exec){
             static const QRegularExpression assign(
                 QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*="));
             if(assign.match(t).hasMatch()) continue;
-            real=t; break;
+            real=t; programIndex=i; break;
         }
         if(real.isEmpty()) return false;
         program=real;
@@ -861,7 +863,42 @@ bool AppsModel::quitApp(const QString& exec){
             if(base.startsWith(pre)) return true;
         return false;
     };
-    if(generic(baseName(program))) return false;
+    // Backend batch33 follow-through: a blanket generic refusal
+    // makes Quit a dead row for every python3/node/java/electron
+    // app. An interpreter whose Exec carries an identifying arg
+    // (script path, -jar file, flatpak app id) can quit safely:
+    // the process exe must be that interpreter AND its cmdline
+    // must carry the arg verbatim. Shells/wrappers (sh, sudo,
+    // xdg-open, ...) and bare interpreters still refuse.
+    auto interpreterLike=[](const QString& base){
+        static const QSet<QString> interpreters={
+            QStringLiteral("mono"),QStringLiteral("dotnet"),
+            QStringLiteral("java"),QStringLiteral("javaw"),
+            QStringLiteral("electron"),QStringLiteral("node"),
+            QStringLiteral("nodejs"),QStringLiteral("deno"),
+            QStringLiteral("bun"),QStringLiteral("flatpak")};
+        if(interpreters.contains(base)) return true;
+        for(const QString& pre:{QStringLiteral("python"),
+                QStringLiteral("perl"),QStringLiteral("ruby"),
+                QStringLiteral("php"),QStringLiteral("lua"),
+                QStringLiteral("tclsh")})
+            if(base.startsWith(pre)) return true;
+        return false;
+    };
+    auto collectIdentifying=[&]{
+        QStringList out;
+        for(const QString& a:parts.mid(programIndex+1))
+            if(a.size()>1&&!a.startsWith(QLatin1Char('-'))
+                    &&a!=QStringLiteral("run"))
+                out<<a;
+        return out;
+    };
+    QStringList identifying;
+    if(generic(baseName(program))){
+        if(!interpreterLike(baseName(program))) return false;
+        identifying=collectIdentifying();
+        if(identifying.isEmpty()) return false;
+    }
     QString expected;
     if(program.contains(QLatin1Char('/'))){
         // Desktop Exec with a slash is an absolute path; a
@@ -877,13 +914,21 @@ bool AppsModel::quitApp(const QString& exec){
     // Unresolvable (deleted/upgraded-away binary, script whose
     // /proc exe is its interpreter): no safe identity, refuse.
     // A symlink to a generic interpreter is generic too.
-    if(expected.isEmpty()||generic(baseName(expected))) return false;
+    if(expected.isEmpty()) return false;
+    if(generic(baseName(expected))){
+        // Symlink to an interpreter: same identifying-arg rule.
+        if(!interpreterLike(baseName(expected))) return false;
+        if(identifying.isEmpty()) identifying=collectIdentifying();
+        if(identifying.isEmpty()) return false;
+    }
     auto procExe=[](long pid){
         char path[64];
         std::snprintf(path,sizeof(path),"/proc/%ld/exe",pid);
         char target[PATH_MAX];
         const ssize_t n=::readlink(path,target,sizeof(target)-1);
-        if(n<=0) return QString();
+        // At the buffer cap the path may be truncated; never
+        // match (or signal) on a partial identity.
+        if(n<=0||n>=ssize_t(sizeof(target)-1)) return QString();
         target[n]='\0';
         return QString::fromUtf8(target);
     };
@@ -946,6 +991,18 @@ bool AppsModel::quitApp(const QString& exec){
                 match=(stripped==expected);
             }
         }
+        if(match&&!identifying.isEmpty()){
+            match=false;
+            std::snprintf(path,sizeof(path),
+                          "/proc/%ld/cmdline",pid);
+            QFile f(QString::fromLatin1(path));
+            if(f.open(QIODevice::ReadOnly)){
+                const QList<QByteArray> argv=
+                    f.readAll().split('\0');
+                for(const QString& a:identifying)
+                    if(argv.contains(a.toUtf8())) match=true;
+            }
+        }
         if(match&&::syscall(SYS_pidfd_send_signal,pidfd,
                              SIGTERM,nullptr,0)==0)
             signalled=true;
@@ -979,6 +1036,10 @@ bool AppsModel::setDockPinned(const QString& exec,bool keep){
     // grow dock() work unboundedly.
     kept.removeDuplicates(); removed.removeDuplicates();
     recent.removeDuplicates(); order.removeDuplicates();
+    for(QStringList* list:{&kept,&removed,&recent,&order}){
+        list->removeAll(QString());
+        *list=list->mid(0,128);
+    }
     if(keep){ if(!kept.contains(exec)) kept<<exec;
               removed.removeAll(exec); }
     else { kept.removeAll(exec);
@@ -993,6 +1054,17 @@ bool AppsModel::setDockPinned(const QString& exec,bool keep){
     // must not report Keep/Remove success that will vanish
     // on relogin; in-memory lists stay at the old state.
     if(s.status()!=QSettings::NoError) return false;
+    // recordRecent's deferred m_settings sync must not resurrect
+    // a just-removed recent (launch -> Remove inside the 1.5 s
+    // coalesce window flushes m_settings' stale cached list):
+    // mirror the new lists there and cancel the pending sync.
+    if(m_settings){
+        m_settings->setValue(QStringLiteral("dock/keptExecs"),kept);
+        m_settings->setValue(QStringLiteral("dock/removedExecs"),removed);
+        m_settings->setValue(QStringLiteral("dock/recentExecs"),recent);
+        m_settings->setValue(QStringLiteral("dock/orderExecs"),order);
+    }
+    if(m_recentSyncTimer) m_recentSyncTimer->stop();
     const QVariantList before=m_dockCache;
     m_dockKeptExecs=kept; m_dockRemovedExecs=removed;
     m_dockRecentExecs=recent; m_dockOrderExecs=order;
@@ -1005,9 +1077,12 @@ bool AppsModel::showInFiles(const QString& exec) const {
     if(it==m_byExec.constEnd()) return false;
     const QString desktop=m_apps[it.value()].desktopPath;
     // Empty desktopPath would make absolutePath() the shell
-    // cwd and open that instead of refusing.
+    // cwd and open that instead of refusing; a since-deleted
+    // .desktop (uninstalled after scan) refuses too instead
+    // of opening its old folder as if the app still existed.
     if(desktop.isEmpty()
-            ||!desktop.endsWith(QStringLiteral(".desktop")))
+            ||!desktop.endsWith(QStringLiteral(".desktop"))
+            ||!QFileInfo(desktop).isFile())
         return false;
     const QString dir=QFileInfo(desktop).absolutePath();
     if(!dir.startsWith(QLatin1Char('/'))

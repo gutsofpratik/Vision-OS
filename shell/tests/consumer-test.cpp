@@ -319,6 +319,79 @@ int main(int argc, char** argv) {
                "sh process untouched by refused quit");
         shellProc.kill(); shellProc.waitForFinished(3000);
     }
+    // Backend batch33 follow-through: an interpreter Exec with
+    // an identifying script arg quits ONLY that script's
+    // process; a bare interpreter Exec refuses. Keep/Remove
+    // persistence + recent-resurrection window, and Show in
+    // Files on a deleted .desktop.
+    {
+        const QString py = QStandardPaths::findExecutable(
+            QStringLiteral("python3"));
+        if (!py.isEmpty()) {
+            const QString script = QDir::homePath()
+                + "/glass-quit-sleeper.py";
+            const QString script2 = QDir::homePath()
+                + "/glass-quit-other.py";
+            writeFile(script, "import time; time.sleep(30)\n");
+            writeFile(script2, "import time; time.sleep(30)\n");
+            const QString pyExec = py + " " + script;
+            writeFile(data + "/applications/pyquit.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyQuitTest\nExec=" + pyExec.toUtf8() + "\n");
+            writeFile(data + "/applications/pybare.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyBareTest\nExec=" + py.toUtf8() + "\n");
+            apps.reload();
+            QProcess pyTarget, pyOther;
+            pyTarget.start(py, {script});
+            pyOther.start(py, {script2});
+            expect(pyTarget.waitForStarted(3000)
+                       && pyOther.waitForStarted(3000),
+                   "interpreter fixtures running");
+            spin(300);
+            expect(!apps.quitApp(py),
+                   "bare interpreter quit refused");
+            expect(pyTarget.state() == QProcess::Running
+                       && pyOther.state() == QProcess::Running,
+                   "bare interpreter quit killed nothing");
+            expect(apps.quitApp(pyExec),
+                   "interpreter quit signals script match");
+            expect(pyTarget.waitForFinished(3000),
+                   "interpreter script app exited");
+            expect(pyOther.state() == QProcess::Running,
+                   "other python3 survives interpreter quit");
+            pyOther.kill(); pyOther.waitForFinished(3000);
+        }
+
+        // Persistence is on disk, not just in memory, and a
+        // launch's deferred recent-sync cannot resurrect a
+        // just-removed app.
+        expect(apps.setDockPinned("/bin/false", true),
+               "keep again for persistence check");
+        expect(QSettings().value("dock/keptExecs")
+                   .toStringList().contains("/bin/false"),
+               "kept exec persisted to settings file");
+        expect(apps.launchExec("/bin/false"),
+               "launch records recent before remove");
+        expect(apps.setDockPinned("/bin/false", false),
+               "remove inside recent-sync window");
+        spin(1800);
+        expect(!QSettings().value("dock/recentExecs")
+                    .toStringList().contains("/bin/false"),
+               "deferred sync does not resurrect removed recent");
+        expect(QSettings().value("dock/removedExecs")
+                   .toStringList().contains("/bin/false"),
+               "removed exec persisted to settings file");
+
+        const QString gone = data
+            + "/applications/goneshow.desktop";
+        writeFile(gone, "[Desktop Entry]\nType=Application\n"
+            "Name=GoneShowTest\nExec=/bin/true --gone-show\n");
+        apps.reload();
+        QFile::remove(gone);
+        expect(!apps.showInFiles("/bin/true --gone-show"),
+               "show in files refuses deleted desktop entry");
+    }
     // OnlyShowIn / TryExec scoping: other desktops' entries and
     // entries whose binary is missing never list.
     writeFile(data + "/applications/onlygnome.desktop",

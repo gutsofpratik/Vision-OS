@@ -13,6 +13,10 @@ main red for a one-line sync. Run this before pushing any pkgrel bump:
 --fix rewrites only the pkgver/pkgrel lines of .SRCINFO from the
 PKGBUILD. Other metadata (depends/optdepends/...) still needs a real
 `makepkg --printsrcinfo` regen; validate.yml checks the full set.
+Committed merge-conflict markers in either file are a hard error
+(batch32: markers in glass-shell/.SRCINFO passed this guard because
+the first pkgrel line still matched) and --fix never rewrites a
+conflicted file -- resolve the merge by hand first.
 Exit 1 on any drift or missing file/field, 0 when in sync.
 """
 import argparse
@@ -20,6 +24,19 @@ import glob
 import os
 import re
 import sys
+
+
+CONFLICT_RE = re.compile(r"^(<{7}|>{7}|={7}|\|{7})([ \t].*)?$", re.M)
+
+
+def conflict_markers(src):
+    """[(lineno, marker)] for git merge-conflict marker lines."""
+    out = []
+    for i, line in enumerate(src.splitlines(), 1):
+        m = CONFLICT_RE.match(line)
+        if m:
+            out.append((i, m.group(1)))
+    return out
 
 
 def pkgbuild_field(src, field):
@@ -71,6 +88,16 @@ def main():
                           f"makepkg --printsrcinfo > .SRCINFO)")
             continue
         si = open(si_path).read()
+        conflicted = False
+        for fname, text in (("PKGBUILD", pb), (".SRCINFO", si)):
+            for lineno, marker in conflict_markers(text):
+                errors.append(f"{name}: merge-conflict marker "
+                              f"{marker!r} in {fname}:{lineno} "
+                              f"(resolve by hand; --fix will not "
+                              f"touch a conflicted file)")
+                conflicted = True
+        if conflicted:
+            continue
         new_si = si
         for field in ("pkgver", "pkgrel"):
             want = pkgbuild_field(pb, field)

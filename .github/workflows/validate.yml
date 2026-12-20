@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
   workflow_dispatch:
 
 permissions:
@@ -111,7 +111,7 @@ jobs:
           PYEOF
       - name: Check .SRCINFO pkgver/pkgrel sync (pre-push guard)
         shell: bash
-        run: python3 scripts/check-srcinfo.py
+        run: python3 scripts/check-srcinfo-test.py && python3 scripts/check-srcinfo.py
       - name: Validate packaging and profile
         shell: bash
         run: |
