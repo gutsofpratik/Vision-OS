@@ -19,9 +19,14 @@ import GlassUI as GlassUI
 // layer surface to match), real app icons, separator before
 // Downloads/Trash, running dots, warped-ruler magnification inward
 // from a fixed plate (Dec 16 rule: plate thickness/edge never
-// move). Plate 56px, icon 38px, pitch 45px (video f-0010
-// measured 985x56 / 38 / 45, Dec 20 density audit: the old
-// 68/46/60 read sparse and oversized beside it): dot band
+// move). Video f-0010 is a 1280x720 frame: plate 984x57px
+// (7.9% of frame height), icon 38px, pitch 45px, padding
+// ~10px, radius ~17px, bottom margin ~3px. Those are
+// PROPORTIONS, not fixed px: shipped as fixed 56/38/45 the
+// Dock read chota on a taller VM screen (Pratik Dec 20
+// 18:33 "Dock chota ho gaya hai"), so geometry scales by
+// screen height / 720 (uiScale, floored 1, capped 1.6):
+// 1080p -> plate 85, icon 57, pitch 68, radius 27. Dot band
 // lives INSIDE the plate padding (video dot never touches
 // the plate edge). All geometry below is
 // along-axis (cellCentre/pointerX/hoverCentre run along the plate,
@@ -39,8 +44,13 @@ Window {
     // beside a fully magnified icon without clipping.
     // Length: row ((entries+2) cells at pitch + 1px separator)
     // + 8px plate end padding each side + 4px surface margins.
+    // Screen-height proportion scale (see header): the
+    // video frame is 720 tall; a 1080 VM gets 1.5x geometry
+    // so the Dock occupies the same share of the screen.
+    readonly property real uiScale: Math.max(1, Math.min(1.6,
+        (win.bdScreenH > 0 ? win.bdScreenH : 720) / 720))
     readonly property real dockLength:
-        25 + (win.entries.length + 2) * win.pitch
+        25 * win.uiScale + (win.entries.length + 2) * win.pitch
     readonly property real dockThickness: win.contextName !== ""
             || win.stackOpen
             ? Math.max(244, (win.vertical
@@ -48,10 +58,12 @@ Window {
                                         stackPanel.width)
                              : Math.max(contextPanel.height,
                                         stackPanel.height))
-                            + win.iconSize + 54)
+                            + win.iconSize + 54 * win.uiScale)
             : win.vertical && tooltip.opacity > 0.01
-              ? Math.max(112, tooltip.width + win.iconSize + 30)
-              : 112
+              ? Math.max(112 * win.uiScale,
+                         tooltip.width + win.iconSize
+                         + 30 * win.uiScale)
+              : 112 * win.uiScale
     width: win.vertical ? win.dockThickness : win.dockLength
     height: win.vertical ? win.dockLength : win.dockThickness
     Behavior on height { enabled: !Theme.reduceMotion
@@ -165,13 +177,16 @@ Window {
     onRevealedChanged: { win.trackRects()
                          if (win.revealed) Apps.refreshRunning() }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
-    // Default = video f-0010 density: 38px icon, 45px pitch
-    // (7px gap), 56px plate. Slider maps 28..48px icons.
-    property real iconSize: 38
-    readonly property real pitch: win.iconSize + 7
+    // Default = video f-0010 density at the 720 reference:
+    // 38px icon, 45px pitch (7px gap), 56px plate, scaled by
+    // uiScale on taller screens. Slider maps 28..48px icons
+    // at the reference height.
+    property real baseIconSize: 38
+    readonly property real iconSize: win.baseIconSize * win.uiScale
+    readonly property real pitch: win.iconSize + 7 * win.uiScale
     // Cell = icon + 4, Grid spacing 3: cell + spacing = pitch.
-    readonly property real cellWidth: win.iconSize + 4
-    readonly property real cellSpacing: 3
+    readonly property real cellWidth: win.iconSize + 4 * win.uiScale
+    readonly property real cellSpacing: 3 * win.uiScale
     property bool magnify: true
     property real magAmount: 0.5
     property bool autoHide: false
@@ -219,7 +234,7 @@ Window {
         return isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback
     }
     function refreshPrefs() {
-        win.iconSize = 28 + 20 * win.clamp01(ShellPrefs.sharedGet(
+        win.baseIconSize = 28 + 20 * win.clamp01(ShellPrefs.sharedGet(
             "customize/desktop-dock-size", 0.5), 0.5)
         win.magnify = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-magnification", ""), true)
@@ -696,13 +711,13 @@ Window {
     function applyPlateAnchors() {
         if (!plate) return
         if (win.position !== "bottom")
-            plate.width = win.iconSize + 18
-        else plate.height = win.iconSize + 18
+            plate.width = win.iconSize + 18 * win.uiScale
+        else plate.height = win.iconSize + 18 * win.uiScale
     }
     onIconSizeChanged: {
         if (!plate) return
-        if (win.vertical) plate.width = win.iconSize + 18
-        else plate.height = win.iconSize + 18
+        if (win.vertical) plate.width = win.iconSize + 18 * win.uiScale
+        else plate.height = win.iconSize + 18 * win.uiScale
     }
     function stackIcon(name) {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
@@ -844,9 +859,9 @@ Window {
         backdropScreenH: win.bdScreenH
         backdropPlateX: win.bdSurfaceX + plate.x
         backdropPlateY: win.bdSurfaceY + plate.y
-        backdropSigma: Theme.dockBlurSigma
-        backdropBezel: Theme.dockBezel
-        backdropRimShift: Theme.dockRimShift
+        backdropSigma: Theme.dockBlurSigma * win.uiScale
+        backdropBezel: Theme.dockBezel * win.uiScale
+        backdropRimShift: Theme.dockRimShift * win.uiScale
         backdropSaturation: Theme.dockSaturation
         backdropRimExponent: Theme.dockRimExponent
         backdropRimSharp: Theme.dockRimSharp
@@ -866,12 +881,17 @@ Window {
         readonly property bool plateHidden: win.autoHide
             && !win.revealed && win.contextName === ""
         anchors.leftMargin: win.vertical && win.dockLeft
-            ? (plate.plateHidden ? -(plate.width + 6) : 8) : 4
+            ? (plate.plateHidden ? -(plate.width + 6)
+                                 : 4 * win.uiScale)
+            : 4 * win.uiScale
         anchors.rightMargin: win.vertical && !win.dockLeft
-            ? (plate.plateHidden ? -(plate.width + 6) : 8) : 4
-        anchors.topMargin: 4
-        anchors.bottomMargin: win.vertical ? 4
-            : plate.plateHidden ? -(plate.height + 6) : 8
+            ? (plate.plateHidden ? -(plate.width + 6)
+                                 : 4 * win.uiScale)
+            : 4 * win.uiScale
+        anchors.topMargin: 4 * win.uiScale
+        anchors.bottomMargin: win.vertical ? 4 * win.uiScale
+            : plate.plateHidden ? -(plate.height + 6)
+                                : 4 * win.uiScale
         Behavior on anchors.bottomMargin { enabled: !Theme.reduceMotion
             SpringAnimation {
             spring: Theme.springPanel; damping: Theme.springDamping
@@ -887,10 +907,14 @@ Window {
         // Cross-axis thickness for the bottom starting state;
         // applyPlateAnchors()/onIconSizeChanged keep it exact
         // on side edges (see there for why it is imperative).
-        height: win.iconSize + 18
-        radius: Math.min(Theme.radiusDock,
-                         (win.iconSize + 18) / 3)
-        color: Theme.stylePlate
+        height: win.iconSize + 18 * win.uiScale
+        radius: Math.min(Theme.radiusDock * win.uiScale,
+                         (win.iconSize + 18 * win.uiScale) / 3)
+        // Clear plate always (Theme.dockGlass): stylePlate's
+        // Dark 0.92 slab / wallpaper wash made the VM Dock
+        // dark in both modes; icon-widget style styles the
+        // icons/widgets, not this glass (video f-0010).
+        color: Theme.dockGlass
         HoverHandler { id: plateHover
             // Plate coords along the plate, same space as
             // cellCentre()/stackCentre(): adding the plate offset
@@ -1024,12 +1048,28 @@ Window {
                             SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
+                        // App icons cast a soft shadow, the
+                        // clear plate casts none (Pratik Dec
+                        // 20, video f-0010): two offset rounds
+                        // under the icon art, scaled with it.
+                        Rectangle { anchors.fill: parent
+                            anchors.margins: 2 * win.uiScale
+                            anchors.topMargin: 4 * win.uiScale
+                            radius: Theme.radiusMedia
+                            color: Qt.rgba(0, 0, 0, 0.10)
+                            visible: iconImg.status === Image.Ready }
+                        Rectangle { anchors.fill: parent
+                            anchors.margins: 3 * win.uiScale
+                            anchors.topMargin: 3 * win.uiScale
+                            radius: Theme.radiusMedia
+                            color: Qt.rgba(0, 0, 0, 0.14)
+                            visible: iconImg.status === Image.Ready }
                         Text { anchors.centerIn: parent
                                visible: iconImg.status === Image.Error || !cell.modelData.icon
                                text: visible
                                    ? cell.modelData.name.charAt(0) : ""
                                color: Theme.chromeInk; font.family: Theme.font
-                               font.pixelSize: Theme.dockLetterSize; font.bold: true }
+                               font.pixelSize: Theme.dockLetterSize * win.uiScale; font.bold: true }
                         Image { id: iconImg; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: cell.modelData.icon
@@ -1047,7 +1087,7 @@ Window {
                             width: Math.max(16,
                                 appBadgeText.implicitWidth + 8)
                             height: 16; radius: 8; color: "#ff3b30"
-                            border.color: Theme.stylePlate
+                            border.color: Theme.dockGlass
                             border.width: 1
                             Text { id: appBadgeText
                                    anchors.centerIn: parent
@@ -1246,6 +1286,22 @@ Window {
                         radius: Theme.radiusMedia
                         color: stackIcon.status === Image.Ready
                                ? "transparent" : Theme.off
+                        // App icons cast a soft shadow, the
+                        // clear plate casts none (Pratik Dec
+                        // 20, video f-0010): two offset rounds
+                        // under the icon art, scaled with it.
+                        Rectangle { anchors.fill: parent
+                            anchors.margins: 2 * win.uiScale
+                            anchors.topMargin: 4 * win.uiScale
+                            radius: Theme.radiusMedia
+                            color: Qt.rgba(0, 0, 0, 0.10)
+                            visible: stackIcon.status === Image.Ready }
+                        Rectangle { anchors.fill: parent
+                            anchors.margins: 3 * win.uiScale
+                            anchors.topMargin: 3 * win.uiScale
+                            radius: Theme.radiusMedia
+                            color: Qt.rgba(0, 0, 0, 0.14)
+                            visible: stackIcon.status === Image.Ready }
                         Image { id: stackIcon; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
@@ -1277,7 +1333,7 @@ Window {
                             anchors.rightMargin: -3; anchors.topMargin: -3
                             width: Math.max(16, badgeText.implicitWidth + 8)
                             height: 16; radius: 8; color: "#ff3b30"
-                            border.color: Theme.stylePlate; border.width: 1
+                            border.color: Theme.dockGlass; border.width: 1
                             Text { id: badgeText; anchors.centerIn: parent
                                    text: Apps.trashCount > 99 ? "99+"
                                                               : Apps.trashCount
@@ -1287,7 +1343,7 @@ Window {
                                text: stackCell.modelData.charAt(0)
                                color: Theme.text
                                visible: stackIcon.status === Image.Error
-                               font.family: Theme.font; font.pixelSize: Theme.dockLetterSize }
+                               font.family: Theme.font; font.pixelSize: Theme.dockLetterSize * win.uiScale }
                         scale: win.scaleFor(stackCell.centre)
                                * (stackMouse.pressed ? Theme.pressScale : 1.0)
                         transformOrigin: win.vertical

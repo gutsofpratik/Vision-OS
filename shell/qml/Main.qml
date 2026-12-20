@@ -53,6 +53,23 @@ Item {
         if (/^#[0-9a-fA-F]{3,8}$/.test(accent))
             Theme.accentBase = accent
         var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.2))
+        // Legacy-default migration, shell side (glass-ui apps
+        // already do this in GlassPreferences): 0.55 was the
+        // old shipped default, not a user Tinted pick. The
+        // shell read it raw, so a VM that never opened a
+        // glass-ui app since kept tintT ~0.60 -- dark-mode
+        // Dock/panels firmed to a grey-dark slab at "Clear"
+        // (Pratik Dec 20: Dock abhi bhi dark hai). Migrate
+        // once, persist version+Clear like GlassPreferences;
+        // a deliberate 0.55 re-pick afterwards (version key
+        // present) is kept.
+        if (isFinite(alpha) && Math.abs(alpha - 0.55) < 0.001
+                && String(ShellPrefs.sharedGet(
+                    "appearance/glassAlphaVersion", "")) === "") {
+            alpha = 0.2
+            ShellPrefs.sharedSet("appearance/glassAlpha", 0.2)
+            ShellPrefs.sharedSet("appearance/glassAlphaVersion", 2)
+        }
         // NaN alpha: alpha > 0 is false, so the old value stuck
         // forever; fall back to the Clear preset instead.
         Theme.glassAlpha = isFinite(alpha) && alpha > 0

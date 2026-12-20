@@ -227,7 +227,15 @@ QtObject {
     // Consumers adopt these names; glass/glassStrong/chrome
     // above already carry the same totals for legacy callers.
     readonly property color plateGlass: glass
-    readonly property color dockGlass: chrome
+    // Dock plate: chromeBase DIRECT, never the wallpaper-
+    // average tint wash (chrome) and never stylePlate -- the
+    // Dark icon-widget style painted a 0.92 near-black slab
+    // and the average-colour wash greyed the Clear whisper,
+    // so the VM Dock read dark in both modes (Pratik Dec 20
+    // 18:33 "Dock abhi bhi dark hai"). Video f-0010: stripes
+    // run straight through, white whisper 0.04 at Clear in
+    // BOTH modes; milky/charcoal only via Tinted (tintT).
+    readonly property color dockGlass: chromeBase
     readonly property color menuGlass: glassStrong
     readonly property color bannerGlass: glassStrong
     readonly property color tooltipGlass: glassStrong
@@ -483,7 +491,7 @@ QtObject {
     // Polishing tokens: every surface tunes through these, never
     // literals. Control edges are weaker than panel rims (small
     // controls must not sparkle louder than the panel holding them).
-    readonly property int radiusDock: 18 // ~1/3 of the 56px plate (video f-0010), not capsule
+    readonly property int radiusDock: 18 // at the 720p reference (Dock scales it), ~1/3 plate, not capsule
     readonly property int radiusMenu: 14
     readonly property int radiusTooltip: 12
     readonly property int radiusSmall: 8
