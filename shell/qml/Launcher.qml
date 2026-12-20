@@ -29,6 +29,21 @@ Window {
     property bool primed: true
     Timer { id: primeTimer; interval: 850
             onTriggered: win.primed = true }
+    // First-open prewarm (delay round 2): appEntries was empty
+    // until the first prepare(), so the first open paid the
+    // .desktop scan + every GridView cell/icon delegate. Load
+    // entries at idle (staggered after the menu prewarm) while
+    // the window is hidden; the identity cache above keeps
+    // those cells across the first real open. Never while
+    // locked; one shot once entries exist.
+    Timer { id: prewarmTimer; interval: 1800; repeat: true
+            running: true
+        onTriggered: {
+            if (ShellState.locked) return
+            if (win.appEntries.length === 0 && !win.open) {
+                Apps.reloadIfChanged()
+                win.appEntries = win.qaEntries() || Apps.entries() }
+            if (win.appEntries.length > 0) stop() } }
     // Filter cache: the model binding re-evaluates per
     // keystroke and a fresh array recreates every GridView
     // delegate even when the result set is unchanged. Same
@@ -113,7 +128,31 @@ Window {
         grid.currentIndex = -1
         field.forceActiveFocus()
     }
+    // Identity cache for the grid model (delay round 2):
+    // visibleEntries() sliced+sorted a fresh array on every
+    // binding re-eval, and prepare() reassigns appEntries (a
+    // fresh JS array from Apps.entries()) on every open, so
+    // the GridView recreated every cell delegate on EVERY
+    // open, not just the first. Same content + query +
+    // category + sort now returns the identical array, so
+    // prewarmed/warm cells survive opens. The content hash
+    // (execs) plus the apps-sort pref keep install/uninstall
+    // and sort changes honest; cache fields live in a plain
+    // JS object (filterCache lesson: no binding loops).
+    property var visibleCache: ({ key: "\u0000", out: [] })
     function visibleEntries() {
+        var entries = win.appEntries
+        var hash = entries.length
+        for (var h = 0; h < entries.length; ++h) {
+            var exec = (entries[h].exec || "") + "\u0002"
+                       + (entries[h].icon || "")
+            for (var c = 0; c < exec.length; ++c)
+                hash = (hash * 31 + exec.charCodeAt(c)) | 0 }
+        var key = [hash, field.text, win.category, win.sortMode,
+                   ShellPrefs.sharedGet(
+                       "customize/apps-sort-by", "Name")].join("\u0001")
+        if (key === win.visibleCache.key)
+            return win.visibleCache.out
         var out = win.filtered(field.text)
         if (win.category !== "")
             out = out.filter(function(a) {
@@ -132,6 +171,8 @@ Window {
             out.sort(function(a, b) {
                 return a.name.localeCompare(b.name) })
         }
+        win.visibleCache.key = key
+        win.visibleCache.out = out
         return out
     }
 

@@ -545,6 +545,43 @@ Window {
     onSubmenuChanged: { win.trackRects()
                         if (win.submenu.length > 0)
                             win.lastSubmenu = win.submenu }
+    // First-open prewarm (delay round 2): the menu/submenu row
+    // delegates (GlassIcon trees included) used to be built on
+    // the first click/hover -- 83-95 ms measured, vs 2 ms warm.
+    // Seeding lastMenu/lastSubmenu at idle builds those exact
+    // delegates while both panels are invisible (opacity 0,
+    // dwell areas disabled until openMenu/submenu are set), so
+    // the first open reuses them: shownMenu stays "Vision" and
+    // the Recent submenu array is the identical object the
+    // hover later assigns, so neither Repeater recreates a row.
+    // Staggered past startup, never while locked; gives up
+    // after a few tries if the user is living in an app menu
+    // (the fallback still warms the component/icon caches).
+    property int _prewarmTries: 0
+    Timer { id: prewarmTimer; interval: 1200; repeat: true
+            running: true
+        onTriggered: {
+            if (ShellState.locked) return
+            ++win._prewarmTries
+            if (win.lastMenu === "") win.lastMenu = "Vision"
+            if (win.lastSubmenu.length === 0
+                    && win.shownMenu === "Vision") {
+                var items = win.shownItems
+                for (var i = 0; i < items.length; ++i)
+                    if (items[i].submenu
+                            && items[i].submenu.length > 0) {
+                        win.lastSubmenu = items[i].submenu
+                        break } }
+            if (win.lastSubmenu.length > 0
+                    || win._prewarmTries >= 8) {
+                if (win.lastSubmenu.length === 0) {
+                    var vision = win.itemsFor("Vision")
+                    for (var j = 0; j < vision.length; ++j)
+                        if (vision[j].submenu
+                                && vision[j].submenu.length > 0) {
+                            win.lastSubmenu = vision[j].submenu
+                            break } }
+                stop() } } }
     function itemY(items, idx) {
         var y = 0
         for (var i = 0; i < idx && i < items.length; ++i)

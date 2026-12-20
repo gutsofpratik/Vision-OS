@@ -92,6 +92,20 @@ Window {
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 700
             onTriggered: win.primed = true }
+    // First-open prewarm (delay round 2): appEntries was empty
+    // until the first show, so first open paid the .desktop
+    // scan/icon resolve before the first keystroke could rank
+    // anything. Load at idle (staggered after menu/launcher);
+    // Apps.entries() is C++-cached, so the onVisibleChanged
+    // refresh stays cheap and current. Never while locked.
+    Timer { id: prewarmTimer; interval: 2400; repeat: true
+            running: true
+        onTriggered: {
+            if (ShellState.locked) return
+            if (win.appEntries.length === 0 && !win.open) {
+                Apps.reloadIfChanged()
+                win.appEntries = win.qaEntries() || Apps.entries() }
+            if (win.appEntries.length > 0) stop() } }
     property var appEntries: []
     property var results: []
     property int sectionCount: 0
