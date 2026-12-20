@@ -8409,7 +8409,11 @@ void SettingsBackend::setAutoLogin(const QString& label) {
             return;
         }
         const QString content =
-            QStringLiteral("[Autologin]\nUser=%1\nSession=%2\n")
+            // Relogin=false pinned: automatic login is a
+            // boot behaviour; logout still lands on the
+            // greeter instead of bouncing to the desktop.
+            QStringLiteral("[Autologin]\nUser=%1\nSession=%2\n"
+                           "Relogin=false\n")
                 .arg(userName(), session);
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral("mkdir -p /etc/sddm.conf.d && "

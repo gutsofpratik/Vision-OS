@@ -260,7 +260,14 @@ Window {
         else password.forceActiveFocus()
     }
     function submit() {
-        if (System.authenticating || password.text === "") return
+        if (System.authenticating) return
+        // Passwordless account (live session): empty Enter is
+        // the unlock and PAM (nullok) decides -- refusing it
+        // here made locking the live session a one-way trap.
+        // Passworded account: empty Enter must not spend a
+        // PAM/faillock attempt, so it still does nothing.
+        if (password.text === ""
+                && !System.passwordlessAccount()) return
         if (win.nameAndPassword && System.authAvailable) {
             var entered = userNameInput.text.trim().toLowerCase()
             var full = ShellPrefs.userFullName().toLowerCase()

@@ -248,6 +248,22 @@ public:
     // whose Lock signal nobody listened to -- voice "lock" and
     // every external lock request did nothing at all.
     Q_INVOKABLE bool lockSession();
+    // Log out to the SDDM greeter: logind TerminateSession
+    // with the REAL session id ($XDG_SESSION_ID, else the
+    // logind D-Bus lookup) -- never "self", which terminate
+    // rejects (see lockstate.h pickLogoutSessionId; that
+    // rejection, hidden by a detached loginctl, was the
+    // Dec 20 "logout does nothing" bug). Clears the lock
+    // marker first so the next login cannot start covered.
+    // If logind/the id is unreachable, falls back to a clean
+    // shell exit: the supervisor ends the session and SDDM
+    // shows the greeter either way. Idempotent.
+    Q_INVOKABLE bool logoutSession();
+    // True only for a passwordless account (passwd -S = NP,
+    // the live session): the lock screen may then submit an
+    // empty password to PAM (nullok). False otherwise, so
+    // an empty Enter never burns a faillock attempt.
+    Q_INVOKABLE bool passwordlessAccount() const;
     // Mirror the shell's lock state into logind LockedHint
     // (called by Main.qml on ShellState.locked flips) so media
     // players / chat apps know the session is locked.
@@ -426,6 +442,7 @@ private:
     bool speakText(const QString& text); // shared voice/rate/tool
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
+    bool m_logoutStarted=false;    // logoutSession idempotence
     int m_authFailures=0;          // consecutive PAM failures
     qint64 m_authCooldownUntilMs=0; // backoff gate (epoch ms)
     bool m_capsLock=false,m_capsKnown=false;

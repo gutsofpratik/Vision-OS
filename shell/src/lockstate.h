@@ -160,6 +160,46 @@ inline QStringList uncoveredOutputs(const QStringList& all,
     return out;
 }
 
+// Logout session-id resolution (pure, harness-pinned).
+// Root cause of "logout par lockscreen aa hi nahi rahi"
+// (Pratik, Dec 20 2026): the menu ran a detached
+// `loginctl terminate-session self`, but "self" is a special
+// id ONLY for show-session/session-status -- terminate-session
+// takes a real session id (or an empty string), so logind
+// rejected it ("No session 'self' known"), the detached
+// failure was invisible, and logout silently did nothing:
+// no greeter, no lock screen, desktop stayed. "auto" is the
+// D-Bus object-path alias, likewise not a session id. Never
+// hand either to TerminateSession.
+inline bool validLogoutSessionId(const QString& id) {
+    const QString t = id.trimmed();
+    return !t.isEmpty() && t != QStringLiteral("self")
+        && t != QStringLiteral("auto");
+}
+// $XDG_SESSION_ID (set by SDDM/logind for the session leader
+// and inherited by the shell) wins; the logind D-Bus lookup
+// (GetSessionByPID / session/auto Id) is the fallback when
+// the environment was scrubbed. Empty = no id known, caller
+// must use its session-ending fallback, never guess.
+inline QString pickLogoutSessionId(const QString& envId,
+                                   const QString& dbusId) {
+    if (validLogoutSessionId(envId)) return envId.trimmed();
+    if (validLogoutSessionId(dbusId)) return dbusId.trimmed();
+    return QString();
+}
+// `passwd -S <user>` status field: NP = no password (the
+// live session's passwordless account), P = password set,
+// L = locked. Only NP may submit an empty lock password to
+// PAM (Arch system-auth pam_unix nullok then unlocks); for
+// a passworded account an empty Enter must not spend a
+// PAM/faillock attempt.
+inline bool passwdStatusPasswordless(const QString& out) {
+    const QStringList fields = out.trimmed().split(
+        QLatin1Char(' '), Qt::SkipEmptyParts);
+    return fields.size() >= 2
+        && fields.at(1) == QStringLiteral("NP");
+}
+
 #ifdef __linux__
 // True when pid is a live glass-shell (not the guard, not a
 // recycled pid now running something else). cmdline check is

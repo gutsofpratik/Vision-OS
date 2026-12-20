@@ -1002,6 +1002,31 @@ int main(int argc, char** argv) {
         expect(uncoveredOutputs({"eDP-1", "HDMI-1"}, {}, false)
                    .isEmpty(),
                "unlocked needs no lock surfaces");
+        // Logout session-id resolution (Dec 20 2026 bug):
+        // "self"/"auto" are not terminate-session ids and
+        // must never reach logind TerminateSession.
+        expect(pickLogoutSessionId("3", "4") == "3",
+               "logout id: XDG_SESSION_ID wins");
+        expect(pickLogoutSessionId("", "4") == "4",
+               "logout id: dbus fallback when env scrubbed");
+        expect(pickLogoutSessionId("self", "4") == "4",
+               "logout id: self rejected, dbus used");
+        expect(pickLogoutSessionId("auto", "").isEmpty(),
+               "logout id: auto rejected, none guessed");
+        expect(pickLogoutSessionId(" self ", " auto ").isEmpty(),
+               "logout id: padded aliases rejected");
+        expect(pickLogoutSessionId("", "").isEmpty(),
+               "logout id: empty means fallback, not guess");
+        // Passwordless (live) account may submit empty to
+        // PAM; passworded/locked accounts may not.
+        expect(passwdStatusPasswordless("glass NP 01/01/1970 0 99999 7 -1"),
+               "passwd -S NP is passwordless");
+        expect(!passwdStatusPasswordless("pratik P 12/20/2026 0 99999 7 -1"),
+               "passwd -S P is not passwordless");
+        expect(!passwdStatusPasswordless("root L never 0 99999 7 -1"),
+               "passwd -S L is not passwordless");
+        expect(!passwdStatusPasswordless(""),
+               "passwd -S empty is not passwordless");
         qunsetenv("XDG_SESSION_ID");
     }
 

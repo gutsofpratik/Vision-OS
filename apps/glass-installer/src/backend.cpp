@@ -598,7 +598,12 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "/usr/share/wayland-sessions/glass.desktop",
          "/mnt/usr/share/wayland-sessions/glass.desktop"});
     fileStep(confLabel, "644", "/mnt/etc/sddm.conf.d/glass.conf",
-             QStringLiteral("[General]\nDisplayServer=wayland\n\n"
+             // No autologin user on the installed system;
+             // Relogin=false pinned anyway so a later
+             // autologin drop-in cannot make logout bounce
+             // back to the desktop instead of the greeter.
+             QStringLiteral("[Autologin]\nRelogin=false\n\n"
+                            "[General]\nDisplayServer=wayland\n\n"
                             "[Wayland]\nCompositorCommand=kwin_wayland "
                             "--no-lockscreen --no-global-shortcuts\n"));
     add(confLabel, {"mkdir", "-p", "/mnt/.snapshots"});

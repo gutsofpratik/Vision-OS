@@ -929,7 +929,12 @@ Window {
         else if (action === "restart") Apps.launchExec("systemctl reboot")
         else if (action === "shutdown") Apps.launchExec("systemctl poweroff")
         else if (action === "logout")
-            Apps.launchExec("loginctl terminate-session self")
+            // NOT loginctl terminate-session self: "self" is
+            // not a session id for terminate (show-session
+            // only), logind rejected it and the detached
+            // failure was invisible -- logout did nothing,
+            // no greeter/lock screen (Pratik, Dec 20 2026).
+            System.logoutSession()
         else if (action === "force-quit")
             Apps.launchExec("glass-monitor")
         else if (action && action.startsWith("recent:")) {

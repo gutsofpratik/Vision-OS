@@ -25,6 +25,8 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusConnection>
 #include <QDBusUnixFileDescriptor>
+#include <QDBusObjectPath>
+#include <cstdio>
 #include <QFileInfo>
 #ifdef __linux__
 #include <cerrno>
@@ -1851,6 +1853,100 @@ bool SystemController::lockSession(){
     // listeners); our own signal above already raised the lock
     // surface, so a missing loginctl is not a failed lock.
     run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")});
+    return true;
+}
+bool SystemController::passwordlessAccount() const {
+    const QString user = userName();
+    if (user.isEmpty()) return false;
+    QString out;
+    if (!run(QStringLiteral("passwd"),
+             {QStringLiteral("-S"), user}, &out, 2000))
+        return false;
+    return GlassLock::passwdStatusPasswordless(out);
+}
+bool SystemController::logoutSession() {
+    if (m_logoutStarted) return true;
+    m_logoutStarted = true;
+    // Logout ends the session: a lock marker left behind in
+    // the per-user runtime dir must not cover/black the next
+    // login (its session id differs, but an empty-id session
+    // honours stale markers fail-closed -- lockstate.h).
+    GlassLock::clearMarker();
+    setLockedHint(false);
+    QDBusConnection sys = QDBusConnection::systemBus();
+    QString dbusId;
+    if (sys.isConnected()) {
+        // Resolve our own session object, then read its Id:
+        // GetSessionByPID is authoritative even when
+        // $XDG_SESSION_ID was scrubbed from the environment.
+        QDBusMessage byPid = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.login1"),
+            QStringLiteral("/org/freedesktop/login1"),
+            QStringLiteral("org.freedesktop.login1.Manager"),
+            QStringLiteral("GetSessionByPID"));
+        byPid << quint32(QCoreApplication::applicationPid());
+        QDBusMessage reply = sys.call(byPid, QDBus::Block, 2000);
+        QString path;
+        if (reply.type() == QDBusMessage::ReplyMessage
+            && !reply.arguments().isEmpty())
+            path = reply.arguments().first()
+                       .value<QDBusObjectPath>().path();
+        if (path.isEmpty())
+            path = QStringLiteral(
+                "/org/freedesktop/login1/session/auto");
+        QDBusMessage get = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.login1"), path,
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("Get"));
+        get << QStringLiteral("org.freedesktop.login1.Session")
+            << QStringLiteral("Id");
+        reply = sys.call(get, QDBus::Block, 2000);
+        if (reply.type() == QDBusMessage::ReplyMessage
+            && !reply.arguments().isEmpty())
+            dbusId = reply.arguments().first()
+                         .value<QDBusVariant>().variant()
+                         .toString();
+    }
+    const QString id = GlassLock::pickLogoutSessionId(
+        GlassLock::currentSession(), dbusId);
+    if (sys.isConnected() && !id.isEmpty()) {
+        QDBusMessage term = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.login1"),
+            QStringLiteral("/org/freedesktop/login1"),
+            QStringLiteral("org.freedesktop.login1.Manager"),
+            QStringLiteral("TerminateSession"));
+        term << id;
+        // logind kills the session scope (us included) as it
+        // honours this; dying mid-call is success in effect.
+        const QDBusMessage reply =
+            sys.call(term, QDBus::Block, 5000);
+        if (reply.type() == QDBusMessage::ReplyMessage) {
+            std::fprintf(stderr,
+                "glass-shell: logout: logind "
+                "TerminateSession(%s) accepted, greeter next\n",
+                qPrintable(id));
+            return true;
+        }
+        std::fprintf(stderr,
+            "glass-shell: logout: TerminateSession(%s) "
+            "failed: %s\n",
+            qPrintable(id), qPrintable(reply.errorMessage()));
+    } else {
+        std::fprintf(stderr,
+            "glass-shell: logout: no logind session id "
+            "(env/dbus both empty or bus down)\n");
+    }
+    // Fallback, never a silent no-op (the original bug): a
+    // clean shell exit ends glass-session-shell, KWin exits
+    // with its session client, glass-session exits, and SDDM
+    // shows the greeter. Relogin=false (profile + Settings
+    // autologin drop-in) keeps autologin from bouncing
+    // straight back to the desktop.
+    std::fprintf(stderr,
+        "glass-shell: logout: falling back to clean shell "
+        "exit to end the session\n");
+    QTimer::singleShot(0, this,
+                       [] { QCoreApplication::quit(); });
     return true;
 }
 bool SystemController::idleAutolockDue(qint64 idleMs,
