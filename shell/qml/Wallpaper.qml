@@ -716,8 +716,9 @@ Window {
             visible: win.deskMenuPath !== ""
             onClicked: win.deskMenuPath = "" }
         GlassPanel { z: 41; visible: win.deskMenuPath !== ""
+            backdropSurface: "wallpaper"; backdropAnchor: "full"
             width: 220; height: deskMenuCol.implicitHeight + 12
-            radius: Theme.radiusMenu; color: Theme.glassStrong
+            radius: Theme.radiusMenu; color: Theme.glass
             x: Math.max(6, Math.min(win.deskMenuX - width,
                                     win.width - width - 6))
             y: Math.max(34, Math.min(win.deskMenuY,
@@ -824,8 +825,9 @@ Window {
                 win.deskSubMenu = ""
             } else { win.deskCtxOpen = false; win.deskSubMenu = "" } } }
     GlassPanel { id: deskCtx; z: 43; visible: win.deskCtxOpen
+        backdropSurface: "wallpaper"; backdropAnchor: "full"
         width: 232; height: deskCtxCol.implicitHeight + 12
-        radius: Theme.radiusMenu; color: Theme.glassStrong
+        radius: Theme.radiusMenu; color: Theme.glass
         x: Math.max(6, Math.min(win.deskMenuX, win.width - width - 6))
         y: Math.max(34, Math.min(win.deskMenuY,
                                  win.height - height - 6))
@@ -834,9 +836,10 @@ Window {
             Repeater { model: win.deskCtxItems
                 DeskMenuRow { } } } }
     GlassPanel { z: 44; visible: win.deskCtxOpen
+        backdropSurface: "wallpaper"; backdropAnchor: "full"
                                  && win.deskSubMenu !== ""
         width: 220; height: deskSubCol.implicitHeight + 12
-        radius: Theme.radiusMenu; color: Theme.glassStrong
+        radius: Theme.radiusMenu; color: Theme.glass
         x: deskCtx.x + deskCtx.width - 4 + width <= win.width - 6
            ? deskCtx.x + deskCtx.width - 4
            : Math.max(6, deskCtx.x - width + 4)
@@ -883,6 +886,7 @@ Window {
                     deskSlider.moved(Math.round(deskSlider.minValue
                           + f * (deskSlider.maxValue - deskSlider.minValue))) } } } }
     GlassPanel { id: viewOpts; z: 45; visible: win.viewOptionsOpen
+        backdropSurface: "wallpaper"; backdropAnchor: "full"
         width: 252; height: 356
         radius: 12; color: Theme.glassStrong
         x: Math.max(6, win.width - width - 24); y: 44

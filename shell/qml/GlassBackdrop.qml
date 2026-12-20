@@ -21,13 +21,109 @@
 // the compositor path also blurs app windows behind the
 // Dock, which a wallpaper copy cannot.
 import QtQuick
+import QtQuick.Window
+import GlassShell
 
 Item {
     id: root
-    // Wallpaper file:// URL ("" = no backdrop, plate veil only).
+    // Wallpaper file:// URL ("" = resolve from surface, below).
     property string source: ""
+    // Self-resolving mode (every shell glass surface, Dec 20
+    // batch4: CC/Search/Launcher/NC stripes were SHARP through
+    // the veil -- only the Dock had blur+refraction). Set
+    // surface to the glass-rects stem (controlcentre, search,
+    // launcher, notifications, widgets, menubar, wallpaper)
+    // and anchorKind to the layer-shell placement from
+    // main.cpp; the backdrop then resolves the live wallpaper,
+    // screen size and its own plate position, and stands down
+    // while the KWin effect heartbeat for that surface is
+    // fresh (compositor paints the same recipe cross-window,
+    // app windows included -- one blur, never double).
+    // QA proof overrides ride ShellPrefs qa/* strings (same
+    // precedent as qa/icon-dir): qa/wallpaper, qa/screen
+    // ("1600x1000"), qa/surface-offset-<surface> ("x,y" where
+    // the harness composites the surface). Inert in sessions.
+    property string surface: ""
+    property string anchorKind: ""
+    property string liveSource: ""
+    property bool effectPainting: false
+    readonly property string effSource: root.source !== ""
+        ? root.source
+        : (root.effectPainting ? "" : root.liveSource)
+    function refreshLive() {
+        if (root.surface === "") return
+        var qa = ShellPrefs.getString("qa/wallpaper", "")
+        root.liveSource = qa !== "" ? qa
+            : ShellPrefs.wallpaperSource(false, Theme.light, "")
+        root.effectPainting = qa !== "" ? false
+            : ShellPrefs.glassEffectActive(root.surface)
+        root.schedule()
+    }
+    Timer { interval: 4000; repeat: true
+            running: root.surface !== ""
+            triggeredOnStart: true
+            onTriggered: root.refreshLive() }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      root.refreshLive() } }
+    Connections { target: Theme
+                  function onLightChanged() {
+                      root.refreshLive() } }
+    // Plate position can move under us (entrance springs,
+    // cascade transforms, window resize): re-check the
+    // mapped position a few times a second while visible and
+    // repaint only when it actually moved >1px. Settled
+    // surfaces cost one mapToItem per tick, no repaint.
+    property real lastPlateX: -99999
+    property real lastPlateY: -99999
+    Timer { interval: 400; repeat: true
+            running: root.surface !== "" && root.visible
+            onTriggered: {
+                var px = root.effPlateX, py = root.effPlateY
+                if (Math.abs(px - root.lastPlateX) > 1
+                        || Math.abs(py - root.lastPlateY) > 1) {
+                    root.lastPlateX = px; root.lastPlateY = py
+                    root.schedule() } } }
+    readonly property var qaScreen: {
+        var s = ShellPrefs.getString("qa/screen", "")
+        var p = s.split("x")
+        return p.length === 2 ? [Number(p[0]), Number(p[1])]
+                              : [0, 0] }
+    readonly property real effScreenW: root.screenW > 0
+        ? root.screenW
+        : root.qaScreen[0] > 0 ? root.qaScreen[0] : Screen.width
+    readonly property real effScreenH: root.screenH > 0
+        ? root.screenH
+        : root.qaScreen[1] > 0 ? root.qaScreen[1] : Screen.height
+    readonly property var surfaceOffset: {
+        if (root.surface === "") return [0, 0]
+        var qa = ShellPrefs.getString(
+            "qa/surface-offset-" + root.surface, "")
+        var p = qa.split(",")
+        if (p.length === 2) return [Number(p[0]), Number(p[1])]
+        var win = root.Window.window
+        var ww = win ? win.width : 0, wh = win ? win.height : 0
+        if (root.anchorKind === "top-right")
+            return [root.effScreenW - ww, 0]
+        if (root.anchorKind === "top-centre")
+            return [(root.effScreenW - ww) / 2, 0]
+        if (root.anchorKind === "centre")
+            return [(root.effScreenW - ww) / 2,
+                    (root.effScreenH - wh) / 2]
+        if (root.anchorKind === "bottom-centre")
+            return [(root.effScreenW - ww) / 2,
+                    root.effScreenH - wh]
+        return [0, 0] }
+    readonly property real effPlateX: root.surface !== ""
+        ? root.surfaceOffset[0] + root.mapToItem(null, 0, 0).x
+        : root.plateX
+    readonly property real effPlateY: root.surface !== ""
+        ? root.surfaceOffset[1] + root.mapToItem(null, 0, 0).y
+        : root.plateY
     // "fill" = PreserveAspectCrop like Wallpaper.qml, else stretch.
     property string fill: "fill"
+    readonly property string effFill: root.surface !== ""
+        ? ShellPrefs.wallpaperFill(false) : root.fill
     // Desktop geometry the wallpaper is aligned to, and where
     // this plate's top-left sits on that desktop (logical px).
     property real screenW: 0
@@ -35,13 +131,13 @@ Item {
     property real plateX: 0
     property real plateY: 0
     property real radius: 22
-    property real blurSigma: Theme.dockBlurSigma
-    property real bezel: Theme.dockBezel
-    property real rimShift: Theme.dockRimShift
-    property real saturation: Theme.dockSaturation
+    property real blurSigma: Theme.panelBlurSigma
+    property real bezel: Theme.panelBezel
+    property real rimShift: Theme.panelRimShift
+    property real saturation: Theme.panelSaturation
     property bool painted: false
-    readonly property bool ready: root.source !== ""
-        && root.screenW > 0 && root.screenH > 0
+    readonly property bool ready: root.effSource !== ""
+        && root.effScreenW > 0 && root.effScreenH > 0
         && root.width > 4 && root.height > 4
         && probe.status === Image.Ready
     // Margin around the plate in the pre-blurred layer: blur
@@ -57,14 +153,15 @@ Item {
     // stretched over the plate, Dec 20 proof). Same process
     // as the wallpaper window, so the decode is cache-shared.
     Image { id: probe; visible: false; asynchronous: true
-        source: root.source
+        source: root.effSource
         onStatusChanged: root.schedule() }
-    onSourceChanged: { if (root.source !== "")
-                           blurCanvas.loadImage(root.source)
-                       root.schedule() }
+    onEffSourceChanged: { if (root.effSource !== "")
+                              blurCanvas.loadImage(root.effSource)
+                          root.schedule() }
     // Initial source arrives with creation, no change signal.
-    Component.onCompleted: { if (root.source !== "")
-                                 blurCanvas.loadImage(root.source)
+    Component.onCompleted: { root.refreshLive()
+                             if (root.effSource !== "")
+                                 blurCanvas.loadImage(root.effSource)
                              root.schedule() }
     onWidthChanged: root.schedule()
     onHeightChanged: root.schedule()
@@ -80,7 +177,7 @@ Item {
             onTriggered: root.repaint() }
     function schedule() { if (root.ready) debounce.restart() }
     function repaint() {
-        if (!root.ready || !blurCanvas.isImageLoaded(root.source))
+        if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))
             return
         blurCanvas.requestPaint()
     }
@@ -92,12 +189,12 @@ Item {
     // Wallpaper source rect (natural px) for a desktop rect.
     function sourceRect(dx, dy, dw, dh) {
         var iw = probe.implicitWidth, ih = probe.implicitHeight
-        if (root.fill !== "fill")
-            return [dx / root.screenW * iw, dy / root.screenH * ih,
-                    dw / root.screenW * iw, dh / root.screenH * ih]
-        var s = Math.max(root.screenW / iw, root.screenH / ih)
-        var ox = (root.screenW - iw * s) / 2
-        var oy = (root.screenH - ih * s) / 2
+        if (root.effFill !== "fill")
+            return [dx / root.effScreenW * iw, dy / root.effScreenH * ih,
+                    dw / root.effScreenW * iw, dh / root.effScreenH * ih]
+        var s = Math.max(root.effScreenW / iw, root.effScreenH / ih)
+        var ox = (root.effScreenW - iw * s) / 2
+        var oy = (root.effScreenH - ih * s) / 2
         return [(dx - ox) / s, (dy - oy) / s, dw / s, dh / s]
     }
 
@@ -113,8 +210,8 @@ Item {
             ctx.imageSmoothingQuality = "high"
             try { ctx.filter = "saturate(" + root.saturation + ")" }
             catch (e) { /* older Canvas: veil still washes */ }
-            var sr = root.sourceRect(root.plateX - root.margin,
-                                     root.plateY - root.margin,
+            var sr = root.sourceRect(root.effPlateX - root.margin,
+                                     root.effPlateY - root.margin,
                                      width, height)
             // Clamp to the image: a source rect spilling past
             // the wallpaper edge (Dock at the screen bottom,
@@ -151,7 +248,7 @@ Item {
             for (var i = 0; i < taps.length; ++i) {
                 cumulative += taps[i][2]
                 ctx.globalAlpha = Math.min(1, taps[i][2] / cumulative)
-                ctx.drawImage(root.source, sr[0], sr[1], sr[2], sr[3],
+                ctx.drawImage(root.effSource, sr[0], sr[1], sr[2], sr[3],
                               dx + taps[i][0], dy + taps[i][1],
                               dw, dh)
             }

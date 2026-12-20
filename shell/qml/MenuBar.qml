@@ -1267,10 +1267,10 @@ Window {
                     // dark wallpaper needs only a whisper.
                     GradientStop { position: 0.0
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.28 : 0.10) }
+                                       Theme.light ? 0.40 : 0.14) }
                     GradientStop { position: 0.55
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.12 : 0.03) }
+                                       Theme.light ? 0.20 : 0.05) }
                     GradientStop { position: 1.0
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
@@ -1984,6 +1984,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         }
     } // barContent
     GlassPanel { id: menuPanel
+        backdropSurface: "menubar"; backdropAnchor: "full"
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
         width: 288
@@ -2177,6 +2178,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
     }
 
     GlassPanel { id: submenuPanel
+        backdropSurface: "menubar"; backdropAnchor: "full"
         visible: win.submenu.length > 0 || opacity > 0.01
         x: menuPanel.x + menuPanel.width - 4 + width <= win.width - 6
            ? menuPanel.x + menuPanel.width - 4

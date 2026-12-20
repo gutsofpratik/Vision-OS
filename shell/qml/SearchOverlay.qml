@@ -194,16 +194,16 @@ Window {
             ["Calendar","apps/scalable/calendar-blue-31.svg"],
             ["Camera","apps/scalable/accessories-camera.svg"],
             ["Clock","apps/scalable/preferences-system-time.svg"],
-            ["Disks","devices/scalable/drive-harddisk.svg"],
+            ["Disks","apps/scalable/partitions.svg"],
             ["Files","apps/scalable/file-manager.svg"],
-            ["Activity Monitor","apps/scalable/org.glassos.ActivityMonitor.svg"],
+            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg"],
             ["Music","apps/scalable/elisa.svg"],
             ["Notes","apps/scalable/org.gnome.Notes.svg"],
             ["Photos","apps/scalable/org.gnome.Loupe.svg"],
             ["Reminders","apps/scalable/gnome-todo.svg"],
             ["Screenshot","apps/scalable/accessories-screenshot.svg"],
             ["Settings","apps/scalable/preferences-system.svg"],
-            ["Store","apps/scalable/org.glassos.Store.svg"],
+            ["Store","apps/scalable/softwarecenter.svg"],
             ["Terminal","apps/scalable/utilities-terminal.svg"],
             ["Text Editor","apps/scalable/accessories-text-editor.svg"],
             ["Translate","apps/scalable/accessories-dictionary.svg"],
@@ -882,6 +882,13 @@ Window {
             height: morphRow.height + resultsCard.height
             radius: 28; color: Theme.glass
             border.color: Theme.hairline; border.width: 1
+            GlassBackdrop { anchors.fill: parent
+                visible: !Theme.reduceTransparency
+                surface: "search"; anchorKind: "top-centre"
+                radius: 28 }
+            Rectangle { anchors.fill: parent; radius: 28
+                visible: !Theme.reduceTransparency
+                color: Theme.glass }
             GlassEdge { anchors.fill: parent; radius: 28 } }
         Column { anchors.fill: parent
             spacing: win.expanded ? 0 : 10
@@ -921,8 +928,10 @@ Window {
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
-                placeholder: "Spotlight Search"
-                fontSize: 21 // large capsule type (video Spotlight scale)
+                placeholder: "Search"
+                fontSize: 21 // large capsule type (video scale)
+                backdropSurface: "search"
+                backdropAnchor: "top-centre"
                 accessibleName: "Search"
                 // Look up: searching the word surfaces its
                 // Dictionary definition row (Results From gate
@@ -1079,6 +1088,13 @@ Window {
                             field.forceActiveFocus()
                             event.accepted = true
                         } else event.accepted = false }
+                    GlassBackdrop { anchors.fill: parent
+                        visible: !Theme.reduceTransparency
+                        surface: "search"; anchorKind: "top-centre"
+                        radius: 30 }
+                    Rectangle { anchors.fill: parent; radius: 30
+                        visible: !Theme.reduceTransparency
+                        color: chip.color }
                     GlassUI.GlassIcon { anchors.centerIn: parent
                         name: chip.modelData.icon; weight: "bold"
                         width: 24; height: 24; color: Theme.text

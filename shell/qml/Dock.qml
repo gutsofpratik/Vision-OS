@@ -545,8 +545,8 @@ Window {
         { name: "Text Editor", icon: "apps/scalable/accessories-text-editor.svg" },
         { name: "Calculator", icon: "apps/scalable/accessories-calculator.svg" },
         { name: "Photos", icon: "apps/scalable/org.gnome.Loupe.svg" },
-        { name: "Store", icon: "apps/scalable/org.glassos.Store.svg" },
-        { name: "Activity Monitor", icon: "apps/scalable/org.glassos.ActivityMonitor.svg" } ]
+        { name: "Store", icon: "apps/scalable/softwarecenter.svg" },
+        { name: "Activity Monitor", icon: "apps/scalable/utilities-system-monitor.svg" } ]
     // App-menu (Launchpad) entry, mac Dock order: right after
     // Finder/Files. Synthetic shell entry, not an installed app:
     // MacTahoe app icon (view-app-grid via org.glassos.Launchpad
@@ -830,6 +830,10 @@ Window {
         backdropScreenH: win.bdScreenH
         backdropPlateX: win.bdSurfaceX + plate.x
         backdropPlateY: win.bdSurfaceY + plate.y
+        backdropSigma: Theme.dockBlurSigma
+        backdropBezel: Theme.dockBezel
+        backdropRimShift: Theme.dockRimShift
+        backdropSaturation: Theme.dockSaturation
         // Stretched along the chosen edge, fixed thickness
         // across it (applyPlateAnchors sets that dimension).
         anchors.left: (!win.vertical || win.dockLeft)
@@ -1199,7 +1203,9 @@ Window {
             }
             Rectangle { width: win.vertical ? win.iconSize : 1
                         height: win.vertical ? 1 : win.iconSize
-                        color: Theme.hairline; opacity: 0.9 }
+                        // Separator must read on clear glass
+                        // (batch4: hairline alpha vanished).
+                        color: Theme.chromeHairline }
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index
@@ -1366,6 +1372,14 @@ Window {
     // bottom edge, beside it on a side edge), spring in, Esc
     // closes.
     GlassPanel { id: contextPanel
+        backdropSource: win.effectPaintingDock ? ""
+            : win.backdropWallpaper !== "" ? win.backdropWallpaper
+            : win.liveWallpaper
+        backdropFill: ShellPrefs.wallpaperFill(false)
+        backdropScreenW: win.bdScreenW
+        backdropScreenH: win.bdScreenH
+        backdropPlateX: win.bdSurfaceX + contextPanel.x
+        backdropPlateY: win.bdSurfaceY + contextPanel.y
         visible: opacity > 0.01
         opacity: win.contextName !== "" ? 1 : 0
         scale: win.contextName !== "" ? 1 : 0.96
@@ -1465,6 +1479,14 @@ Window {
     }
     // Downloads stack popover panel (grid of newest items).
     GlassPanel { id: stackPanel
+        backdropSource: win.effectPaintingDock ? ""
+            : win.backdropWallpaper !== "" ? win.backdropWallpaper
+            : win.liveWallpaper
+        backdropFill: ShellPrefs.wallpaperFill(false)
+        backdropScreenW: win.bdScreenW
+        backdropScreenH: win.bdScreenH
+        backdropPlateX: win.bdSurfaceX + stackPanel.x
+        backdropPlateY: win.bdSurfaceY + stackPanel.y
         visible: opacity > 0.01
         opacity: win.stackOpen ? 1 : 0
         scale: win.stackOpen ? 1 : 0.96

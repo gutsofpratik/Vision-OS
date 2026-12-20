@@ -567,6 +567,26 @@ QtObject {
     readonly property real dockBezel: 12
     readonly property real dockRimShift: 12
     readonly property real dockSaturation: 0.85
+    // Panel/CC/Search/Launcher/NC glass (video f-0050/f-0057/
+    // f-0080, same wallpaper): hatch stripes are SOFTENED to
+    // ghosts inside pills/panels (heavier than the Dock's
+    // readable stripes), band edges bend at the rim, colours
+    // washed. In-scene sigma ~5px (stripes ~14px pitch in the
+    // study wallpaper nearly erase at 6+; 5 keeps a ghost so
+    // the glass still reads clear, not frosted slab). CC pills
+    // a touch lighter (f-0057 stripes still traceable), big
+    // plates heavier (f-0050 panel stripes gone). Same recipe
+    // family as the KWin presets (blurPx 24 plate/CC class);
+    // heartbeat stands the Canvas layer down when the effect
+    // paints, so blur never doubles.
+    readonly property real panelBlurSigma: 5.6
+    readonly property real panelBezel: 14
+    readonly property real panelRimShift: 10
+    readonly property real panelSaturation: 0.82
+    readonly property real ccBlurSigma: 4.6
+    readonly property real ccBezel: 10
+    readonly property real ccRimShift: 8
+    readonly property real ccSaturation: 0.88
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill

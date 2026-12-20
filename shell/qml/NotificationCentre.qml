@@ -119,6 +119,13 @@ Window {
         signal activated()
         radius: 20; color: Theme.card
         border.color: Theme.hairline; border.width: 1
+        GlassBackdrop { anchors.fill: parent
+            visible: !Theme.reduceTransparency
+            surface: "notifications"; anchorKind: "top-right"
+            radius: 20 }
+        Rectangle { anchors.fill: parent; radius: 20
+            visible: !Theme.reduceTransparency
+            color: Theme.glass }
         GlassEdge { anchors.fill: parent; radius: 20 }
         Accessible.role: card.interactive
             ? Accessible.Button : Accessible.Pane

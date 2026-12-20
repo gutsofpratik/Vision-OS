@@ -39,6 +39,13 @@ if [ -z "$qml_bin" ]; then
 fi
 
 ICON_DIR=${ICON_DIR:-/usr/share/icons/MacTahoe}
+# QA wallpaper for in-scene backdrop alignment; empty = the
+# per-variant built-in asset (resolved in the loop below, so
+# the stub falls back to the dark asset path shape only when
+# no override is given -- proof runs pass GLASS_QA_WALLPAPER
+# for same-wallpaper judging).
+QA_WALL_URL=""
+[ -n "${GLASS_QA_WALLPAPER:-}" ] && QA_WALL_URL="file://$GLASS_QA_WALLPAPER"
 work=$(mktemp -d)
 [ -n "${KEEP_WORK:-}" ] || trap 'rm -rf "$work"' EXIT
 echo "work: $work" >&2
@@ -102,9 +109,11 @@ QtObject {
     function dictionaryResults(q) { return [] }
     function mailMessageResults(q) { return [] }
     function weatherWidget() {
-        return { available: true, hasPlace: true, name: "Pune",
-                 temp: 29, hi: 32, lo: 21, fahrenheit: false,
-                 condition: "Sunny", stale: false } }
+        // Honest empty state (batch4: fake Pune/29 fixture was
+        // presented as NC proof). Real backend or nothing.
+        return { available: false, hasPlace: false, name: "",
+                 temp: 0, hi: 0, lo: 0, fahrenheit: false,
+                 condition: "", stale: false } }
     function overview() {}
     function showDesktop() {}
     function switchDesktop(n) {}
@@ -135,10 +144,10 @@ QtObject {
         { name: "Photos", exec: "", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/org.gnome.Loupe.svg" },
         { name: "Store", exec: "", running: false, recent: false,
-          icon: "$ICON_DIR/apps/scalable/org.glassos.Store.svg" },
+          icon: "$ICON_DIR/apps/scalable/softwarecenter.svg" },
         { name: "Activity Monitor", exec: "", running: false,
           recent: false,
-          icon: "$ICON_DIR/apps/scalable/org.glassos.ActivityMonitor.svg" } ]
+          icon: "$ICON_DIR/apps/scalable/utilities-system-monitor.svg" } ]
     property int trashCount: 0
     property bool trashEmpty: true
     function resolveIconName(n) {
@@ -289,6 +298,27 @@ QtObject {
         // QA icon dir so Search/Launcher render the real
         // MacTahoe app set instead of letter tiles.
         if (k === "qa/icon-dir") return "$ICON_DIR"
+        // In-scene GlassBackdrop proof geometry: same wallpaper
+        // the proof composites over, 1600x1000 screen, and the
+        // composite offset per surface (desktop-proof CC at
+        // right-8/y36; surfaces-proof centred/right column).
+        if (k === "qa/wallpaper") {
+            if ("$QA_WALL_URL" !== "") return "$QA_WALL_URL"
+            return "file://$root/assets/wallpapers/glass-aurora-glass-"
+                + (appearanceLight() ? "light" : "dark") + ".jpg" }
+        if (k === "qa/screen") return "1600x1000"
+        if (k === "qa/surface-offset-controlcentre")
+            return "1253,36"
+        if (k === "qa/surface-offset-search") return "472,374"
+        if (k === "qa/surface-offset-launcher") return "352,176"
+        if (k === "qa/surface-offset-notifications")
+            return "1220,36"
+        if (k === "qa/surface-offset-widgets") return "1220,36"
+        if (k === "qa/surface-offset-menubar") return "0,0"
+        if (k === "qa/surface-offset-wallpaper") return "0,0"
+        if (k === "qa/surface-offset-accessibility")
+            return "1220,36"
+        if (k === "qa/surface-offset-banners") return "1220,36"
         return d }
     function setString(k, v) {}
     function sharedGet(k, d) { return d }
@@ -296,13 +326,14 @@ QtObject {
     function inputLayouts() { return "us" }
     function sessionCount() { return 1 }
     function userFullName() { return "Pratik" }
-    function wallpaperSource() { return "" }
+    function wallpaperSource() { return getString("qa/wallpaper", "") }
     function wallpaperFill() { return "fill" }
     function wallpaperAverageColour() { return "transparent" }
     function publishGlassRects(r) {}
     // No compositor in the harness: the in-scene Dock
     // backdrop (GlassBackdrop) is the layer under proof.
     function glassEffectDockActive() { return false }
+    function glassEffectActive(s) { return false }
 }
 EOF
 cat > "$work/GlassShell/Mpris.qml" <<'EOF'

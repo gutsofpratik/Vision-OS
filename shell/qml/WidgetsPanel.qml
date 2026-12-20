@@ -478,6 +478,15 @@ Window {
                                 Component.onCompleted:
                                     win.enteredIds[card.modelData.id] = true
                                 radius: 22; color: Theme.card
+                                GlassBackdrop { anchors.fill: parent
+                                    visible: !Theme.reduceTransparency
+                                    surface: "widgets"
+                                    anchorKind: "top-right"
+                                    radius: 22 }
+                                Rectangle { anchors.fill: parent
+                                    radius: 22
+                                    visible: !Theme.reduceTransparency
+                                    color: Theme.glass }
                                 GlassEdge { anchors.fill: parent; radius: 22 }
                                 border.width: card.activeFocus ? 1 : 1
                                 border.color: card.activeFocus

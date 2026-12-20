@@ -1052,19 +1052,25 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
                                 float(data.opacity() * window->opacity()))) {
             ++m_renderCount;
             ++m_renderByKind[int(kind)];
-            if (kind == SurfaceKind::Dock) {
-                // Heartbeat for the shell: while fresh (<15 s
-                // shell-side), Dock.qml disables its in-scene
-                // Canvas backdrop -- this composite is the one
-                // blur/refraction layer. Throttled file write
-                // on the compositor thread, 5 s cadence.
+            {
+                // Heartbeat for the shell (per surface, batch4):
+                // while fresh (<15 s shell-side), that surface's
+                // in-scene Canvas backdrop stands down -- this
+                // composite is the one blur/refraction layer.
+                // Throttled file write on the compositor thread,
+                // 5 s cadence per kind. Kinds with no rect stem
+                // (generic windows, lock) publish nothing.
+                const std::string_view stem = rectFileStemFor(kind);
                 const qint64 nowMs =
                     QDateTime::currentMSecsSinceEpoch();
-                if (nowMs - m_lastDockHeartbeatMs >= 5000) {
-                    m_lastDockHeartbeatMs = nowMs;
+                qint64& lastMs = m_lastHeartbeatMs[int(kind)];
+                if (!stem.empty() && nowMs - lastMs >= 5000) {
+                    lastMs = nowMs;
                     QFile hb(glassConfigDir()
-                        + QStringLiteral(
-                            "/glass-effect-dock-active.txt"));
+                        + QStringLiteral("/glass-effect-")
+                        + QString::fromUtf8(stem.data(),
+                                            int(stem.size()))
+                        + QStringLiteral("-active.txt"));
                     if (hb.open(QIODevice::WriteOnly
                                 | QIODevice::Truncate)) {
                         hb.write(QByteArray::number(nowMs));

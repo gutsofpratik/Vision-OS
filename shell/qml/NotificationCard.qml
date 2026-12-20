@@ -102,6 +102,18 @@ Rectangle {
         ? (root.captionClassic ? Theme.accentInk : Theme.focusRing)
         : Theme.hairline
     border.width: root.activeFocus ? 1 : 1
+    property string backdropSurface: "notifications"
+    GlassBackdrop { anchors.fill: parent
+        visible: !root.captionClassic
+                 && Theme.captionStyle !== "Transparent background"
+                 && !Theme.reduceTransparency
+        surface: root.backdropSurface; anchorKind: "top-right"
+        radius: root.radius }
+    Rectangle { anchors.fill: parent; radius: root.radius
+        visible: !root.captionClassic
+                 && Theme.captionStyle !== "Transparent background"
+                 && !Theme.reduceTransparency
+        color: Theme.glassStrong }
     // Liquid Glass card material (same tokens as GlassPanel):
     // top light falloff, inner glow, fading specular/bottom rims.
     // Classic/Transparent caption styles and Reduce Transparency
