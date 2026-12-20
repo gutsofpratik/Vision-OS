@@ -260,6 +260,10 @@ check("N1 share PDF dir is mkdtemp, not predictable",
 # --- F1 Files extraction ------------------------------------------------------
 files = read("apps/glass-files/src/filesmodel.cpp")
 browse = read("apps/glass-files/src/archivebrowse.cpp")
+# a82f74c moved the sweep/monitor/removal into extractsweep.h
+# (fd-relative, identity-pinned); judge that header, not the
+# old filesmodel.cpp literals.
+sweep = read("apps/glass-files/src/extractsweep.h")
 check("F1 link/special pre-check before extract",
       "hasLinkOrSpecial" in files and "hasLinkOrSpecial" in browse
       and "isHardlink" in browse)
@@ -267,18 +271,25 @@ check("F1 no-same-permissions/owner on extract",
       'QStringLiteral("--no-same-permissions")' in files
       and 'QStringLiteral("--no-same-owner")' in files)
 check("F1 setuid strip sweep after extract",
-      "sanitiseExtractedTree" in files and "07000" in files)
+      "ExtractSweep::sanitise" in files
+      and "sanitise" in sweep and "07000" in sweep
+      and "O_NOFOLLOW" in sweep)
 check("F1 unzip never keeps setuid/owner (-K/-X absent)",
       'QStringLiteral("-K")' not in files
       and 'QStringLiteral("-X")' not in files)
 check("F1 zip-bomb limits (count/total/per-file/ratio/free)",
-      "ExtractLimits" in files and "rawEntryCount" in files
-      and "totalUncompressed" in files and "maxRatio" in files
+      "ExtractSweep::Limits" in files and "struct Limits" in sweep
+      and "maxEntries" in sweep and "maxTotalBytes" in sweep
+      and "maxFileBytes" in sweep and "maxRatio" in sweep
+      and "rawEntryCount" in files
+      and "totalUncompressed" in files
       and "bytesAvailable" in files)
 check("F1 extraction size monitor + partial-tree removal",
-      "extractedTreeWithinLimits" in files
+      "ExtractSweep::withinLimits" in files
+      and "withinLimits" in sweep
       and "watchdogTripped" in files
-      and files.count("removeRecursively") >= 3)
+      and files.count("ExtractSweep::removeTree") >= 3
+      and "removeTree" in sweep and "identity" in sweep)
 check("F1 tool option env scrubbed (UNZIP/TAR_OPTIONS)",
       'env.remove(QStringLiteral("UNZIP"))' in files
       and 'env.remove(QStringLiteral("TAR_OPTIONS"))' in files
@@ -287,7 +298,8 @@ check("F1 EOCD count-lie cannot hide central records",
       "recordsParsed" in browse
       and "recordsParsed != count" in browse)
 check("F1 capability xattr stripped in sweep",
-      "security.capability" in files)
+      "security.capability" in sweep
+      and "fremovexattr" in sweep)
 
 # --- F2 concurrent pipe drain ---------------------------------------------------
 check("F2 filesmodel drains both pipes concurrently",
