@@ -59,7 +59,7 @@ pragma Singleton
 import QtQuick
 QtObject {
     signal changed()
-    property int battery: 86
+    property int battery: -1
     property bool wifiOn: true
     property bool wifiAvailable: true
     property bool bluetoothOn: true
@@ -159,6 +159,7 @@ QtObject {
     function reload() {}
     function reloadIfChanged() {}
     function entries() { return [] }
+    function recentApps() { return [] }
     function launch(i) {}
     function searchFiles(q) { return [] }
     function openPath(p) {}
@@ -194,20 +195,20 @@ if [ "$qa_focused" = desktop ]; then
             { label: "New Folder…", action: "app:new-folder", enabled: true, detail: "" },
             { label: "New Tab", action: "app:new-tab", enabled: true, detail: "" },
             { sep: true },
-            { label: "Open", action: "app:open", enabled: false, detail: "Select an item" },
-            { label: "Close Window", action: "app:close", enabled: false, detail: "No window" } ] },
+            { label: "Open", action: "app:open", enabled: false, detail: "" },
+            { label: "Close Window", action: "app:close", enabled: false, detail: "" } ] },
         { title: "Edit", items: [
-            { label: "Cut", action: "app:cut", enabled: false, detail: "Select an item" },
-            { label: "Copy", action: "app:copy", enabled: false, detail: "Select an item" },
-            { label: "Paste", action: "app:paste", enabled: false, detail: "Copy a file first" } ] },
+            { label: "Cut", action: "app:cut", enabled: false, detail: "" },
+            { label: "Copy", action: "app:copy", enabled: false, detail: "" },
+            { label: "Paste", action: "app:paste", enabled: false, detail: "" } ] },
         { title: "View", items: [
             { label: "as Icons", action: "app:view-icons", enabled: true, detail: "" },
             { label: "as List", action: "app:view-list", enabled: true, detail: "" },
             { label: "as Columns", action: "app:view-columns", enabled: true, detail: "" },
             { label: "as Gallery", action: "app:view-gallery", enabled: true, detail: "" } ] },
         { title: "Go", items: [
-            { label: "Back", action: "app:go-back", enabled: false, detail: "Nowhere to go back to" },
-            { label: "Forward", action: "app:go-forward", enabled: false, detail: "Nowhere to go forward to" },
+            { label: "Back", action: "app:go-back", enabled: false, detail: "" },
+            { label: "Forward", action: "app:go-forward", enabled: false, detail: "" },
             { sep: true },
             { label: "Home", action: "app:go-home", enabled: true, detail: "" },
             { label: "Desktop", action: "app:go-desktop", enabled: true, detail: "" },
@@ -219,9 +220,9 @@ if [ "$qa_focused" = desktop ]; then
             { label: "Go to Folder…", action: "app:go-to-folder", enabled: true, detail: "" },
             { label: "Trash", action: "app:go-trash", enabled: true, detail: "" } ] },
         { title: "Window", items: [
-            { label: "Minimise", action: "app:minimise", enabled: false, detail: "No window" },
-            { label: "Zoom", action: "app:zoom", enabled: false, detail: "No window" },
-            { label: "Full Screen", action: "app:fullscreen", enabled: false, detail: "No window" },
+            { label: "Minimise", action: "app:minimise", enabled: false, detail: "" },
+            { label: "Zoom", action: "app:zoom", enabled: false, detail: "" },
+            { label: "Full Screen", action: "app:fullscreen", enabled: false, detail: "" },
             { sep: true },
             { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] },
         { title: "Help", items: [
@@ -326,17 +327,11 @@ pragma Singleton
 import QtQuick
 QtObject {
     signal changed()
-    property var items: [
-        { id: 1, app: "Mail", summary: "Design review", actions: [], urgency: 1,
-          body: "The new glass build is ready to check.",
-          time: "now", grouping: "Automatic", icon: "" },
-        { id: 2, app: "Calendar", summary: "Standup in 15 minutes", actions: [], urgency: 1,
-          body: "Vision OS daily sync", time: "4:15 PM",
-          grouping: "Automatic", icon: "" } ]
+    property var items: []
     property var banners: []
     property var lockItems: items
-    property int count: 2
-    property int badgeCount: 2
+    property int count: 0
+    property int badgeCount: 0
     property int snoozedCount: 0
     property bool hideBadges: false
     property bool dimLockScreen: false

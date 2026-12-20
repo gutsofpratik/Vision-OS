@@ -127,7 +127,7 @@ Window {
     property string confirmAction: ""
     property bool moreOpen: false
     property bool a11yOpen: false
-    readonly property string displayName: System.userName !== "" ? System.userName
+    readonly property string displayName: System.userName !== "" && System.userName !== "root" ? System.userName
         : ShellPrefs.getString("qa/user", "")
     readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
     readonly property color inkSoft: light ? Qt.rgba(0.11,0.11,0.12,0.58) : Qt.rgba(1,1,1,0.68)
@@ -161,9 +161,12 @@ Window {
         // yellow in both modes and washed out on pale lock
         // wallpaper (Dec 19 pixel loop, dark+light shots);
         // glass-white fallback from the frontend pixel round.
-        return Qt.rgba(Math.min(1, b.r * 0.22 + 0.80),
-                       Math.min(1, b.g * 0.22 + 0.79),
-                       Math.min(1, b.b * 0.22 + 0.78), 0.97) }
+        // Glyph-glass (round2 f-0003): pale wallpaper-tinted
+        // translucent glyphs, wallpaper shows through the
+        // strokes -- never solid white, never saturated yellow.
+        return Qt.rgba(Math.min(1, b.r * 0.30 + 0.72),
+                       Math.min(1, b.g * 0.30 + 0.70),
+                       Math.min(1, b.b * 0.30 + 0.60), 0.82) }
     // Dark translucent password pill (round 2 C): darkens the
     // wallpaper behind it in BOTH modes, never frosts light.
     readonly property color pillGlass:
@@ -212,8 +215,9 @@ Window {
     function refreshNotifs() {
         var items = Notifications.lockItems
         win.notifBuffer = []
-        for (var i = 0; i < items.length && i < 3; ++i)
-            win.notifBuffer.push(items[i])
+        for (var i = 0; i < items.length && win.notifBuffer.length < 3; ++i)
+            if (items[i].summary || items[i].body)
+                win.notifBuffer.push(items[i])
         win.topNotifs = win.notifBuffer
     }
     Connections { target: Notifications
@@ -460,7 +464,7 @@ Window {
         anchors.topMargin: Math.max(28, win.height * 0.085)
         // Cap height ~11% of screen (round 2 C P1-4): pixel
         // size ~0.16 x height at Inter's cap ratio.
-        readonly property int clockSize: Math.max(64, Math.min(150,
+        readonly property int clockSize: Math.max(56, Math.min(112,
             win.width * 0.11, win.height * 0.16))
         anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
         property real entered: 0
@@ -570,19 +574,19 @@ Window {
             NumberAnimation { target: shakeOffset; property: "x"; to: -7; duration: 70 }
             NumberAnimation { target: shakeOffset; property: "x"; to: 0; duration: 60 }
         }
-        Item { width: 64
+        Item { width: 44
                height: win.showNamePhoto === "Name and photo"
-                       && !win.nameAndPassword ? 64 : 0
+                       && !win.nameAndPassword ? 44 : 0
                visible: win.showNamePhoto === "Name and photo"
                         && !win.nameAndPassword
                anchors.horizontalCenter: parent.horizontalCenter
             // Flat matte grey disc + generic silhouette (round 2
             // C P1-5): ~6% of height, no gloss pill, no ring, no
             // initial letter, no gradient.
-            Rectangle { anchors.fill: parent; radius: 32
+            Rectangle { anchors.fill: parent; radius: 22
                 color: Qt.rgba(0.24, 0.24, 0.26, 0.88)
                 GlassUI.GlassIcon { anchors.centerIn: parent
-                    name: "user"; width: 38; height: 38
+                    name: "user"; width: 26; height: 26
                     Accessible.ignored: true
                     color: Qt.rgba(0.88, 0.88, 0.90, 1) } }
             MouseArea { anchors.fill: parent
@@ -594,7 +598,7 @@ Window {
                text: win.displayName; color: "white"
                style: Text.Outline
                styleColor: Qt.rgba(0,0,0,0.35)
-               font.family: Theme.font; font.pixelSize: Theme.title2; font.weight: Font.DemiBold
+               font.family: Theme.font; font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                anchors.horizontalCenter: parent.horizontalCenter }
         // Name field, only in "Name and password" login-window
         // style; same dark pill grammar as the password field.

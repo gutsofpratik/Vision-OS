@@ -253,7 +253,7 @@ Window {
         // bright wallpaper band behind Clear glass.
         Rectangle { anchors.fill: parent; radius: panel.radius
             visible: !Theme.light
-            color: Qt.rgba(0, 0, 0, 0.20) }
+            color: Qt.rgba(0, 0, 0, 0.06) }
         Column { anchors.fill: parent; anchors.margins: 28; spacing: 14
             Row { width: parent.width; spacing: 10
                 GlassUI.GlassIcon { name: "grid"; width: 22; height: 22
@@ -328,14 +328,14 @@ Window {
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             // Category chips (all-view only; token replaces them).
-            Row { id: chipRow; spacing: 8
+            Row { id: chipRow; spacing: 4
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: win.category === ""
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
-                        width: catText.implicitWidth + 26; height: 30
-                        radius: 15; color: catHover.hovered
+                        width: catText.implicitWidth + 20; height: 24
+                        radius: 7; color: catHover.hovered
                             ? Theme.cardHover : Theme.card
                         border.color: catChip.activeFocus
                             ? Theme.focusRing : Theme.hairline

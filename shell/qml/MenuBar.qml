@@ -658,10 +658,15 @@ Window {
             ["archive", "archive"], ["layer", "collections"],
             ["filter", "filter"], ["macro", "terminal"],
             ["spelling", "check"], ["screenshot", "camera"],
-            ["overlay", "app-window"], ["record", "camera"]]
+            ["overlay", "app-window"], ["record", "camera"],
+            ["back", "chevron-left"], ["forward", "chevron-right"],
+            ["home", "home"], ["desktop", "display"],
+            ["document", "file"], ["download", "download"],
+            ["application", "grid"], ["computer", "display"],
+            ["go to", "folder-open"]]
         for (var i = 0; i < words.length; ++i)
             if (l.indexOf(words[i][0]) >= 0) return words[i][1]
-        return "more"
+        return ""
     }
     function itemsFor(name) {
         if (name === "DisplayModes") {
@@ -703,7 +708,7 @@ Window {
             { label: "About Vision", action: "about" },
             { sep: true },
             { label: "Settings…", action: "settings" },
-            { label: "App Store…", action: "store" },
+            { label: "Store", action: "store" },
             { sep: true },
             { label: "Recent Items", submenu: recent },
             { sep: true },
@@ -1262,10 +1267,10 @@ Window {
                     // dark wallpaper needs only a whisper.
                     GradientStop { position: 0.0
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.15 : 0.10) }
+                                       Theme.light ? 0.28 : 0.10) }
                     GradientStop { position: 0.55
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.05 : 0.03) }
+                                       Theme.light ? 0.12 : 0.03) }
                     GradientStop { position: 1.0
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
@@ -1988,7 +1993,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         height: Math.min(menuCol.implicitHeight + 12,
                          Math.max(120, Screen.height - 48))
         radius: Theme.radiusMenu
-        color: Theme.glassStrong
+        color: Theme.glass
         opacity: win.openMenu !== "" ? 1 : 0
         scale: win.openMenu !== "" ? 1 : 0.97
         transformOrigin: Item.TopLeft
@@ -2164,7 +2169,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         < menuFlick.contentHeight - menuFlick.height - 2
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: Theme.glassStrong } }
+                GradientStop { position: 1; color: Theme.glass } }
             GlassUI.GlassIcon { name: "chevron-down"; width: 12; height: 12
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 3
@@ -2178,7 +2183,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
            : Math.max(6, menuPanel.x - width + 4)
         y: win.submenuY
         width: 244; height: subCol.implicitHeight + 12; radius: Theme.radiusMenu
-        color: Theme.glassStrong
+        color: Theme.glass
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
         transformOrigin: Item.TopLeft

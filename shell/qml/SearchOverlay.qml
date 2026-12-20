@@ -880,7 +880,7 @@ Window {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top
             height: morphRow.height + resultsCard.height
-            radius: 28; color: Theme.glassStrong
+            radius: 28; color: Theme.glass
             border.color: Theme.hairline; border.width: 1
             GlassEdge { anchors.fill: parent; radius: 28 } }
         Column { anchors.fill: parent
@@ -896,7 +896,7 @@ Window {
                     height: 48 * (1 - win.morph) + 4
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.searchGlass
+                    color: Theme.glass
                     border.color: Theme.hairline; border.width: 1 }
                 Rectangle { id: blob
                     visible: neck.visible
@@ -905,7 +905,7 @@ Window {
                     height: 56 - 14 * win.morph
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.searchGlass
+                    color: Theme.glass
                     border.color: Theme.hairline; border.width: 1 }
             // Tahoe contour glow (MacShell): outline lights up
             // nearest the cursor while hovering the capsule.
@@ -915,7 +915,7 @@ Window {
                 mouse: capsuleHover.point.position }
             HoverHandler { id: capsuleHover; target: field }
             TextFieldLike { id: field; height: 60; radius: 30
-                fill: Theme.searchGlass; bare: win.expanded
+                fill: Theme.glass; bare: win.expanded
                 width: win.expanded ? morphRow.width
                        : 348 + 292 * (1 - win.morph)
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
@@ -1021,7 +1021,7 @@ Window {
                                    (win.morph - 0.12) / 0.25))
                     visible: opacity > 0.01
                     color: chipHover.hovered ? Theme.cardHover
-                                             : Theme.searchGlass
+                                             : Theme.glass
                     border.color: chip.activeFocus ? Theme.focusRing
                                                    : Theme.hairline
                     border.width: chip.activeFocus ? 1 : 1

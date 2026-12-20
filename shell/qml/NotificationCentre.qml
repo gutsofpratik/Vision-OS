@@ -215,7 +215,7 @@ Window {
                         ShellState.widgetsOpen = true } }
             }
             Row { width: parent.width; spacing: 8
-                NcWidgetCard { width: (parent.width - 8) / 2
+                NcWidgetCard { width: parent.width
                     height: 64; interactive: true
                     valueText: win.weather.available
                         ? win.weatherTemp(win.weather.temp)
@@ -228,18 +228,6 @@ Window {
                           + ". Open Weather"
                         : "Weather. Open Weather to add a place"
                     onActivated: Apps.launchExec("glass-weather") }
-                NcWidgetCard { width: (parent.width - 8) / 2
-                    height: 64; interactive: true
-                    valueText: System.battery >= 0
-                        ? System.battery + "%" : "Mains"
-                    labelText: "Battery"
-                    accessibleName: System.battery >= 0
-                        ? "Battery " + System.battery
-                          + " percent. Press to edit widgets."
-                        : "Mains power. Press to edit widgets."
-                    onActivated: {
-                        ShellState.notificationsOpen = false
-                        ShellState.widgetsOpen = true } }
             }
             Item { width: parent.width; height: parent.height - 262
                 Flickable { id: flick; anchors.fill: parent; clip: true
