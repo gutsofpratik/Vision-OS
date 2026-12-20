@@ -574,5 +574,17 @@ check("D11 showInFiles empty desktopPath refused (no cwd)",
       and 'endsWith(QStringLiteral(".desktop"))' in apps)
 
 
+# --- D12 batch34: interpreter quit AND + strong identifier ---
+check("D12 interpreter quit requires ALL identifying args",
+      "if(!argv.contains(a.toUtf8())) match=false;" in apps
+      and "if(argv.contains(a.toUtf8())) match=true;" not in apps)
+check("D12 interpreter quit requires strong identifier",
+      "bool strong=false;" in apps
+      and "if(!strong) return false;" in apps)
+srcinfo = read("scripts/check-srcinfo.py")
+check("D12 check-srcinfo catches mangled conflict markers",
+      "<{7,}" in srcinfo and "={7,}" in srcinfo)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

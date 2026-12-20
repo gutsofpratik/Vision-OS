@@ -921,6 +921,28 @@ bool AppsModel::quitApp(const QString& exec){
         if(identifying.isEmpty()) identifying=collectIdentifying();
         if(identifying.isEmpty()) return false;
     }
+    if(!identifying.isEmpty()){
+        // Security batch34: batch33 matched ANY identifying arg,
+        // so identity was only as strong as the weakest one --
+        // Exec=python3 /opt/app/main.py 8080 SIGTERMed every
+        // same-uid python3 with argv "8080", and a relative
+        // script (node index.js, python3 main.py, deno task dev)
+        // matched the same name in any directory. Require at
+        // least one STRONG identifier (absolute path, URL, or
+        // reverse-DNS app id / main class with >=2 dots) and,
+        // below, ALL identifying args verbatim in cmdline.
+        // Weak-only entries refuse honestly (fail closed).
+        static const QRegularExpression appId(
+            QStringLiteral("^[A-Za-z][A-Za-z0-9_-]*"
+                           "(\\.[A-Za-z0-9_-]+){2,}$"));
+        bool strong=false;
+        for(const QString& a:identifying)
+            if((a.startsWith(QLatin1Char('/'))&&a.size()>2)
+                    ||a.contains(QStringLiteral("://"))
+                    ||appId.match(a).hasMatch())
+                strong=true;
+        if(!strong) return false;
+    }
     auto procExe=[](long pid){
         char path[64];
         std::snprintf(path,sizeof(path),"/proc/%ld/exe",pid);
@@ -997,10 +1019,15 @@ bool AppsModel::quitApp(const QString& exec){
                           "/proc/%ld/cmdline",pid);
             QFile f(QString::fromLatin1(path));
             if(f.open(QIODevice::ReadOnly)){
+                // Exact argv elements only (no substring/prefix
+                // collision), and ALL identifying args must be
+                // present (batch34: ANY let a common trailing
+                // arg like a port number match unrelated apps).
                 const QList<QByteArray> argv=
                     f.readAll().split('\0');
+                match=true;
                 for(const QString& a:identifying)
-                    if(argv.contains(a.toUtf8())) match=true;
+                    if(!argv.contains(a.toUtf8())) match=false;
             }
         }
         if(match&&::syscall(SYS_pidfd_send_signal,pidfd,

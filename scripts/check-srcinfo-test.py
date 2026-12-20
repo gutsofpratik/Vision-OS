@@ -66,6 +66,22 @@ r = run(root, "--fix")
 check("--fix refuses conflicted PKGBUILD", r.returncode == 1
       and open(si_path).read() == SI)
 
+# Batch34: hand-mangled markers (no space, 8 chars) must fail too.
+for label, bad in (
+        ("no-space marker in .SRCINFO fails",
+         SI.replace("\tpkgrel = 5", "<<<<<<<HEAD\n\tpkgrel = 5")),
+        ("8-char marker in .SRCINFO fails",
+         SI.replace("\tpkgrel = 5", "========\n\tpkgrel = 5")),
+        ("8-char close marker in PKGBUILD fails",
+         PB + ">>>>>>>> other\n")):
+    if "PKGBUILD" in label:
+        root, _ = fixture(bad, SI)
+    else:
+        root, _ = fixture(PB, bad)
+    r = run(root)
+    check(label, r.returncode == 1
+          and "merge-conflict marker" in r.stdout)
+
 root, si_path = fixture(PB, DRIFT_SI)
 check("plain drift still fails check", run(root).returncode == 1)
 r = run(root, "--fix")

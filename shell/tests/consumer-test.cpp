@@ -334,7 +334,10 @@ int main(int argc, char** argv) {
                 + "/glass-quit-other.py";
             writeFile(script, "import time; time.sleep(30)\n");
             writeFile(script2, "import time; time.sleep(30)\n");
-            const QString pyExec = py + " " + script;
+            // Batch34: trailing common arg (port) must not be
+            // an identity by itself -- batch33 ANY-match would
+            // SIGTERM pyOther too via shared argv "8080".
+            const QString pyExec = py + " " + script + " 8080";
             writeFile(data + "/applications/pyquit.desktop",
                 "[Desktop Entry]\nType=Application\n"
                 "Name=PyQuitTest\nExec=" + pyExec.toUtf8() + "\n");
@@ -343,8 +346,8 @@ int main(int argc, char** argv) {
                 "Name=PyBareTest\nExec=" + py.toUtf8() + "\n");
             apps.reload();
             QProcess pyTarget, pyOther;
-            pyTarget.start(py, {script});
-            pyOther.start(py, {script2});
+            pyTarget.start(py, {script, "8080"});
+            pyOther.start(py, {script2, "8080"});
             expect(pyTarget.waitForStarted(3000)
                        && pyOther.waitForStarted(3000),
                    "interpreter fixtures running");
@@ -361,6 +364,27 @@ int main(int argc, char** argv) {
             expect(pyOther.state() == QProcess::Running,
                    "other python3 survives interpreter quit");
             pyOther.kill(); pyOther.waitForFinished(3000);
+            // Batch34: weak-only identifier (relative script
+            // name, same in any directory) refuses honestly
+            // even when a process carries it verbatim.
+            const QString weakExec = py
+                + " glass-quit-sleeper.py";
+            writeFile(data + "/applications/pyweak.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyWeakTest\nExec=" + weakExec.toUtf8()
+                + "\n");
+            apps.reload();
+            QProcess pyWeak;
+            pyWeak.setWorkingDirectory(QDir::homePath());
+            pyWeak.start(py, {"glass-quit-sleeper.py"});
+            expect(pyWeak.waitForStarted(3000),
+                   "weak-identifier fixture running");
+            spin(300);
+            expect(!apps.quitApp(weakExec),
+                   "weak relative script quit refused");
+            expect(pyWeak.state() == QProcess::Running,
+                   "weak-identifier process untouched");
+            pyWeak.kill(); pyWeak.waitForFinished(3000);
         }
 
         // Persistence is on disk, not just in memory, and a

@@ -26,7 +26,12 @@ import re
 import sys
 
 
-CONFLICT_RE = re.compile(r"^(<{7}|>{7}|={7}|\|{7})([ \t].*)?$", re.M)
+# Batch34: any run of >=7 marker chars at line start, with or
+# without the usual space ("<<<<<<<HEAD", "========", ">>>>>>>>"
+# from a hand-mangled merge) -- the batch33 form required exactly
+# 7 plus space/EOL and let those through. No legit PKGBUILD or
+# .SRCINFO line starts with 7+ of <, >, = or |.
+CONFLICT_RE = re.compile(r"^(<{7,}|>{7,}|={7,}|\|{7,})", re.M)
 
 
 def conflict_markers(src):
