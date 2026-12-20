@@ -129,6 +129,20 @@ check("C1 sign job isolated (no checkout in sign job)",
       "VISIONOS_SIGNING_KEY" in pkgs_yml
       and pkgs_yml.split("  sign:")[1].split("  publish:")[0]
           .count("actions/checkout") == 0)
+installer_root = read("profile/airootfs/usr/local/bin/glass-installer-root")
+check("C1 installer-root forwards no caller args to root Qt",
+      '"$@"' not in installer_root and "$@" not in installer_root
+      and "exec /usr/bin/glass-installer\n" in installer_root + "\n")
+check("C1 installer-root strips plugin/env code-exec hooks",
+      all(k in installer_root for k in
+          ("LD_PRELOAD", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH")))
+sign_job = pkgs_yml.split("  sign:")[1].split("  publish:")[0]
+check("C1 sign container pinned by digest",
+      "archlinux@sha256:" in sign_job
+      and "archlinux:latest" not in sign_job)
+check("C1 sign fail-closed gate present",
+      "VISIONOS_SIGNING_REQUIRED" in sign_job
+      and "refusing unsigned publish" in sign_job)
 check("C1 glass-keyring shipped + trusted fingerprint",
       "glass-keyring" in pkgs_yml
       and "756C1E5EE276672E7F7893DCB25CA2FA0C531761"

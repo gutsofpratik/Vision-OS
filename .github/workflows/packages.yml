@@ -203,7 +203,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    container: archlinux:latest
+    container: archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c # pinned: sign job holds private key
     steps:
       - name: Download unsigned repo
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -213,9 +213,19 @@ jobs:
       - name: Sign packages and create signed repo database
         env:
           VISIONOS_SIGNING_KEY: ${{ secrets.VISIONOS_SIGNING_KEY }}
+          # Fail-closed switch: set repo variable
+          # VISIONOS_SIGNING_REQUIRED=true once the secret exists;
+          # from then on a missing secret fails the publish instead
+          # of silently shipping unsigned (docs/SECURITY_SIGNING.md).
+          VISIONOS_SIGNING_REQUIRED: ${{ vars.VISIONOS_SIGNING_REQUIRED }}
         shell: bash
         run: |
+          set -euo pipefail
           cd repo/x86_64
+          if [ -z "$VISIONOS_SIGNING_KEY" ] && [ "$VISIONOS_SIGNING_REQUIRED" = "true" ]; then
+            echo "::error::VISIONOS_SIGNING_REQUIRED=true but secret absent; refusing unsigned publish"
+            exit 1
+          fi
           if [ -n "$VISIONOS_SIGNING_KEY" ]; then
             export GNUPGHOME="$(mktemp -d)"; chmod 700 "$GNUPGHOME"
             printf '%s' "$VISIONOS_SIGNING_KEY" | gpg --batch --import
@@ -231,7 +241,10 @@ jobs:
             cp visionos.db.tar.gz.sig visionos.db.sig
             cp visionos.files.tar.gz.sig visionos.files.sig 2>/dev/null || true
             rm -rf "$GNUPGHOME"
-            echo "signed $(ls *.pkg.tar.zst.sig | wc -l) packages + database"
+            pkgs=$(ls *.pkg.tar.zst | wc -l); sigs=$(ls *.pkg.tar.zst.sig | wc -l)
+            [ "$pkgs" -eq "$sigs" ] && test -s visionos.db.tar.gz.sig \
+              || { echo "::error::signed $sigs/$pkgs packages or db sig missing"; exit 1; }
+            echo "signed $sigs packages + database"
           else
             # Transition only (docs/SECURITY_SIGNING.md): until the
             # secret is set, publish unsigned with a loud warning.
