@@ -11,10 +11,16 @@ import GlassAbout
 // MAC or IP addresses are collected.
 GlassWindow {
     id: win
-    width: 920; height: 640; minimumWidth: 860; minimumHeight: 560; visible: true
-    title: qsTr("System Information")
+    // Video f-0205: About opens as a tall narrow card (device art,
+    // name, Processor/Graphics/Memory, More Info…). The full
+    // System Information tree is behind More Info, not the face.
+    property bool details: false
+    width: details ? 920 : 308; height: details ? 640 : 486
+    minimumWidth: details ? 860 : 308; minimumHeight: details ? 560 : 486
+    visible: true
+    title: details ? qsTr("System Information") : qsTr("About This Computer")
     color: "transparent"
-    appId: "org.glassos.About"; appName: qsTr("System Information")
+    appId: "org.glassos.About"; appName: qsTr("About")
     // No sub-dialog: this window IS the details surface and nothing
     // here is destructive; Help > About is the core GlassWindow one.
     appMenus: [
@@ -181,7 +187,7 @@ GlassWindow {
     }
 
     // Floating tree sidebar; traffic lights live inside it.
-    GlassSidebar { id: sidebar
+    GlassSidebar { id: sidebar; visible: win.details
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left; anchors.margins: Theme.sidebarInset
                  width: Theme.sidebarWidth
@@ -238,7 +244,7 @@ GlassWindow {
     }
 
     // Right: device title, overview rows, breadcrumb.
-    Item { id: content
+    Item { id: content; visible: win.details
            x: sidebar.x + sidebar.width + 8; y: 0
            width: parent.width - x; height: parent.height
         Text { anchors.top: parent.top; anchors.topMargin: 21
@@ -465,4 +471,65 @@ GlassWindow {
                        text: win.childName; color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter } } } }
+
+    // ---- About card (f-0205) ----
+    Item { anchors.fill: parent; visible: !win.details
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.top: parent.top; anchors.topMargin: 14; z: 2
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.details = true }
+        Column { anchors.horizontalCenter: parent.horizontalCenter
+                 anchors.top: parent.top; anchors.topMargin: 52
+                 width: parent.width - 44; spacing: 0
+            // Device art: screen + chin + stand, drawn (no copied asset)
+            Item { width: 150; height: 112
+                   anchors.horizontalCenter: parent.horizontalCenter
+                Rectangle { width: 150; height: 94; radius: 7
+                            color: Theme.dark ? "#1c1c20" : "#d8d8de"
+                            border.color: Theme.hairline; border.width: 1
+                    Rectangle { anchors.fill: parent; anchors.margins: 6
+                                anchors.bottomMargin: 16; radius: 3
+                                gradient: Gradient {
+                                    GradientStop { position: 0; color: "#7db8e8" }
+                                    GradientStop { position: 1; color: "#3a6ea8" } } } }
+                Rectangle { width: 34; height: 10; y: 94
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            color: Theme.dark ? "#3a3a42" : "#b9b9c2" }
+                Rectangle { width: 64; height: 5; y: 104; radius: 2
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            color: Theme.dark ? "#3a3a42" : "#b9b9c2" } }
+            Item { width: 1; height: 18 }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   elide: Text.ElideRight; text: About.deviceName
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: 21; font.weight: Font.Bold }
+            Item { width: 1; height: 14 }
+            Repeater { model: [
+                    [qsTr("Processor"), About.chipSummary],
+                    [qsTr("Memory"), About.memorySummary],
+                    [qsTr("Storage"), About.storageSummary] ]
+                delegate: Row { required property var modelData
+                    width: parent.width; spacing: 6; height: 21
+                    Text { width: 96; horizontalAlignment: Text.AlignRight
+                           text: modelData[0]; color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: 12
+                           font.weight: Font.DemiBold }
+                    Text { width: parent.width - 102; elide: Text.ElideRight
+                           text: modelData[1]; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: 12 } } }
+            Item { width: 1; height: 8 }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   text: qsTr("Vision OS by Open Horizon Lab")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: 12 }
+            Item { width: 1; height: 20 }
+            GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                          label: qsTr("More Info…")
+                          onClicked: win.details = true }
+            Item { width: 1; height: 16 }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   wrapMode: Text.Wrap; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: 10
+                   text: qsTr("openhorizonlab.org") } } }
 }

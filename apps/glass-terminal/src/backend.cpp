@@ -20,6 +20,7 @@
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#include <pwd.h>
 
 TerminalBackend::TerminalBackend(QObject* parent) : QObject(parent),
     m_shell(qEnvironmentVariable("SHELL", QStringLiteral("/bin/bash"))) {
@@ -35,8 +36,11 @@ TerminalBackend::~TerminalBackend() {
     }
 }
 QString TerminalBackend::userName() const {
-    const QString u = qEnvironmentVariable("USER");
-    return u.isEmpty() ? QStringLiteral("user") : u;
+    // Real uid identity (title must match the shell prompt's user);
+    // $USER is forgeable and disagreed with the prompt.
+    if (const passwd* pw = getpwuid(getuid()))
+        return QString::fromUtf8(pw->pw_name);
+    return QString();
 }
 QString TerminalBackend::hostName() const { return QSysInfo::machineHostName(); }
 QString TerminalBackend::initialCwd() const {

@@ -268,7 +268,7 @@ void AboutBackend::refresh() {
         m_storageDetail = formatBytes(used) + QStringLiteral(" used of ")
             + formatBytes(root.bytesTotal()) + QStringLiteral(" · ")
             + formatBytes(root.bytesAvailable()) + QStringLiteral(" available");
-        add(QStringLiteral("Storage (/)"), m_storageDetail);
+        add(QStringLiteral("Storage"), m_storageDetail);
         QString fs = QString::fromUtf8(root.fileSystemType());
         if (!fs.isEmpty())
             add(QStringLiteral("File system"), fs);
@@ -276,12 +276,12 @@ void AboutBackend::refresh() {
         m_storage = QStringLiteral("Storage unknown");
         m_storageDetail.clear();
         m_storageFraction = -1;
-        add(QStringLiteral("Storage (/)"), QString());
+        add(QStringLiteral("Storage"), QString());
     }
     QStorageInfo home(QDir::homePath());
     if (home.isValid() && home.bytesTotal() > 0
         && home.rootPath() != root.rootPath())
-        add(QStringLiteral("Home volume (") + home.rootPath() + QLatin1Char(')'),
+        add(QStringLiteral("Home volume"),
             formatBytes(home.bytesTotal() - home.bytesAvailable())
                 + QStringLiteral(" used of ")
                 + formatBytes(home.bytesTotal()));
@@ -382,7 +382,7 @@ void AboutBackend::refresh() {
         }
         if (netRows.isEmpty())
             netRows << row(QStringLiteral("Interfaces"),
-                           QStringLiteral("None found in /sys/class/net"));
+                           QStringLiteral("None found"));
         if (wifiRows.isEmpty())
             wifiRows << row(QStringLiteral("Wi-Fi"),
                             QStringLiteral("No wireless interface detected"));
@@ -414,16 +414,14 @@ void AboutBackend::refresh() {
                                     QStringLiteral("CPU max frequency"),
                                     QStringLiteral("Memory (RAM)"),
                                     QStringLiteral("Graphics"),
-                                    QStringLiteral("Storage (/)"),
-                                    QStringLiteral("Operating system"),
-                                    QStringLiteral("Kernel")});
+                                    QStringLiteral("Storage")});
     if (!biosVendor.isEmpty() || !biosVersion.isEmpty())
         hwOverview << row(QStringLiteral("Firmware (BIOS/UEFI)"),
                           (biosVendor + QLatin1Char(' ') + biosVersion).trimmed());
     QVariantList usbRows;
     usbRows << row(QStringLiteral("USB devices"),
                    usbNames.isEmpty()
-                       ? QStringLiteral("None named in /sys/bus/usb")
+                       ? QStringLiteral("None named")
                        : QString::number(usbNames.size())
                              + QStringLiteral(" named device(s)"));
     for (const QString& n : usbNames.mid(0, 12))
@@ -439,7 +437,7 @@ void AboutBackend::refresh() {
         node(QStringLiteral("Memory"),
              rows({QStringLiteral("Memory (RAM)"), QStringLiteral("Swap")})),
         node(QStringLiteral("Storage"),
-             rows({QStringLiteral("Storage (/)"),
+             rows({QStringLiteral("Storage"),
                    QStringLiteral("File system")})),
         node(QStringLiteral("Power"),
              rows({QStringLiteral("Battery"), QStringLiteral("Uptime")})),
@@ -448,34 +446,26 @@ void AboutBackend::refresh() {
              QVariantList{row(QStringLiteral("PCI devices"),
                               pciCount > 0
                                   ? QString::number(pciCount)
-                                        + QStringLiteral(" device(s) in /sys/bus/pci")
-                                  : QStringLiteral("None found in /sys/bus/pci"))}),
+                                        + QStringLiteral(" devices")
+                                  : QStringLiteral("None found"))}),
     });
     m_tree << node(QStringLiteral("Network"), netRows, QVariantList{
         node(QStringLiteral("Interfaces"), netRows),
         node(QStringLiteral("Wi-Fi"), wifiRows),
     });
     QVariantList swOverview = rows({QStringLiteral("Vision OS version"),
-                                    QStringLiteral("Operating system"),
-                                    QStringLiteral("Kernel"),
-                                    QStringLiteral("Qt version"),
-                                    QStringLiteral("Session"),
-                                    QStringLiteral("Signed-in user"),
-                                    QStringLiteral("Home folder"),
                                     QStringLiteral("Uptime")});
     m_tree << node(QStringLiteral("Software"), swOverview, QVariantList{
         node(QStringLiteral("Applications"),
              QVariantList{row(QStringLiteral("Installed applications"),
                               QString::number(appCount)
-                                  + QStringLiteral(" .desktop entries"))}),
+                                  + QStringLiteral(" installed"))}),
         node(QStringLiteral("Fonts"),
              QVariantList{row(QStringLiteral("Font files"),
                               QString::number(fontCount)
-                                  + QStringLiteral(" in /usr/share/fonts"))}),
+                                  + QStringLiteral(" font files"))}),
         node(QStringLiteral("Session"),
-             rows({QStringLiteral("Session"),
-                   QStringLiteral("Signed-in user"),
-                   QStringLiteral("Home folder")})),
+             rows({QStringLiteral("Signed-in user")})),
     });
 
     // Copyable support report (same facts, plain text, timestamped).

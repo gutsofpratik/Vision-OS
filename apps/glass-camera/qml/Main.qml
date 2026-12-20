@@ -410,6 +410,11 @@ GlassWindow {
                     delegate: FormatChip { required property string modelData
                         label: modelData
                         good: modelData === "MJPG" || modelData === "YUYV" } } }
+            GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                          visible: !win.device
+                          label: qsTr("Check again")
+                          onClicked: { Camera.refresh()
+                                       win.pickDefaultDevice() } }
         }
         Rectangle { visible: win.countdown > 0
                     anchors.centerIn: countdownText
@@ -731,12 +736,14 @@ GlassWindow {
 
     // ---- floating control capsule -------------------------------------
     Rectangle { // soft shadow under the floating capsule
+        visible: !!win.device
         anchors.horizontalCenter: controlCapsule.horizontalCenter
         y: controlCapsule.y + 5
         width: controlCapsule.width; height: controlCapsule.height
         radius: controlCapsule.radius; color: Theme.shadowSoft; z: 9 }
     Rectangle {
         id: controlCapsule
+        visible: !!win.device
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: win.stageShift(width)
         Behavior on anchors.horizontalCenterOffset {
@@ -948,7 +955,8 @@ GlassWindow {
     // rendered). A floating dark-glass pill over the stage, like
     // the capture toolbar in the reference, with the selected
     // mode always readable. Settings keeps its own segmented.
-    Rectangle { anchors.top: parent.top
+    Rectangle { visible: !!win.device
+                anchors.top: parent.top
                 anchors.topMargin: Theme.toolbarHeight + 12
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.horizontalCenterOffset: win.stageShift(width)

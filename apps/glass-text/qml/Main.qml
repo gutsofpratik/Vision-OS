@@ -193,9 +193,13 @@ GlassWindow {
                                        bookmarks: extra.bookmarks
                                            || [] }])
         win.current = win.docs.length - 1; win.syncEditor() }
+    function isUntitled(path) {
+        return /^~\/Documents\/untitled-\d+\.txt$/.test(path || "") }
     function syncEditor() {
         if (!win.doc) return
-        pathField.text = win.doc.path
+        // Untitled documents have no file yet: never show the
+        // invented ~/Documents/untitled-N.txt as if it existed.
+        pathField.text = win.isUntitled(win.doc.path) ? "" : win.doc.path
         if (editor.text !== win.doc.text) {
             win.syncing = true; editor.text = win.doc.text; win.syncing = false }
         Qt.callLater(function() {
@@ -217,13 +221,17 @@ GlassWindow {
         // all-tabs counting stash often, and reassigning docs
         // would rebuild every tab/sidebar delegate each time.
         if (win.doc.text === editor.text
-                && win.doc.path === pathField.text) {
+                && (win.doc.path === pathField.text
+                    || (pathField.text.length === 0
+                        && win.isUntitled(win.doc.path)))) {
             win.doc.cursor = editor.cursorPosition
             return }
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
                                           { text: editor.text,
-                                            path: pathField.text,
+                                            path: pathField.text.length > 0
+                                                  ? pathField.text
+                                                  : win.doc.path,
                                             cursor: editor.cursorPosition })
         win.docs = copy }
     function switchTo(idx) {
@@ -270,6 +278,7 @@ GlassWindow {
         win.docs = copy; win.syncEditor() }
     function saveCurrent() {
         if (!win.doc) return
+        if (pathField.text.length === 0) { win.saveAsDialogFor(); return }
         // A converted encoding/line-ending was registered for
         // the path at conversion time; if the path field has
         // since changed (Save As), register it for the new
@@ -1584,7 +1593,7 @@ GlassWindow {
                                 delegate: SidebarItem {
                                     required property var modelData
                                     width: sideCol.width
-                                    label: modelData.name; icon: "file"
+                                    label: /^untitled-\d+\.txt$/.test(modelData.name) ? qsTr("Untitled") : modelData.name; icon: "file"
                                     onClicked: win.openPath(modelData.path) } } }
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.folderList.length > 0
@@ -1593,7 +1602,7 @@ GlassWindow {
                                 delegate: SidebarItem {
                                     required property var modelData
                                     width: sideCol.width
-                                    label: modelData.name; icon: "file"
+                                    label: /^untitled-\d+\.txt$/.test(modelData.name) ? qsTr("Untitled") : modelData.name; icon: "file"
                                     onClicked: win.openPath(modelData.path) } } }
                     } } } }
         // ---- Main column ----
@@ -1740,7 +1749,9 @@ GlassWindow {
                                         onClicked: win.switchTo(pill.index) } } } } }
                     GlassTextField { id: pathField
                                      width: mainArea.width < 640 ? 156 : 240
-                                     placeholder: qsTr("Path to a text file…")
+                                     placeholder: win.doc && win.isUntitled(win.doc.path)
+                                         ? qsTr("Untitled — not saved yet")
+                                         : qsTr("Path to a text file…")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onAccepted: win.openCurrent() }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter

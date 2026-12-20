@@ -81,8 +81,8 @@ GlassWindow {
             if (parent !== "" && parent !== lastParent) {
                 lastParent = parent
                 rows.push({ kind: "disk",
-                            label: v.parentName ? v.parentName : parent,
-                            sub: parent })
+                            label: (v.parentName && v.parentName.indexOf("/dev/") !== 0) ? v.parentName : qsTr("Internal Disk"),
+                            sub: "" })
                 rows.push({ kind: "volumes", label: qsTr("Volumes") })
             }
             rows.push({ kind: "volume", vol: v, indent: parent !== "" })
@@ -668,9 +668,14 @@ GlassWindow {
                                             ? qsTr(" · read-only") : "")
                                        : "" }
                             Text { width: parent.width; elide: Text.ElideMiddle
-                                   color: Theme.muted; font.family: Theme.monoFont
+                                   color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead
-                                   text: win.selected() ? win.selected().device : "" } }
+                                   text: win.selected()
+                                       ? (win.selected().mounted
+                                          ? qsTr("Mounted at %1").arg(
+                                                win.selected().mountPoint === "/"
+                                                ? qsTr("System") : win.selected().mountPoint)
+                                          : qsTr("Not mounted")) : "" } }
                         Column { id: capBox; anchors.right: parent.right
                                  anchors.verticalCenter: parent.verticalCenter
                                  spacing: 4
@@ -817,7 +822,7 @@ GlassWindow {
                                 last: !(win.selected() !== null
                                         && win.selected().uuid.length > 0)
                                 label: qsTr("Device")
-                                value: win.selected() ? win.selected().device : "" } }
+                                value: win.selected() ? (win.selected().model || (win.selected().removable ? qsTr("External") : qsTr("Internal"))) : "" } }
                         Row { width: parent.width; spacing: 24
                             visible: win.selected() !== null
                                      && win.selected().uuid.length > 0

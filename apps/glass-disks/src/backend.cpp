@@ -204,8 +204,7 @@ void DisksBackend::rebuildMounts() {
     const QMap<QString, BlockInfo>& blocks = m_blocks;
     QFile f(QStringLiteral("/proc/mounts"));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        m_error = QStringLiteral("Could not read /proc/mounts, so mounted "
-                                 "filesystems cannot be listed.");
+        m_error = QStringLiteral("Volumes could not be read on this machine.");
         emit changed();
         return;
     }
@@ -217,7 +216,8 @@ void DisksBackend::rebuildMounts() {
         QStringLiteral("pstore"), QStringLiteral("bpf"), QStringLiteral("configfs"),
         QStringLiteral("fusectl"), QStringLiteral("hugetlbfs"), QStringLiteral("autofs"),
         QStringLiteral("binfmt_misc"), QStringLiteral("ramfs"), QStringLiteral("nsfs"),
-        QStringLiteral("rpc_pipefs"), QStringLiteral("devtmpfs")};
+        QStringLiteral("rpc_pipefs"), QStringLiteral("devtmpfs"),
+        QStringLiteral("tmpfs"), QStringLiteral("overlay")};
     QSet<QString> seenMountPoints, mountedDevices;
     const QStringList lines = QString::fromUtf8(f.readAll())
                                   .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
@@ -261,9 +261,9 @@ void DisksBackend::rebuildMounts() {
             || mountPoint == QStringLiteral("/mnt"));
         QString reason;
         if (system)
-            reason = QStringLiteral("System volume — unmount and eject are refused.");
+            reason = QStringLiteral("This is the system volume.");
         else if (!canUnmount)
-            reason = QStringLiteral("Not a removable or media mount — unmount is refused here; use the system tools if you really mean it.");
+            reason = QStringLiteral("This volume stays mounted while Vision is running.");
         m_mounts << QVariantMap{
             {QStringLiteral("name"), name},
             {QStringLiteral("group"), group},

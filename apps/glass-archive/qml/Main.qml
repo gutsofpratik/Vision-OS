@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 import GlassUI
 import GlassArchive
 // Archive — drop an archive to inspect its contents, extract beside it
@@ -56,7 +57,7 @@ GlassWindow {
         // Menu/Extract while a conflict/password pause is up
         // would start a second job behind the modal dialog.
         if (Arc.extractConflictPending || Arc.passwordPending) return
-        Arc.extract(path.text, win.extractNewFolder)
+        Arc.extract(win.archivePath, win.extractNewFolder)
     }
     minimumWidth: 760; minimumHeight: 520
     color: "transparent"
@@ -77,19 +78,20 @@ GlassWindow {
             // Screenshot QA of the conflict dialog: a real extract
             // beside the archive, which pauses only if the QA fixture
             // really has same-named files next to it (else it extracts).
-            path.text = args[2]
+            win.archivePath = args[2]
             Arc.extract(args[2], false)
         } else if (args.length > 2 && args[1] === "--qa-password") {
             // Screenshot QA of the password dialog: listing a
             // header-encrypted archive pauses for its password.
-            path.text = args[2]
+            win.archivePath = args[2]
             Arc.list(args[2])
         } else if (args.length > 1 && Arc.isArchivePath(args[1])) {
-            path.text = args[1]
+            win.archivePath = args[1]
             Arc.list(args[1])
         }
     }
-    property string mode: "open" // open | create
+    property string mode: "open"
+    property string archivePath: ""
     // No row is selected until the user picks one: ListView's
     // default currentIndex 0 tinted row 0 on open (and a model
     // reset re-tints it), so selection is gated on a real pick.
@@ -227,7 +229,7 @@ GlassWindow {
         for (var i = 0; i < urls.length; i++) paths.push(String(urls[i]))
         if (paths.length === 1 && Arc.isArchivePath(paths[0])) {
             win.mode = "open"
-            path.text = paths[0]
+            win.archivePath = paths[0]
             Arc.list(paths[0])
         } else {
             win.mode = "create"
@@ -303,52 +305,22 @@ GlassWindow {
            anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
            anchors.leftMargin: 20; anchors.rightMargin: 20
            anchors.bottomMargin: win.statusH
-        // Quiet centred drop zone until an archive is open
-        Rectangle { visible: Arc.rows.length === 0
-                    anchors.centerIn: parent
-                    width: Math.min(560, parent.width)
-                    height: Math.min(280, parent.height)
-                    radius: Theme.radiusPanel
-                    color: Theme.dark ? Theme.grouped
-                                      : Qt.rgba(0, 0, 0, 0.035)
-                    border.width: 1; border.color: Theme.hairline
-                    // Dashed inset = drop zone, not a plain card.
-                    Canvas { id: dropDash
-                             anchors.fill: parent; anchors.margins: 10
-                             // Stroke reads Theme.muted at paint
-                             // time; repaint on a live appearance
-                             // flip or the dash keeps the old ink.
-                             property bool darkNow: Theme.dark
-                             onDarkNowChanged: requestPaint()
-                             onPaint: { var ctx = getContext("2d")
-                                 ctx.clearRect(0, 0, width, height)
-                                 ctx.strokeStyle = Theme.muted
-                                 ctx.lineWidth = 1.5
-                                 ctx.setLineDash([7, 6])
-                                 ctx.beginPath()
-                                 ctx.roundedRect(1, 1, width - 2,
-                                                 height - 2, 14, 14)
-                                 ctx.stroke() }
-                             onWidthChanged: requestPaint()
-                             onHeightChanged: requestPaint() } }
+        // Quiet empty state until an archive is open (no dashed
+        // drop-zone card, no typed path field: Open… or drop a file)
         Column { id: dropCol; visible: Arc.rows.length === 0
                  anchors.centerIn: parent
-                 width: Math.min(500, parent.width - 80); spacing: Theme.space16
+                 width: Math.min(440, parent.width - 80); spacing: Theme.space16
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
-                         icon: "archive"; title: qsTr("Drop an archive")
-                         detail: qsTr("ZIP, tar, 7z and more — contents are listed before anything is extracted.") }
-            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                GlassTextField { id: path
-                                 width: Math.max(180, dropCol.width
-                                     - openBtn.width - Theme.space8)
-                                 placeholder: qsTr("Path to an archive…")
-                                 anchors.verticalCenter: parent.verticalCenter
-                                 onAccepted: Arc.list(path.text) }
-                GlassButton { id: openBtn; label: qsTr("Inspect"); primary: true
-                              enabled: !Arc.busy && path.text.length > 0
-                              anchors.verticalCenter: parent.verticalCenter
-                              onClicked: Arc.list(path.text) } }
-        }
+                         icon: "archive"; title: qsTr("No archive open")
+                         detail: qsTr("Open a ZIP, tar or 7z archive to see its contents before extracting.") }
+            GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                          label: qsTr("Open…"); primary: true
+                          enabled: !Arc.busy
+                          onClicked: openArchiveDialog.open() } }
+        FileDialog { id: openArchiveDialog
+                     title: qsTr("Open Archive")
+                     onAccepted: { win.archivePath = String(selectedFile).replace(/^file:\/\//, "")
+                                   Arc.list(win.archivePath) } }
         Column { visible: Arc.rows.length > 0
                  anchors.fill: parent; spacing: 12
             Item { width: 1; height: 2 }
@@ -406,7 +378,7 @@ GlassWindow {
                               label: qsTr("Verify")
                               enabled: !Arc.busy && Arc.rows.length > 0
                               anchors.verticalCenter: parent.verticalCenter
-                              onClicked: Arc.verify(path.text) }
+                              onClicked: Arc.verify(win.archivePath) }
                 GlassButton { id: selectedBtn
                               label: win.selectedNames.length > 1
                                   ? qsTr("Extract %1 Selected")
@@ -423,7 +395,7 @@ GlassWindow {
                                        && win.selectedNames.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: Arc.extractEntries(
-                                  path.text, win.selectedNames,
+                                  win.archivePath, win.selectedNames,
                                   win.extractNewFolder) }
                 GlassButton { id: extractBtn
                               label: qsTr("Extract"); primary: true
@@ -435,7 +407,7 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.monoFont
                    font.pixelSize: Theme.subhead
                    text: qsTr("Extracts into  %1")
-                         .arg(Arc.extractDestination(path.text,
+                         .arg(Arc.extractDestination(win.archivePath,
                                                      win.extractNewFolder)) }
             Text { id: unsafeText; visible: Arc.unsafeCount > 0
                    width: parent.width; wrapMode: Text.Wrap
@@ -537,12 +509,12 @@ GlassWindow {
                                function extractSelection() {
                                    if (Arc.busy) return
                                    if (win.selectedNames.length > 0)
-                                       Arc.extractEntries(path.text,
+                                       Arc.extractEntries(win.archivePath,
                                            win.selectedNames,
                                            win.extractNewFolder)
                                    else if (contents.currentIndex >= 0
                                            && win.visibleRows().length > 0)
-                                       Arc.extractEntry(path.text,
+                                       Arc.extractEntry(win.archivePath,
                                            win.visibleRows()
                                                [contents.currentIndex].name,
                                            win.extractNewFolder) }
@@ -610,7 +582,7 @@ GlassWindow {
                                             contents.currentIndex = row.index
                                             if (!Arc.busy)
                                                 Arc.extractEntry(
-                                                    path.text,
+                                                    win.archivePath,
                                                     row.modelData.name,
                                                     win.extractNewFolder) } }
                             Row { anchors.fill: parent; spacing: 0
@@ -988,7 +960,7 @@ GlassWindow {
                 Text { width: parent.width
                                - (Arc.busy ? cancelJobBtn.width + 10 : 0)
                        wrapMode: Text.Wrap; maximumLineCount: 2
-                       elide: Text.ElideRight; text: Arc.status
+                       elide: Text.ElideRight; text: Arc.status.indexOf("Drop ") === 0 ? qsTr("Open an archive to see its contents.") : Arc.status
                        color: Arc.isError ? Theme.dangerText : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }

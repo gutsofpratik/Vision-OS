@@ -28,7 +28,6 @@ GlassWindow {
             { label: qsTr("Copy Summary as Markdown"), action: "app:copy-summary-markdown" },
             { label: qsTr("Copy Hourly Table as CSV"), action: "app:copy-hourly-csv" },
             { label: qsTr("Copy Hourly Table as Markdown"), action: "app:copy-hourly-markdown" },
-            { label: qsTr("Edit Place Note…"), action: "app:edit-note" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
@@ -240,8 +239,12 @@ GlassWindow {
             else if (args[i].indexOf("--qa-detail=") === 0
                      && win.hasData) {
                 var k = args[i].substring(12)
-                win.openDetail(k, k.toUpperCase(),
-                               win.temp(win.place.temp), win.place.condition) }
+                if (k === "moon")
+                    win.openDetail(k, qsTr("MOON"), win.moonPhase().name,
+                                   qsTr("%1% illuminated").arg(win.moonPhase().illum))
+                else
+                    win.openDetail(k, k.toUpperCase(),
+                                   win.temp(win.place.temp), win.place.condition) }
     }
 
     readonly property var place: Weather.places.length > 0
@@ -251,6 +254,12 @@ GlassWindow {
     property int _lastSel: 0
     property bool searchOpen: false
     property bool sidebarOpen: true
+    // Sidebar chrome follows the theme: light glass + dark ink in
+    // light mode (was dark teal in both); place cards keep their
+    // sky gradient + white ink in both, like the reference.
+    readonly property color sideInk: Theme.dark ? "white" : "#1c1c20"
+    readonly property color sideMuted: Theme.dark ? Qt.rgba(1,1,1,0.72)
+                                                   : Qt.rgba(0,0,0,0.60)
     // Tile detail popover state (video 12:03-12:31).
     property string popKey: ""; property string popTitle: ""
     property string popValue: ""; property string popSub: ""
@@ -386,7 +395,7 @@ GlassWindow {
                      qsTr("Full Moon"), qsTr("Waning Gibbous"),
                      qsTr("Last Quarter"), qsTr("Waning Crescent")]
         return { name: names[Math.floor(age / synodic * 8 + 0.5) % 8],
-                 illum: illum }
+                 illum: illum, age: age, synodic: synodic }
     }
     function avgHiDiff() {
         if (!win.hasData || !win.place.daily || win.place.daily.length < 2) return null
@@ -415,7 +424,7 @@ GlassWindow {
         // text lands on light grey and vanishes.
         // No data = no condition: neutral slate sky, never the
         // clear-day blue (it read as "sunny" before any fetch).
-        if (!win.hasData) return Theme.dark ? "#3d4c63" : "#2e7cc2"
+        if (!win.hasData) return Theme.dark ? "#3d4c63" : "#8fbfdf"
         if (!win.place.isDay) return "#1d2440"
         switch (win.place.kind) {
         case "clear": return "#1f8fd0"
@@ -427,7 +436,7 @@ GlassWindow {
         }
     }
     function heroBottom() {
-        if (!win.hasData) return Theme.dark ? "#5a6d88" : "#6db1e2"
+        if (!win.hasData) return Theme.dark ? "#5a6d88" : "#b9d6ec"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
         case "clear": return "#57b6e8"
@@ -886,8 +895,10 @@ GlassWindow {
             // carries the sidebar in both themes.
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 visible: win.sidebarOpen
-                color: Qt.rgba(0.03, 0.22, 0.32, 0.45)
-                border.color: Qt.rgba(1,1,1,0.22)
+                color: Theme.dark ? Qt.rgba(0.03, 0.22, 0.32, 0.45)
+                                  : Qt.rgba(1, 1, 1, 0.55)
+                border.color: Theme.dark ? Qt.rgba(1,1,1,0.22)
+                                         : Qt.rgba(0,0,0,0.14)
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.height + 24
                             boundsBehavior: Flickable.DragAndOvershootBounds
@@ -912,17 +923,20 @@ GlassWindow {
                         Rectangle { id: sideSearchField
                             width: parent.width; height: Theme.searchHeight
                             radius: height / 2
-                            color: Qt.rgba(0, 0, 0, 0.28)
+                            color: Theme.dark ? Qt.rgba(0, 0, 0, 0.28)
+                                              : Qt.rgba(0, 0, 0, 0.06)
                             border.width: 1
                             border.color: sideInput.activeFocus
-                                          ? Qt.rgba(1, 1, 1, 0.55)
-                                          : Qt.rgba(1, 1, 1, 0.25)
+                                          ? (Theme.dark ? Qt.rgba(1,1,1,0.55)
+                                                        : Qt.rgba(0,0,0,0.35))
+                                          : (Theme.dark ? Qt.rgba(1,1,1,0.25)
+                                                        : Qt.rgba(0,0,0,0.12))
                             Behavior on border.color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                             property alias text: sideInput.text
                             signal accepted()
                             GlassIcon { name: "search"; width: 14; height: 14
-                                color: Qt.rgba(1, 1, 1, 0.85)
+                                color: win.sideMuted
                                 anchors.left: parent.left
                                 anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter }
@@ -931,11 +945,11 @@ GlassWindow {
                                 anchors.leftMargin: 32
                                 anchors.rightMargin: 12
                                 verticalAlignment: TextInput.AlignVCenter
-                                clip: true; color: "white"
+                                clip: true; color: win.sideInk
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
-                                selectionColor: Qt.rgba(1, 1, 1, 0.35)
-                                selectedTextColor: "white"
+                                selectionColor: Theme.selection
+                                selectedTextColor: win.sideInk
                                 Accessible.role: Accessible.EditableText
                                 Accessible.name: qsTr("Search")
                                 onTextChanged: searchField.text = text
@@ -947,7 +961,7 @@ GlassWindow {
                                 verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                                 text: qsTr("Search")
-                                color: Qt.rgba(1, 1, 1, 0.78)
+                                color: win.sideMuted
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fontSize }
                             onAccepted: searchField.accepted() }
@@ -961,7 +975,9 @@ GlassWindow {
                                     height: visible ? 36 : 0
                                     radius: Theme.radiusRow
                                     color: locArea.containsMouse
-                                           ? Qt.rgba(1,1,1,0.14) : "transparent"
+                                           ? (Theme.dark ? Qt.rgba(1,1,1,0.14)
+                                                         : Qt.rgba(0,0,0,0.06))
+                                           : "transparent"
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                             border.width: locRow.activeFocus ? 1 : 0
@@ -995,12 +1011,11 @@ GlassWindow {
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
                                 GlassIcon { name: "globe"; width: 16
-                                            height: 16; color: "white"
+                                            height: 16; color: win.sideInk
                                             anchors.verticalCenter: parent.verticalCenter }
                                 Text { anchors.verticalCenter: parent.verticalCenter
                                        color: Weather.locating
-                                              ? Qt.rgba(1, 1, 1, 0.55)
-                                              : "white"
+                                              ? win.sideMuted : win.sideInk
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold
@@ -1013,7 +1028,7 @@ GlassWindow {
                                         onClicked: Weather.useCurrentLocation() } }
                         Text { visible: Weather.locationNote.length > 0
                                width: parent.width; wrapMode: Text.Wrap
-                               color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
+                               color: win.sideMuted; font.family: Theme.font
                                font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                                leftPadding: 4; rightPadding: 4
                                text: Weather.locationNote }
@@ -1672,14 +1687,16 @@ GlassWindow {
                                        kind: "cloud"; isDay: true
                                        width: 84; height: 84 }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
-                               text: qsTr("No places yet"); color: "white"
+                               text: qsTr("No places yet")
+                               color: Theme.dark ? "white" : "#16324a"
                                font.family: Theme.font
                                font.pixelSize: Theme.largeTitle
                                font.weight: Font.DemiBold }
                         Text { width: parent.width; wrapMode: Text.Wrap
                                horizontalAlignment: Text.AlignHCenter
                                text: qsTr("Search for a city in the sidebar and add it to see its forecast here.")
-                               color: Qt.rgba(1, 1, 1, 0.88)
+                               color: Theme.dark ? Qt.rgba(1,1,1,0.88)
+                                                 : Qt.rgba(0.09,0.20,0.29,0.75)
                                font.family: Theme.font
                                font.pixelSize: Theme.fontSize
                                lineHeight: Theme.lineHeightBody }
@@ -3538,13 +3555,7 @@ GlassWindow {
                                + (win.place.umbrellaAdvice
                                   ? " · " + win.place.umbrellaAdvice : "")
                                || qsTr("Not enough data"))
-                            : "" }
-                    DetailCard { width: parent.cardW
-                        visible: win.hasData && !!win.place.note
-                        label: qsTr("YOUR NOTE")
-                        value: win.hasData && win.place.note
-                            ? win.place.note : "—"
-                        sub: qsTr("Your note for this place (File ▸ Edit Place Note…)") } }
+                            : "" } }
 
                 // Footer
                 Row { id: footerRow; width: parent.width
@@ -3581,8 +3592,12 @@ GlassWindow {
                         onClicked: win.popKey = "" } }
         Rectangle { id: popCard
             anchors.centerIn: parent
-            width: Math.min(430, parent.width - 48)
-            height: popCol.implicitHeight + 36; radius: 18
+            anchors.horizontalCenterOffset: win.sidebarOpen
+                ? (Theme.sidebarWidth + 16) / 2 : 0
+            width: Math.min(430, parent.width
+                            - (win.sidebarOpen ? Theme.sidebarWidth + 64 : 48))
+            height: Math.min(popCol.implicitHeight + 36, parent.height - 48)
+            radius: 18; clip: true
             color: Qt.rgba(0.04, 0.20, 0.30, 0.94)
             border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
             scale: visible && !Theme.reduceMotion ? 1 : 1
@@ -3638,19 +3653,21 @@ GlassWindow {
                             var waxing = !win.hasData
                                 || win.place.moonAge === undefined
                                 || win.place.moonAge < 14.77
-                            var cx = width / 2, cy = 62, r = 46
+                            var cx = width / 2, cy = 56, r = 42
                             ctx.fillStyle = "rgba(255,255,255,0.18)"
                             ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
-                            ctx.save()
-                            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip()
+                            // Lit limb + elliptical terminator (real phase shape)
                             ctx.fillStyle = "#eef1ff"
-                            ctx.fillRect(waxing
-                                         ? cx - r + 2 * r * (1 - illum)
-                                         : cx - r, cy - r,
-                                         2 * r * illum, 2 * r)
-                            ctx.restore()
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, -Math.PI / 2, Math.PI / 2,
+                                    !waxing)
+                            var tx = r * (1 - 2 * illum)
+                            ctx.ellipse(cx, cy, Math.abs(tx), r, 0,
+                                        Math.PI / 2, Math.PI * 1.5,
+                                        (tx > 0) === waxing)
+                            ctx.closePath(); ctx.fill()
                             ctx.fillStyle = "rgba(255,255,255,0.8)"
-                            ctx.fillText(Math.round(illumPct) + "%", cx, cy + r + 18)
+                            ctx.fillText(Math.round(illumPct) + "%", cx, cy + r + 20)
                             return }
                         if (key === "sun" && win.hasData) {
                             ctx.strokeStyle = "rgba(255,255,255,0.35)"

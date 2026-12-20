@@ -696,6 +696,7 @@ GlassWindow {
                                            height: 1 }
                                     GlassGroup { id: fromActions
                                         GlassIconButton {
+                                            visible: Translator.speechAvailable
                                             icon: Translator.speaking
                                                   && Translator.speakingSide === "source"
                                                   ? "stop" : "sound"
@@ -820,6 +821,8 @@ GlassWindow {
                                     // failures land in the error line
                                     // and never wipe the typed text.
                                     GlassButton { id: dictateButton
+                                        visible: Translator.dictationAvailable
+                                                 || Translator.dictationState !== "idle"
                                         enabled: Translator.dictationAvailable
                                                  || Translator.dictationState !== "idle"
                                         label: Translator.dictationState === "recording"
@@ -834,6 +837,8 @@ GlassWindow {
                                     // failures land in the error line
                                     // and never wipe the typed text.
                                     GlassButton { id: imageButton
+                                        visible: Translator.ocrAvailable
+                                                 || Translator.ocrBusy
                                         enabled: Translator.ocrAvailable
                                                  || Translator.ocrBusy
                                         label: Translator.ocrBusy
@@ -884,6 +889,7 @@ GlassWindow {
                                            height: 1 }
                                     GlassGroup { id: toActions
                                         GlassIconButton {
+                                            visible: Translator.speechAvailable
                                             icon: Translator.speaking
                                                   && Translator.speakingSide === "target"
                                                   ? "stop" : "sound"
@@ -1640,19 +1646,7 @@ GlassWindow {
                            visible: win.section !== "translate"
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed; a mistyped word offers did-you-mean fixes from the dictionary, applied only when you tap one. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).")
-                                 + " " + (Translator.speechAvailable
-                                     ? qsTr("Listen speaks with the system voice; Hindi and Marathi need a matching voice installed in the speech tool.")
-                                     : qsTr("Listen needs a system speech tool (speech-dispatcher or espeak), which is not installed."))
-                                 + " " + (Translator.ocrAvailable
-                                     ? qsTr("From image reads text from a still image with tesseract in the source language; Hindi and Marathi need their language data installed.")
-                                     : qsTr("Reading text from an image needs tesseract, which is not installed."))
-                                 + " " + qsTr("The language pair is remembered, a likely source language is offered (never switched for you), and numbers show their spoken form where the dictionary knows it.")
-                                 + " " + qsTr("Numbers, ordinals, decimals, fractions, clock times, dates, money, percents and attached units (5kg) show their spoken form where the tables know it; your glossary overrides the dictionary, and favourites can be reviewed as flashcards.")
-                                 + " " + qsTr("Line breaks are kept, Devanagari digits (५००) read as numbers, and links, emails and @mentions pass through untouched. Word of the day and shuffled words come from the stored dictionary; nothing is generated.")
-                                 + " " + (Translator.dictationAvailable
-                                     ? qsTr("Dictate records the microphone and transcribes on this device with whisper; Hindi and Marathi need a multilingual model, and recording stops by itself after a minute.")
-                                     : qsTr("Dictation needs pw-record, whisper-cli and a ggml speech model, which are not all installed.")) }
+                           text: qsTr("Works offline with the dictionary on this device. Unknown words are marked, never guessed.") }
                 } // mainCol: picker + sections are Column children,
                   // not Flickable siblings piled at y=0
             }

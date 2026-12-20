@@ -31,9 +31,11 @@ GlassWindow {
             else if (args[i] === "--overlay") win.captureOverlay = true // QA render
             else if (args[i] === "--options") // QA render
                 optionsPopover.openAt(optionsButton)
-            else Shot.openExisting(args[i])
+            else { Shot.openExisting(args[i]); win.openedFile = true }
         }
+        if (!win.openedFile) win.captureOverlay = true
     }
+    property bool openedFile: false
     property string mode: "full" // full | window | region
     // Capture is an overlay, not a form (video 14:49-15:01): dimmed
     // stage, dashed selection with handles, floating pill at the
@@ -224,7 +226,7 @@ GlassWindow {
             running: Shot.busy && win.countdown > 0
             onTriggered: win.countdown = Math.max(0, win.countdown - 1) }
 
-    GlassToolbar {
+    GlassToolbar { visible: !win.captureOverlay
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
@@ -256,26 +258,13 @@ GlassWindow {
                               onClicked: win.saveAnnotated(false) } }
     }
 
-    Column { anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
+    Column { visible: !win.captureOverlay
+             anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
              anchors.leftMargin: 20; anchors.rightMargin: 20
              anchors.bottomMargin: 44; spacing: 12
         Item { width: parent.width; height: 40
           Row { anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassSegmented { anchors.verticalCenter: parent.verticalCenter
-                equalWidths: false
-                value: win.mode
-                options: [ { label: qsTr("Full Screen"), value: "full" },
-                           { label: qsTr("Window"), value: "window" },
-                           { label: qsTr("Region"), value: "region" } ]
-                onChanged: function(v) { win.mode = v } }
-            GlassSegmented { anchors.verticalCenter: parent.verticalCenter
-                equalWidths: false
-                value: String(win.delay)
-                options: [ { label: qsTr("No delay"), value: "0" },
-                           { label: qsTr("5 s"), value: "5" },
-                           { label: qsTr("10 s"), value: "10" } ]
-                onChanged: function(v) { win.delay = parseInt(v) } }
             GlassButton { anchors.verticalCenter: parent.verticalCenter
                           label: Shot.busy
                                  ? (win.countdown > 0
@@ -283,9 +272,6 @@ GlassWindow {
                                     : qsTr("Capturing…"))
                                  : qsTr("Capture")
                           primary: true
-                          // Disabled styling is GlassButton's own
-                          // (disabledFill/disabledText) — no blanket
-                          // opacity fade on top of it.
                           enabled: !Shot.busy && Shot.available
                           onClicked: win.captureOverlay = true }
             GlassButton { anchors.verticalCenter: parent.verticalCenter
@@ -1139,8 +1125,8 @@ GlassWindow {
                  onHeightChanged: requestPaint()
                  onPaint: { var ctx = getContext("2d")
                      ctx.clearRect(0, 0, width, height)
-                     ctx.strokeStyle = Qt.rgba(0, 0, 0, 0.55); ctx.lineWidth = 1.5
-                     ctx.setLineDash([7, 5])
+                     ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.95); ctx.lineWidth = 1.5
+                     ctx.setLineDash([3, 4])
                      ctx.strokeRect(1, 1, width - 2, height - 2) }
             Repeater { model: [[0,0],[0.5,0],[1,0],[0,0.5],
                                [1,0.5],[0,1],[0.5,1],[1,1]]
@@ -1182,13 +1168,6 @@ GlassWindow {
                                { label: qsTr("Window"), value: "window" },
                                { label: qsTr("Region"), value: "region" } ]
                     onChanged: function(v) { win.mode = v } }
-                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
-                    equalWidths: false
-                    value: String(win.delay)
-                    options: [ { label: qsTr("No delay"), value: "0" },
-                               { label: qsTr("5 s"), value: "5" },
-                               { label: qsTr("10 s"), value: "10" } ]
-                    onChanged: function(v) { win.delay = parseInt(v) } }
                 GlassButton { id: overlayOptionsBtn
                               anchors.verticalCenter: parent.verticalCenter
                               label: qsTr("Options ⌄")
@@ -1294,6 +1273,41 @@ GlassWindow {
                             onClicked: otherFolderRow.pick() } }
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
+            Text { text: qsTr("Timer"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold }
+            Repeater { model: [ { label: qsTr("None"), value: 0 },
+                                { label: qsTr("5 Seconds"), value: 5 },
+                                { label: qsTr("10 Seconds"), value: 10 } ]
+                delegate: Rectangle { id: timerRow
+                    required property var modelData
+                    width: parent.width; height: 34; radius: Theme.radiusRow
+                    objectName: "localFocus"; activeFocusOnTab: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: timerRow.modelData.label
+                    Accessible.checked: win.delay === timerRow.modelData.value
+                    Keys.onSpacePressed: win.delay = timerRow.modelData.value
+                    Keys.onReturnPressed: win.delay = timerRow.modelData.value
+                    Accessible.onPressAction: win.delay = timerRow.modelData.value
+                    border.width: timerRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
+                    color: timerArea.pressed ? Theme.selection
+                         : timerArea.containsMouse ? Theme.hover : "transparent"
+                    GlassIcon { visible: win.delay === timerRow.modelData.value
+                           anchors.left: parent.left; anchors.leftMargin: 10
+                           anchors.verticalCenter: parent.verticalCenter
+                           name: "check"; width: 14; height: 14
+                           color: Theme.accentText }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 30
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: timerRow.modelData.label; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout }
+                    MouseArea { id: timerArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: win.delay = timerRow.modelData.value } } }
+            Rectangle { width: parent.width; height: 1
+                        color: Theme.separator }
             Item { width: parent.width; height: 38
                 Text { anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
@@ -1324,10 +1338,11 @@ GlassWindow {
                    font.pixelSize: Theme.subhead
                    text: Shot.available
                          ? qsTr("Annotated copies stay beside their source image.")
-                         : qsTr("Choices are remembered, but capture needs spectacle, which is not installed on this system.") }
+                         : qsTr("Capture is unavailable on this system.") }
         }
     }
-    Item { anchors.left: parent.left; anchors.right: parent.right
+    Item { visible: !win.captureOverlay
+           anchors.left: parent.left; anchors.right: parent.right
            anchors.bottom: parent.bottom; height: 44
         Rectangle { anchors.top: parent.top; anchors.left: parent.left
                     anchors.leftMargin: 20; anchors.right: parent.right
