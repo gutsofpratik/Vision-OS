@@ -123,12 +123,16 @@ signals:
     void stateChanged();
 private:
     struct Step { QString label; QStringList argv; QString stdinData;
+                  // Optional argv run when argv fails; only its
+                  // failure fails the install (bootctl without
+                  // EFI variables, flatpak remote-add).
                   QString stdoutPath; // genfstab > fstab, no shell
                   double weight = 1;
                   // wipefs/sgdisk/mkfs/resize: the frozen identity
                   // is re-verified immediately before the first
                   // such step runs (once per run).
-                  bool destructive = false; };
+                  bool destructive = false;
+                  QStringList fallbackArgv; };
     QList<Step> buildSteps(const QString& disk, const QString& fullName,
                            const QString& username, const QString& password,
                            const QString& timezone, const QString& language,

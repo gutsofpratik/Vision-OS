@@ -728,7 +728,8 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "snapper", "snap-pac", "reflector", "archlinux-keyring",
          "intel-ucode", "amd-ucode", "fwupd", "flatpak", "firewalld",
          "bluez", "cups", "power-profiles-daemon", "avahi", "udisks2",
-         "glass-shell", "glass-ui", "glass-apps", "glass-keyring", "qt6-base",
+         "glass-shell", "glass-ui", "glass-apps", "glass-keyring", "firefox",
+         "qt6-base",
          "qt6-declarative", "kwin", "layer-shell-qt", "mesa"},
         {}, 62);
     {
@@ -789,6 +790,31 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         {"install", "-Dm644",
          "/usr/share/wayland-sessions/glass.desktop",
          "/mnt/usr/share/wayland-sessions/glass.desktop"});
+    // Session defaults (decoration/buttons, icon theme, lock
+    // ownership, mime defaults): glass-shell now ships these in
+    // the package, but carry the live copies too so the very
+    // first boot is correct even before any package update --
+    // without them foreign apps had no close/min/max buttons
+    // and icons fell back to hicolor (Pratik VM Dec 20).
+    for (const char* f : {"kwinrc", "kwinrulesrc", "kdeglobals",
+                          "kscreenlockerrc", "mimeapps.list"})
+        add(confLabel, {"install", "-Dm644",
+                        QStringLiteral("/etc/xdg/") + QLatin1String(f),
+                        QStringLiteral("/mnt/etc/xdg/") + QLatin1String(f)});
+    for (const char* d : {"gtk-3.0", "gtk-4.0"})
+        add(confLabel, {"install", "-Dm644",
+                        QStringLiteral("/etc/xdg/") + QLatin1String(d)
+                            + QStringLiteral("/settings.ini"),
+                        QStringLiteral("/mnt/etc/xdg/") + QLatin1String(d)
+                            + QStringLiteral("/settings.ini")});
+    add(confLabel,
+        {"install", "-Dm644",
+         "/etc/xdg/xdg-desktop-portal/glass-portals.conf",
+         "/mnt/etc/xdg/xdg-desktop-portal/glass-portals.conf"});
+    add(confLabel,
+        {"install", "-Dm644",
+         "/usr/lib/systemd/user/glass-session.target",
+         "/mnt/usr/lib/systemd/user/glass-session.target"});
     fileStep(confLabel, "644", "/mnt/etc/sddm.conf.d/glass.conf",
              // No autologin user on the installed system;
              // Relogin=false pinned anyway so a later
@@ -853,11 +879,19 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // account (a system remote alone is invisible to it). Offline
     // install must not fail here — remote-add only writes config,
     // no network needed.
-    add(tr("Setting up app sources"),
-        {"arch-chroot", "/mnt", "runuser", "-u", username, "--", "env",
-         "HOME=/home/" + username, "flatpak", "remote-add", "--user",
-         "--if-not-exists", "flathub",
-         "https://dl.flathub.org/repo/flathub.flatpakrepo"});
+    {
+        // Non-fatal: a failed remote-add (no session bus in the
+        // chroot) must not fail the whole install at the end --
+        // Store reports the missing remote honestly and Sources
+        // can re-add it. Fallback logs via the step output.
+        Step st; st.label = tr("Setting up app sources");
+        st.argv = {"arch-chroot", "/mnt", "runuser", "-u", username,
+                   "--", "env", "HOME=/home/" + username, "flatpak",
+                   "remote-add", "--user", "--if-not-exists", "flathub",
+                   "https://dl.flathub.org/repo/flathub.flatpakrepo"};
+        st.fallbackArgv = {"true"};
+        s << st;
+    }
     // Password via stdin only, never argv/log. Newlines are
     // rejected up front (safety.h): chpasswd reads user:password
     // lines, so an embedded newline could set root's password.
@@ -892,7 +926,19 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         }
     }
     const QString bootLabel = tr("Making the disk startable");
-    add(bootLabel, {"arch-chroot", "/mnt", "bootctl", "install"}, {}, 3);
+    {
+        // bootctl install writes EFI variables; in a VM booted
+        // without writable efivars that fails and used to fail
+        // the WHOLE install after everything else succeeded.
+        // --no-variables still installs systemd-boot to the ESP
+        // (firmware fallback path), so retry with it.
+        Step st; st.label = bootLabel;
+        st.argv = {"arch-chroot", "/mnt", "bootctl", "install"};
+        st.fallbackArgv = {"arch-chroot", "/mnt", "bootctl",
+                           "install", "--no-variables"};
+        st.weight = 3;
+        s << st;
+    }
     add(bootLabel, {"mkdir", "-p", "/mnt/boot/loader/entries"});
     fileStep(bootLabel, "644", "/mnt/boot/loader/loader.conf",
              QStringLiteral("default vision.conf\ntimeout 3\n"
@@ -1013,14 +1059,36 @@ void InstallerBackend::runNextStep() {
         m_proc->deleteLater(); m_proc = nullptr;
         if (!m_running) return; // cancelled; finish() already ran
         if (code != 0) {
+            // One fallback argv per step (bootctl/flatpak): run
+            // it in place; only its failure fails the install.
+            if (!m_steps[m_stepIndex].fallbackArgv.isEmpty()) {
+                appendLog(tr("Step failed (exit %1) — retrying "
+                             "fallback: %2")
+                              .arg(code)
+                              .arg(m_steps[m_stepIndex]
+                                       .fallbackArgv.join(' ')));
+                m_steps[m_stepIndex].argv =
+                    m_steps[m_stepIndex].fallbackArgv;
+                m_steps[m_stepIndex].fallbackArgv.clear();
+                runNextStep();
+                return;
+            }
             finish(false, tr("Step failed: %1").arg(m_steps[m_stepIndex].label));
             return;
         }
         ++m_stepIndex; runNextStep();
     });
-    if (!step.stdoutPath.isEmpty())
+    if (!step.stdoutPath.isEmpty()) {
+        // MergedChannels + setStandardOutputFile conflict: the
+        // merged channel wins and genfstab output landed in the
+        // log instead of /mnt/etc/fstab (empty fstab = home/
+        // snapshots subvolumes never mount on the installed
+        // system). Separate channels for file-output steps;
+        // stderr still streams to the log via readyRead.
+        m_proc->setProcessChannelMode(QProcess::SeparateChannels);
         m_proc->setStandardOutputFile(step.stdoutPath,
                                       QIODevice::Truncate);
+    }
     m_proc->start(step.argv.first(), step.argv.mid(1));
     if (!step.stdinData.isEmpty()) m_proc->write(step.stdinData.toUtf8());
     m_proc->closeWriteChannel();

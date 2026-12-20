@@ -477,7 +477,18 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             || (m_job == QStringLiteral("aur update check") && code == 1)
             || ((m_job.startsWith(QStringLiteral("arch search"))
                  || m_job.startsWith(QStringLiteral("arch category"))
-                 || m_job.startsWith(QStringLiteral("aur search"))) && code == 1);
+                 || m_job.startsWith(QStringLiteral("aur search"))) && code == 1)
+            // flatpak search exits 1 on "No matches found" and
+            // when no remote is configured. That is an empty
+            // result, not a failure -- Discover's auto-seed
+            // category search showed "Search failed (exit 1)"
+            // on open in Pratik's VM (Dec 20). Other exit-1
+            // flatpak errors still take the failure path.
+            || ((m_job.startsWith(QStringLiteral("search"))
+                 || m_job.startsWith(QStringLiteral("category")))
+                && code == 1
+                && (out.contains(QStringLiteral("No matches"))
+                    || out.contains(QStringLiteral("No remote"))));
         if ((es != QProcess::NormalExit || code != 0) && !noUpdates) {
             if (m_job == QStringLiteral("aur update check")) {
                 // A failed AUR stage is a PARTIAL check: restore the
@@ -799,7 +810,9 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             const QVariantList rows = enrichRows(parseRows(out, 6));
             if (m_appendStage) m_results += rows; else m_results = rows;
             m_appendStage = false;
-            m_status = m_results.isEmpty()
+            m_status = out.contains(QStringLiteral("No remote"))
+                ? QStringLiteral("No Flatpak remote is configured yet — showing Arch results only. Add Flathub under Sources.")
+                : m_results.isEmpty()
                 ? QStringLiteral("No matches in Arch repositories or your remotes. Try a shorter search.")
                 : QStringLiteral("%1 real result(s) — Arch + Flatpak, dry-run before believing any size.").arg(m_results.size());
             m_output.clear();

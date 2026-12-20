@@ -2,8 +2,11 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=113
-backup=('etc/sddm.conf.d/vision-theme.conf')
+pkgrel=114
+backup=('etc/sddm.conf.d/vision-theme.conf' 'etc/xdg/kwinrc'
+        'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
+        'etc/xdg/kscreenlockerrc' 'etc/xdg/mimeapps.list')
+install=glass-shell.install
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -15,7 +18,8 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell
          'networkmanager' 'bluez-utils' 'bluez' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
-         'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole')
+         'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole'
+         'plasma-integration' 'breeze')
 optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'alsa-utils: aplay fallback sound player'
             'glass-about: menu About entry' 'glass-settings: menu Settings entry'
@@ -85,10 +89,62 @@ package() {
     || { echo "glass-shell VisionGlass decoration missing"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/close.svg" \
     || { echo "glass-shell VisionGlass close button missing"; return 1; }
+  # System-wide session defaults. These lived ONLY in the ISO
+  # profile (profile/airootfs/etc/xdg), so an installed system
+  # never got them: no kwinrc = no VisionGlass decoration
+  # selection / focus reporter / glass effect (foreign apps
+  # like Firefox with no close/min/max buttons, compat layer
+  # dead), no kdeglobals/gtk settings = icon theme never
+  # selected, org.glassos.* aliases unresolved and everything
+  # fell back to hicolor, no kscreenlockerrc = kscreenlocker
+  # could take the screen. Ship them in the package so updates
+  # fix existing installs; profile copies stay byte-identical
+  # for the live ISO.
+  for f in kwinrc kwinrulesrc kdeglobals kscreenlockerrc mimeapps.list; do
+    install -Dm644 "$startdir/../../profile/airootfs/etc/xdg/$f" \
+      "$pkgdir/etc/xdg/$f"
+  done
+  for d in gtk-3.0 gtk-4.0; do
+    install -Dm644 "$startdir/../../profile/airootfs/etc/xdg/$d/settings.ini" \
+      "$pkgdir/etc/xdg/$d/settings.ini"
+  done
+  install -Dm644 \
+    "$startdir/../../profile/airootfs/etc/xdg/xdg-desktop-portal/glass-portals.conf" \
+    "$pkgdir/etc/xdg/xdg-desktop-portal/glass-portals.conf"
+  # Session launcher + crash supervisor + session target.
+  # Same story: installer copied these from the live ISO, so a
+  # supervisor fix could never reach an installed system via
+  # package update (shell crash = black screen, no restart).
+  # Paths stay /usr/local/bin + glass.desktop Exec unchanged;
+  # glass-shell.install migrates the unowned installer copies.
+  install -Dm755 "$startdir/../../profile/airootfs/usr/local/bin/glass-session" \
+    "$pkgdir/usr/local/bin/glass-session"
+  install -Dm755 "$startdir/../../profile/airootfs/usr/local/bin/glass-session-shell" \
+    "$pkgdir/usr/local/bin/glass-session-shell"
+  install -Dm644 \
+    "$startdir/../../profile/airootfs/usr/share/wayland-sessions/glass.desktop" \
+    "$pkgdir/usr/share/wayland-sessions/glass.desktop"
+  install -Dm644 \
+    "$startdir/../../profile/airootfs/usr/lib/systemd/user/glass-session.target" \
+    "$pkgdir/usr/lib/systemd/user/glass-session.target"
   # Greeter theme + selection: without these, logout lands on
   # the stock SDDM theme instead of the Vision lock screen.
   test -f "$pkgdir/usr/share/sddm/themes/vision/Main.qml" \
     || { echo "glass-shell SDDM greeter theme missing"; return 1; }
   test -f "$pkgdir/etc/sddm.conf.d/vision-theme.conf" \
     || { echo "glass-shell SDDM theme selection missing"; return 1; }
+  for f in etc/xdg/kwinrc etc/xdg/kwinrulesrc etc/xdg/kdeglobals \
+           etc/xdg/kscreenlockerrc etc/xdg/gtk-3.0/settings.ini \
+           usr/local/bin/glass-session usr/local/bin/glass-session-shell \
+           usr/share/wayland-sessions/glass.desktop \
+           usr/lib/systemd/user/glass-session.target; do
+    test -f "$pkgdir/$f" \
+      || { echo "glass-shell session default $f missing"; return 1; }
+  done
+  grep -q '^theme=__aurorae__svg__VisionGlass' "$pkgdir/etc/xdg/kwinrc" \
+    || { echo "glass-shell kwinrc decoration selection missing"; return 1; }
+  grep -q '^ButtonsOnLeft=XIA' "$pkgdir/etc/xdg/kwinrc" \
+    || { echo "glass-shell kwinrc traffic-light buttons missing"; return 1; }
+  grep -q '^Theme=MacTahoe-dark' "$pkgdir/etc/xdg/kdeglobals" \
+    || { echo "glass-shell kdeglobals icon theme missing"; return 1; }
 }

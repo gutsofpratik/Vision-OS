@@ -1,0 +1,19 @@
+# Migration: installs made before glass-shell shipped the
+# session launcher/supervisor have UNOWNED copies at
+# /usr/local/bin/glass-session{,-shell} (installer copied them
+# from the live ISO) and /usr/share/wayland-sessions/
+# glass.desktop. Pacman refuses to overwrite unowned files, so
+# remove exactly those three paths when no package owns them;
+# the package then installs its own copies at the same paths.
+# Owned files (later upgrades) are never touched here.
+_migrate_unowned_session_files() {
+  for f in /usr/local/bin/glass-session \
+           /usr/local/bin/glass-session-shell \
+           /usr/share/wayland-sessions/glass.desktop; do
+    if [ -e "$f" ] && ! pacman -Qo "$f" >/dev/null 2>&1; then
+      rm -f "$f"
+    fi
+  done
+}
+pre_install() { _migrate_unowned_session_files; }
+pre_upgrade() { _migrate_unowned_session_files; }

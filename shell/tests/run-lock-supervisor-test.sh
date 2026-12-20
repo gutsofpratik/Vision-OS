@@ -3,7 +3,8 @@
 # (profile/.../glass-session-shell) with fake shell/guard
 # binaries. No compositor: this proves restart policy only --
 # locked shell crashes restart immediately and never give up,
-# unlocked rapid crashes still give up at 5, a dead guard is
+# unlocked rapid crashes also never give up (capped backoff),
+# a dead guard is
 # relaunched, clean shell exit ends the session. The guard's
 # cover mapping itself is exercised offscreen separately.
 set -eu
@@ -61,11 +62,15 @@ check "locked: supervisor logged restart-into-lock" \
 check "clean exit kills guard + removes pidfile" \
     test ! -f "$work/run/glass-shell.pid"
 
-# Case 2: UNLOCKED rapid crashes still give up at 5.
+# Case 2: UNLOCKED rapid crashes NEVER give up (Pratik VM
+# Dec 20: give-up = black screen, no restart). 7 crashes then
+# clean exit must be reached; backoff capped via env for test.
 rm -f "$work/run/glass-lock-state" "$work/run/count" "$work/run/log"
-timeout 30 bash "$sup" 2>"$work/err2" || true
-check "unlocked: gives up at 5 rapid crashes" \
-    test "$(cat "$work/run/count")" -eq 5
+GLASS_SHELL_RESTART_DELAY_MAX=0 timeout 30 bash "$sup" 2>"$work/err2" || true
+check "unlocked: restarted past old 5-crash give-up to clean exit" \
+    test "$(cat "$work/run/count")" -eq 8
+check "unlocked: supervisor logged restarting" \
+    grep -q "restarting in" "$work/err2"
 
 # Case 3: guard killed while shell runs locked; guard relaunches
 # and shell is not restarted.

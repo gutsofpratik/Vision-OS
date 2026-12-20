@@ -82,9 +82,16 @@ while :; do
   # ends the whole KWin session).
   if [ $(( $(date +%s) - started )) -ge 60 ]; then crashes=0; fi
   crashes=$((crashes+1))
-  echo "glass-session-shell: shell exited rc=$rc (crash $crashes)" >&2
-  [ "$crashes" -ge 5 ] && break
-  sleep "$crashes"
+  # NEVER give up (Pratik VM Dec 20: shell crash = black screen,
+  # no restart): giving up ends the KWin session and leaves a
+  # black screen with no way back short of reboot. Restart
+  # forever with capped backoff; a stable run resets the count
+  # above, so a one-off crash restarts in 1s.
+  delay=$crashes
+  max_delay=${GLASS_SHELL_RESTART_DELAY_MAX:-10}
+  [ "$delay" -gt "$max_delay" ] && delay=$max_delay
+  echo "glass-session-shell: shell exited rc=$rc (crash $crashes); restarting in ${delay}s" >&2
+  sleep "$delay"
 done
 [ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null || true
 [ -n "$runtime" ] && rm -f "$pidfile" || true
