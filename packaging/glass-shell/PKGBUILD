@@ -2,7 +2,8 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=107
+pkgrel=108
+backup=('etc/sddm.conf.d/vision-theme.conf')
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -84,4 +85,10 @@ package() {
     || { echo "glass-shell VisionGlass decoration missing"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/close.svg" \
     || { echo "glass-shell VisionGlass close button missing"; return 1; }
+  # Greeter theme + selection: without these, logout lands on
+  # the stock SDDM theme instead of the Vision lock screen.
+  test -f "$pkgdir/usr/share/sddm/themes/vision/Main.qml" \
+    || { echo "glass-shell SDDM greeter theme missing"; return 1; }
+  test -f "$pkgdir/etc/sddm.conf.d/vision-theme.conf" \
+    || { echo "glass-shell SDDM theme selection missing"; return 1; }
 }

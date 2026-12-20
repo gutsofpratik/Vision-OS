@@ -80,6 +80,20 @@ endif()
 install(TARGETS glass-shell glass-lockguard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/glass-shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+# SDDM greeter theme: logout terminates the session, so the
+# greeter — not the shell lock — is the screen logout lands on.
+# It must be the Vision lock/login presentation, never stock
+# SDDM. The conf.d drop-in selects it on live and installed
+# systems alike (glass-shell is in both package sets).
+install(FILES data/sddm/themes/vision/Main.qml
+              data/sddm/themes/vision/metadata.desktop
+              data/sddm/themes/vision/theme.conf
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/sddm/themes/vision)
+# Absolute /etc: SYSCONFDIR under a /usr prefix resolves to
+# /usr/etc here, which SDDM never reads. DESTDIR staging in
+# makepkg still lands it at $pkgdir/etc/sddm.conf.d.
+install(FILES data/sddm/conf.d/vision-theme.conf
+    DESTINATION /etc/sddm.conf.d)
 # Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):
 # Settings ▸ Wallpaper and the shell wallpaper/lock layers resolve
 # glass-<id>-<dark|light>.jpg from share/backgrounds/glassos

@@ -1,0 +1,15 @@
+[SddmGreeterTheme]
+Name=Vision
+Description=Vision OS lock/login screen: wallpaper, date and glass clock, avatar and password pill
+Author=Open Horizon Lab
+Copyright=Open Horizon Lab
+License=GPL-3.0-or-later
+Type=sddm-theme
+Version=1.0
+Website=https://openhorizonlab.org
+Screenshot=
+MainScript=Main.qml
+ConfigFile=theme.conf
+TranslationsDirectory=translations
+Theme-Id=vision
+Theme-API=2.0
