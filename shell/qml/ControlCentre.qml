@@ -187,13 +187,18 @@ Window {
                   function onSharedPrefsChanged() {
                       if (win.open) win.loadPrefs() } }
     Timer { id: brightTimer; interval: Theme.sliderApplyMs; property int pending: 0
-            onTriggered: win.status = System.setBrightness(pending)
-                         ? "" : "Brightness couldn't change" }
+            onTriggered: { var okB = System.setBrightness(pending)
+                win.status = okB ? "" : "Brightness couldn't change"
+                // Failed commit: knob returns to the real backend
+                // value instead of staying at the optimistic drag
+                // position with only a toast (batch3 P2).
+                if (!okB) brightSlider.revertToBackend() } }
     Timer { id: volTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: {
                 var ok = System.setVolume(pending)
                 win.status = ok ? "" : "Volume couldn't change"
-                if (ok) System.playEarcon("volume") } }
+                if (ok) System.playEarcon("volume")
+                else volSlider.revertToBackend() } }
     function openSettings(pane) {
         ShellState.closeOverlays()
         Apps.launchExec("glass-settings --pane=" + pane)
@@ -852,7 +857,10 @@ Window {
                                     : "Bluetooth isn't available"
                                 onHeld: win.view = "bluetooth" }
                             // AirDrop: no sharing backend yet — honest
-                            // unavailable. HOLD opens Hotspot.
+                            // unavailable. Short click reports that
+                            // status (mac toggle grammar, batch3 P2:
+                            // click used to open Hotspot like a hold);
+                            // HOLD / Right opens Hotspot.
                             Capsule { width: parent.width
                                 visible: win.isShown("nearby")
                                 editKey: "nearby"
@@ -860,7 +868,8 @@ Window {
                                 slash: false; holdable: true
                                 on: false; available: false
                                 subtitle: "Off"
-                                onClicked: win.view = "hotspot"
+                                onClicked: win.status =
+                                    "AirDrop isn't available"
                                 onHeld: win.view = "hotspot" }
                         }
                         // Now Playing: live MPRIS backend (src/mpris.*,
@@ -1067,7 +1076,8 @@ Window {
                                     name: "Screen mirroring"
                                     description: "Not available. Hold, or press Right when focused, for Screen Cast."
                                     on: false; available: false
-                                    onClicked: win.view = "cast"
+                                    onClicked: win.status =
+                                        "Screen mirroring isn't available"
                                     onHeld: win.view = "cast" }
                             }
                         }
@@ -1127,17 +1137,33 @@ Window {
                         transform: Translate { y: (1 - win.stages[2]) * 12 }
                         CcGlass { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "display"; editName: "Display" }
+                        // Header click opens detail, but a DRAG
+                        // starting here must not: batch3 drags that
+                        // began a few px high (over the label row,
+                        // missing the slider) released as a click
+                        // and opened Display instead of dragging.
                         MouseArea { anchors.top: parent.top
                             anchors.left: parent.left
-                            anchors.right: parent.right; height: 34
+                            anchors.right: parent.right; height: 30
                             enabled: !win.editing
-                            onClicked: win.view = "display" }
+                            property real pressX: 0
+                            property real pressY: 0
+                            property bool dragged: false
+                            onPressed: e => { pressX = e.x
+                                pressY = e.y; dragged = false }
+                            onPositionChanged: e => {
+                                if (Math.abs(e.x - pressX) > 6
+                                        || Math.abs(e.y - pressY) > 6)
+                                    dragged = true }
+                            onClicked: if (!dragged)
+                                           win.view = "display" }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: win.ccInk
                                font.family: Theme.font; font.pixelSize: 15
                                font.bold: true }
-                        SliderLike { anchors.left: parent.left
+                        SliderLike { id: brightSlider
+                            anchors.left: parent.left
                             anchors.leftMargin: 16
                             anchors.right: parent.right; anchors.rightMargin: 16
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
@@ -1152,8 +1178,10 @@ Window {
                             ink: win.ccInk; fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             onReleased: v => { brightTimer.stop()
-                                win.status = System.setBrightness(v)
-                                    ? "" : "Brightness couldn't change" } }
+                                var okB = System.setBrightness(v)
+                                win.status = okB
+                                    ? "" : "Brightness couldn't change"
+                                if (!okB) brightSlider.revertToBackend() } }
                     }
                     // Sound card: same, plus round AirPlay button right.
                     Rectangle { id: soundCard; width: parent.width; height: 66
@@ -1170,9 +1198,19 @@ Window {
                         MinusBadge { editKey: "sound"; editName: "Sound" }
                         MouseArea { anchors.top: parent.top
                             anchors.left: parent.left
-                            anchors.right: parent.right; height: 34
+                            anchors.right: parent.right; height: 30
                             enabled: !win.editing
-                            onClicked: win.view = "sound" }
+                            property real pressX: 0
+                            property real pressY: 0
+                            property bool dragged: false
+                            onPressed: e => { pressX = e.x
+                                pressY = e.y; dragged = false }
+                            onPositionChanged: e => {
+                                if (Math.abs(e.x - pressX) > 6
+                                        || Math.abs(e.y - pressY) > 6)
+                                    dragged = true }
+                            onClicked: if (!dragged)
+                                           win.view = "sound" }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Sound"; color: win.ccInk
@@ -1193,8 +1231,10 @@ Window {
                             ink: win.ccInk; fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             onReleased: v => { volTimer.stop()
-                                win.status = System.setVolume(v)
-                                    ? "" : "Volume couldn't change" }
+                                var okV = System.setVolume(v)
+                                win.status = okV
+                                    ? "" : "Volume couldn't change"
+                                if (!okV) volSlider.revertToBackend() }
                             // Tap small speaker = mute toggle.
                             onLeadingClicked: win.status =
                                 System.setMuted(!System.volumeMuted)
@@ -1242,10 +1282,19 @@ Window {
                                 Keys.onReturnPressed: win.view = "add"
                                 CcGlass { anchors.fill: parent
                                           radius: 39 }
-                                GlassUI.GlassIcon {
-                                    anchors.centerIn: parent
-                                    name: "plus"; width: 18; height: 18
-                                    color: win.ccMuted }
+                                Column { anchors.centerIn: parent
+                                         spacing: 1
+                                    GlassUI.GlassIcon {
+                                        anchors.horizontalCenter:
+                                            parent.horizontalCenter
+                                        name: "plus"; width: 18; height: 18
+                                        color: win.ccInk }
+                                    Text { anchors.horizontalCenter:
+                                               parent.horizontalCenter
+                                           text: "Add"; color: win.ccMuted
+                                           font.family: Theme.font
+                                           font.pixelSize: 12
+                                           font.weight: Font.DemiBold } }
                                 HoverHandler { id: slotHover }
                                 MouseArea { anchors.fill: parent
                                     onClicked: win.view = "add" } } } }

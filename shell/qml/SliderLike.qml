@@ -75,6 +75,9 @@ Item {
         else if (event.key === Qt.Key_End) {
             root.setTo(100); event.accepted = true } }
     function step(d) { root.setTo(root.shown + d) }
+    // Backend commit failed: knob returns to the bound real
+    // value (batch3 P2 optimistic-knob-stays-wrong).
+    function revertToBackend() { root.shown = root.clamp(root.value) }
     function setTo(v) {
         if (!root.enabled) return
         var next = root.clamp(v)
@@ -223,8 +226,15 @@ Item {
                 y: parent.height - 3
                 width: parent.width * root.dwellProgress } } }
     }
-    MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
+    // Hit area reaches 8px above the 30px strip: a drag that
+    // starts a few px high (batch3: over the card label row)
+    // still grabs the slider instead of click-opening the
+    // card detail; preventStealing keeps the drag ours.
+    MouseArea { id: area; anchors.fill: parent
+        anchors.topMargin: -8; anchors.bottomMargin: -4
+        enabled: root.enabled
         hoverEnabled: true
+        preventStealing: true
         property real pressX: 0
         function apply(x) {
             var t = (x - track.x) / track.width

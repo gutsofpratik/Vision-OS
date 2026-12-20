@@ -266,6 +266,23 @@ GlassWindow {
         win.popKey = key; win.popTitle = title
         win.popValue = value; win.popSub = sub }
     property int clockTick: 0 // bumps each minute for place-local times
+    // Batch3 P2 reopen, click-proven: focus-only reopen never
+    // fires after click-away (focus never left the field), and
+    // opening synchronously on press makes the click-away layer
+    // visible mid-click so that click's release closes it
+    // again. Delayed open lets the click finish on the field;
+    // typing still opens instantly via onTextChanged.
+    function reopenSearch() {
+        if (sideSearchField.text.trim().length < 2) return
+        reopenTimer.restart()
+    }
+    Timer { id: reopenTimer; interval: 60
+            onTriggered: {
+                if (sideSearchField.text.trim().length < 2) return
+                win.searchOpen = true
+                if (Weather.searchResults.length === 0
+                        && !Weather.searching)
+                    searchTimer.restart() } }
     function addSearchRow(index) {
         Weather.addSearchResult(index)
         searchField.text = ""; sideSearchField.text = ""
@@ -958,12 +975,8 @@ GlassWindow {
                                 Accessible.role: Accessible.EditableText
                                 Accessible.name: qsTr("Search")
                                 onTextChanged: searchField.text = text
-                                // Reopen results on refocus with text
-                                // present (batch3 w04: had to retype).
-                                onActiveFocusChanged: if (activeFocus
-                                        && text.trim().length >= 2) {
-                                    win.searchOpen = true
-                                    searchTimer.restart() }
+                                onActiveFocusChanged:
+                                    if (activeFocus) win.reopenSearch()
                                 onAccepted: sideSearchField.accepted() }
                             Text { visible: sideInput.text.length === 0
                                 anchors.fill: parent
@@ -975,6 +988,17 @@ GlassWindow {
                                 color: win.sideMuted
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fontSize }
+                            // Press while already focused: no focus
+                            // change fires, and a TapHandler is
+                            // cancelled by the TextInput's grab
+                            // (real click test), so observe the
+                            // press here, pass it through unaccepted.
+                            MouseArea { anchors.fill: parent
+                                cursorShape: Qt.IBeamCursor
+                                propagateComposedEvents: true
+                                onPressed: mouse => {
+                                    win.reopenSearch()
+                                    mouse.accepted = false } }
                             onAccepted: searchField.accepted() }
                         Rectangle { id: locRow
                                     // Frame sidebar is search +
