@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
   workflow_dispatch:
 
 permissions:
@@ -109,6 +109,9 @@ jobs:
               sys.exit(1)
           print(f'validated {len(files)} workflow files: {", ".join(files)}')
           PYEOF
+      - name: Check .SRCINFO pkgver/pkgrel sync (pre-push guard)
+        shell: bash
+        run: python3 scripts/check-srcinfo.py
       - name: Validate packaging and profile
         shell: bash
         run: |
@@ -131,11 +134,8 @@ jobs:
               if not os.path.isfile(si_path):
                   errors.append(f'{d}: missing .SRCINFO'); continue
               si = open(si_path).read()
-              for field in ('pkgver', 'pkgrel'):
-                  m = re.search(rf'^{field}=([^\s]+)', src, re.M)
-                  s = re.search(rf'^\t{field} = (.+)$', si, re.M)
-                  if not m or not s or m.group(1) != s.group(1):
-                      errors.append(f'{d}: {field} PKGBUILD/.SRCINFO drift')
+              # pkgver/pkgrel sync is owned by scripts/check-srcinfo.py
+              # (step above; lanes run it pre-push, --fix syncs).
               # Full metadata agreement, not just version: a depends/
               # optdepends edit without .SRCINFO regen ships stale
               # metadata to the pacman repo. Source the PKGBUILD in a
