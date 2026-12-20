@@ -14,6 +14,12 @@ Item {
     property int radius: Theme.radius
     property color borderColor: Theme.hairline
     property bool shadow: true
+    // Clear plate (Dock, video f-0010): wallpaper colour must
+    // run through the body, so the drop shadow falls BELOW
+    // the plate instead of stacking black through its
+    // translucent fill, and the dark shade overlays are
+    // dropped. Frost + edge highlight only.
+    property bool clearPlate: false
     // false = layout container only (CC pills float on wallpaper):
     // no fill sheen, glow ring or rims behind the content.
     property bool material: true
@@ -47,19 +53,27 @@ Item {
     Loader { anchors.fill: parent; active: root.shadow && root.material
         sourceComponent: Item {
             Rectangle { anchors.fill: parent
-                anchors.topMargin: 30; anchors.bottomMargin: -14
+                anchors.topMargin: root.clearPlate
+                    ? root.height - 2 : 30
+                anchors.bottomMargin: -14
                 anchors.leftMargin: 10; anchors.rightMargin: 10
                 radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0] }
             Rectangle { anchors.fill: parent
-                anchors.topMargin: 22; anchors.bottomMargin: -10
+                anchors.topMargin: root.clearPlate
+                    ? root.height - 4 : 22
+                anchors.bottomMargin: -10
                 anchors.leftMargin: 6; anchors.rightMargin: 6
                 radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1] }
             Rectangle { anchors.fill: parent
-                anchors.topMargin: 15; anchors.bottomMargin: -7
+                anchors.topMargin: root.clearPlate
+                    ? root.height - 6 : 15
+                anchors.bottomMargin: -7
                 anchors.leftMargin: 3; anchors.rightMargin: 3
                 radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2] }
             Rectangle { anchors.fill: parent
-                anchors.topMargin: 9; anchors.bottomMargin: -4
+                anchors.topMargin: root.clearPlate
+                    ? root.height - 8 : 9
+                anchors.bottomMargin: -4
                 anchors.leftMargin: 1; anchors.rightMargin: 1
                 radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }
         } }
@@ -88,7 +102,9 @@ Item {
                             color: Theme.glassSheenTop }
                         GradientStop { position: 0.38; color: "transparent" }
                         GradientStop { position: 1.0
-                            color: Theme.glassShadeBottom }
+                            color: root.clearPlate
+                                ? "transparent"
+                                : Theme.glassShadeBottom }
                     } }
                 // Diagonal sheen: light entering from the top-left.
                 Rectangle { anchors.fill: parent; anchors.margins: 1
@@ -100,8 +116,9 @@ Item {
                                                : Qt.rgba(1,1,1,0.05) }
                         GradientStop { position: 0.45; color: "transparent" }
                         GradientStop { position: 1.0
-                            color: Theme.light ? Qt.rgba(0,0,0,0.02)
-                                               : Qt.rgba(0,0,0,0.07) }
+                            color: root.clearPlate ? "transparent"
+                                : Theme.light ? Qt.rgba(0,0,0,0.02)
+                                              : Qt.rgba(0,0,0,0.07) }
                     } }
                 // Inner glow ring: the glass thickness catching light just
                 // inside the hairline, all four edges.
@@ -138,9 +155,13 @@ Item {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.18
-                            color: Theme.rimBottom }
+                            color: root.clearPlate
+                                ? Qt.rgba(0,0,0,0.08)
+                                : Theme.rimBottom }
                         GradientStop { position: 0.82
-                            color: Theme.rimBottom }
+                            color: root.clearPlate
+                                ? Qt.rgba(0,0,0,0.08)
+                                : Theme.rimBottom }
                         GradientStop { position: 1.0; color: "transparent" }
                     } }
             } }

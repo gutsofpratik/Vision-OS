@@ -768,7 +768,7 @@ Window {
                color: Theme.text; font.family: Theme.font
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
                font.bold: win.hoverLarge } }
-    GlassPanel { id: plate
+    GlassPanel { id: plate; clearPlate: true
         // Stretched along the chosen edge, fixed thickness
         // across it (applyPlateAnchors sets that dimension).
         anchors.left: (!win.vertical || win.dockLeft)

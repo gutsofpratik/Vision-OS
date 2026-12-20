@@ -151,13 +151,15 @@ QtObject {
     // THICK FROST (heavy interior blur in the effect), not a
     // thin film, but the VEIL itself is low at Clear in both
     // modes so wallpaper colour/detail carries the surface:
-    //   light Clear: white whisper (Dock 0.18, plate 0.34,
+    //   light Clear: white whisper (Dock 0.12, plate 0.34,
     //     menu/search 0.46, CC 0.30) -- light clear, NOT
     //     milky (the old 0.70 plate / 0.85 menu white WAS
     //     the milky slab Pratik rejected).
-    //   dark Clear: DARK translucent at the same classes
-    //     (Dock 0.30, plate 0.36, menu/search 0.48, CC
-    //     0.36) -- never white/pale, never opaque.
+    //   dark Clear: Dock is the same neutral white whisper
+    //     (0.10, video f-0010 -- wallpaper runs through it,
+    //     Pratik Dec 20 rejected the dark slab); text plates
+    //     stay DARK translucent for legibility (plate 0.36,
+    //     menu/search 0.48, CC 0.36).
     //   light + Tinted (tintT -> 1): milky white firms up
     //     (Dock 0.78, plate 0.78, menu/search 0.88, CC
     //     0.82) -- the ONLY milky-white state.
@@ -185,14 +187,19 @@ QtObject {
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        // Dock chrome, milky rule: light Clear white whisper
-        // 0.18, light Tinted milky white 0.78; dark Clear
-        // DARK translucent 0.30 (the old pale-blue 0.82/0.86/
-        // 0.92 veil still read white-ish/milky over bright
-        // wallpaper -- Pratik Dec 19 "photo Dock is tinted
-        // not clear"), dark Tinted dark tint 0.72.
-        : light ? Qt.rgba(1, 1, 1, 0.14 + 0.64 * tintT)
-                : Qt.rgba(0.07, 0.08, 0.10, 0.24 + 0.48 * tintT)
+        // Dock chrome, video spec (f-0010 / round2 f-0200:
+        // wallpaper stripes run straight through the Dock,
+        // only light frost + edge highlight -- Pratik Dec 20
+        // "dock ko clear kyu nhi rakh raha, itna dark???").
+        // Clear is a NEUTRAL WHITE WHISPER in BOTH modes
+        // (light 0.12, dark 0.10): no dark veil at Clear, the
+        // wallpaper colour carries the plate. Milky white
+        // firms up ONLY light + Tinted (0.78); charcoal
+        // arrives ONLY dark + Tinted (rgb lerps white ->
+        // charcoal as tintT rises, alpha 0.10 -> 0.72).
+        : light ? Qt.rgba(1, 1, 1, 0.12 + 0.66 * tintT)
+                : Qt.rgba(1 - 0.93 * tintT, 1 - 0.92 * tintT,
+                          1 - 0.90 * tintT, 0.10 + 0.62 * tintT)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
