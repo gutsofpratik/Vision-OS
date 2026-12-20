@@ -644,6 +644,7 @@ Window {
             MouseArea { anchors.top: parent.top; anchors.left: parent.left
                         anchors.right: parent.right; height: 4
                         hoverEnabled: true
+                        acceptedButtons: Qt.NoButton // hover-only: never swallow edge clicks
                         onEntered: topDwell.restart()
                         onExited: { topDwell.stop()
                                     win._edgeRevealEnd("top") }
@@ -652,6 +653,7 @@ Window {
             MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
                         anchors.right: parent.right; height: 4
                         hoverEnabled: true
+                        acceptedButtons: Qt.NoButton // hover-only: never swallow edge clicks
                         onEntered: bottomDwell.restart()
                         onExited: { bottomDwell.stop()
                                     win._edgeRevealEnd("bottom") }

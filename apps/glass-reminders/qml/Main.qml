@@ -2035,7 +2035,8 @@ GlassWindow {
                                              ? 0.45 : 1
                                     MouseArea { id: subHover
                                                 anchors.fill: parent
-                                                hoverEnabled: true; z: -1 }
+                                                hoverEnabled: true; z: -1
+                                                acceptedButtons: Qt.NoButton }
                                     // Insertion indicator: accent
                                     // rule at the boundary the
                                     // subtask will land on (hidden

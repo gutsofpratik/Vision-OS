@@ -182,6 +182,12 @@ Item {
         }
     }
     Component.onCompleted: reset()
+    // The pane model is bound after creation (default is the Files
+    // singleton at Home): without this the root column stayed on
+    // Home whatever folder the pane was showing (real click test:
+    // Documents title, Home folders in column view).
+    onModelChanged: reset()
+    onVisibleChanged: if (visible && model && rootPath !== model.path) reset()
     Connections { target: root.model as QtObject
         function onPathChanged() { if (root.model.path !== root.rootPath) root.reset() }
         function onTagsChanged() {

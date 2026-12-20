@@ -162,6 +162,13 @@ static QVariantList parseRows(const QString& out, int cols) {
         // app row with a Get pill and hid the real catalogue.
         if (line.trimmed() == QStringLiteral("No matches found")) continue;
         QStringList c = line.split(QLatin1Char('\t'));
+        // flatpak prints prose ("No matches found") on stdout when a
+        // search/category is empty; that line has no tabs and used to
+        // become a fake app row named "No matches found" with a Get
+        // button. Real rows are tab-separated with an application id.
+        if (c.size() < 2 || c[1].trimmed().isEmpty()
+                || !c[1].contains(QLatin1Char('.')))
+            continue;
         while (c.size() < cols) c.append(QString());
         if (c[1].trimmed().isEmpty()) continue; // no app id, no row
         rows.append(QVariantMap{
