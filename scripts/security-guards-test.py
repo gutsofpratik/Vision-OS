@@ -742,5 +742,16 @@ check("D19 settings restart set exact (no linux- prefix wolf)",
       and "nvidia-lts" in settings_be
       and "if (isCorePackage(n)) restart" not in settings_be)
 
+# --- D20 security batch38: failed apply restart verdict -------
+check("D20 failed apply keeps restart advice (settings)",
+      "already applied before it failed" in settings_be
+      and "pacmanAppliedNames(r.out)" in settings_be)
+check("D20 failed apply latches restart (store)",
+      "already applied" in store_be
+      and store_be.count("restart/bootId") >= 2)
+check("D20 nothing-applied failure earns no restart claim",
+      "!applied.names.isEmpty()" in settings_be
+      and "!applied.names.isEmpty()" in store_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

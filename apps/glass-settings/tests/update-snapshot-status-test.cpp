@@ -392,6 +392,69 @@ int main(int argc, char* argv[]) {
     }
     clearLatch();
 
+    // 20. Failed apply after a kernel already applied
+    //     (security batch38): pacman can install linux and then
+    //     fail in a later scriptlet/hook (exit != 0). The failure
+    //     status must still carry the restart advice and write
+    //     the shared latch -- telling only "failed" hides that
+    //     the running kernel no longer matches the installed one.
+    clearLatch();
+    steer(QStringLiteral("pacman-exit"), QStringLiteral("1"));
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (2) htop-3.3-1 linux-6.13-1\n"
+                         "(1/2) upgrading htop "
+                         "[######################] 100%\n"
+                         "(2/2) upgrading linux "
+                         "[######################] 100%\n"));
+    steer(QStringLiteral("pacman-err"), QString());
+    check(applyAndWait(), "failed core apply: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("System update failed"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("already applied"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("Restart to use"))
+              && latchBoot() == bootId(),
+          "failed core apply: restart advice + latch kept ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 21. Failed apply, complete non-core set only: no restart
+    //     claim is earned, and none may be invented.
+    clearLatch();
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) htop-3.3-1\n"
+                         "(1/1) upgrading htop "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "failed non-core apply: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("System update failed"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("Restart to use"))
+              && latchBoot().isEmpty(),
+          "failed non-core apply: no restart claim/latch ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 22. Failed apply, partial set: a kernel may sit in the
+    //     unseen tail, so the advice is conservative; a failure
+    //     with nothing applied (auth shape, case 5) earns none.
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (3) htop-3.3-1 linux-6.13-1 x-1-1\n"
+                         "(1/3) upgrading htop "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "failed partial apply: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Restart to use")),
+          "failed partial apply: conservative restart advice ("
+              + backend.systemUpdateStatus() + ")");
+    clearLatch();
+    steer(QStringLiteral("pacman-out"), QString());
+    check(applyAndWait(), "failed empty apply: apply settled");
+    check(!backend.systemUpdateStatus().contains(
+              QStringLiteral("Restart to use"))
+              && latchBoot().isEmpty(),
+          "failed empty apply: no restart claim/latch ("
+              + backend.systemUpdateStatus() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

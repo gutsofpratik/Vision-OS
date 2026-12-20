@@ -2764,10 +2764,28 @@ void SettingsBackend::applySystemUpdates() {
                 detail = detail.trimmed();
                 if (detail.isEmpty())
                     detail = tr("no message from the tool");
+                // A failed transaction can still have applied
+                // packages before the failure (kernel installed,
+                // later scriptlet/hook failed): the restart
+                // verdict must survive the failure, or the user
+                // is never told the running kernel no longer
+                // matches the installed one (batch38). Nothing
+                // applied (auth failure) earns no claim; a
+                // complete non-core set earns none either.
+                const PacmanApplied applied =
+                    pacmanAppliedNames(r.out);
+                bool restart = !applied.names.isEmpty()
+                    && !applied.complete;
+                for (const QString& n : applied.names)
+                    if (isRestartPackage(n)) restart = true;
                 m_sysStatus = snapshotFailed
                     ? tr("System update failed: %1 No snapshot was taken either.")
                           .arg(detail)
                     : tr("System update failed: %1").arg(detail);
+                if (restart) {
+                    latchRestart();
+                    m_sysStatus += tr(" Some packages were already applied before it failed. Restart to use the new kernel/core packages.");
+                }
                 emit systemUpdateChanged(); return;
             }
             // pacman exits 0 when there was nothing to apply

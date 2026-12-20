@@ -866,10 +866,40 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             }
             m_cancelledJob = false;
             m_pendingJobKind.clear();
-            m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4")
+            // A failed system update can still have applied
+            // packages before the failure (kernel installed,
+            // later scriptlet/hook failed, or the job timed
+            // out mid-transaction): latch the restart
+            // recommendation from what actually applied, or
+            // the banner never appears for a kernel that is
+            // already installed (batch38). Nothing applied
+            // earns no latch; a complete non-core set neither.
+            QString restartNote;
+            if (m_job.startsWith(
+                    QStringLiteral("system update apply"))) {
+                const PacmanApplied applied =
+                    pacmanAppliedNames(out);
+                bool appliedRestart = false;
+                for (const QString& n : applied.names)
+                    if (isRestartPackage(n)) appliedRestart = true;
+                if (appliedRestart || m_parseTruncated
+                        || (!applied.names.isEmpty()
+                            && !applied.complete)) {
+                    m_restartRequired = true;
+                    storeSettings().setValue(
+                        QStringLiteral("restart/bootId"),
+                        currentBootId());
+                    restartNote = QStringLiteral(
+                        " Some packages were already applied "
+                        "before it failed — a restart is "
+                        "recommended when convenient (kernel/core "
+                        "libraries changed) — never forced.");
+                }
+            }
+            m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4%5")
                            .arg(m_job)
                            .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                           .arg(code).arg(queueNote);
+                           .arg(code).arg(queueNote).arg(restartNote);
             m_progress = -1; emit changed(); return;
         }
         // A queued action that just succeeded leaves the queue; the
