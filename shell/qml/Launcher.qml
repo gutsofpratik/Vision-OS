@@ -24,6 +24,27 @@ Window {
     height: Math.min(648, 200 + appRows * 104)
     property var appEntries: []
     property string status: ""
+    // Batch45: the panel is the weakest veil in the shell
+    // (launcherGlass = Theme.glass, dark 0.30 Clear) and its
+    // category chips + 13px app labels sat white with no
+    // halo over the mustard/green bands, washed in Dark
+    // (same class as NC batch38/41, Widgets batch42, CC
+    // batch43, Accessibility batch44; same study wallpaper
+    // proof; Search/menu/Dock-context glassStrong legible,
+    // not duplicated). CC recipe: Dark muted ink white
+    // 0.88 (Increase Contrast / Light keep Theme.muted) +
+    // Text.Outline black 0.65 halo on chip/label/empty/
+    // status lines + DemiBold muted lines in Dark only.
+    // Light keeps dark ink + Raised white halo + regular.
+    // No scrim/slab, Clear/Tinted and veil untouched.
+    readonly property color panelMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int panelTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color panelHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int panelMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     // Entry cascade plays on open only; filtering/scrolling after
     // that must not replay it (delegates are recreated per keystroke).
     property bool primed: true
@@ -461,6 +482,8 @@ Window {
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
                             text: catChip.modelData; color: Theme.text
+                            style: win.panelTextStyle
+                            styleColor: win.panelHalo
                             font.family: Theme.font
                             font.pixelSize: Theme.subhead }
                         HoverHandler { id: catHover }
@@ -618,6 +641,8 @@ Window {
                                     font.family: Theme.font
                                     font.pixelSize: Theme.largeTitle; font.bold: true } }
                             Text { text: cell.modelData.name; color: Theme.text
+                                   style: win.panelTextStyle
+                                   styleColor: win.panelHalo
                                    font.family: Theme.font; font.pixelSize: 13
                                    width: 108
                                    horizontalAlignment: Text.AlignHCenter
@@ -669,15 +694,22 @@ Window {
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     text: "No apps match “" + win.queryTrim + "”"
-                    color: Theme.muted; font.family: Theme.font
+                    color: win.panelMuted; font.family: Theme.font
+                    style: win.panelTextStyle
+                    styleColor: win.panelHalo
+                    font.weight: win.panelMutedWeight
                     font.pixelSize: Theme.fontSize }
             }
             Text { text: win.status; visible: win.status !== ""
                    Accessible.role: Accessible.StaticText
                    Accessible.name: win.status
-                   color: Theme.muted; height: 16
+                   color: win.panelMuted; height: 16
+                   style: win.panelTextStyle
+                   styleColor: win.panelHalo
                    anchors.horizontalCenter: parent.horizontalCenter
-                   font.family: Theme.font; font.pixelSize: Theme.callout }
+                   font.family: Theme.font
+                   font.weight: win.panelMutedWeight
+                   font.pixelSize: Theme.callout }
         }
         // Sort menu for the header "…": click-away layer +
         // two real rows, checkmark on the active order.
