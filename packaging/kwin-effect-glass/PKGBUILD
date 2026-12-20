@@ -13,7 +13,7 @@
 # diag counters. UNPROVEN until next VM boot. Enabled via /etc/xdg/kwinrc.
 pkgname=kwin-effect-glass
 pkgver=0.1.0
-pkgrel=49
+pkgrel=50
 pkgdesc="Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop blur"
 arch=('x86_64')
 url="https://openhorizonlab.org"

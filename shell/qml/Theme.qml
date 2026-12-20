@@ -261,6 +261,14 @@ QtObject {
     // mapToItem binding sampling the wallpaper corner);
     // veil/sigma lowered only modestly once sampling was
     // fixed, calibrated so ghosts stay soft, not sharp.
+    // Batch15 retest: ghosts then read stronger/darker
+    // than f-0057's faint frost (Display interior std
+    // 12.82 dark / 13.38 light vs 17.74 outside), so the
+    // Clear veil rises a touch (light 0.18->0.22, dark
+    // 0.22->0.26, tintT slope lowered so Tinted endpoints
+    // unchanged) with ccBlurSigma 3.4->4.2 below. Dark
+    // veil stays a dark translucent, never white/milky;
+    // Clear stays truly clear, just fainter ghosts.
     // (Was a dark veil +
     // white ink in BOTH modes -- iOS grammar, and the light
     // desktop read as dark slabs on light wallpaper.)
@@ -272,8 +280,8 @@ QtObject {
     readonly property color ccGlass: _solid
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.18 + 0.64 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.22 + 0.56 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.22 + 0.60 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.26 + 0.52 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
                  : Qt.rgba(0.20, 0.20, 0.21, 0.97))
@@ -641,7 +649,11 @@ QtObject {
     // soft like f-0057. Clear rule intact: clearer at
     // Clear, milky only light+Tinted, charcoal only
     // dark+Tinted. KWin CC preset mirrors blur 18->16.
-    readonly property real ccBlurSigma: 3.4
+    // Batch15: ghosts stronger/darker than f-0057 faint
+    // frost, so sigma 3.4->4.2 + veil up a touch (above);
+    // ccRimSharp stays 0.7 so the unblurred rim strips
+    // keep the bend reading at the edge. KWin blur 16->18.
+    readonly property real ccBlurSigma: 4.2
     readonly property real ccBezel: 12
     readonly property real ccRimShift: 16
     // Gentler OverShifted exponent than the shared 2.6:
