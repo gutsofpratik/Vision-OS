@@ -17,7 +17,7 @@
 # theme dir + /usr/share/licenses; source = upstream repo + aliases.
 pkgname=glass-icon-theme
 pkgver=0.1.0
-pkgrel=16
+pkgrel=17
 pkgdesc="Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)"
 arch=('any')
 url="https://github.com/vinceliuice/MacTahoe-icon-theme"
@@ -28,6 +28,7 @@ optdepends=('gtk-update-icon-cache: icon cache updates')
 # Data/metapackage: no ELF to strip; scanning thousands of
 # icon files for strip candidates only slows makepkg.
 options=('!strip')
+install=glass-icon-theme.install
 source=('git+https://github.com/vinceliuice/MacTahoe-icon-theme.git#commit=839848b9a8a38a92a6936e30c4abe35cc6f2546d')
 sha256sums=('SKIP')
 makedepends=('git')
@@ -38,6 +39,13 @@ package() {
     "$srcdir/MacTahoe-icon-theme" \
     "$pkgdir/usr/share/icons" \
     "$root/assets/icon-theme-src/aliases.tsv"
+  # Stage hicolor aliases: live/installed systems may hold
+  # UNOWNED org.glassos.*.svg copies in hicolor (airootfs), and
+  # pacman conflict-checks before scriptlets, so shipping them
+  # at the real path fails Syu (Pratik Dec 20). The .install
+  # scriptlet copies them into hicolor post-transaction.
+  mkdir -p "$pkgdir/usr/share/glassos/icon-defaults"
+  mv "$pkgdir/usr/share/icons/hicolor" "$pkgdir/usr/share/glassos/icon-defaults/hicolor"
   install -Dm644 "$srcdir/MacTahoe-icon-theme/COPYING" \
     "$pkgdir/usr/share/licenses/$pkgname/COPYING"
   install -Dm644 "$srcdir/MacTahoe-icon-theme/AUTHORS" \

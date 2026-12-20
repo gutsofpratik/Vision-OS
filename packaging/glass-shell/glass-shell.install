@@ -1,19 +1,24 @@
-# Migration: installs made before glass-shell shipped the
-# session launcher/supervisor have UNOWNED copies at
-# /usr/local/bin/glass-session{,-shell} (installer copied them
-# from the live ISO) and /usr/share/wayland-sessions/
-# glass.desktop. Pacman refuses to overwrite unowned files, so
-# remove exactly those three paths when no package owns them;
-# the package then installs its own copies at the same paths.
-# Owned files (later upgrades) are never touched here.
-_migrate_unowned_session_files() {
-  for f in /usr/local/bin/glass-session \
-           /usr/local/bin/glass-session-shell \
-           /usr/share/wayland-sessions/glass.desktop; do
-    if [ -e "$f" ] && ! pacman -Qo "$f" >/dev/null 2>&1; then
-      rm -f "$f"
+# Session files are staged in the package under
+# /usr/share/glassos/defaults/<real-path> because pacman checks
+# file conflicts BEFORE running scriptlets: shipping them at
+# their real paths made Syu fail on live/installed systems whose
+# airootfs/installer copies are unowned (Pratik Dec 20 20:19).
+# Copying post-transaction overwrites unowned copies safely and
+# keeps updates flowing on every install generation.
+_install_session_defaults() {
+  base=/usr/share/glassos/defaults
+  [ -d "$base" ] || return 0
+  for f in etc/xdg/xdg-desktop-portal/glass-portals.conf \
+           usr/local/bin/glass-session \
+           usr/local/bin/glass-session-shell \
+           usr/share/wayland-sessions/glass.desktop \
+           usr/lib/systemd/user/glass-session.target; do
+    if [ -f "$base/$f" ]; then
+      mkdir -p "/$(dirname "$f")"
+      cp -f "$base/$f" "/$f"
     fi
   done
+  chmod 755 /usr/local/bin/glass-session /usr/local/bin/glass-session-shell 2>/dev/null || true
 }
-pre_install() { _migrate_unowned_session_files; }
-pre_upgrade() { _migrate_unowned_session_files; }
+post_install() { _install_session_defaults; }
+post_upgrade() { _install_session_defaults; }

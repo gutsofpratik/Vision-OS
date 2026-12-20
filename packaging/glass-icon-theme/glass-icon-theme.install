@@ -1,0 +1,11 @@
+# Copy staged hicolor aliases into place post-transaction;
+# see PKGBUILD note (unowned airootfs copies vs pacman
+# pre-scriptlet conflict check).
+_install_hicolor_aliases() {
+  src=/usr/share/glassos/icon-defaults/hicolor
+  [ -d "$src" ] || return 0
+  mkdir -p /usr/share/icons/hicolor/scalable/apps
+  cp -rf "$src/scalable/apps/." /usr/share/icons/hicolor/scalable/apps/ 2>/dev/null || true
+}
+post_install() { _install_hicolor_aliases; }
+post_upgrade() { _install_hicolor_aliases; }
