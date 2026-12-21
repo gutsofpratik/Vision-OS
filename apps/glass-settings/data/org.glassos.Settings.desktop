@@ -2,7 +2,7 @@
 Type=Application
 Name=Settings
 Comment=System settings
-Exec=glass-settings
+Exec=/usr/bin/glass-settings
 Icon=org.glassos.Settings
 Terminal=false
 Categories=Settings;

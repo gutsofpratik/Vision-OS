@@ -2,7 +2,7 @@
 Type=Application
 Name=Files
 Comment=Browse and organise your files
-Exec=glass-files %f
+Exec=/usr/bin/glass-files %f
 Icon=org.glassos.Files
 Terminal=false
 Categories=System;FileManager;

@@ -2,7 +2,7 @@
 Type=Application
 Name=Calendar
 Comment=Month view with local events
-Exec=glass-calendar
+Exec=/usr/bin/glass-calendar
 Icon=org.glassos.Calendar
 Terminal=false
 Categories=Office;Calendar;

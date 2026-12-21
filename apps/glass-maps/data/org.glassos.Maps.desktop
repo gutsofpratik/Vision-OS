@@ -2,7 +2,7 @@
 Type=Application
 Name=Maps
 Comment=Saved map pins you can open in OpenStreetMap
-Exec=glass-maps
+Exec=/usr/bin/glass-maps
 Icon=org.glassos.Maps
 Terminal=false
 Categories=Network;Utility;

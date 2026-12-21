@@ -2,7 +2,7 @@
 Type=Application
 Name=Translate
 Comment=Offline English–Hindi–Marathi dictionary
-Exec=glass-translate
+Exec=/usr/bin/glass-translate
 Icon=org.glassos.Translate
 Terminal=false
 Categories=Utility;

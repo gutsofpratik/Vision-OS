@@ -2,7 +2,7 @@
 Type=Application
 Name=Mail
 Comment=Mail drafts and account setup
-Exec=glass-mail
+Exec=/usr/bin/glass-mail
 Icon=org.glassos.Mail
 Terminal=false
 Categories=Network;Email;

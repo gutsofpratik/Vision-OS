@@ -2,7 +2,7 @@
 Type=Application
 Name=Glass Shell
 Comment=Vision menu bar, Dock, search, control centre and lock
-Exec=glass-shell
+Exec=/usr/bin/glass-shell
 Icon=org.glassos.AppMenu
 Terminal=false
 NoDisplay=true

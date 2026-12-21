@@ -2,7 +2,7 @@
 Type=Application
 Name=Notes
 Comment=Notes with search and pins
-Exec=glass-notes
+Exec=/usr/bin/glass-notes
 Icon=org.glassos.Notes
 Terminal=false
 Categories=Office;

@@ -2,7 +2,7 @@
 Type=Application
 Name=Podcasts
 Comment=Subscribe to podcast RSS feeds and browse episodes
-Exec=glass-podcasts
+Exec=/usr/bin/glass-podcasts
 Icon=org.glassos.Podcasts
 Terminal=false
 Categories=AudioVideo;Network;

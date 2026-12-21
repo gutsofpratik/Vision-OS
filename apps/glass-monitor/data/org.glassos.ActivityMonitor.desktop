@@ -2,7 +2,7 @@
 Type=Application
 Name=Activity Monitor
 Comment=CPU, memory and running processes
-Exec=glass-monitor
+Exec=/usr/bin/glass-monitor
 Icon=org.glassos.ActivityMonitor
 Terminal=false
 Categories=System;Monitor;

@@ -2,7 +2,7 @@
 Type=Application
 Name=Browser
 Comment=Bookmarks, history and web search
-Exec=glass-browser
+Exec=/usr/bin/glass-browser
 Icon=org.glassos.Browser
 Terminal=false
 Categories=Network;WebBrowser;

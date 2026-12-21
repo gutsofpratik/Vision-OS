@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-calculator && makepkg -f   (glass-ui first)
 pkgname=glass-calculator
 pkgver=0.1.0
-pkgrel=25
+pkgrel=26
 pkgdesc="Vision OS Calculator: Basic and scientific, with tape and memory"
 arch=('x86_64')
 url="https://openhorizonlab.org"

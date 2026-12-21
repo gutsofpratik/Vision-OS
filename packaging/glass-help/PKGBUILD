@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-help && makepkg -f   (glass-ui first)
 pkgname=glass-help
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Vision OS Vision OS Help: The Vision OS handbook, offline"
 arch=('x86_64')
 url="https://openhorizonlab.org"

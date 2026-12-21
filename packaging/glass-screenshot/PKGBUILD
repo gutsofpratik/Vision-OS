@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-screenshot && makepkg -f   (glass-ui first)
 pkgname=glass-screenshot
 pkgver=0.1.0
-pkgrel=23
+pkgrel=24
 pkgdesc="Vision OS Screenshot: Capture full screen, window or region"
 arch=('x86_64')
 url="https://openhorizonlab.org"

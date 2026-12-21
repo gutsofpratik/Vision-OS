@@ -2,7 +2,7 @@
 Type=Application
 Name=Stickies
 Comment=Sticky notes that stay on this device
-Exec=glass-stickies
+Exec=/usr/bin/glass-stickies
 Icon=org.glassos.Stickies
 Terminal=false
 Categories=Utility;

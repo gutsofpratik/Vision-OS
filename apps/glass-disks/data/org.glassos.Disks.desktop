@@ -2,7 +2,7 @@
 Type=Application
 Name=Disks
 Comment=Mounted filesystems and their real sizes
-Exec=glass-disks
+Exec=/usr/bin/glass-disks
 Icon=org.glassos.Disks
 Terminal=false
 Categories=System;Utility;

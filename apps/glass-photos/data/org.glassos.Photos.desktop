@@ -2,7 +2,7 @@
 Type=Application
 Name=Photos
 Comment=Your pictures, in one quiet library
-Exec=glass-photos %F
+Exec=/usr/bin/glass-photos %F
 Icon=org.glassos.Photos
 Terminal=false
 Categories=Graphics;Photography;

@@ -269,9 +269,21 @@ void AppsModel::applyScan(
         m_pinnedIndices = result->pinnedIndices;
         m_appsFingerprint = result->fingerprint;
         m_byExec.clear();
-        for (int i = 0; i < m_apps.size(); ++i)
+        for (int i = 0; i < m_apps.size(); ++i) {
             if (!m_byExec.contains(m_apps[i].exec))
                 m_byExec.insert(m_apps[i].exec, i);
+            // Batch63: first-party Exec went absolute
+            // (/usr/bin/glass-*); stored Dock recents/kept/
+            // removed/order strings still carry the bare form.
+            // Alias it so those lookups keep resolving instead
+            // of silently dropping the user's Dock state.
+            const QString& exec = m_apps[i].exec;
+            if (exec.startsWith(QStringLiteral("/usr/bin/glass-"))) {
+                const QString bare = exec.mid(9);
+                if (!m_byExec.contains(bare))
+                    m_byExec.insert(bare, i);
+            }
+        }
         m_dockDirty = true; m_dockPicksKey.clear();
         m_dockRunning.clear(); m_dockCache.clear();
         m_entriesCache.clear(); m_entriesSort.clear();

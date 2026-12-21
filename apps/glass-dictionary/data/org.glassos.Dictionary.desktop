@@ -2,7 +2,7 @@
 Type=Application
 Name=Dictionary
 Comment=Offline word lookup plus your own words
-Exec=glass-dictionary
+Exec=/usr/bin/glass-dictionary
 Icon=org.glassos.Dictionary
 Terminal=false
 Categories=Education;Utility;

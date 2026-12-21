@@ -2,7 +2,7 @@
 Type=Application
 Name=Presentation
 Comment=Slides with present mode, saved as JSON
-Exec=glass-presentation
+Exec=/usr/bin/glass-presentation
 Icon=org.glassos.Presentation
 Terminal=false
 Categories=Office;Presentation;

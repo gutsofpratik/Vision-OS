@@ -2,7 +2,7 @@
 Type=Application
 Name=Screenshot
 Comment=Capture full screen, window or region
-Exec=glass-screenshot %f
+Exec=/usr/bin/glass-screenshot %f
 Icon=org.glassos.Screenshot
 Terminal=false
 Categories=Utility;

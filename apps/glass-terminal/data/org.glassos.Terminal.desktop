@@ -2,7 +2,7 @@
 Type=Application
 Name=Terminal
 Comment=Command line, tabs and shell integration
-Exec=glass-terminal
+Exec=/usr/bin/glass-terminal
 Icon=org.glassos.Terminal
 Terminal=false
 Categories=System;TerminalEmulator;

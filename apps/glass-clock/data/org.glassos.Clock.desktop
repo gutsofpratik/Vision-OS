@@ -2,7 +2,7 @@
 Type=Application
 Name=Clock
 Comment=World clock, alarms, stopwatch and timer
-Exec=glass-clock
+Exec=/usr/bin/glass-clock
 Icon=org.glassos.Clock
 Terminal=false
 Categories=Utility;

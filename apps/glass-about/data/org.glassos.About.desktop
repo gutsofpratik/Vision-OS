@@ -2,7 +2,7 @@
 Type=Application
 Name=About
 Comment=Real system information about this Vision OS device
-Exec=glass-about
+Exec=/usr/bin/glass-about
 Icon=org.glassos.About
 Terminal=false
 Categories=System;Utility;

@@ -2,7 +2,7 @@
 Type=Application
 Name=Archive
 Comment=Open, extract and create archives
-Exec=glass-archive %f
+Exec=/usr/bin/glass-archive %f
 Icon=org.glassos.Archive
 Terminal=false
 Categories=Utility;Archiving;

@@ -1386,5 +1386,34 @@ check("D70 installer launch chain self-healing + update-deliverable",
       and "click after update" in read(
           "apps/glass-installer/tests/launch-test.sh"))
 
+# --- D71 security batch63: first-party .desktop Exec absolute ---
+# Bare Exec=glass-* resolved through the caller's PATH for every
+# consumer outside the shell's trusted launcher: xdg-terminal-exec
+# (xdg-terminals.list first entry org.glassos.Terminal), xdg-open/
+# gio default handlers (mimeapps.list Files/Photos/TextEditor/
+# Archive/Calendar) and the systemd autostart generator all ran a
+# ~/.local/bin shadow as that app. Exec is now /usr/bin/glass-*;
+# the shell treats that absolute form as trusted (scrubbed env),
+# and profile autostart/wayland-session entries stay absolute.
+_desktop_execs = []
+for _d in sorted((ROOT / "apps").glob("*/data/*.desktop")) + [
+        ROOT / "shell/data/glass-shell.desktop",
+        ROOT / "profile/airootfs/etc/xdg/autostart/"
+               "org.glassos.Installer.desktop",
+        ROOT / "profile/airootfs/usr/share/wayland-sessions/"
+               "glass.desktop"]:
+    for _line in _d.read_text().splitlines():
+        if _line.startswith("Exec="):
+            _desktop_execs.append(_line[5:].split()[0])
+check("D71 first-party .desktop Exec never PATH-resolved",
+      len(_desktop_execs) >= 40
+      and all(_e.startswith("/") for _e in _desktop_execs)
+      and "org.glassos.Terminal.desktop" in read(
+          "profile/airootfs/etc/xdg/xdg-terminals.list")
+      and "Exec=/usr/bin/glass-terminal" in read(
+          "apps/glass-terminal/data/org.glassos.Terminal.desktop")
+      and "absolute /usr/bin glass-* trusted-only" in read(
+          "shell/tests/consumer-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

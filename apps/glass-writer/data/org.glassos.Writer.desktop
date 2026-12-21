@@ -2,7 +2,7 @@
 Type=Application
 Name=Writer
 Comment=Plain-text and Markdown editor with local files
-Exec=glass-writer
+Exec=/usr/bin/glass-writer
 Icon=org.glassos.Writer
 Terminal=false
 Categories=Office;WordProcessor;

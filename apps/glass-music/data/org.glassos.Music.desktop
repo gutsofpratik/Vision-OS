@@ -2,7 +2,7 @@
 Type=Application
 Name=Music
 Comment=Local music library
-Exec=glass-music
+Exec=/usr/bin/glass-music
 Icon=org.glassos.Music
 Terminal=false
 Categories=AudioVideo;Audio;

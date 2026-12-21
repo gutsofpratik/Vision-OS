@@ -2,7 +2,7 @@
 Type=Application
 Name=Font Book
 Comment=Browse installed fonts via fontconfig
-Exec=glass-fonts
+Exec=/usr/bin/glass-fonts
 Icon=org.glassos.FontBook
 Terminal=false
 Categories=Utility;Graphics;

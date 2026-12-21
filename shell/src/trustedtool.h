@@ -58,6 +58,15 @@
 // line and ran with the full inherited env. The wrapped user
 // app stays a documented PATH launch inside the real terminal;
 // absent konsole = honest refusal, never the shadow.
+// Security batch63: first-party .desktop Exec lines are now
+// absolute (/usr/bin/glass-*) so consumers outside the shell
+// (xdg-terminal-exec reading xdg-terminals.list, xdg-open/gio
+// default handlers from mimeapps.list, the systemd autostart
+// generator) cannot PATH-resolve them to a ~/.local/bin
+// shadow either. isTrustedTool therefore also accepts the
+// absolute form when its directory is a trusted dir, so the
+// shell keeps scrubbing the env for its own launches instead
+// of falling through to a plain startDetached.
 namespace GlassTrusted {
 
 inline const QString& trustedPath() {
@@ -100,7 +109,15 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("glass-spreadsheet"), QStringLiteral("glass-stickies"), QStringLiteral("glass-store"),
         QStringLiteral("glass-terminal"), QStringLiteral("glass-text"), QStringLiteral("glass-translate"),
         QStringLiteral("glass-weather"), QStringLiteral("glass-writer")};
-    return tools.contains(program);
+    if (tools.contains(program)) return true;
+    // Absolute form (batch63 .desktop Exec): trusted only when
+    // the directory itself is a trusted dir -- /tmp/... or
+    // ~/.local/bin/glass-settings stays a plain user launch.
+    const QFileInfo fi(program);
+    return fi.isAbsolute()
+        && trustedPath().split(QLatin1Char(':'))
+               .contains(fi.absolutePath())
+        && tools.contains(fi.fileName());
 }
 
 inline bool exeIsHarnessFake(const QString& exe) {

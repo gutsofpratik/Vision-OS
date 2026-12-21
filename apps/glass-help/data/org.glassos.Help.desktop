@@ -2,7 +2,7 @@
 Type=Application
 Name=Vision Help
 Comment=The Vision handbook, offline
-Exec=glass-help
+Exec=/usr/bin/glass-help
 Icon=org.glassos.Help
 Terminal=false
 Categories=Utility;Documentation;

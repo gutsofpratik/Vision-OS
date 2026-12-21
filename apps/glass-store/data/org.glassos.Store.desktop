@@ -2,7 +2,7 @@
 Type=Application
 Name=Store
 Comment=Install apps with a pre-install dry run
-Exec=glass-store
+Exec=/usr/bin/glass-store
 Icon=org.glassos.Store
 Terminal=false
 Categories=System;PackageManager;

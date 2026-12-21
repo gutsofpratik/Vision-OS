@@ -2506,6 +2506,49 @@ int main(int argc, char** argv) {
         qputenv("GLASS_SHELL_TEST_HARNESS", "1");
     }
 
+    // Absolute first-party Exec (security batch63): .desktop
+    // Exec lines are /usr/bin/glass-* so external consumers
+    // (xdg-terminal-exec, xdg-open/gio, autostart generator)
+    // cannot PATH-resolve them. The shell must still treat
+    // that absolute form as trusted (scrubbed env, honest
+    // refusal when absent) rather than a plain startDetached,
+    // while a same-named binary in a user dir stays untrusted.
+    {
+        expect(GlassTrusted::isTrustedTool(
+                   QStringLiteral("/usr/bin/glass-settings")),
+               "absolute /usr/bin glass-* trusted-only");
+        expect(GlassTrusted::isTrustedTool(
+                   QStringLiteral("/usr/bin/konsole")),
+               "absolute /usr/bin konsole trusted-only");
+        expect(!GlassTrusted::isTrustedTool(
+                   QStringLiteral("/tmp/glass-settings")),
+               "temp-dir glass-settings not trusted");
+        expect(!GlassTrusted::isTrustedTool(
+                   QStringLiteral("glass-settings/evil")),
+               "relative path glass-settings not trusted");
+        const QString absLog = conf + "/glass-abs.log";
+        QFile::remove(absLog);
+        writeFile(fakeBin + "/glass-settings",
+                  ("#!/bin/sh\necho shadow >> " + absLog
+                   + "\n").toUtf8());
+        QFile::setPermissions(fakeBin + "/glass-settings",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        AppsModel apps63;
+        if (GlassTrusted::trustedExe(
+                QStringLiteral("/usr/bin/glass-settings"))
+                .isEmpty())
+            expect(!apps63.launchExec(
+                       QStringLiteral("/usr/bin/glass-settings")),
+                   "absolute Exec absent = honest refusal");
+        spin(500);
+        expect(!QFile::exists(absLog),
+               "absolute Exec never ran PATH shadow");
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
