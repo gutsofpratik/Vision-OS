@@ -884,6 +884,53 @@ int main(int argc, char** argv) {
         expect(sys.setScreenReader(false)
                    && !sys.screenReaderEnabled(),
                "screen reader off after recovery");
+        // Stop-command honesty (backend batch69): turning the
+        // screen reader OFF ignored the pkill result (missing,
+        // unstartable, nonzero, hang all silent), so the panel
+        // read off while the running Orca kept speaking. Only
+        // pkill exit 0 (signalled) / 1 (none running) confirm
+        // the stop; anything else returns false with the
+        // persisted off state kept.
+        {
+            auto writePkill = [&](const char* body) {
+                writeFile(fakeBin + "/pkill", body);
+                QFile::setPermissions(fakeBin + "/pkill",
+                                      QFileDevice::ReadOwner
+                                          | QFileDevice::WriteOwner
+                                          | QFileDevice::ExeOwner);
+            };
+            writePkill("#!/bin/sh\nexit 3\n");
+            expect(sys.setScreenReader(true)
+                       && sys.screenReaderEnabled(),
+                   "stop-fail setup: screen reader on");
+            expect(!sys.setScreenReader(false)
+                       && !sys.screenReaderEnabled(),
+                   "stop-fail: nonzero pkill exit is honest "
+                   "(shell orca)");
+            writePkill("#!/nonexistent/glass-pkill-interp\n"
+                       "exit 0\n");
+            expect(sys.setScreenReader(true),
+                   "stop-unstartable setup: screen reader on");
+            expect(!sys.setScreenReader(false)
+                       && !sys.screenReaderEnabled(),
+                   "stop-fail: unstartable pkill is honest "
+                   "(shell orca)");
+            writePkill("#!/bin/sh\nexec sleep 10\n");
+            expect(sys.setScreenReader(true),
+                   "stop-hang setup: screen reader on");
+            expect(!sys.setScreenReader(false)
+                       && !sys.screenReaderEnabled(),
+                   "stop-hang: timed-out pkill is honest "
+                   "(shell orca)");
+            writePkill("#!/bin/sh\nexit 1\n");
+            expect(sys.setScreenReader(true),
+                   "stop-none setup: screen reader on");
+            expect(sys.setScreenReader(false)
+                       && !sys.screenReaderEnabled(),
+                   "stop-none: pkill exit 1 reads clean off "
+                   "(shell orca)");
+            QFile::remove(fakeBin + "/pkill");
+        }
         // Speech fallback (backend batch63): a trusted spd-say
         // that exists but cannot exec (bad interpreter) was a
         // dead end -- speakText returned the launch failure

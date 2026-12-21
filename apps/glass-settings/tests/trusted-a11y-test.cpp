@@ -291,6 +291,63 @@ int main(int argc, char* argv[]) {
                .contains("LD_PRELOAD="),
           "harness temp: glass-help env scrubbed");
 
+    // Stop-command honesty (backend batch69): turning the
+    // screen reader / head pointer OFF removed the autostart
+    // and ignored the pkill result, so a nonzero exit, an
+    // unstartable pkill, or a hang read as cleanly off while
+    // the running Orca kept speaking / eviacam kept tracking.
+    // pkill exit 0 (signalled) and 1 (none running) are the
+    // only confirmed stops; anything else must surface a
+    // "may keep ..." error with the persisted off state kept.
+    {
+        auto writePkill = [&](const QByteArray& body) {
+            QFile f(tempBin + "/pkill");
+            f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            f.write(body); f.close();
+            QFile::setPermissions(tempBin + "/pkill",
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+        };
+        writePkill("#!/bin/sh\nexit 3\n");
+        b.setA11yToggle(QStringLiteral("screenReader"), true);
+        b.setA11yToggle(QStringLiteral("screenReader"), false);
+        check(!b.screenReader()
+                  && b.error().contains(
+                         QStringLiteral("may keep speaking")),
+              "stop-fail: nonzero pkill exit is honest (orca) ("
+                  + b.error() + ")");
+        writePkill("#!/nonexistent/glass-pkill-interp\nexit 0\n");
+        b.setHeadPointer(true);
+        b.setHeadPointer(false);
+        check(!b.headPointer()
+                  && b.error().contains(
+                         QStringLiteral("may keep tracking")),
+              "stop-fail: unstartable pkill is honest (eviacam) ("
+                  + b.error() + ")");
+        writePkill("#!/bin/sh\nexec sleep 10\n");
+        b.setA11yToggle(QStringLiteral("screenReader"), true);
+        b.setA11yToggle(QStringLiteral("screenReader"), false);
+        check(!b.screenReader()
+                  && b.error().contains(
+                         QStringLiteral("may keep speaking")),
+              "stop-hang: timed-out pkill is honest (orca) ("
+                  + b.error() + ")");
+        writePkill("#!/bin/sh\nexit 1\n");
+        b.setA11yToggle(QStringLiteral("screenReader"), true);
+        b.setA11yToggle(QStringLiteral("screenReader"), false);
+        check(!b.screenReader() && b.error().isEmpty(),
+              "stop-none: pkill exit 1 (none running) reads "
+              "clean off (" + b.error() + ")");
+        writePkill("#!/bin/sh\nexit 0\n");
+        b.setHeadPointer(true);
+        b.setHeadPointer(false);
+        check(!b.headPointer() && b.error().isEmpty(),
+              "stop-ok: pkill exit 0 reads clean off ("
+                  + b.error() + ")");
+        QFile::remove(tempBin + "/pkill");
+    }
+
     // Phase 4: opt-in removed, temp fakes refused again.
     qunsetenv("GLASS_SETTINGS_TEST_HARNESS");
     clearMarkers();

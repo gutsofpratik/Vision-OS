@@ -968,13 +968,39 @@ bool SystemController::setScreenReader(bool on){
                    QStringLiteral("ScreenReader"),
                    QStringLiteral("Enabled"),QStringLiteral("false")))
             return false;
+        // Stop honesty (batch69, Translate-stop class): the
+        // pkill result was ignored, so a missing/unstartable
+        // pkill, nonzero exit, or hang read as off while the
+        // running Orca kept speaking. Owned + awaited, trusted
+        // + scrubbed env (resolveForSpawn), bounded waits;
+        // only pkill exit 0 (signalled) / 1 (none running)
+        // confirm the stop. Persisted off stays either way;
+        // unconfirmed returns false so the panel surfaces its
+        // couldn't-change status instead of a clean off.
         QProcess p;
         const QString pkill=GlassTrusted::resolveForSpawn(
             p,QStringLiteral("pkill"));
+        bool stopped=false;
         if(!pkill.isEmpty()){
-            p.start(pkill,{QStringLiteral("-x"),
-                           QStringLiteral("orca")});
-            p.waitForFinished(3000);
+            p.setProgram(pkill);
+            p.setArguments({QStringLiteral("-x"),
+                            QStringLiteral("orca")});
+            p.setStandardOutputFile(QProcess::nullDevice());
+            p.setStandardErrorFile(QProcess::nullDevice());
+            p.start();
+            if(!p.waitForStarted(3000)){
+                p.kill(); p.waitForFinished(1000);
+            }else if(!p.waitForFinished(3000)){
+                p.kill(); p.waitForFinished(1000);
+            }else{
+                stopped=p.exitStatus()==QProcess::NormalExit
+                    && (p.exitCode()==0 || p.exitCode()==1);
+            }
+        }
+        if(!stopped){
+            qWarning()<<"glass-shell: screen reader: orca stop"
+                         " unconfirmed, it may keep speaking";
+            return false;
         }
     }
     return screenReaderEnabled()==on;

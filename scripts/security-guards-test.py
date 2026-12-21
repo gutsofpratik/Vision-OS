@@ -1675,6 +1675,23 @@ check("D83 kwin window-action script trusted resolution only",
           "runKwinWindowAction")[1].split("invokeAction")[0]
       and "kwin action script ignores data-home/env/cwd"
           in read("shell/tests/consumer-test.cpp"))
+# --- D84 backend batch69 (renumbered over security69 D83): a11y stop confirmed ---
+# Turning Orca/eviacam OFF ignored the pkill result in shell +
+# Settings (missing/unstartable/nonzero/hang silent), so the
+# toggle read off while the running reader kept speaking /
+# head pointer kept tracking. Only pkill exit 0/1 confirm the
+# stop; unconfirmed = honest "may keep ..." / false, persisted
+# off kept, trusted resolution + scrubbed env, bounded wait.
+_pi = read("apps/glass-settings/src/personalinputbackend.cpp")
+_sc = read("shell/src/systemcontroller.cpp")
+check("D84 a11y pkill stop owned, awaited, honest",
+      "stopA11yProcess" in _pi and "may keep speaking" in _pi
+      and "may keep tracking" in _pi
+      and "stop-fail: nonzero pkill exit is honest" in read(
+          "apps/glass-settings/tests/trusted-a11y-test.cpp")
+      and "stop-hang: timed-out pkill is honest" in read(
+          "shell/tests/consumer-test.cpp")
+      and "may keep speaking" in _sc)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -3141,6 +3141,36 @@ static bool runTool(const QString& program, const QStringList& args,
     return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
 }
 
+// Stop a running a11y helper (backend batch69): turning Orca /
+// eviacam off removed the autostart and ignored the pkill
+// result, so a missing/unstartable pkill, a nonzero exit, or a
+// hang read as cleanly off while the running reader kept
+// speaking / head pointer kept tracking (Translate stop class,
+// batch68). Owned + awaited now: trusted pkill only, scrubbed
+// env, bounded waits, kill on timeout. pkill exit 0 (signalled)
+// and 1 (none running) are the only confirmed stops.
+static bool stopA11yProcess(const QString& name) {
+    const QString exe = trustedExe(QStringLiteral("pkill"));
+    if (exe.isEmpty()) return false;
+    QProcess p;
+    p.setProcessEnvironment(trustedToolEnv(exe));
+    p.setProgram(exe);
+    p.setArguments({QStringLiteral("-x"), name});
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.start();
+    if (!p.waitForStarted(3000)) {
+        p.kill(); p.waitForFinished(1000);
+        return false;
+    }
+    if (!p.waitForFinished(3000)) {
+        p.kill(); p.waitForFinished(1000);
+        return false;
+    }
+    return p.exitStatus() == QProcess::NormalExit
+        && (p.exitCode() == 0 || p.exitCode() == 1);
+}
+
 void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     m_error.clear(); m_status.clear();
     QString error;
@@ -3192,10 +3222,18 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                         QStringLiteral("false"), error)) {
                 fail(error); return;
             }
-            QString ignored;
-            runTool(QStringLiteral("pkill"),
-                    {QStringLiteral("-x"), QStringLiteral("orca")},
-                    ignored, 3000);
+            // Persisted off stays (next sign-in is off either
+            // way); an unconfirmed stop is an honest error,
+            // never a clean off (batch69).
+            if (!stopA11yProcess(QStringLiteral("orca"))) {
+                readAll();
+                fail(tr("Screen reader is off for the next "
+                        "sign-in, but the running Orca could not "
+                        "be stopped, so it may keep speaking "
+                        "until you sign out. Turn it on and off "
+                        "again to retry."));
+                return;
+            }
         }
         readAll();
         if (m_screenReader != on)
@@ -6431,10 +6469,16 @@ void PersonalInputBackend::setHeadPointer(bool on) {
         }
     } else {
         QFile::remove(headPointerAutostart());
-        QString ignored;
-        runTool(QStringLiteral("pkill"),
-                {QStringLiteral("-x"), QStringLiteral("eviacam")},
-                ignored, 3000);
+        // Same stop honesty as Orca above (batch69).
+        if (!stopA11yProcess(QStringLiteral("eviacam"))) {
+            readAll();
+            fail(tr("Head pointer is off for the next sign-in, "
+                    "but the running eviacam could not be "
+                    "stopped, so it may keep tracking until "
+                    "you sign out. Turn it on and off again "
+                    "to retry."));
+            return;
+        }
     }
     readAll();
     if (m_headPointer != on)
