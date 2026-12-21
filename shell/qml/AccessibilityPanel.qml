@@ -36,7 +36,8 @@ Window {
     id: win
     objectName: "accessibility"
     property bool open: ShellState.accessibilityOpen
-    visible: open || panel.opacity > 0.01
+    property bool surfaceConfigured: false
+    visible: surfaceConfigured && (open || panel.opacity > 0.01)
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 356
     // Cap by screen (Search/Menu grammar): every shortcut

@@ -44,7 +44,8 @@ Window {
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
-    visible: open || panel.opacity > 0.01
+    property bool surfaceConfigured: false
+    visible: surfaceConfigured && (open || panel.opacity > 0.01)
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372; height: 720 // right-column token, NC/banner agree
     property bool editing: false

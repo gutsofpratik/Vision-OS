@@ -974,7 +974,19 @@ Window {
         // Dark 0.92 slab / wallpaper wash made the VM Dock
         // dark in both modes; icon-widget style styles the
         // icons/widgets, not this glass (video f-0010).
-        color: Theme.dockGlass
+        // Clear fallback (Pratik Dec 21 23:20 IST "Dock
+        // transparent nahi ho rahi"): when neither the KWin
+        // effect nor the in-scene backdrop is painting (VM
+        // GPU/effect down, wallpaper unresolved), the 0.04
+        // Clear whisper alone reads as NO plate at all --
+        // icons floating on wallpaper. Firm the veil to a
+        // visible clear-glass step until real glass paints;
+        // still translucent, still mode-true (white whisper
+        // Light, charcoal whisper Dark, never milky/slab).
+        color: (win.effectPaintingDock || plate.backdropPainted)
+            ? Theme.dockGlass
+            : Theme.light ? Qt.rgba(1, 1, 1, 0.30)
+                          : Qt.rgba(0.08, 0.09, 0.11, 0.34)
         HoverHandler { id: plateHover
             // Plate coords along the plate, same space as
             // cellCentre()/stackCentre(): adding the plate offset

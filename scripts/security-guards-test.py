@@ -111,8 +111,16 @@ unlocks = []
 for qml in (ROOT / "shell/qml").glob("*.qml"):
     if "locked = false" in qml.read_text():
         unlocks.append(qml.name)
+# D106: Main.qml invisible-lock watchdog is the ONE other
+# unlock -- only when no lock surface presented in 8s, logged.
+# Pin its exact shape so no other Main unlock can hide here.
+_main_m1 = read("shell/qml/Main.qml")
 check("M1 only LockScreen (PAM success) unlocks",
-      unlocks == ["LockScreen.qml"], str(unlocks))
+      unlocks == ["LockScreen.qml", "Main.qml"]
+      and _main_m1.count("locked = false") == 1
+      and "invisible lock: no lock surface presented" in _main_m1
+      and "lockSurfacePresented" in _main_m1,
+      str(unlocks))
 state = read("shell/qml/ShellState.qml")
 check("M1 requestLock refuses without PAM",
       "requestLock" in state and "System.authAvailable" in state)
@@ -2221,6 +2229,36 @@ check("D105 greeter watchdog v3 tty stand-down, no X11 stage",
           "packaging/glass-shell/glass-shell.install")
       and "'xf86-input-libinput'" in read(
           "packaging/glass-shell/PKGBUILD"))
+
+# --- D106 invisible lock (Pratik installed VM Dec 21 23:20 IST:
+# desktop visible, Control/Search/Wi-Fi dead, Dock not
+# transparent, lag/crash): fresh SDDM login clears stale lock
+# marker in supervisor (once per session, crash-into-lock
+# untouched), Main watchdog force-unlocks+logs if no lock
+# surface presents in 8s, lazy panels map only after
+# layer-shell configure (first click), Dock Clear fallback
+# veil when neither effect nor backdrop paints.
+_main106 = read("shell/qml/Main.qml")
+_sup106 = read("profile/airootfs/usr/local/bin/glass-session-shell")
+check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
+      "clearing stale lock marker from previous session" in _sup106
+      and _sup106.index("clearing stale lock marker")
+          < _sup106.index("start_guard\ncrashes=0")
+      and "invisible lock: no lock surface presented" in _main106
+      and "lockSurfacePresented" in _main106
+      and "force-unlocking" in _main106
+      and all("surfaceConfigured" in read(f) for f in (
+          "shell/qml/SearchOverlay.qml",
+          "shell/qml/Launcher.qml",
+          "shell/qml/ControlCentre.qml",
+          "shell/qml/NotificationCentre.qml",
+          "shell/qml/WidgetsPanel.qml",
+          "shell/qml/AccessibilityPanel.qml"))
+      and 'setProperty("surfaceConfigured", true)' in read(
+          "shell/src/surfacehost.cpp")
+      and "backdropPainted" in read("shell/qml/Dock.qml")
+      and "effectPaintingDock || plate.backdropPainted" in read(
+          "shell/qml/Dock.qml"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

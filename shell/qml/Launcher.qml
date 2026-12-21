@@ -10,7 +10,8 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "launcher"; property bool open: ShellState.launcherOpen
-    visible: open || panel.opacity > 0.01; color: "transparent"
+    property bool surfaceConfigured: false
+    visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
     flags: Qt.FramelessWindowHint; width: 896
     // Panel height fits the app count (batch18 vs f-0208): the
     // fixed 648 left the bottom ~30-40% bare glass under the

@@ -338,6 +338,12 @@ public:
     Q_INVOKABLE void noteLockSurfacePresented(
         const QString& outputName);
     Q_INVOKABLE bool lockRecoveryNeeded();
+    // Invisible-lock watchdog (Main.qml): true once any lock
+    // surface has presented a frame in the current lock epoch.
+    Q_INVOKABLE bool lockSurfacePresented() const;
+    // Shell event log line (journal) for watchdog actions QML
+    // takes on its own, so a force-unlock is never silent.
+    Q_INVOKABLE void logShellEvent(const QString& message);
     // Settings > Sound earcons, gated by the shared customize/*
     // prefs read at play time. kind: alert|volume|startup.
     // Returns false when disabled, set to None, or no player/tone.

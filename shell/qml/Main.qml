@@ -61,7 +61,7 @@ Item {
     // load, never while locked (lock surfaces own the
     // machine then; the tick retries after unlock). Async
     // incubation means this never freezes the GUI thread.
-    Timer { interval: 20000; repeat: true; running: true
+    Timer { interval: 3000; repeat: true; running: true
         property int step: 0
         onTriggered: {
             if (ShellState.locked) return
@@ -69,7 +69,7 @@ Item {
                 launcherLoader, notificationsLoader,
                 widgetsLoader, accessibilityLoader]
             if (step >= loaders.length) { stop(); return }
-            interval = 6000
+            interval = 2000
             loaders[step++].prewarm = true
             if (step >= loaders.length) stop()
         } }
@@ -82,6 +82,29 @@ Item {
         source: "WelcomeHello.qml"
         onLoaded: SurfaceHost.configure(item) }
     BannerToasts {}
+    // Invisible-lock watchdog (Pratik Dec 21 23:20 IST):
+    // locked=true with no lock surface presented is the worst
+    // state -- desktop visible, every panel toggle refused,
+    // Dock/MenuBar faded, nothing to authenticate against.
+    // A real lock presents within a frame or two; give slow
+    // VMs 8 s, then force-unlock and log it. Never silent,
+    // never a dead desktop. (Fresh-login stale markers are
+    // cleared by the supervisor before the shell starts;
+    // this covers every other path into the state.)
+    Timer { interval: 1000; repeat: true; running: true
+        property int lockedSecs: 0
+        onTriggered: {
+            if (!ShellState.locked) { lockedSecs = 0; return }
+            if (System.lockSurfacePresented()) {
+                lockedSecs = 0; return }
+            if (++lockedSecs >= 8) {
+                System.logShellEvent(
+                    "invisible lock: no lock surface presented"
+                    + " in 8s, force-unlocking")
+                lockedSecs = 0
+                ShellState.locked = false
+            }
+        } }
     // One lock surface per output: a single LockScreen only
     // covered the primary monitor, leaving every other output's
     // desktop/app windows visible and usable while locked.

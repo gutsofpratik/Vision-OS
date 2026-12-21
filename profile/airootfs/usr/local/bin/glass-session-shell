@@ -307,6 +307,21 @@ cleanup() {
 }
 trap 'cleanup; exit 0' TERM INT
 [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
+# Fresh SDDM login (Pratik Dec 21 23:20 IST: desktop visible,
+# Control/Search/Wi-Fi dead, Dock transparent): this supervisor
+# starts exactly once per authenticated session (KWin's
+# --exit-with-session client), so a lock marker already present
+# here is STALE -- left by a previous session whose runtime dir
+# outlived it (greeter/user overlap, empty session id). Honouring
+# it started the shell invisibly locked: toggles refused every
+# panel while no lock surface owned the screen. The user just
+# authenticated at the greeter; clear it. Shell crash restarts
+# inside THIS session never re-run this line, so crash-into-lock
+# recovery is untouched.
+if [ -n "$runtime" ] && [ -f "$marker" ]; then
+  log "clearing stale lock marker from previous session (fresh login)"
+  rm -f "$marker" 2>/dev/null || true
+fi
 start_guard
 crashes=0
 breaker_trips=0

@@ -328,6 +328,12 @@ void SystemController::reassertLockMarker(){
         GlassLock::clearMarker();
     }
 }
+bool SystemController::lockSurfacePresented() const{
+    return m_locked && !m_lockPresented.isEmpty();
+}
+void SystemController::logShellEvent(const QString& message){
+    qWarning() << "glass-shell:" << message;
+}
 bool SystemController::lockRecoveryNeeded(){
     const bool marker = GlassLock::markerApplies(
         GlassLock::readMarker(), GlassLock::currentSession());

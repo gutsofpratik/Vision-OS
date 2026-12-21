@@ -14,7 +14,8 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "search"; property bool open: ShellState.searchOpen
-    visible: open || panel.opacity > 0.01; color: "transparent"
+    property bool surfaceConfigured: false
+    visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
     flags: Qt.FramelessWindowHint; width: 512
     // Resting state (video f-0055): floating capsule + 4 circular
     // chips, group ~500 wide top-centre, no panel, no results.

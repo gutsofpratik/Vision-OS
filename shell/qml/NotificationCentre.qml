@@ -13,7 +13,8 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "notifications"; property bool open: ShellState.notificationsOpen
-    visible: open || panel.opacity > 0.01
+    property bool surfaceConfigured: false
+    visible: surfaceConfigured && (open || panel.opacity > 0.01)
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372; height: 760 // one right column
     property var groups: []

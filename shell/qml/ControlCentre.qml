@@ -32,7 +32,8 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
-    visible: open || panel.opacity > 0.01; color: "transparent"
+    property bool surfaceConfigured: false
+    visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
     width: win.view === "add" ? 640 : 339

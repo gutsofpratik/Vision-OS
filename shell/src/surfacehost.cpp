@@ -8,8 +8,22 @@
 #include <LayerShellQt/Window>
 #endif
 void SurfaceHost::configure(QObject* window) {
-    if (auto* w = qobject_cast<QQuickWindow*>(window))
+    if (auto* w = qobject_cast<QQuickWindow*>(window)) {
         configureWindow(w);
+        // Panel first-click (Pratik Dec 21 23:20 IST): lazy
+        // panels are created by the click that opens them, so
+        // their QML visible binding used to map the window
+        // BEFORE this layer-shell configure ran -- KWin saw an
+        // unanchored toplevel and the panel never appeared on
+        // that first click. Panels now stay unmapped until
+        // surfaceConfigured flips here, after anchors/layer/
+        // keyboard/mask are set, then map correctly at once.
+        if (w->property("surfaceConfigured").isValid())
+            w->setProperty("surfaceConfigured", true);
+        if (w->isVisible()
+            && w->property("open").toBool())
+            w->requestActivate();
+    }
 }
 // Apply the surfaces.h keyboard policy to one window. Called at
 // configure time (menu closed) and again whenever the menu bar /

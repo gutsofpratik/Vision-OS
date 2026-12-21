@@ -188,7 +188,7 @@ for s in ("_fix_sddm_home", "/var/lib/sddm/.cache", "chown sddm:sddm",
 pkg = (ROOT/"packaging/glass-shell/PKGBUILD").read_text()
 check("xorg-server dep", "'xorg-server'" in pkg)
 check("libinput dep", "'xf86-input-libinput'" in pkg)
-check("pkgrel 212", "pkgrel=212" in pkg)
+check("pkgrel 213", "pkgrel=213" in pkg)
 conf = (ROOT/"shell/data/sddm/conf.d/zz-vision-greeter.conf").read_text()
 for s in ("DisplayServer=wayland", "layer-shell", "--drm", "Current=vision"):
     check(f"greeter conf {s}", s in conf)
