@@ -4,6 +4,34 @@
 # kwin_wayland exec) raced xdg-autostart units (installer, polkit agent,
 # KDE Connect) against a missing WAYLAND_DISPLAY.
 set -u
+
+# Trusted session PATH (security batch62): every name this
+# script hardcodes (systemctl, dbus-update-activation-
+# environment, kwin_wayland, konsole, glass-shell,
+# glass-lockguard) used to resolve through the inherited
+# session PATH with the full inherited env -- a user-writable
+# dir early in PATH (~/.local/bin in many session setups)
+# shadowed the compositor/shell/lockguard itself (fake lock
+# screen, no lock cover) and LD_PRELOAD/BASH_ENV rode into
+# all of them; the GLASS_*_BIN overrides were honoured from
+# the session env too (environment.d is user-writable).
+# Resolve hardcoded names in trusted system dirs only (same
+# list as shell/src/trustedtool.h and glass-installer-root),
+# scrub loader/shell hooks, ignore the overrides -- unless
+# the test harness explicitly opts in. The inherited session
+# PATH is restored for the shell/KWin children only, so
+# genuine user-app launches keep resolving ~/.local/bin.
+TRUSTED_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+SESSION_PATH="${PATH:-$TRUSTED_PATH}"
+if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
+  export PATH="$TRUSTED_PATH"
+  for _v in ${!LD_@} ${!DYLD_@}; do unset "$_v"; done
+  unset BASH_ENV ENV IFS CDPATH
+  # Readonly in bash: unexport so child shells never see them.
+  export -n SHELLOPTS BASHOPTS 2>/dev/null || true
+  unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN GLASS_KERNEL_CMDLINE
+  unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED
+fi
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY \
   XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS \
   XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME 2>/dev/null || true
@@ -244,7 +272,22 @@ start_shell() {
   # A heartbeat from the previous incarnation must not make a
   # fresh shell look hung (or a hung one look alive).
   [ -n "$runtime" ] && rm -f "$heartbeat" "$endmarker" 2>/dev/null || true
-  "$SHELL_BIN" & shell_pid=$!
+  # Shell child gets the inherited session PATH back (user
+  # apps it launches resolve ~/.local/bin), but the shell
+  # binary itself resolves under the pinned PATH first --
+  # a PATH= prefix assignment would make bash look the bare
+  # name up in SESSION_PATH and run a shadow. Unresolved =
+  # bare name under the pinned PATH: honest 127 restart
+  # loop that self-heals when the package lands, never a
+  # shadow. Loader hooks stay scrubbed; guard keeps pinned.
+  local shell_exe
+  shell_exe="$(command -v "$SHELL_BIN" || true)"
+  if [ -n "$shell_exe" ]; then
+    ( export PATH="$SESSION_PATH"; exec "$shell_exe" ) &
+  else
+    "$SHELL_BIN" &
+  fi
+  shell_pid=$!
   [ -n "$runtime" ] && printf '%s\n' "$shell_pid" > "$pidfile" 2>/dev/null || true
 }
 cleanup() {

@@ -1296,5 +1296,42 @@ check("D66 Terminal=true konsole never PATH-resolved",
       and "GlassTrusted::startDetachedTrusted(program,args)" in apps
       and 'QProcess::startDetached(QStringLiteral("paplay")' in system)
 
+
+# --- D68 security batch62: session scripts trusted PATH ---
+# glass-session/glass-session-shell hardcoded systemctl,
+# dbus-update-activation-environment, kwin_wayland, konsole,
+# glass-shell and glass-lockguard as bare names resolved
+# through the inherited session PATH with the full inherited
+# env -- a ~/.local/bin shadow ran as compositor/shell/
+# lockguard (fake lock screen, no lock cover), LD_PRELOAD/
+# BASH_ENV rode into all of them, and GLASS_*_BIN overrides
+# were honoured from the user-writable session env. Both
+# scripts now pin the trusted PATH (trustedtool.h list),
+# scrub loader/shell hooks and ignore overrides unless
+# GLASS_SESSION_TEST_HARNESS=1; inherited PATH returns only
+# for the shell/KWin children (user-app launches), with
+# kwin/konsole/shell resolved absolute first.
+check("D68 session scripts never PATH-resolve hardcoded names",
+      supervisor.count('export PATH="$TRUSTED_PATH"') == 1
+      and session.count('export PATH="$TRUSTED_PATH"') == 1
+      and 'TRUSTED_PATH="/usr/local/sbin:/usr/local/bin:'
+          '/usr/sbin:/usr/bin:/sbin:/bin"' in supervisor
+      and 'TRUSTED_PATH="/usr/local/sbin:/usr/local/bin:'
+          '/usr/sbin:/usr/bin:/sbin:/bin"' in session
+      and "GLASS_SESSION_TEST_HARNESS" in supervisor
+      and "GLASS_SESSION_TEST_HARNESS" in session
+      and "unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN" in supervisor
+      and "unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED"
+          in session
+      and "unset BASH_ENV ENV IFS CDPATH" in supervisor
+      and "unset BASH_ENV ENV IFS CDPATH" in session
+      and 'shell_exe="$(command -v "$SHELL_BIN" || true)"'
+          in supervisor
+      and 'exec env PATH="$SESSION_PATH" "$KWIN_BIN"' in session
+      and "exec kwin_wayland" not in session
+      and "--exit-with-session=konsole" not in session
+      and "shadow: supervisor ran no PATH/override shadow"
+          in read("shell/tests/run-lock-supervisor-test.sh"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

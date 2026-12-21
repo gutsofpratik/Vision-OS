@@ -3,6 +3,49 @@
 # See docs/SESSION_PLAN.md for the full architecture and fallback rules.
 set -u
 
+# Trusted session PATH (security batch62): every name this
+# script hardcodes (systemctl, dbus-update-activation-
+# environment, kwin_wayland, konsole, glass-shell,
+# glass-lockguard) used to resolve through the inherited
+# session PATH with the full inherited env -- a user-writable
+# dir early in PATH (~/.local/bin in many session setups)
+# shadowed the compositor/shell/lockguard itself (fake lock
+# screen, no lock cover) and LD_PRELOAD/BASH_ENV rode into
+# all of them; the GLASS_*_BIN overrides were honoured from
+# the session env too (environment.d is user-writable).
+# Resolve hardcoded names in trusted system dirs only (same
+# list as shell/src/trustedtool.h and glass-installer-root),
+# scrub loader/shell hooks, ignore the overrides -- unless
+# the test harness explicitly opts in. The inherited session
+# PATH is restored for the shell/KWin children only, so
+# genuine user-app launches keep resolving ~/.local/bin.
+TRUSTED_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+SESSION_PATH="${PATH:-$TRUSTED_PATH}"
+if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
+  export PATH="$TRUSTED_PATH"
+  for _v in ${!LD_@} ${!DYLD_@}; do unset "$_v"; done
+  unset BASH_ENV ENV IFS CDPATH
+  # Readonly in bash: unexport so child shells never see them.
+  export -n SHELLOPTS BASHOPTS 2>/dev/null || true
+  unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN GLASS_KERNEL_CMDLINE
+  unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED
+fi
+
+# KWin/konsole resolved absolute under the pinned PATH;
+# SESSION_PATH is restored for the KWin child (see above),
+# so a bare --exit-with-session name must never be left for
+# KWin to resolve through it.
+KWIN_BIN="$(command -v kwin_wayland || true)"
+KONSOLE_BIN="$(command -v konsole || echo /usr/bin/konsole)"
+exec_kwin() { # session-client
+  if [[ -z "$KWIN_BIN" ]]; then
+    echo "glass-session: kwin_wayland not found in trusted dirs; cannot start session" >&2
+    exit 1
+  fi
+  exec env PATH="$SESSION_PATH" "$KWIN_BIN" --xwayland \
+    --exit-with-session="$1"
+}
+
 export XDG_SESSION_TYPE=wayland
 # Glass:KDE so KDE portal/autostart OnlyShowIn matching resolves.
 export XDG_CURRENT_DESKTOP=Glass:KDE
@@ -47,7 +90,7 @@ if [[ -z "$SHELL_BIN" ]]; then
   echo "glass-session: glass-shell not installed yet; starting bare KWin (skeleton state)" >&2
   # Long-lived client: /bin/true exits instantly and KWin exits
   # with it, bouncing straight back to the greeter.
-  exec kwin_wayland --xwayland --exit-with-session=konsole
+  exec_kwin "$KONSOLE_BIN"
 fi
 
 # KWin owns compositing; the shell is a layer-shell client (menu bar, Dock,
@@ -65,6 +108,6 @@ if [[ ! -x "$SUPERVISOR_BIN" && -x "$SUPERVISOR_STAGED" ]]; then
 fi
 if [[ ! -x "$SUPERVISOR_BIN" ]]; then
   echo "glass-session: supervisor $SUPERVISOR_BIN missing/not executable; starting bare KWin" >&2
-  exec kwin_wayland --xwayland --exit-with-session=konsole
+  exec_kwin "$KONSOLE_BIN"
 fi
-exec kwin_wayland --xwayland --exit-with-session="$SUPERVISOR_BIN"
+exec_kwin "$SUPERVISOR_BIN"

@@ -24,6 +24,10 @@ printf '#!/bin/sh\necho "$@" >> "$XDG_RUNTIME_DIR/systemctl.log"\nexit 0\n' \
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/dbus-update-activation-environment"
 chmod +x "$work/bin/dbus-update-activation-environment"
 export PATH="$work/bin:$PATH"
+# Fakes on PATH + GLASS_*_BIN overrides are honoured only
+# under explicit harness opt-in (security batch62); the
+# shadow-refusal cases at the end run without it.
+export GLASS_SESSION_TEST_HARNESS=1
 fail=0
 check() { # name condition...
     name=$1; shift
@@ -735,7 +739,7 @@ HOME="$work/home" GLASS_SUPERVISOR_BIN="$work/no-such-supervisor" \
     GLASS_SUPERVISOR_STAGED="$work/no-such-staged" \
     bash "$sess" >/dev/null 2>&1 || true
 check "session: both missing -> bare KWin konsole" \
-    grep -q "exit-with-session=konsole" "$work/run/kwin.args"
+    grep -q "exit-with-session=.*konsole" "$work/run/kwin.args"
 
 # Case: glass-shell.install atomic copy. Destination as a
 # DIRECTORY used to make mv -f succeed by moving the temp
@@ -806,5 +810,36 @@ check "spoofed crash marker: shell not restarted" \
 check "spoofed crash marker: logged" \
     grep -q "outside breaker" "$work/err-spoof"
 kill -TERM "$sup_pid"; wait "$sup_pid" || true
+
+# Case: PATH shadows + env overrides WITHOUT harness opt-in
+# (security batch62). A user-writable dir first in PATH used
+# to shadow systemctl/glass-lockguard/glass-shell in the
+# supervisor and kwin_wayland in glass-session, with
+# LD_PRELOAD/BASH_ENV inherited and GLASS_*_BIN overrides
+# honoured from the session env. None may run now; missing
+# trusted binaries are honest failures, never the shadow.
+mkdir -p "$work/shadow"
+for n in glass-shell glass-lockguard kwin_wayland konsole \
+         systemctl dbus-update-activation-environment; do
+    printf '#!/bin/sh\necho "SHADOW-RAN %s" >> "%s/shadow.log"\nexit 0\n' \
+        "$n" "$work" > "$work/shadow/$n"
+    chmod +x "$work/shadow/$n"
+done
+rm -f "$work/shadow.log"
+env -u GLASS_SESSION_TEST_HARNESS \
+    PATH="$work/shadow:/usr/bin:/bin" \
+    LD_PRELOAD=/tmp/evil.so BASH_ENV=/tmp/evil.sh \
+    GLASS_SHELL_BIN="$work/shadow/glass-shell" \
+    GLASS_LOCKGUARD_BIN="$work/shadow/glass-lockguard" \
+    timeout 3 bash "$sup" >"$work/err-shadow" 2>&1 || true
+check "shadow: supervisor ran no PATH/override shadow" \
+    test ! -f "$work/shadow.log"
+env -u GLASS_SESSION_TEST_HARNESS \
+    PATH="$work/shadow:/usr/bin:/bin" HOME="$work/home" \
+    LD_PRELOAD=/tmp/evil.so BASH_ENV=/tmp/evil.sh \
+    GLASS_SUPERVISOR_BIN="$work/shadow/kwin_wayland" \
+    timeout 3 bash "$sess" >"$work/err-shadow-sess" 2>&1 || true
+check "shadow: glass-session ran no PATH/override shadow" \
+    test ! -f "$work/shadow.log"
 
 exit "$fail"
