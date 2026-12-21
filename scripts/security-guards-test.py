@@ -2204,10 +2204,14 @@ check("D104 signed-auto-allow + vpn killswitch verified is-active, honest",
 # stand-down only (rescue TTY must not mask), sddm home
 # ownership + stale X11 fallback cleared on upgrade.
 _wd103 = read("shell/data/systemd/glass-greeter-watchdog")
-check("D105 greeter watchdog v2 fast visible fallback",
+check("D105 greeter watchdog v3 tty stand-down, no X11 stage",
       "OnUnitActiveSec=5s" in read(
           "shell/data/systemd/glass-greeter-watchdog.timer")
-      and "QT_WAYLAND_SHELL_INTEGRATION=," in _wd103
+      and "QT_WAYLAND_SHELL_INTEGRATION=layer-shell" in _wd103
+      and "DisplayServer=wayland" in _wd103
+      and "Type=tty" in _wd103 and "healthy-since" in _wd103
+      and "zzzz-vision-fallback.conf" in read(
+          "packaging/glass-shell/glass-shell.install")
       and "LIBGL_ALWAYS_SOFTWARE=1" in _wd103
       and "Seat=seat0" in _wd103 and "Remote=no" in _wd103
       and "pgrep -f 'kwin_wayland|glass-shell'" not in _wd103

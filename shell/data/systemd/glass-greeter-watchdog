@@ -11,13 +11,23 @@
 # the VT, and stand-down pgrep matched any kwin/glass-shell
 # (his rescue TTY session could mask a dead greeter).
 # V2: 5s timer, act on first miss once sddm is >25s old,
-# stages 25s apart, visible login <=75s worst case:
-# restart SDDM -> X11 greeter (env cleared, software GL)
-# -> stop sddm, tty1 getty, chvt, message+log after.
-# Never silent blank, never loops.
+# stages 25s apart, visible login <=75s worst case.
+# V3 (Pratik VMware Dec 21 22:08-22:12 IST, gen633.1 still
+# blank + VT-steal loop while typing on tty3): the X11
+# stage is REMOVED -- SDDM X11 mode launches the Qt5
+# /usr/bin/sddm-greeter ignoring theme QtVersion=6, Qt5 is
+# absent, helper exits 127 (his journal 22:10). Stage 1 is
+# now a Wayland software-render retry (qt6 greeter, llvmpipe:
+# VMware vmwgfx/kwin --drm is the suspect when the primary
+# greeter dies). A user actively logged in on a local TTY
+# stands the watchdog down completely: never restart sddm,
+# never chvt, never steal the VT from his typing. Stage
+# markers reset only after the greeter is continuously
+# alive >=120s (brief greeter/kwin sightings reset v2's
+# stage machine and looped restart/X11/tty forever).
 set -u
 state=${GLASS_WD_STATE:-/run/glass-greeter-watchdog}
-conf=${GLASS_WD_CONF:-/etc/sddm.conf.d/zzzz-vision-x11-fallback.conf}
+conf=${GLASS_WD_CONF:-/etc/sddm.conf.d/zzzz-vision-fallback.conf}
 tty=${GLASS_WD_TTY:-/dev/tty1}
 logfile=${GLASS_WD_LOG:-/var/log/glass-greeter-watchdog.log}
 now=${GLASS_WD_NOW:-$(date +%s)}
@@ -28,18 +38,32 @@ mkdir -p "$state" 2>/dev/null || exit 0
 # stage sddm is stopped on purpose; getty owns the screen.)
 systemctl is-active --quiet sddm.service 2>/dev/null || exit 0
 
-# Greeter alive? sddm-greeter under the sddm user, or its
-# kwin_wayland compositor. Healthy: clear stage markers so
-# a later failure recovers from stage 1 again.
-if pgrep -u sddm -f 'sddm-greeter|kwin_wayland' >/dev/null 2>&1; then
-    rm -f "$state/misses" "$state/stage" "$state/stage-at"
+# Greeter alive? The sddm-greeter process itself under the
+# sddm user (kwin alone is a black screen with a cursor,
+# not a login). Stage markers clear only after >=120s of
+# continuous greeter life: a greeter that flashes alive and
+# dies must not reset the stage machine into a loop.
+if pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1; then
+    healthy_since=0
+    [ -f "$state/healthy-since" ] && \
+        healthy_since=$(cat "$state/healthy-since" 2>/dev/null || echo 0)
+    case "$healthy_since" in ''|*[!0-9]*) healthy_since=0 ;; esac
+    if [ "$healthy_since" -eq 0 ]; then
+        printf '%s\n' "$now" > "$state/healthy-since"
+    elif [ $((now - healthy_since)) -ge 120 ]; then
+        rm -f "$state/misses" "$state/stage" "$state/stage-at" \
+              "$state/healthy-since"
+    fi
     exit 0
 fi
+rm -f "$state/healthy-since"
 
-# A logged-in graphical session on seat0 is also a healthy
-# screen. Only loginctl's word counts: Type wayland/x11,
-# Seat seat0, State active, not remote. A rescue TTY login
-# (Type=tty) must NOT stand the watchdog down.
+# A logged-in session on seat0 owns the screen. Graphical
+# (wayland/x11) is healthy; an active local TTY login is
+# Pratik typing on his rescue terminal -- stand down
+# completely, never restart sddm or chvt over him
+# (Dec 21 22:11 IST VT-steal loop). Only loginctl's word
+# counts: Seat seat0, State active, not remote.
 for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
         | awk '{print $1}'); do
     case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
@@ -50,7 +74,12 @@ for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
     case "$props" in *"Remote=no"*) ;; *) continue ;; esac
     case "$props" in
         *"Type=wayland"*|*"Type=x11"*)
-            rm -f "$state/misses" "$state/stage" "$state/stage-at"
+            rm -f "$state/misses" "$state/stage" "$state/stage-at" \
+                  "$state/healthy-since"
+            exit 0 ;;
+        *"Type=tty"*)
+            # Active TTY user: his screen, his call. No
+            # restart, no chvt, no conf writes, no loop.
             exit 0 ;;
     esac
 done
@@ -77,7 +106,8 @@ fi
 case "$age" in ''|*[!0-9-]*) age=999 ;; esac
 [ "$age" -lt 25 ] && exit 0
 
-# Stage machine: 0=restart sddm, 1=X11 greeter, 2=tty1.
+# Stage machine: 0=restart sddm, 1=Wayland software
+# greeter, 2=tty1 (only when no TTY user is active).
 # Stages at least 25s apart so each gets a fair chance;
 # with the 5s timer the visible login lands <=75s after
 # sddm start even if every stage fails.
@@ -111,12 +141,16 @@ case "$stage" in
     ;;
 1)
     logger -t glass-greeter-watchdog \
-        "Wayland greeter still missing; falling back to X11 greeter"
+        "Wayland greeter still missing; software-render retry"
     mkdir -p "$(dirname "$conf")" 2>/dev/null || true
-    # Clear the Wayland layer-shell integration explicitly:
-    # inheriting it under X11 can kill the greeter again.
-    # Software GL: VMware GPU/DRM is a suspect, remove it.
-    printf '[General]\nDisplayServer=x11\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[X11]\nServerPath=/usr/bin/Xorg\n' \
+    # NEVER DisplayServer=x11: SDDM X11 mode launches the
+    # Qt5 greeter ignoring QtVersion=6 and dies 127 on this
+    # Qt6-only system (Pratik journal Dec 21 22:10 IST).
+    # Stay Wayland (qt6 greeter) and remove the GPU from
+    # the equation: llvmpipe for compositor and greeter.
+    # Also clear any stale v2 X11 fallback conf.
+    rm -f "$(dirname "$conf")/zzzz-vision-x11-fallback.conf" 2>/dev/null || true
+    printf '[General]\nDisplayServer=wayland\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[Wayland]\nCompositorCommand=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n\n[Theme]\nCurrent=vision\n' \
         > "$conf"
     systemctl restart sddm.service
     ;;

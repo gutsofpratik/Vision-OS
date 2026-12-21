@@ -211,7 +211,8 @@ _fix_sddm_home() {
       chmod 750 "$d" 2>/dev/null || true
     done
   fi
-  rm -f "$destroot/etc/sddm.conf.d/zzzz-vision-x11-fallback.conf" 2>/dev/null || true
+  rm -f "$destroot/etc/sddm.conf.d/zzzz-vision-x11-fallback.conf" \
+        "$destroot/etc/sddm.conf.d/zzzz-vision-fallback.conf" 2>/dev/null || true
   rm -rf "$destroot/run/glass-greeter-watchdog" 2>/dev/null || true
   return 0
 }

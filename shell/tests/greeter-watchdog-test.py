@@ -68,30 +68,46 @@ def run(env_extra, state_files=None):
     return r, calls.read_text(), state, pathlib.Path(d)
 
 # His exact state: sddm active, no greeter, rescue TTY only.
-base = {"SESSIONS": "3 1000 moo seat0 tty3",
+base = {"SESSIONS": "",
         "SESSION_PROPS": "Type=tty\nSeat=seat0\nState=active\nRemote=no"}
 r, calls, state, d = run(base)
 check("stage0 restart sddm first miss", "systemctl restart sddm" in calls)
 check("stage advanced to 1", (state/"stage").read_text().strip() == "1")
 check("stage-at recorded", (state/"stage-at").read_text().strip() == "1000")
 check("log persisted", "HELPER_SUCCESS" in (d/"wd.log").read_text())
-check("no x11 conf yet", not (d/"conf.d/zzzz.conf").exists())
+check("no fallback conf yet", not (d/"conf.d/zzzz.conf").exists())
+
+# Active TTY user (Pratik typing on tty3, Dec 21 22:11 IST):
+# watchdog must NEVER restart sddm / chvt / steal the VT.
+for stg in (None, {"stage": 1, "stage-at": 900},
+            {"stage": 2, "stage-at": 900}):
+    r, calls, state, d = run(
+        {"SESSIONS": "3 1000 moo seat0 tty3",
+         "SESSION_PROPS": "Type=tty\nSeat=seat0\nState=active\nRemote=no",
+         "GLASS_WD_NOW": "2000"}, stg)
+    check(f"tty user stand-down stage={stg}",
+          "systemctl restart" not in calls
+          and "systemctl stop" not in calls and "chvt" not in calls)
 
 # Too soon for stage 1 (<25s): no action.
 r, calls, state, d = run({**base, "GLASS_WD_NOW": "1020"},
                           {"stage": 1, "stage-at": 1000})
 check("stage gap enforced", "restart" not in calls)
 
-# Stage 1 at +25s: X11 fallback, env cleared, software GL.
+# Stage 1 at +25s: Wayland software-render retry (NEVER X11:
+# SDDM X11 launches Qt5 greeter ignoring QtVersion=6, 127).
 r, calls, state, d = run({**base, "GLASS_WD_NOW": "1025"},
                           {"stage": 1, "stage-at": 1000})
 conf = (d/"conf.d/zzzz.conf").read_text()
-check("x11 display server", "DisplayServer=x11" in conf)
-check("wayland integration cleared", "QT_WAYLAND_SHELL_INTEGRATION=," in conf)
+check("wayland display server", "DisplayServer=wayland" in conf)
+check("never x11", "DisplayServer=x11" not in conf)
+check("layer-shell kept", "QT_WAYLAND_SHELL_INTEGRATION=layer-shell" in conf)
 check("software GL", "LIBGL_ALWAYS_SOFTWARE=1" in conf)
 check("software quick backend", "QT_QUICK_BACKEND=software" in conf)
-check("xorg server path", "ServerPath=/usr/bin/Xorg" in conf)
-check("x11 restart sddm", "systemctl restart sddm" in calls)
+check("compositor software GL",
+      "env LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/kwin_wayland" in conf)
+check("theme vision", "Current=vision" in conf)
+check("fallback restart sddm", "systemctl restart sddm" in calls)
 check("stage advanced to 2", (state/"stage").read_text().strip() == "2")
 
 # Stage 2 at +50s: stop sddm -> getty -> chvt -> message.
@@ -114,11 +130,18 @@ check("no loop after tty", "systemctl restart" not in calls
 # Timeline <=45s: stages fire at 15/30/45 after sddm start.
 check("timeline 25/50/75 <=75", 25 + 25 + 25 <= 75)
 
-# Greeter alive: stand down + clear markers.
+# Greeter alive briefly: stand down but do NOT reset stage
+# (brief sightings looped v2 forever, Pratik Dec 21 22:11).
 r, calls, state, d = run({"GREETER_ALIVE": "1"},
                           {"stage": 2, "stage-at": 900})
 check("greeter alive no restart", "restart" not in calls)
-check("greeter alive clears stage", not (state/"stage").exists())
+check("brief greeter keeps stage", (state/"stage").exists())
+check("healthy-since recorded", (state/"healthy-since").exists())
+# Greeter continuously alive >=120s: markers clear.
+r, calls, state, d = run({"GREETER_ALIVE": "1", "GLASS_WD_NOW": "1120"},
+                          {"stage": 2, "stage-at": 900,
+                           "healthy-since": 1000})
+check("sustained greeter clears stage", not (state/"stage").exists())
 
 # Graphical seat0 session: stand down.
 for typ in ("wayland", "x11"):
@@ -129,7 +152,6 @@ for typ in ("wayland", "x11"):
 
 # Non-qualifying sessions do NOT stand down.
 for name, props in [
-    ("tty rescue", "Type=tty\nSeat=seat0\nState=active\nRemote=no"),
     ("remote", "Type=wayland\nSeat=seat0\nState=active\nRemote=yes"),
     ("other seat", "Type=wayland\nSeat=seat1\nState=active\nRemote=no"),
     ("inactive", "Type=wayland\nSeat=seat0\nState=online\nRemote=no"),
@@ -160,12 +182,13 @@ check("timer 5s", "OnUnitActiveSec=5s" in timer)
 check("timer boot 10s", "OnBootSec=10s" in timer)
 install = (ROOT/"packaging/glass-shell/glass-shell.install").read_text()
 for s in ("_fix_sddm_home", "/var/lib/sddm/.cache", "chown sddm:sddm",
-          "zzzz-vision-x11-fallback.conf", "rm -rf"):
+          "zzzz-vision-x11-fallback.conf",
+          "zzzz-vision-fallback.conf", "rm -rf"):
     check(f"scriptlet {s}", s in install)
 pkg = (ROOT/"packaging/glass-shell/PKGBUILD").read_text()
 check("xorg-server dep", "'xorg-server'" in pkg)
 check("libinput dep", "'xf86-input-libinput'" in pkg)
-check("pkgrel 211", "pkgrel=211" in pkg)
+check("pkgrel 212", "pkgrel=212" in pkg)
 conf = (ROOT/"shell/data/sddm/conf.d/zz-vision-greeter.conf").read_text()
 for s in ("DisplayServer=wayland", "layer-shell", "--drm", "Current=vision"):
     check(f"greeter conf {s}", s in conf)
@@ -177,11 +200,16 @@ check("theme no missing-module imports",
           for l in imports))
 wd = WD.read_text()
 for s in ("Seat=seat0", "State=active", "Remote=no",
-          "QT_WAYLAND_SHELL_INTEGRATION=,", "LIBGL_ALWAYS_SOFTWARE=1",
+          "Type=tty", "healthy-since",
+          "QT_WAYLAND_SHELL_INTEGRATION=layer-shell",
+          "LIBGL_ALWAYS_SOFTWARE=1",
           "systemctl stop sddm", "getty@tty1", "chvt 1"):
     check(f"watchdog {s}", s in wd)
 check("watchdog no any-kwin standdown",
       "pgrep -f 'kwin_wayland|glass-shell'" not in wd)
+check("watchdog never writes x11 conf",
+      "DisplayServer=x11" not in wd.replace(
+          "# NEVER DisplayServer=x11", ""))
 
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)
