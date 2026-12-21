@@ -13,3 +13,4 @@ ConfigFile=theme.conf
 TranslationsDirectory=translations
 Theme-Id=vision
 Theme-API=2.0
+QtVersion=6

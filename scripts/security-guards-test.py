@@ -2196,6 +2196,27 @@ check("D104 signed-auto-allow + vpn killswitch verified is-active, honest",
           "signed-auto-allow", "vpn-killswitch"))
       and " on not-active: honest" in _tt77
       and " off still-active: honest" in _tt77)
+# --- D105 greeter round 2 (renumbered over batch77 D103/D104) (Pratik VM Dec 21 20:48 IST:
+# still blank at 629.1): watchdog acts first miss at
+# sddm-age>25s, 5s timer, stages 25s apart (visible
+# <=75s; VM proof: 15s killed slow greeter/Xorg), X11 env cleared + software GL, tty order
+# stop->getty->chvt->message, loginctl seat0 graphical
+# stand-down only (rescue TTY must not mask), sddm home
+# ownership + stale X11 fallback cleared on upgrade.
+_wd103 = read("shell/data/systemd/glass-greeter-watchdog")
+check("D105 greeter watchdog v2 fast visible fallback",
+      "OnUnitActiveSec=5s" in read(
+          "shell/data/systemd/glass-greeter-watchdog.timer")
+      and "QT_WAYLAND_SHELL_INTEGRATION=," in _wd103
+      and "LIBGL_ALWAYS_SOFTWARE=1" in _wd103
+      and "Seat=seat0" in _wd103 and "Remote=no" in _wd103
+      and "pgrep -f 'kwin_wayland|glass-shell'" not in _wd103
+      and _wd103.index("systemctl stop sddm")
+          < _wd103.index("getty@tty1") < _wd103.index("chvt 1")
+      and "_fix_sddm_home" in read(
+          "packaging/glass-shell/glass-shell.install")
+      and "'xf86-input-libinput'" in read(
+          "packaging/glass-shell/PKGBUILD"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

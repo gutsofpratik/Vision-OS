@@ -193,5 +193,27 @@ _enable_greeter_watchdog() {
   fi
   return 0
 }
-post_install() { _install_session_defaults; rc=$?; _drop_input_group; _enable_greeter_watchdog; return $rc; }
-post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _enable_greeter_watchdog; return $rc; }
+# Greeter round 2 (Pratik VM Dec 21 20:48 IST, still blank
+# at 629.1): a root-owned /var/lib/sddm or cache can kill
+# the greeter instantly, and a stale X11-fallback drop-in
+# written by watchdog v1 would pin the greeter to X11
+# forever across updates. Fix ownership defensively and
+# clear the fallback + stage markers on upgrade so the
+# Wayland greeter is retried with the new recipe/watchdog.
+_fix_sddm_home() {
+  # Args are for the test harness only (destroot prefix).
+  destroot="${1:-}"
+  if [ -z "$destroot" ] && id sddm >/dev/null 2>&1; then
+    for d in /var/lib/sddm /var/lib/sddm/.cache /var/cache/sddm; do
+      [ -L "$d" ] && continue
+      mkdir -p "$d" 2>/dev/null || continue
+      chown sddm:sddm "$d" 2>/dev/null || true
+      chmod 750 "$d" 2>/dev/null || true
+    done
+  fi
+  rm -f "$destroot/etc/sddm.conf.d/zzzz-vision-x11-fallback.conf" 2>/dev/null || true
+  rm -rf "$destroot/run/glass-greeter-watchdog" 2>/dev/null || true
+  return 0
+}
+post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; return $rc; }
+post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; return $rc; }

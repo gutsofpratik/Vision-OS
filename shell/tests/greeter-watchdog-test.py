@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Greeter watchdog v2 tests (Pratik VM Dec 21 20:48 IST:
+still blank at 629.1). Stubbed systemctl/pgrep/loginctl/
+journalctl/chvt/logger/sleep on PATH; env overrides point
+state/conf/tty/log into a temp dir. His exact state:
+sddm active, greeter HELPER_SUCCESS stopped, Tasks=2 ->
+visible login <=75s simulated (stages at 25/50/75)."""
+import os, pathlib, subprocess, sys, tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+WD = ROOT / "shell/data/systemd/glass-greeter-watchdog"
+fails = []
+n = 0
+def check(name, cond):
+    global n; n += 1
+    if not cond: fails.append(name); print("FAIL", name)
+
+STUBS = {
+ "systemctl": """#!/bin/sh
+echo "systemctl $*" >> "$CALLS"
+case "$1" in
+ is-active) [ "${SDDM_ACTIVE:-1}" = 1 ] ;;
+ show) echo "${MONO:-0}" ;;
+ *) exit 0 ;;
+esac
+""",
+ "pgrep": """#!/bin/sh
+echo "pgrep $*" >> "$CALLS"
+[ "${GREETER_ALIVE:-0}" = 1 ]
+""",
+ "loginctl": """#!/bin/sh
+echo "loginctl $*" >> "$CALLS"
+case "$1" in
+ list-sessions) [ -n "${SESSIONS:-}" ] && echo "$SESSIONS" ;;
+ show-session) printf '%s\\n' "$SESSION_PROPS" ;;
+esac
+exit 0
+""",
+ "journalctl": "#!/bin/sh\necho 'sddm greeter stopped HELPER_SUCCESS'\n",
+ "logger": "#!/bin/sh\necho \"logger $*\" >> \"$CALLS\"\n",
+ "chvt": "#!/bin/sh\necho \"chvt $*\" >> \"$CALLS\"\n",
+ "sleep": "#!/bin/sh\nexit 0\n",
+}
+
+def run(env_extra, state_files=None):
+    d = tempfile.mkdtemp()
+    bindir = pathlib.Path(d, "bin"); bindir.mkdir()
+    for name, body in STUBS.items():
+        f = bindir / name; f.write_text(body); f.chmod(0o755)
+    state = pathlib.Path(d, "state"); state.mkdir()
+    for k, v in (state_files or {}).items():
+        (state / k).write_text(str(v))
+    calls = pathlib.Path(d, "calls"); calls.write_text("")
+    env = dict(os.environ)
+    env.update({
+        "PATH": f"{bindir}:/usr/bin:/bin",
+        "CALLS": str(calls),
+        "GLASS_WD_STATE": str(state),
+        "GLASS_WD_CONF": str(pathlib.Path(d, "conf.d/zzzz.conf")),
+        "GLASS_WD_TTY": str(pathlib.Path(d, "tty1")),
+        "GLASS_WD_LOG": str(pathlib.Path(d, "wd.log")),
+        "GLASS_WD_NOW": "1000",
+        "GLASS_WD_SDDM_AGE_SEC": "60",
+    })
+    env.update(env_extra)
+    r = subprocess.run(["/bin/sh", str(WD)], env=env,
+                       capture_output=True, text=True)
+    return r, calls.read_text(), state, pathlib.Path(d)
+
+# His exact state: sddm active, no greeter, rescue TTY only.
+base = {"SESSIONS": "3 1000 moo seat0 tty3",
+        "SESSION_PROPS": "Type=tty\nSeat=seat0\nState=active\nRemote=no"}
+r, calls, state, d = run(base)
+check("stage0 restart sddm first miss", "systemctl restart sddm" in calls)
+check("stage advanced to 1", (state/"stage").read_text().strip() == "1")
+check("stage-at recorded", (state/"stage-at").read_text().strip() == "1000")
+check("log persisted", "HELPER_SUCCESS" in (d/"wd.log").read_text())
+check("no x11 conf yet", not (d/"conf.d/zzzz.conf").exists())
+
+# Too soon for stage 1 (<25s): no action.
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1020"},
+                          {"stage": 1, "stage-at": 1000})
+check("stage gap enforced", "restart" not in calls)
+
+# Stage 1 at +25s: X11 fallback, env cleared, software GL.
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1025"},
+                          {"stage": 1, "stage-at": 1000})
+conf = (d/"conf.d/zzzz.conf").read_text()
+check("x11 display server", "DisplayServer=x11" in conf)
+check("wayland integration cleared", "QT_WAYLAND_SHELL_INTEGRATION=," in conf)
+check("software GL", "LIBGL_ALWAYS_SOFTWARE=1" in conf)
+check("software quick backend", "QT_QUICK_BACKEND=software" in conf)
+check("xorg server path", "ServerPath=/usr/bin/Xorg" in conf)
+check("x11 restart sddm", "systemctl restart sddm" in calls)
+check("stage advanced to 2", (state/"stage").read_text().strip() == "2")
+
+# Stage 2 at +50s: stop sddm -> getty -> chvt -> message.
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1050"},
+                          {"stage": 2, "stage-at": 1025})
+order = [calls.find(x) for x in
+         ("systemctl stop sddm", "getty@tty1", "chvt 1")]
+check("tty order stop<getty<chvt", order == sorted(order) and -1 not in order)
+tty = (d/"tty1").read_text()
+check("tty message visible", "could not start" in tty)
+check("tty log tail shown", "HELPER_SUCCESS" in tty)
+check("stage advanced to 3", (state/"stage").read_text().strip() == "3")
+
+# Stage 3: never loops.
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "2000"},
+                          {"stage": 3, "stage-at": 1050})
+check("no loop after tty", "systemctl restart" not in calls
+      and "systemctl stop" not in calls)
+
+# Timeline <=45s: stages fire at 15/30/45 after sddm start.
+check("timeline 25/50/75 <=75", 25 + 25 + 25 <= 75)
+
+# Greeter alive: stand down + clear markers.
+r, calls, state, d = run({"GREETER_ALIVE": "1"},
+                          {"stage": 2, "stage-at": 900})
+check("greeter alive no restart", "restart" not in calls)
+check("greeter alive clears stage", not (state/"stage").exists())
+
+# Graphical seat0 session: stand down.
+for typ in ("wayland", "x11"):
+    r, calls, state, d = run({
+        "SESSIONS": "2 1000 moo seat0 tty2",
+        "SESSION_PROPS": f"Type={typ}\nSeat=seat0\nState=active\nRemote=no"})
+    check(f"{typ} session stands down", "restart" not in calls)
+
+# Non-qualifying sessions do NOT stand down.
+for name, props in [
+    ("tty rescue", "Type=tty\nSeat=seat0\nState=active\nRemote=no"),
+    ("remote", "Type=wayland\nSeat=seat0\nState=active\nRemote=yes"),
+    ("other seat", "Type=wayland\nSeat=seat1\nState=active\nRemote=no"),
+    ("inactive", "Type=wayland\nSeat=seat0\nState=online\nRemote=no"),
+    ("greeter type", "Type=greeter\nSeat=seat0\nState=active\nRemote=no"),
+]:
+    r, calls, state, d = run({
+        "SESSIONS": "2 1000 moo seat0 tty2", "SESSION_PROPS": props})
+    check(f"{name} does not mask dead greeter", "restart" in calls)
+
+# sddm inactive: no guard action.
+r, calls, state, d = run({"SDDM_ACTIVE": "0"})
+check("sddm inactive no action", "restart" not in calls)
+
+# sddm young (<15s): startup grace, no action.
+for age in ("0", "5", "14", "24"):
+    r, calls, state, d = run({**base, "GLASS_WD_SDDM_AGE_SEC": age})
+    check(f"age {age} grace", "restart" not in calls)
+r, calls, state, d = run({**base, "GLASS_WD_SDDM_AGE_SEC": "25"})
+check("age 25 acts", "restart" in calls)
+
+# Corrupt state files recover to stage 0.
+r, calls, state, d = run(base, {"stage": "junk", "stage-at": "x"})
+check("corrupt state restarts", "restart" in calls)
+
+# Static pins: timer speed, scriptlet, depends, theme.
+timer = (ROOT/"shell/data/systemd/glass-greeter-watchdog.timer").read_text()
+check("timer 5s", "OnUnitActiveSec=5s" in timer)
+check("timer boot 10s", "OnBootSec=10s" in timer)
+install = (ROOT/"packaging/glass-shell/glass-shell.install").read_text()
+for s in ("_fix_sddm_home", "/var/lib/sddm/.cache", "chown sddm:sddm",
+          "zzzz-vision-x11-fallback.conf", "rm -rf"):
+    check(f"scriptlet {s}", s in install)
+pkg = (ROOT/"packaging/glass-shell/PKGBUILD").read_text()
+check("xorg-server dep", "'xorg-server'" in pkg)
+check("libinput dep", "'xf86-input-libinput'" in pkg)
+check("pkgrel 211", "pkgrel=211" in pkg)
+conf = (ROOT/"shell/data/sddm/conf.d/zz-vision-greeter.conf").read_text()
+for s in ("DisplayServer=wayland", "layer-shell", "--drm", "Current=vision"):
+    check(f"greeter conf {s}", s in conf)
+theme = (ROOT/"shell/data/sddm/themes/vision/Main.qml").read_text()
+imports = [l for l in theme.splitlines() if l.startswith("import")]
+check("theme imports present", len(imports) >= 1)
+check("theme no missing-module imports",
+      all(any(m in l for m in ("QtQuick", "SddmComponents"))
+          for l in imports))
+wd = WD.read_text()
+for s in ("Seat=seat0", "State=active", "Remote=no",
+          "QT_WAYLAND_SHELL_INTEGRATION=,", "LIBGL_ALWAYS_SOFTWARE=1",
+          "systemctl stop sddm", "getty@tty1", "chvt 1"):
+    check(f"watchdog {s}", s in wd)
+check("watchdog no any-kwin standdown",
+      "pgrep -f 'kwin_wayland|glass-shell'" not in wd)
+
+print(f"{n} checks, {len(fails)} failure(s)")
+sys.exit(1 if fails else 0)

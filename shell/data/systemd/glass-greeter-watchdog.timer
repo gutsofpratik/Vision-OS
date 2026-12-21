@@ -2,9 +2,9 @@
 Description=Vision: check the login screen is really up
 
 [Timer]
-OnBootSec=30s
-OnUnitActiveSec=20s
-AccuracySec=5s
+OnBootSec=10s
+OnUnitActiveSec=5s
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

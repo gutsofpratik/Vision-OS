@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=210
+pkgrel=211
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
@@ -22,7 +22,7 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
          'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole'
-         'plasma-integration' 'breeze' 'sddm' 'xorg-server')
+         'plasma-integration' 'breeze' 'sddm' 'xorg-server' 'xf86-input-libinput')
 optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'alsa-utils: aplay fallback sound player'
             'glass-about: menu About entry' 'glass-settings: menu Settings entry'
@@ -146,6 +146,12 @@ package() {
   # the stock SDDM theme instead of the Vision lock screen.
   test -f "$pkgdir/usr/share/sddm/themes/vision/Main.qml" \
     || { echo "glass-shell SDDM greeter theme missing"; return 1; }
+  # QtVersion=6 is load-bearing: without it SDDM defaults to the
+  # Qt5 greeter (libQt5Quick not installed) and the login screen
+  # is blank — VM-proven Dec 21 2026, helper exit 127.
+  grep -qx 'QtVersion=6' \
+    "$pkgdir/usr/share/sddm/themes/vision/metadata.desktop" \
+    || { echo "glass-shell SDDM theme QtVersion=6 missing"; return 1; }
   test -f "$pkgdir/etc/sddm.conf.d/vision-theme.conf" \
     || { echo "glass-shell SDDM theme selection missing"; return 1; }
   for f in etc/xdg/kwinrc etc/xdg/kwinrulesrc etc/xdg/kdeglobals \

@@ -1,76 +1,141 @@
 #!/bin/sh
-# Vision greeter watchdog: SDDM can stay "active (running)"
-# while its greeter exits instantly (HELPER_SUCCESS), leaving
-# a blank VT and no login screen -- OnFailure never fires
-# because the daemon itself never fails (Pratik VM, Dec 21
-# 20:20 IST). This timer-driven check proves a greeter (or a
-# user session) is really on screen; if not, it recovers in
-# stages: restart SDDM once, then fall back to the X11
-# greeter, then a visible tty1 login. Never silent blank.
+# Vision greeter watchdog v2 (Pratik VM Dec 21 20:48 IST:
+# still blank at generation 629.1). SDDM can stay "active
+# (running)" while its greeter exits instantly
+# (HELPER_SUCCESS), leaving a blank VT -- OnFailure never
+# fires because the daemon itself never fails. V1 recovered
+# too slowly (2 misses x 20s per sequential stage, ~2.5min
+# blank) and its fallbacks were flawed: X11 stage inherited
+# QT_WAYLAND_SHELL_INTEGRATION, tty message was written
+# before getty cleared it, chvt could fail while sddm owned
+# the VT, and stand-down pgrep matched any kwin/glass-shell
+# (his rescue TTY session could mask a dead greeter).
+# V2: 5s timer, act on first miss once sddm is >25s old,
+# stages 25s apart, visible login <=75s worst case:
+# restart SDDM -> X11 greeter (env cleared, software GL)
+# -> stop sddm, tty1 getty, chvt, message+log after.
+# Never silent blank, never loops.
 set -u
-state=/run/glass-greeter-watchdog
+state=${GLASS_WD_STATE:-/run/glass-greeter-watchdog}
+conf=${GLASS_WD_CONF:-/etc/sddm.conf.d/zzzz-vision-x11-fallback.conf}
+tty=${GLASS_WD_TTY:-/dev/tty1}
+logfile=${GLASS_WD_LOG:-/var/log/glass-greeter-watchdog.log}
+now=${GLASS_WD_NOW:-$(date +%s)}
+case "$now" in ''|*[!0-9]*) now=$(date +%s) ;; esac
 mkdir -p "$state" 2>/dev/null || exit 0
 
-# Only guard a running display manager.
+# Only guard a running display manager. (After the tty
+# stage sddm is stopped on purpose; getty owns the screen.)
 systemctl is-active --quiet sddm.service 2>/dev/null || exit 0
 
-# Greeter alive? sddm-greeter-qt6 under the sddm user, or its
-# kwin_wayland compositor.
+# Greeter alive? sddm-greeter under the sddm user, or its
+# kwin_wayland compositor. Healthy: clear stage markers so
+# a later failure recovers from stage 1 again.
 if pgrep -u sddm -f 'sddm-greeter|kwin_wayland' >/dev/null 2>&1; then
-    rm -f "$state/misses"
+    rm -f "$state/misses" "$state/stage" "$state/stage-at"
     exit 0
 fi
-# A logged-in user session is also a healthy screen: any
-# session leader for uid >= 1000 that is not a tty login.
-if loginctl list-sessions --no-legend 2>/dev/null \
-    | awk '$2 >= 1000 {found=1} END {exit !found}'; then
-    # Distinguish graphical from his rescue TTY: only stand
-    # down when a Wayland compositor runs for that user.
-    if pgrep -f 'kwin_wayland|glass-shell' >/dev/null 2>&1 \
-        && ! pgrep -u sddm -f kwin_wayland >/dev/null 2>&1; then
-        rm -f "$state/misses"
-        exit 0
+
+# A logged-in graphical session on seat0 is also a healthy
+# screen. Only loginctl's word counts: Type wayland/x11,
+# Seat seat0, State active, not remote. A rescue TTY login
+# (Type=tty) must NOT stand the watchdog down.
+for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
+        | awk '{print $1}'); do
+    case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
+    props=$(loginctl show-session "$sid" \
+        -p Type -p Seat -p State -p Remote 2>/dev/null) || continue
+    case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
+    case "$props" in *"State=active"*) ;; *) continue ;; esac
+    case "$props" in *"Remote=no"*) ;; *) continue ;; esac
+    case "$props" in
+        *"Type=wayland"*|*"Type=x11"*)
+            rm -f "$state/misses" "$state/stage" "$state/stage-at"
+            exit 0 ;;
+    esac
+done
+
+# How long has sddm been active? Greeter startup and logout
+# handoff pass through "no greeter" briefly; only act once
+# sddm is >25s old. VM proof Dec 21: at 15s the watchdog
+# SIGTERMed a greeter whose session had just started
+# (slow TCG/VMware), and Xorg alone took 18s -- 15s stages
+# kill slow-but-alive greeters. 25s is the floor.
+age=${GLASS_WD_SDDM_AGE_SEC:-}
+if [ -z "$age" ]; then
+    mono=$(systemctl show sddm.service \
+        -p ActiveEnterTimestampMonotonic --value 2>/dev/null)
+    up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+    case "$mono" in ''|*[!0-9]*) mono=0 ;; esac
+    case "$up" in ''|*[!0-9]*) up=0 ;; esac
+    if [ "$mono" -gt 0 ]; then
+        age=$((up - mono / 1000000))
+    else
+        age=999
     fi
 fi
+case "$age" in ''|*[!0-9-]*) age=999 ;; esac
+[ "$age" -lt 25 ] && exit 0
 
-# Two consecutive misses (~40s) before acting: greeter
-# startup and logout handoff both pass through here briefly.
-misses=0
-[ -f "$state/misses" ] && misses=$(cat "$state/misses" 2>/dev/null || echo 0)
-case "$misses" in ''|*[!0-9]*) misses=0 ;; esac
-misses=$((misses + 1))
-printf '%s\n' "$misses" > "$state/misses"
-[ "$misses" -lt 2 ] && exit 0
-
-if [ ! -f "$state/restarted" ]; then
-    : > "$state/restarted"
-    rm -f "$state/misses"
-    logger -t glass-greeter-watchdog \
-        "greeter missing while sddm active; restarting sddm"
-    systemctl restart sddm.service
+# Stage machine: 0=restart sddm, 1=X11 greeter, 2=tty1.
+# Stages at least 25s apart so each gets a fair chance;
+# with the 5s timer the visible login lands <=75s after
+# sddm start even if every stage fails.
+stage=0
+[ -f "$state/stage" ] && stage=$(cat "$state/stage" 2>/dev/null || echo 0)
+case "$stage" in ''|*[!0-9]*) stage=0 ;; esac
+stage_at=0
+[ -f "$state/stage-at" ] && stage_at=$(cat "$state/stage-at" 2>/dev/null || echo 0)
+case "$stage_at" in ''|*[!0-9]*) stage_at=0 ;; esac
+if [ "$stage" -gt 0 ] && [ $((now - stage_at)) -lt 25 ]; then
     exit 0
 fi
+[ "$stage" -gt 2 ] && exit 0
 
-if [ ! -f "$state/x11-fallback" ]; then
-    : > "$state/x11-fallback"
-    rm -f "$state/misses"
+# Persist greeter evidence before each recovery attempt so
+# the failure is diagnosable after the fact.
+{
+    printf '=== %s stage %s sddm-age %ss ===\n' \
+        "$(date -u +%FT%TZ 2>/dev/null || echo "$now")" "$stage" "$age"
+    journalctl -u sddm -b --no-pager -n 50 2>/dev/null
+} >> "$logfile" 2>/dev/null || true
+
+printf '%s\n' "$now" > "$state/stage-at"
+printf '%s\n' $((stage + 1)) > "$state/stage"
+
+case "$stage" in
+0)
+    logger -t glass-greeter-watchdog \
+        "greeter missing ${age}s after sddm start; restarting sddm"
+    systemctl restart sddm.service
+    ;;
+1)
     logger -t glass-greeter-watchdog \
         "Wayland greeter still missing; falling back to X11 greeter"
-    mkdir -p /etc/sddm.conf.d
-    printf '[General]\nDisplayServer=x11\n' \
-        > /etc/sddm.conf.d/zzzz-vision-x11-fallback.conf
+    mkdir -p "$(dirname "$conf")" 2>/dev/null || true
+    # Clear the Wayland layer-shell integration explicitly:
+    # inheriting it under X11 can kill the greeter again.
+    # Software GL: VMware GPU/DRM is a suspect, remove it.
+    printf '[General]\nDisplayServer=x11\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[X11]\nServerPath=/usr/bin/Xorg\n' \
+        > "$conf"
     systemctl restart sddm.service
-    exit 0
-fi
-
-# Last resort: visible text login, never a blank screen.
-if [ ! -f "$state/tty-fallback" ]; then
-    : > "$state/tty-fallback"
+    ;;
+2)
     logger -t glass-greeter-watchdog \
         "greeter unrecoverable; offering tty1 login"
-    printf '\nVision login screen could not start.\nSign in below, then run: journalctl -u sddm -b\n\n' \
-        > /dev/tty1 2>/dev/null || true
+    # Order matters: stop sddm first so it releases the VT,
+    # start getty, switch VT, THEN write the message (getty
+    # clears the screen on start and would erase it).
+    systemctl stop sddm.service 2>/dev/null || true
     systemctl start getty@tty1.service 2>/dev/null || true
     chvt 1 2>/dev/null || true
-fi
+    sleep 1
+    {
+        printf '\nVision login screen could not start.\n'
+        printf 'Sign in below. Greeter log: %s\n' "$logfile"
+        tail -n 15 "$logfile" 2>/dev/null
+        printf '\n'
+    } > "$tty" 2>/dev/null || true
+    ;;
+esac
 exit 0
