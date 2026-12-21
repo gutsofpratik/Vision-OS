@@ -1,18 +1,67 @@
 #include "backend.h"
+#include <QFileInfo>
 #include <QHash>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
+
+namespace {
+// fc-list is never PATH-resolved (security batch47): a
+// ~/.local/bin shadow first on PATH could run arbitrary code in
+// the user session and fake the installed-font list. Trusted
+// system dirs only, re-resolved at each refresh; a temp-dir fake
+// is accepted ONLY under explicit GLASS_FONTS_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); a home shadow never is.
+// Absent from trusted dirs = honest not-installed error, never
+// an invented font list.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedFontsTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_FONTS_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
 
 FontsBackend::FontsBackend(QObject* parent) : QObject(parent) { refresh(); }
 void FontsBackend::refresh() {
     m_families.clear(); m_error.clear();
-    QString fc = QStandardPaths::findExecutable(QStringLiteral("fc-list"));
+    const QString fc = trustedFontsTool(QStringLiteral("fc-list"));
     if (fc.isEmpty()) {
         m_error = QStringLiteral("fontconfig's fc-list is not installed, so installed "
                                  "fonts cannot be listed.");
         emit changed(); return;
     }
     QProcess p;
+    p.setProcessEnvironment(scrubbedEnvironment());
     p.start(fc, {QStringLiteral("--format=%{family[0]}\n")});
     if (!p.waitForFinished(10000)) {
         m_error = QStringLiteral("fc-list did not finish in time.");

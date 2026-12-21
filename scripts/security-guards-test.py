@@ -936,5 +936,14 @@ check("D36 translate ocr watchdog armed, stopped on every exit",
       and "timed out" in tr_be
       and "GLASS_TRANSLATE_OCR_TIMEOUT_MS" in tr_be)
 
+# --- D37 security batch47: fonts fc-list trusted only --------
+fonts_be = read("apps/glass-fonts/src/backend.cpp")
+check("D37 fonts fc-list never PATH-resolved",
+      'findExecutable(QStringLiteral("fc-list"))' not in fonts_be
+      and fonts_be.count("trustedFontsTool(") >= 2
+      and "GLASS_FONTS_TEST_HARNESS" in fonts_be
+      and "setProcessEnvironment(scrubbedEnvironment())" in fonts_be
+      and '"LD_"' in fonts_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
