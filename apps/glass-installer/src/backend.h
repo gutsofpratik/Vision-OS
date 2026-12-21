@@ -119,6 +119,13 @@ private:
                   // failure fails the install (bootctl without
                   // EFI variables, flatpak remote-add).
                   QString stdoutPath; // genfstab > fstab, no shell
+                  QString cwd; // sha256sum -c inside the install repo
+                  // Manifest flow steps are handled dynamically
+                  // in runNextStep: fetch -> plan downloads ->
+                  // verify -> pacstrap targets, re-fetching on
+                  // a generation flip (safety.h).
+                  int kind = 0; // 0 normal, 1 fetch manifest,
+                                // 2 download, 3 verify checksums
                   double weight = 1;
                   bool destructive = false; // informational only
                   QStringList fallbackArgv; };
@@ -147,6 +154,23 @@ private:
     // target mounts, target swap. Aborts the run if busy.
     void prependMntUnmount(const QString& diskPath);
     bool diskMntMounted(const QString& diskPath) const;
+    // Dependency-manifest install source (safety.h): fetch
+    // the manifest fresh from GitHub at install start, install
+    // exactly what it lists, re-fetch + resume on a generation
+    // flip. Local ISO repo is offline fallback only.
+    installer_safety::InstallSource resolveInstallSource();
+    installer_safety::InstallSource m_installSource;
+    QString m_localRepoDir; // verified offline fallback, or ""
+    installer_safety::InstallManifest m_localManifest;
+    int m_manifestAttempts = 0;
+    bool m_triedMirror = false;
+    installer_safety::InstallManifest m_lastManifest;
+    // Insert download/verify/conf steps for a fetched (or
+    // local) manifest and point pacstrap at its targets.
+    void planManifestSteps(
+        const installer_safety::InstallManifest& manifest,
+        const QString& repoDir, bool download);
+    void insertFetchManifestStep();
     QVariantList m_disks;
     QString m_disksError;
     QList<Step> m_steps;

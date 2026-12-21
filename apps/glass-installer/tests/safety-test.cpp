@@ -5,6 +5,7 @@
 // composition.
 #include "safety.h"
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <cstdio>
 #include <limits>
 
@@ -381,6 +382,177 @@ int main(int argc, char** argv) {
     // "=0" must never enable preview (batch-9 LOW).
     // Env on: simulation allowed, destructive refused outright.
     // gate it), simulation refused — never exposed in production.
+
+
+    // Dependency-manifest installation (Pratik, Dec 21): no
+    // hardcoded package names/filenames in the installer; the
+    // fetched list is the process. Simulated generation flip:
+    // old glass-shell filename gone, new one in the re-fetched
+    // manifest, unchanged files kept, install completes.
+    {
+        const QString shaA(64, 'a'), shaB(64, 'b'), shaC(64, 'c'),
+            shaD(64, 'd');
+        auto manifestJson = [&](const QString& shellFile,
+                                const QString& shellSha,
+                                qint64 shellSize) {
+            return QStringLiteral(
+                       "{\"schema\":1,\"generation\":\"561.1\","
+                       "\"targets\":[\"base\",\"glass-shell\"],"
+                       "\"database\":{\"file\":"
+                       "\"visionos-install.db.tar.gz\",\"url\":"
+                       "\"https://example.invalid/x86_64/"
+                       "visionos-install.db.tar.gz\",\"sha256\":\"%1\","
+                       "\"size\":100},\"packages\":["
+                       "{\"name\":\"base\",\"file\":"
+                       "\"base-3-2-any.pkg.tar.zst\",\"url\":"
+                       "\"https://example.invalid/x86_64/"
+                       "base-3-2-any.pkg.tar.zst\",\"sha256\":\"%2\","
+                       "\"size\":1000},"
+                       "{\"name\":\"glass-shell\",\"file\":\"%3\","
+                       "\"url\":\"https://example.invalid/x86_64/%3\","
+                       "\"sha256\":\"%4\",\"size\":%5}]}")
+                .arg(shaA, shaB, shellFile, shellSha)
+                .arg(shellSize)
+                .toUtf8();
+        };
+        const InstallManifest m1 = parseInstallManifest(manifestJson(
+            "glass-shell-0.1.0.561.1-1-x86_64.pkg.tar.zst", shaC,
+            2000));
+        CHECK(m1.error.isEmpty());
+        CHECK(m1.generation == "561.1");
+        CHECK(m1.targets == QStringList({"base", "glass-shell"}));
+        CHECK(m1.packages.size() == 2);
+        CHECK(fetchedManifestError(m1).isEmpty());
+        // Fresh start: everything downloads.
+        CHECK(planManifestDownloads(m1, {}).size() == 3);
+        // Partial download, then generation flips: base + db
+        // already on disk at exact size, old shell file partial.
+        const QMap<QString, qint64> onDisk{
+            {"visionos-install.db.tar.gz", 100},
+            {"base-3-2-any.pkg.tar.zst", 1000},
+            {"glass-shell-0.1.0.561.1-1-x86_64.pkg.tar.zst", 500}};
+        const InstallManifest m2 = parseInstallManifest(manifestJson(
+            "glass-shell-0.1.0.562.1-1-x86_64.pkg.tar.zst", shaD,
+            2100));
+        CHECK(m2.error.isEmpty());
+        const auto need = planManifestDownloads(m2, onDisk);
+        CHECK(need.size() == 1); // only the new shell file moves
+        CHECK(need.first().file
+              == "glass-shell-0.1.0.562.1-1-x86_64.pkg.tar.zst");
+        CHECK(need.first().url.endsWith(need.first().file));
+        // After downloading it, plan is empty: install completes.
+        QMap<QString, qint64> done = onDisk;
+        done.insert(need.first().file, need.first().size);
+        CHECK(planManifestDownloads(m2, done).isEmpty());
+        // Wrong-size existing file is re-downloaded, not trusted.
+        done["base-3-2-any.pkg.tar.zst"] = 999;
+        CHECK(planManifestDownloads(m2, done).size() == 1);
+        // Checksum lines cover db + every package, exact paths.
+        const QString lines =
+            manifestChecksumLines(m2, "/repo");
+        CHECK(lines.count('\n') == 3);
+        CHECK(lines.contains(shaD + "  /repo/glass-shell-"
+                                      "0.1.0.562.1-1-x86_64.pkg.tar.zst"));
+        // Checksum mismatch detection (verify step semantics):
+        // hash of corrupted bytes != manifest sha256.
+        const QByteArray good = "package-bytes";
+        const QString goodSha = QString::fromLatin1(
+            QCryptographicHash::hash(good,
+                                     QCryptographicHash::Sha256)
+                .toHex());
+        CHECK(validSha256Hex(goodSha));
+        CHECK(QString::fromLatin1(QCryptographicHash::hash(
+                  QByteArray("corrupted"),
+                  QCryptographicHash::Sha256).toHex())
+              != goodSha);
+
+        // Packaging schema (build-dependency-manifest.py):
+        // pacstrap_targets + filename/download_url/mirror_url,
+        // no database entry.
+        const QByteArray pkgSchema = QStringLiteral(
+            "{\"schema\":1,\"generation\":\"562.1\","
+            "\"pacstrap_targets\":[\"base\",\"glass-shell\"],"
+            "\"packages\":["
+            "{\"name\":\"base\",\"filename\":"
+            "\"base-3-2-any.pkg.tar.zst\",\"download_url\":"
+            "\"https://archive.archlinux.org/packages/b/base/"
+            "base-3-2-any.pkg.tar.zst\",\"mirror_url\":"
+            "\"https://mirror.example/base-3-2-any.pkg.tar.zst\","
+            "\"sha256\":\"%1\",\"size\":1000,\"source\":\"arch\"},"
+            "{\"name\":\"glass-shell\",\"filename\":"
+            "\"glass-shell-0.1.0.562.1-1-x86_64.pkg.tar.zst\","
+            "\"download_url\":\"https://gutsofpratik.github.io/"
+            "Vision-OS/x86_64/"
+            "glass-shell-0.1.0.562.1-1-x86_64.pkg.tar.zst\","
+            "\"sha256\":\"%2\",\"size\":2100,"
+            "\"source\":\"visionos\"}],"
+            "\"package_count\":2,\"total_bytes\":3100}")
+            .arg(shaB, shaD).toUtf8();
+        const InstallManifest pm = parseInstallManifest(pkgSchema);
+        CHECK(pm.error.isEmpty());
+        CHECK(pm.database.file.isEmpty()); // repo-add locally
+        CHECK(pm.targets == QStringList({"base", "glass-shell"}));
+        CHECK(pm.packages.first().mirrorUrl.contains("mirror"));
+        CHECK(fetchedManifestError(pm).isEmpty());
+        CHECK(planManifestDownloads(pm, {}).size() == 2);
+        CHECK(manifestChecksumLines(pm, "/repo").count('\n') == 2);
+        // Invalid manifests are refused, never guessed at.
+        CHECK(!parseInstallManifest("{}").error.isEmpty());
+        CHECK(!parseInstallManifest("not json").error.isEmpty());
+        CHECK(!parseInstallManifest(
+                   manifestJson("../evil.pkg.tar.zst", shaC, 1))
+                   .error.isEmpty());
+        CHECK(!parseInstallManifest(manifestJson(
+                   "glass-shell-1-1-x86_64.pkg.tar.zst", "xyz", 1))
+                   .error.isEmpty());
+        CHECK(!parseInstallManifest(manifestJson(
+                   "glass-shell-1-1-x86_64.pkg.tar.zst", shaC, 0))
+                   .error.isEmpty());
+        // Target missing from closure: refused (would send
+        // pacstrap back to a rolling repo).
+        QByteArray noTarget = manifestJson(
+            "glass-shell-1-1-x86_64.pkg.tar.zst", shaC, 10);
+        noTarget.replace("\"glass-shell\"]", "\"glass-shell\",\"linux\"]");
+        CHECK(!parseInstallManifest(noTarget).error.isEmpty());
+        // Duplicate package: refused.
+        QByteArray dup = manifestJson(
+            "glass-shell-1-1-x86_64.pkg.tar.zst", shaC, 10);
+        dup.replace("\"size\":10}]}",
+                    "\"size\":10},{\"name\":\"glass-shell\","
+                    "\"file\":\"glass-shell-2-1-x86_64.pkg.tar.zst\","
+                    "\"url\":\"https://example.invalid/x86_64/"
+                    "glass-shell-2-1-x86_64.pkg.tar.zst\","
+                    "\"sha256\":\"" + shaD.toUtf8()
+                        + "\",\"size\":10}]}");
+        CHECK(!parseInstallManifest(dup).error.isEmpty());
+        // Fetched-manifest URL rules: https + exact filename.
+        QByteArray http = manifestJson(
+            "glass-shell-1-1-x86_64.pkg.tar.zst", shaC, 10);
+        http.replace("https://", "http://");
+        CHECK(!fetchedManifestError(parseInstallManifest(http))
+                   .isEmpty());
+        QByteArray wrongName = manifestJson(
+            "glass-shell-1-1-x86_64.pkg.tar.zst", shaC, 10);
+        wrongName.replace("/glass-shell-1-1-x86_64.pkg.tar.zst\"",
+                          "/other-1-1-x86_64.pkg.tar.zst\"");
+        CHECK(!fetchedManifestError(parseInstallManifest(wrongName))
+                   .isEmpty());
+        // Install config: file:// only, no network repos.
+        const QString conf = installPacmanConf("/repo");
+        CHECK(conf.contains("[visionos-install]"));
+        CHECK(conf.contains("Server = file:///repo"));
+        CHECK(!conf.contains("https://"));
+        CHECK(!conf.contains("[core]"));
+        CHECK(!conf.contains("[visionos]\n"));
+        // Retrieve-failure shapes from Pratik's Dec 21 log.
+        CHECK(isRetrieveFailure(
+            "requested URL returned error: 404\nwarning: failed "
+            "to retrieve some files"));
+        CHECK(isRetrieveFailure("error: failed retrieving file "
+                                "'glass-shell.pkg.tar.zst'"));
+        CHECK(!isRetrieveFailure("error: target not found: x"));
+        CHECK(!isRetrieveFailure(""));
+    }
 
     if (failures) {
         std::printf("%d failure(s)\n", failures);

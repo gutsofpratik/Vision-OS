@@ -691,6 +691,72 @@ QStringList InstallerBackend::planFor(const QString& diskPath,
     };
 }
 
+installer_safety::InstallSource
+InstallerBackend::resolveInstallSource() {
+    using namespace installer_safety;
+    // Primary process (Pratik, Dec 21): fetch the dependency
+    // manifest fresh from GitHub at install start and install
+    // exactly what it lists. No package name, filename or
+    // version is hardcoded in this installer.
+    InstallSource out;
+    out.kind = InstallSourceKind::Manifest;
+    out.repoDir =
+        QStringLiteral("/var/cache/glass-installer/install-repo");
+    out.manifestUrl = QStringLiteral(
+        "https://gutsofpratik.github.io/Vision-OS/x86_64/"
+        "install-dependencies.json");
+    const QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    const bool harness =
+        env.value(QStringLiteral("GLASS_INSTALLER_TEST_HARNESS"))
+        == QStringLiteral("1");
+    if (harness) {
+        const QString testUrl = env.value(
+            QStringLiteral("GLASS_INSTALLER_MANIFEST_URL"));
+        if (!testUrl.isEmpty()) out.manifestUrl = testUrl;
+    }
+    // Offline fallback only: a complete install repo carried
+    // on the ISO/live medium (same manifest layout). Used
+    // only if the manifest cannot be fetched; verified here
+    // (manifest parses, every file present at exact size) and
+    // checksum-verified as a step before the disk is touched.
+    m_localRepoDir.clear();
+    m_localManifest = InstallManifest{};
+    QStringList localDirs;
+    if (harness) {
+        const QString testDir = env.value(
+            QStringLiteral("GLASS_INSTALLER_INSTALL_REPO"));
+        if (!testDir.isEmpty()) localDirs << testDir;
+    }
+    localDirs << QStringLiteral(
+                     "/run/archiso/bootmnt/glassos/install-repo/x86_64")
+              << QStringLiteral(
+                     "/usr/share/glass-installer/install-repo/x86_64");
+    for (const QString& dir : localDirs) {
+        QFile mf(dir + QStringLiteral("/install-dependencies.json"));
+        if (!mf.open(QIODevice::ReadOnly)) continue;
+        const InstallManifest manifest =
+            parseInstallManifest(mf.readAll());
+        if (!manifest.error.isEmpty()) continue;
+        bool complete = true;
+        QList<InstallManifestEntry> all = manifest.packages;
+        if (!manifest.database.file.isEmpty())
+            all.prepend(manifest.database);
+        for (const InstallManifestEntry& e : all) {
+            const QFileInfo fi(dir + QLatin1Char('/') + e.file);
+            if (!fi.isFile() || fi.size() != e.size) {
+                complete = false;
+                break;
+            }
+        }
+        if (!complete) continue;
+        m_localRepoDir = dir;
+        m_localManifest = manifest;
+        break;
+    }
+    return out;
+}
+
 QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     const QString& disk, const QString& fullName, const QString& username,
     const QString& password, const QString& timezone,
@@ -735,6 +801,30 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                            const QString& path, const QString& content) {
         add(label, {"install", "-Dm" + mode, "/dev/stdin", path}, content);
     };
+    // Dependency manifest first, BEFORE any destructive step
+    // (Pratik, Dec 21): fetch the list fresh from GitHub, then
+    // download + checksum-verify exactly what it says, and only
+    // then erase. A generation flip re-fetches and resumes
+    // (runNextStep); the disk is untouched until every file is
+    // verified. Local ISO repo is offline fallback only.
+    {
+        Step st;
+        st.label = tr("Preparing installation files");
+        st.argv = {"mkdir", "-p",
+                   "/var/cache/glass-installer/install-repo",
+                   "/run/glass-installer"};
+        s << st;
+        Step fetch;
+        fetch.label = tr("Preparing installation files");
+        fetch.argv = {"curl", "-fL", "--retry", "3",
+                      "--retry-all-errors", "--retry-delay", "3",
+                      "--connect-timeout", "10", "-o",
+                      "/var/cache/glass-installer/install-dependencies.json",
+                      m_installSource.manifestUrl};
+        fetch.kind = 1; // fetch manifest, handled dynamically
+        fetch.weight = 2;
+        s << fetch;
+    }
     add(tr("Erasing disk"), {"wipefs", "-a", disk}, {}, 1, true);
     add(tr("Preparing the disk"),
         {"sgdisk", "--zap-all",
@@ -768,48 +858,18 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         {"mount", "-o", "subvol=@var_cache," + opts, root,
          "/mnt/var/cache"});
     add(tr("Preparing the disk"), {"mount", esp, "/mnt/boot"});
-    // Refresh sync databases first: the live image's databases
-    // age against rolling Arch mirrors, and pacstrap with stale
-    // databases fails on 404s mid-install (Pratik, Dec 20).
+    // pacstrap ONLY from the local repo the manifest filled
+    // (-C file://-only config), targets exactly as the fetched
+    // manifest lists them (planManifestSteps fills them in;
+    // zero hardcoded package names here). No pacman -Sy, no
+    // rolling mirrors/generation repo: that race 404'd
+    // Pratik's install at 18% (Dec 20/21). The rolling repo is
+    // for post-install updates only (target pacman.conf
+    // below). NO -K: copying the host keyring carries the Arch
+    // keys into the target.
     add(tr("Installing Vision OS (this takes a while)"),
-        {"pacman", "-Sy", "--noconfirm"}, {}, 4);
-    // pacstrap from the live pacman config (includes [visionos],
-    // SigLevel = Optional: unsigned packages, signing deferred
-    // Dec 20, 2026, so pacstrap never blocks on signatures).
-    // NO -K: copying the host keyring carries the Arch keys into
-    // the target; -K (empty target keyring) made Arch signature
-    // checks fail.
-    // offline fallback is a labelled failure, never a silent
-    // half-install. firewalld + the Settings service packages are
-    // named explicitly, not left to transitive glass-apps deps,
-    // because the enable list below must never reference a unit
-    // that is not installed.
-    // NOTE: no systemd-boot package exists in Arch -- bootctl
-    // ships in the systemd package, already pulled in by base.
-    // Listing it made pacstrap abort ("target not found") at
-    // 18% before any download (Pratik, Dec 20). Guarded in
-    // scripts/security-guards-test.py; never re-add it.
-    add(tr("Installing Vision OS (this takes a while)"),
-        {"pacstrap", "/mnt", "base", "linux", "linux-firmware",
-         "btrfs-progs", "dosfstools", "networkmanager",
-         "sddm", "sudo", "polkit", "pacman-contrib", "fakeroot",
-         "snapper", "snap-pac", "reflector", "archlinux-keyring",
-         "intel-ucode", "amd-ucode", "fwupd", "flatpak", "firewalld",
-         "bluez", "cups", "power-profiles-daemon", "avahi", "udisks2",
-         "glass-shell", "glass-ui", "glass-apps", "glass-keyring", "firefox",
-         "qt6-base",
-         "qt6-declarative", "kwin", "layer-shell-qt", "mesa",
-         // Present on the live ISO but missing here, so the
-         // installed system silently lost them (Dec 20 audit):
-         // AccountsService (avatar/session record written below),
-         // portals + polkit agent (file chooser / auth prompts),
-         // XWayland (X11 apps), zram swap, VMware guest tools,
-         // Noto coverage for non-Latin locales. upower +
-         // efibootmgr already arrive via glass-settings.
-         "accountsservice", "xdg-desktop-portal",
-         "xdg-desktop-portal-kde", "polkit-kde-agent",
-         "xorg-xwayland", "zram-generator", "open-vm-tools",
-         "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"},
+        {"pacstrap", "-C",
+         "/run/glass-installer/pacman-install.conf", "/mnt"},
         {}, 62);
     {
         Step st; st.label = tr("Configuring the system");
@@ -1108,9 +1168,11 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
+    m_installSource = resolveInstallSource();
     m_steps = buildSteps(diskPath, fullName, username, password, timezone, language);
     prependMntUnmount(diskPath); // detach target before wipefs
     m_stepIndex = 0; m_targetMounted = false;
+    m_manifestAttempts = 0; m_triedMirror = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
@@ -1123,6 +1185,95 @@ bool InstallerBackend::startInstall(const QString& diskPath,
 void InstallerBackend::appendLog(const QString& line) {
     m_log += line + "\n";
     emit stateChanged();
+}
+
+void InstallerBackend::insertFetchManifestStep() {
+    Step fetch;
+    fetch.label = tr("Preparing installation files");
+    fetch.argv = {"curl", "-fL", "--retry", "3",
+                  "--retry-all-errors", "--retry-delay", "3",
+                  "--connect-timeout", "10", "-o",
+                  "/var/cache/glass-installer/install-dependencies.json",
+                  m_installSource.manifestUrl};
+    fetch.kind = 1;
+    fetch.weight = 2;
+    m_steps.insert(m_stepIndex + 1, fetch);
+}
+
+void InstallerBackend::planManifestSteps(
+    const installer_safety::InstallManifest& manifest,
+    const QString& repoDir, bool download) {
+    using namespace installer_safety;
+    if (download) m_lastManifest = manifest;
+    QList<Step> insert;
+    if (download) {
+        QMap<QString, qint64> onDisk;
+        QList<InstallManifestEntry> all = manifest.packages;
+        if (!manifest.database.file.isEmpty())
+            all.prepend(manifest.database);
+        for (const InstallManifestEntry& e : all) {
+            const QFileInfo fi(repoDir + QLatin1Char('/') + e.file);
+            if (fi.isFile()) onDisk.insert(e.file, fi.size());
+        }
+        const QList<InstallManifestEntry> need =
+            planManifestDownloads(manifest, onDisk);
+        appendLog(tr("Installation list: %1 packages, %2 to "
+                     "download.")
+                      .arg(manifest.packages.size())
+                      .arg(need.size()));
+        if (!need.isEmpty()) {
+            Step dl;
+            dl.label = tr("Downloading installation files");
+            dl.argv = {"curl", "-fL", "--parallel",
+                       "--parallel-max", "5", "--retry", "3",
+                       "--retry-all-errors", "--retry-delay", "3"};
+            for (const InstallManifestEntry& e : need)
+                dl.argv << QStringLiteral("-o")
+                        << repoDir + QLatin1Char('/') + e.file
+                        << e.url;
+            dl.kind = 2; // download: 404 = re-fetch + resume
+            dl.weight = 20;
+            insert << dl;
+        }
+    }
+    Step verify;
+    verify.label = tr("Verifying installation files");
+    verify.argv = {"sha256sum", "-c", "-"};
+    verify.stdinData = manifestChecksumLines(manifest, repoDir);
+    verify.kind = 3; // checksum: mismatch = re-fetch + repair
+    verify.weight = 4;
+    insert << verify;
+    if (manifest.database.file.isEmpty()) {
+        // Packaging manifest lists files only: build the local
+        // repo database from the verified files (repo-add is
+        // pacman-contrib, present on the live medium).
+        Step repoAdd;
+        repoAdd.label = tr("Preparing installation files");
+        repoAdd.argv = {"repo-add",
+                        repoDir + "/visionos-install.db.tar.gz"};
+        for (const InstallManifestEntry& e : manifest.packages)
+            repoAdd.argv << repoDir + QLatin1Char('/') + e.file;
+        repoAdd.weight = 2;
+        insert << repoAdd;
+    }
+    Step conf;
+    conf.label = tr("Preparing installation files");
+    conf.argv = {"install", "-Dm644", "/dev/stdin",
+                 "/run/glass-installer/pacman-install.conf"};
+    conf.stdinData = installPacmanConf(repoDir);
+    insert << conf;
+    for (int i = insert.size() - 1; i >= 0; --i)
+        m_steps.insert(m_stepIndex + 1, insert[i]);
+    // Pacstrap targets come from the manifest, never hardcoded.
+    for (Step& st : m_steps) {
+        if (!st.argv.isEmpty()
+            && st.argv.first() == QStringLiteral("pacstrap")) {
+            st.argv = {"pacstrap", "-C",
+                       "/run/glass-installer/pacman-install.conf",
+                       "/mnt"};
+            st.argv += manifest.targets;
+        }
+    }
 }
 
 void InstallerBackend::runNextStep() {
@@ -1187,6 +1338,118 @@ void InstallerBackend::runNextStep() {
         }
         m_proc->deleteLater(); m_proc = nullptr;
         if (!m_running) return; // cancelled; finish() already ran
+        // Dependency-manifest flow (Pratik, Dec 21): fetch ->
+        // download exactly the listed files -> verify sha256 ->
+        // pacstrap its targets. A generation flip (404) or a
+        // checksum mismatch re-fetches the manifest and resumes
+        // from the new list; the user never sees that failure.
+        // All of this runs before the erase steps.
+        const int stepKind = m_steps[m_stepIndex].kind;
+        if (stepKind == 1) { // fetch manifest
+            installer_safety::InstallManifest manifest;
+            QString manifestError;
+            if (code == 0) {
+                QFile mf(QStringLiteral(
+                    "/var/cache/glass-installer/"
+                    "install-dependencies.json"));
+                if (mf.open(QIODevice::ReadOnly)) {
+                    manifest = installer_safety::
+                        parseInstallManifest(mf.readAll());
+                    manifestError = installer_safety::
+                        fetchedManifestError(manifest);
+                } else {
+                    manifestError =
+                        QStringLiteral("manifest unreadable");
+                }
+            } else {
+                manifestError = QStringLiteral("fetch failed");
+            }
+            if (manifestError.isEmpty()) {
+                m_triedMirror = false;
+                planManifestSteps(manifest,
+                                  m_installSource.repoDir, true);
+                ++m_stepIndex; runNextStep();
+                return;
+            }
+            appendLog(tr("Could not fetch the installation list "
+                         "(%1).")
+                          .arg(manifestError));
+            if (!m_localRepoDir.isEmpty()
+                && m_manifestAttempts == 0) {
+                appendLog(tr("Using the installation files on "
+                             "this medium instead."));
+                planManifestSteps(m_localManifest, m_localRepoDir,
+                                  false);
+                ++m_stepIndex; runNextStep();
+                return;
+            }
+            finish(false, tr("Could not fetch the installation "
+                             "list. Check the internet connection "
+                             "and try again. Your disk was not "
+                             "touched."));
+            return;
+        }
+        if (code != 0 && stepKind == 2 && !m_triedMirror) {
+            // Arch files carry a mirror fallback URL in the
+            // manifest: try it for whatever is still missing
+            // before re-fetching the whole list.
+            QMap<QString, qint64> onDisk;
+            for (const auto& e : m_lastManifest.packages) {
+                const QFileInfo fi(m_installSource.repoDir
+                                   + QLatin1Char('/') + e.file);
+                if (fi.isFile()) onDisk.insert(e.file, fi.size());
+            }
+            const auto need = installer_safety::
+                planManifestDownloads(m_lastManifest, onDisk);
+            bool anyMirror = false;
+            for (const auto& e : need)
+                if (!e.mirrorUrl.isEmpty()) anyMirror = true;
+            if (anyMirror && !need.isEmpty()) {
+                m_triedMirror = true;
+                Step dl;
+                dl.label = tr("Downloading installation files");
+                dl.argv = {"curl", "-fL", "--parallel",
+                           "--parallel-max", "5", "--retry", "3",
+                           "--retry-all-errors", "--retry-delay",
+                           "3"};
+                for (const auto& e : need)
+                    dl.argv << QStringLiteral("-o")
+                            << m_installSource.repoDir
+                                   + QLatin1Char('/') + e.file
+                            << (e.mirrorUrl.isEmpty() ? e.url
+                                                      : e.mirrorUrl);
+                dl.kind = 2;
+                dl.weight = 20;
+                appendLog(tr("Retrying downloads from the "
+                             "fallback mirror."));
+                m_steps.insert(m_stepIndex + 1, dl);
+                ++m_stepIndex; runNextStep();
+                return;
+            }
+        }
+        if (code != 0 && (stepKind == 2 || stepKind == 3)
+            && m_manifestAttempts < 5) {
+            // Download 404 (generation flipped) or checksum
+            // mismatch: drop any file sha256sum named FAILED,
+            // re-fetch the manifest, resume from the new list.
+            // Unchanged exact-size files are kept by the plan.
+            if (stepKind == 3) {
+                for (const QString& line :
+                     m_stepOutput.split('\n')) {
+                    const QString t = line.trimmed();
+                    if (t.endsWith(QStringLiteral(": FAILED")))
+                        QFile::remove(t.left(t.size() - 8));
+                }
+            }
+            ++m_manifestAttempts;
+            appendLog(tr("Installation files changed while "
+                         "downloading — refreshing the list and "
+                         "resuming (attempt %1).")
+                          .arg(m_manifestAttempts));
+            insertFetchManifestStep();
+            ++m_stepIndex; runNextStep();
+            return;
+        }
         if (code != 0) {
             // One fallback argv per step (bootctl/flatpak): run
             // it in place; only its failure fails the install.
@@ -1253,6 +1516,7 @@ void InstallerBackend::runNextStep() {
         m_proc->setStandardOutputFile(step.stdoutPath,
                                       QIODevice::Truncate);
     }
+    if (!step.cwd.isEmpty()) m_proc->setWorkingDirectory(step.cwd);
     m_proc->start(step.argv.first(), step.argv.mid(1));
     if (!step.stdinData.isEmpty()) m_proc->write(step.stdinData.toUtf8());
     m_proc->closeWriteChannel();
@@ -1307,10 +1571,12 @@ bool InstallerBackend::startInstall2(
         finish(false, tr("Password hint must be one line, at most 256 characters."));
         return false;
     }
+    m_installSource = resolveInstallSource();
     m_steps = buildSteps(diskPath, fullName, username, password, timezone,
                          language, hint, avatarColor, keyboard);
     prependMntUnmount(diskPath); // detach target before wipefs
     m_stepIndex = 0; m_targetMounted = false;
+    m_manifestAttempts = 0; m_triedMirror = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
@@ -1443,6 +1709,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     // Detach only this disk's mounts/swap first.
     prependMntUnmount(diskPath); // detach target first
     m_stepIndex = 0; m_targetMounted = false;
+    m_manifestAttempts = 0; m_triedMirror = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();

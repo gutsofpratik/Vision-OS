@@ -467,4 +467,258 @@ inline QString targetPacmanConf(const QString& liveConf) {
     return out;
 }
 
+// ---- Dependency-manifest installation (Pratik, Dec 21, 2026) ----
+// "Fix name mat rakho, ek dependency list banao GitHub me, usse
+// fetch krte rahega": the installer hardcodes NO package names,
+// filenames or versions. At install start it fetches the
+// dependency manifest fresh from GitHub (well-known URL in
+// backend.cpp); the manifest lists the pacstrap targets and
+// the full closure with exact current filename + URL + sha256
+// + size per file. The installer downloads exactly that list
+// into a local repo directory, checksum-verifies every file,
+// and pacstraps from file:// only. If a generation flips
+// mid-install and a download 404s, it re-fetches the manifest
+// and resumes from the new list automatically (unchanged files
+// already on disk are kept) -- the user never sees the 404
+// failure that killed installs at 18% on Dec 20/21.
+// Offline fallback (trivial, already present): a complete
+// install repo carried on the ISO/live medium with the same
+// manifest.json layout; used only when the manifest cannot be
+// fetched. Contract: docs/INSTALL_MANIFEST.md.
+enum class InstallSourceKind { None, LocalRepo, Manifest };
+
+struct InstallSource {
+    InstallSourceKind kind = InstallSourceKind::None;
+    // Directory holding manifest.json, SHA256SUMS (local repo),
+    // visionos-install.db.tar.gz and every package file.
+    QString repoDir;
+    QString manifestUrl; // Manifest only
+    QString error;       // why None, for the honest refusal
+};
+
+inline bool validSha256Hex(const QString& s) {
+    static const QRegularExpression re(R"(^[0-9a-f]{64}$)");
+    return re.match(s).hasMatch();
+}
+
+struct InstallManifestEntry {
+    QString name; // package name (database entry: "")
+    QString file; // exact filename, basename only
+    QString url;  // exact download URL (fetched manifest)
+    QString mirrorUrl; // fallback URL (Arch mirror), may be ""
+    QString sha256;
+    qint64 size = 0;
+};
+
+struct InstallManifest {
+    QString generation; // informational, e.g. "561.1"
+    QStringList targets; // pacstrap targets, from the manifest
+    InstallManifestEntry database;
+    QList<InstallManifestEntry> packages; // full closure
+    QString error; // "" = valid
+};
+
+// Parse + validate the dependency manifest. Exact filenames +
+// sha256 + size for the database and every package in the
+// closure; duplicates and path traversal are rejected so
+// downloads/checksums can never be aimed outside the repo dir.
+// URLs are validated separately (fetched manifest only; a
+// local ISO repo manifest needs none).
+inline InstallManifest parseInstallManifest(const QByteArray& json) {
+    InstallManifest out;
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    if (!doc.isObject()) {
+        out.error = QStringLiteral("manifest is not a JSON object");
+        return out;
+    }
+    const QJsonObject o = doc.object();
+    if (o.value(QStringLiteral("schema")).toInt(-1) != 1) {
+        out.error = QStringLiteral("manifest schema is not 1");
+        return out;
+    }
+    out.generation = o.value(QStringLiteral("generation")).toString();
+    // Packaging publishes "pacstrap_targets"
+    // (scripts/build-dependency-manifest.py); accept "targets"
+    // too so a local ISO repo manifest can use either spelling.
+    QJsonArray targetArray =
+        o.value(QStringLiteral("pacstrap_targets")).toArray();
+    if (targetArray.isEmpty())
+        targetArray = o.value(QStringLiteral("targets")).toArray();
+    for (const QJsonValue& v : targetArray) {
+        const QString t = v.toString();
+        static const QRegularExpression nameRe(
+            R"(^[a-z0-9][a-z0-9@._+-]*$)");
+        if (!nameRe.match(t).hasMatch()
+            || out.targets.contains(t)) {
+            out.error = QStringLiteral("manifest target invalid");
+            return out;
+        }
+        out.targets << t;
+    }
+    if (out.targets.isEmpty()) {
+        out.error = QStringLiteral("manifest has no targets");
+        return out;
+    }
+    auto entry = [](const QJsonValue& v, InstallManifestEntry& e,
+                    bool needName) {
+        if (!v.isObject()) return false;
+        const QJsonObject eo = v.toObject();
+        e.name = eo.value(QStringLiteral("name")).toString();
+        e.file = eo.value(QStringLiteral("filename")).toString();
+        if (e.file.isEmpty())
+            e.file = eo.value(QStringLiteral("file")).toString();
+        e.url = eo.value(QStringLiteral("download_url")).toString();
+        if (e.url.isEmpty())
+            e.url = eo.value(QStringLiteral("url")).toString();
+        e.mirrorUrl =
+            eo.value(QStringLiteral("mirror_url")).toString();
+        e.sha256 =
+            eo.value(QStringLiteral("sha256")).toString().toLower();
+        e.size = eo.value(QStringLiteral("size")).toVariant()
+                     .toLongLong();
+        static const QRegularExpression fileRe(
+            R"(^[A-Za-z0-9][A-Za-z0-9@._+-]*$)");
+        static const QRegularExpression nameRe(
+            R"(^[a-z0-9][a-z0-9@._+-]*$)");
+        return fileRe.match(e.file).hasMatch()
+            && !e.file.contains(QStringLiteral(".."))
+            && (!needName || nameRe.match(e.name).hasMatch())
+            && validSha256Hex(e.sha256) && e.size > 0;
+    };
+    // Database entry is optional: packaging's manifest lists
+    // files only, and the installer repo-adds them locally
+    // after checksum verification. If present it must be the
+    // install database.
+    if (o.contains(QStringLiteral("database"))
+        && (!entry(o.value(QStringLiteral("database")),
+                   out.database, false)
+            || out.database.file
+                   != QStringLiteral(
+                          "visionos-install.db.tar.gz"))) {
+        out.error = QStringLiteral("manifest database entry invalid");
+        return out;
+    }
+    const QJsonArray pkgs =
+        o.value(QStringLiteral("packages")).toArray();
+    if (pkgs.isEmpty()) {
+        out.error = QStringLiteral("manifest has no packages");
+        return out;
+    }
+    QSet<QString> seenFiles{out.database.file};
+    QSet<QString> seenNames;
+    for (const QJsonValue& v : pkgs) {
+        InstallManifestEntry e;
+        if (!entry(v, e, true)
+            || !(e.file.endsWith(QStringLiteral(".pkg.tar.zst"))
+                 || e.file.endsWith(QStringLiteral(".pkg.tar.xz")))) {
+            out.error =
+                QStringLiteral("manifest package entry invalid");
+            return out;
+        }
+        if (seenFiles.contains(e.file) || seenNames.contains(e.name)) {
+            out.error = QStringLiteral("manifest lists a package twice");
+            return out;
+        }
+        seenFiles.insert(e.file);
+        seenNames.insert(e.name);
+        out.packages << e;
+    }
+    // Every target must be in the closure the manifest carries:
+    // a target with no file would send pacstrap back to a
+    // rolling repo, which is the race this design removes.
+    for (const QString& t : out.targets)
+        if (!seenNames.contains(t)) {
+            out.error =
+                QStringLiteral("manifest target missing from closure");
+            return out;
+        }
+    return out;
+}
+
+// A fetched manifest must carry an https URL per file, and the
+// URL must end with the exact filename it claims to fetch.
+inline QString fetchedManifestError(const InstallManifest& m) {
+    if (!m.error.isEmpty()) return m.error;
+    QList<InstallManifestEntry> all = m.packages;
+    if (!m.database.file.isEmpty()) all.prepend(m.database);
+    for (const InstallManifestEntry& e : all) {
+        if (!e.mirrorUrl.isEmpty()
+            && (!e.mirrorUrl.startsWith(QStringLiteral("https://"))
+                || !e.mirrorUrl.endsWith(
+                       QLatin1Char('/') + e.file)))
+            return QStringLiteral("manifest mirror url invalid "
+                                  "for %1").arg(e.file);
+        if (!e.url.startsWith(QStringLiteral("https://"))
+            || !e.url.endsWith(QLatin1Char('/') + e.file)
+            || hasControl(e.url)
+            || e.url.contains(QLatin1Char(' ')))
+            return QStringLiteral("manifest url invalid for %1")
+                .arg(e.file);
+    }
+    return {};
+}
+
+// Files still to download for this manifest given what is
+// already in the repo dir (file -> size on disk). Exact-size
+// files are kept (sha256 step verifies them); missing or
+// wrong-size files are (re)downloaded. This is the resume
+// rule after a generation flip: re-fetch manifest, plan again,
+// only the changed files move.
+inline QList<InstallManifestEntry> planManifestDownloads(
+    const InstallManifest& m, const QMap<QString, qint64>& onDisk) {
+    QList<InstallManifestEntry> need;
+    QList<InstallManifestEntry> all = m.packages;
+    if (!m.database.file.isEmpty()) all.prepend(m.database);
+    for (const InstallManifestEntry& e : all)
+        if (onDisk.value(e.file, -1) != e.size) need << e;
+    return need;
+}
+
+// sha256sum -c input for every file in the manifest.
+inline QString manifestChecksumLines(const InstallManifest& m,
+                                     const QString& repoDir) {
+    QString out;
+    QList<InstallManifestEntry> all = m.packages;
+    if (!m.database.file.isEmpty()) all.prepend(m.database);
+    for (const InstallManifestEntry& e : all)
+        out += e.sha256 + QStringLiteral("  ") + repoDir
+            + QLatin1Char('/') + e.file + QLatin1Char('\n');
+    return out;
+}
+
+// The pacman config pacstrap runs with: ONE file:// repo, no
+// network repos at all. SigLevel Optional matches the unsigned
+// Vision packages (signing deferred, Pratik Dec 20); integrity
+// comes from the manifest sha256 verification.
+inline QString installPacmanConf(const QString& repoDir) {
+    return QStringLiteral(
+               "# Vision OS install config, generated by\n"
+               "# glass-installer: local repo only, no network,\n"
+               "# no rolling generation repo.\n"
+               "[options]\n"
+               "Architecture = x86_64\n"
+               "SigLevel = Optional\n"
+               "LocalFileSigLevel = Optional\n"
+               "\n"
+               "[visionos-install]\n"
+               "SigLevel = Optional\n"
+               "Server = file://%1\n")
+        .arg(repoDir);
+}
+
+// Pacman/curl retrieve-failure shapes (Pratik's Dec 21 log
+// verbatim: "requested URL returned error: 404", "warning:
+// failed to retrieve some files"). A download step failing
+// this way means the generation flipped: re-fetch the
+// manifest and resume, never surface it as install failure
+// while retries remain.
+inline bool isRetrieveFailure(const QString& output) {
+    const QString o = output.toLower();
+    return o.contains(QStringLiteral("requested url returned error: 404"))
+        || o.contains(QStringLiteral("failed to retrieve some files"))
+        || o.contains(QStringLiteral("failed retrieving file"))
+        || o.contains(QStringLiteral("failed to retrieve file"))
+        || o.contains(QStringLiteral("the requested url returned error"));
+}
+
 } // namespace installer_safety

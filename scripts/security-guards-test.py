@@ -162,7 +162,10 @@ check("installer copies no stale live session/config over package files",
       and '"/usr/share/wayland-sessions/glass.desktop",' not in _backend)
 check("installer pacstrap never lists nonexistent systemd-boot pkg",
       '"systemd-boot"' not in _backend
-      and '"pacstrap", "/mnt", "base"' in _backend)
+      # Dec 21: targets come from the fetched dependency
+      # manifest, never a hardcoded list in the installer.
+      and '"pacstrap", "-C"' in _backend
+      and '"/mnt", "base"' not in _backend)
 check("installer failure surfaces real error + drains output",
       "m_stepOutput" in _backend
       and "target not found" in _backend
@@ -210,12 +213,15 @@ check("Pages retains previous generations (flip safeguard)",
       and 'PRUNE_KEEP_PREV: "0"' not in pkgs_yml)
 _targets = [ln.strip() for ln in read("scripts/install-targets.txt").splitlines()
             if ln.strip() and not ln.strip().startswith("#")]
-_pac = re.search(r'\{"pacstrap", "/mnt",(.*?)\},\s*\{\}, 62\)',
-                 _backend, re.S)
-_installer_targets = re.findall(r'"([a-z0-9@._+-]+)"', _pac.group(1)) if _pac else []
-check("install targets single source (file == installer pacstrap list)",
-      _targets == _installer_targets and len(_targets) == 45
-      and "systemd-boot" not in _targets)
+# Dec 21 installer side landed: pacstrap targets come from the
+# fetched manifest, so the installer must carry NO hardcoded
+# list; packaging/install-targets.txt is the single source the
+# manifest builder reads.
+check("install targets single source (file, installer list-free)",
+      len(_targets) == 45 and "systemd-boot" not in _targets
+      and '"pacstrap", "-C"' in _backend
+      and '"/mnt", "base"' not in _backend
+      and "pacstrap_targets" in read("scripts/build-dependency-manifest.py"))
 for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
             "apps/glass-installer/src/safety.h", "README.md"):
     visionos = read(rel).split("[visionos]")[-1].split("[")[0]
@@ -1193,6 +1199,26 @@ check("D60 glass-files never PATH-resolved (desktop verbs + Trash/Downloads)",
       and "GlassTrusted::startDetachedTrusted(program,args)" in apps
       and 'trustedPhotosTool(' in photos_be
       and "scrubbedEnvironment()" in photos_be)
+
+# --- D61 backend Dec 21: dependency-manifest installation ---
+# Pratik: no fixed package names in the installer; fetch the
+# dependency list from GitHub at install start, install exactly
+# what it lists, re-fetch + resume on a generation flip (404).
+installer_docs = read("docs/INSTALL_MANIFEST.md")
+check("D61 installer installs from fetched dependency manifest",
+      "install-dependencies.json" in installer
+      and "parseInstallManifest" in installer
+      and "planManifestDownloads" in installer
+      and "manifestChecksumLines" in installer
+      and "parseInstallManifest" in installer_safety
+      and "fetchedManifestError" in installer_safety
+      and "planManifestDownloads" in installer_safety
+      and "isRetrieveFailure" in installer_safety
+      and '"pacstrap", "-C"' in installer
+      and '"pacman", "-Sy"' not in installer
+      and '"glass-shell", "glass-ui", "glass-apps"' not in installer
+      and "manifest.targets" in installer
+      and "install-dependencies.json" in installer_docs)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
