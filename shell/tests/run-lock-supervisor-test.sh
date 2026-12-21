@@ -842,4 +842,19 @@ env -u GLASS_SESSION_TEST_HARNESS \
 check "shadow: glass-session ran no PATH/override shadow" \
     test ! -f "$work/shadow.log"
 
+# Case: Qt plugin/QML import env scrubbed (security batch72).
+# Batch62 scrubbed LD_*/BASH_ENV in both session scripts, but
+# QT_PLUGIN_PATH/QML_IMPORT_PATH/QML2_IMPORT_PATH/
+# QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES still rode the
+# inherited session env into kwin_wayland, the shell and the
+# lockguard (batch70/71 list). The trusted binaries are absent
+# in the sandbox, so no child env is observable here; pin the
+# scrub lines in both scripts (the D89 guard does the same).
+check "qt plugin env scrubbed in session scripts" \
+    sh -c 'grep -q "unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES" "$1" \
+        && grep -q "unset QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH QT_QPA_PLATFORM_PLUGIN_PATH" "$1" \
+        && grep -q "unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES" "$2" \
+        && grep -q "unset QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH QT_QPA_PLATFORM_PLUGIN_PATH" "$2"' \
+        _ "$sess" "$sup"
+
 exit "$fail"

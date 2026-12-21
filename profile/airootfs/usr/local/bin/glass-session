@@ -24,7 +24,14 @@ SESSION_PATH="${PATH:-$TRUSTED_PATH}"
 if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
   export PATH="$TRUSTED_PATH"
   for _v in ${!LD_@} ${!DYLD_@}; do unset "$_v"; done
-  unset BASH_ENV ENV IFS CDPATH
+  unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES
+  # Qt plugin/QML import paths (security batch72, batch70/71
+  # list): these rode the inherited session env into
+  # kwin_wayland, the shell and the lockguard, so a
+  # user-writable QT_PLUGIN_PATH/QML2_IMPORT_PATH shadowed
+  # packaged Qt plugins and QML imports inside the
+  # compositor and the lock screen itself.
+  unset QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH QT_QPA_PLATFORM_PLUGIN_PATH
   # Readonly in bash: unexport so child shells never see them.
   export -n SHELLOPTS BASHOPTS 2>/dev/null || true
   unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN GLASS_KERNEL_CMDLINE

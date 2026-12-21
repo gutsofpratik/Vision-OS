@@ -1801,5 +1801,26 @@ check("D88 remaining user-unit stops owned, awaited, verified, honest",
           in read("apps/glass-settings/tests/"
                   "pending-wired-test.cpp"))
 
+# --- D89 security batch72: session scripts scrub Qt/loader env ---
+# Batch62 pinned the session PATH and scrubbed LD_*/BASH_ENV in
+# glass-session + glass-session-shell, but the Qt plugin/QML
+# import paths and GLIBC_TUNABLES (the batch70/71 list) still
+# rode the inherited session env into kwin_wayland, the shell
+# and the lockguard: a user-writable QT_PLUGIN_PATH /
+# QML2_IMPORT_PATH (environment.d / session profile) shadowed
+# packaged Qt plugins and QML imports inside the compositor
+# and the lock screen itself. Both scripts now unset the same
+# list the daemon units, installer autostart and installer
+# root wrapper already scrub; harness opt-in unchanged.
+_sess72 = read("profile/airootfs/usr/local/bin/glass-session")
+_sup72 = read("profile/airootfs/usr/local/bin/glass-session-shell")
+check("D89 session scripts scrub qt plugin env",
+      all("unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES" in s
+          and "unset QT_PLUGIN_PATH QML_IMPORT_PATH "
+              "QML2_IMPORT_PATH QT_QPA_PLATFORM_PLUGIN_PATH" in s
+          for s in (_sess72, _sup72))
+      and "qt plugin env scrubbed" in read(
+          "shell/tests/run-lock-supervisor-test.sh"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
