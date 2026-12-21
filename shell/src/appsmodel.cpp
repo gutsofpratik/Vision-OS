@@ -715,6 +715,17 @@ bool AppsModel::moveToTrash(const QString& path) const {
     if (path.isEmpty() || !QFileInfo::exists(path)) return false;
     return QFile::moveToTrash(path);
 }
+bool AppsModel::makeFolder(const QString& path) const {
+    // Security batch67: desktop New Folder used to spawn a
+    // bare PATH-resolved "mkdir" via launchExec, so a
+    // ~/.local/bin shadow ran with LD_PRELOAD/BASH_ENV on a
+    // shell-chosen coreutil (not a user-app launch). Native
+    // creation spawns nothing: no shadow, no env to inherit,
+    // and failure (exists / missing parent / no permission)
+    // is an honest false instead of a detached silent miss.
+    if (path.isEmpty() || QFileInfo::exists(path)) return false;
+    return QDir().mkdir(path);
+}
 void AppsModel::recordRecent(const QString& exec) {
     if (exec.trimmed().isEmpty()) return;
     QStringList recent = m_dockRecentExecs.isEmpty()

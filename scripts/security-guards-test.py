@@ -1583,6 +1583,22 @@ check("D79 spell checker falls through to next trusted tool",
           "apps/glass-text/tests/spellfallback-test.cpp")
       and "both checkers broken -> honest unavailable" in read(
           "apps/glass-text/tests/spellfallback-test.cpp"))
+# --- D80 security batch67 (renumbered over backend67 D79): desktop New Folder spawns no mkdir ---
+# Wallpaper.qml hardcoded launchExec('mkdir "..."') -- a
+# shell-chosen coreutil, not a user app -- so a ~/.local/bin
+# mkdir PATH shadow ran on every desktop New Folder with the
+# full inherited env (LD_PRELOAD/BASH_ENV). Creation is native
+# now (AppsModel::makeFolder via QDir::mkdir): no process, no
+# shadow, no env; existing/empty/missing-parent = honest false.
+# Files genuine-user-default + Photos fallback openUrl and the
+# judged paplay PATH playback stay untouched (batch64/40).
+check("D80 desktop new folder native, no mkdir shadow",
+      "mkdir" not in read("shell/qml/Wallpaper.qml")
+      and "Apps.makeFolder(" in read("shell/qml/Wallpaper.qml")
+      and "AppsModel::makeFolder" in apps
+      and "QDir().mkdir" in apps
+      and "mkdir PATH shadow never ran" in read(
+          "shell/tests/consumer-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

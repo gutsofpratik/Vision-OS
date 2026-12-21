@@ -119,6 +119,12 @@ public:
     // Desktop-icon context menu: freedesktop trash via Qt
     // (recoverable), never a permanent delete.
     Q_INVOKABLE bool moveToTrash(const QString& path) const;
+    // Desktop context menu > New Folder (security batch67):
+    // native QDir::mkdir, never a spawned bare "mkdir" -- a
+    // ~/.local/bin PATH shadow must not run (with the full
+    // inherited env) for a shell-chosen coreutil. False when
+    // the path is empty, already exists, or cannot be created.
+    Q_INVOKABLE bool makeFolder(const QString& path) const;
 signals:
     void countChanged();
     void loadingChanged();

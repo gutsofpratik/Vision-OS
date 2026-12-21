@@ -2663,6 +2663,43 @@ int main(int argc, char** argv) {
         qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
     }
 
+    // Desktop New Folder (security batch67): Wallpaper.qml
+    // hardcoded launchExec('mkdir "..."') -- a shell-chosen
+    // coreutil, not a user app -- so a ~/.local/bin/mkdir PATH
+    // shadow ran on every desktop New Folder with the full
+    // inherited env. Folder creation is now native
+    // (AppsModel::makeFolder, QDir::mkdir): no process at all,
+    // so no shadow and no env to inherit; failure is honest.
+    {
+        const QString mkdirLog = conf + "/mkdir67.log";
+        QFile::remove(mkdirLog);
+        writeFile(fakeBin + "/mkdir",
+                  ("#!/bin/sh\necho shadow >> " + mkdirLog
+                   + "\n").toUtf8());
+        QFile::setPermissions(fakeBin + "/mkdir",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        AppsModel apps67;
+        const QString folder67 = conf + "/untitled folder 67";
+        expect(apps67.makeFolder(folder67),
+               "desktop new folder created natively");
+        expect(QFileInfo(folder67).isDir(),
+               "desktop new folder exists on disk");
+        expect(!apps67.makeFolder(folder67),
+               "desktop new folder existing = honest false");
+        expect(!apps67.makeFolder(QString()),
+               "desktop new folder empty = honest false");
+        expect(!apps67.makeFolder(conf + "/no-parent-67/sub"),
+               "desktop new folder missing parent = honest false");
+        spin(400);
+        expect(!QFile::exists(mkdirLog),
+               "mkdir PATH shadow never ran");
+        qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

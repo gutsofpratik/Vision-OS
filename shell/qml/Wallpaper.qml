@@ -125,9 +125,9 @@ Window {
             taken[desktopModel.get(i, "fileName")] = true
         var name = "untitled folder", n = 2
         while (taken[name]) name = "untitled folder " + (n++)
-        // Quoted single arg: QProcess::splitCommand honours it,
-        // so a Desktop path with spaces stays one argument.
-        Apps.launchExec('mkdir "' + win.desktopDir + "/" + name + '"') }
+        // Native creation (security batch67): no spawned bare
+        // coreutil for a PATH shadow to impersonate.
+        Apps.makeFolder(win.desktopDir + "/" + name) }
     function setDeskTextSize(delta) {
         win.deskTextSize = Math.max(9, Math.min(16,
             win.deskTextSize + delta))
