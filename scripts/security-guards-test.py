@@ -1267,6 +1267,20 @@ check("D65 manifest parser accepts epoch/tilde filenames",
       and "alsa-card-profiles-1:1.6.12-1" in read(
           "apps/glass-installer/tests/safety-test.cpp")
       and "manifest package entry invalid: %1" in installer_safety)
+# --- D66 security batch61 (renumbered over packaging D64 + backend D65): Terminal=true konsole trusted ---
+# launchExec(terminal=true) hardcodes bare "konsole" (the shell's
+# chosen system terminal, declared glass-shell dependency) with
+# the user app as -e argument; PATH-resolved it let a
+# ~/.local/bin/konsole shadow intercept every Terminal=true
+# launch with the full env. konsole joins the trusted set so
+# launchProgram routes it trusted-only; the wrapped user app
+# stays a documented PATH launch inside the real terminal.
+check("D66 Terminal=true konsole never PATH-resolved",
+      'QStringLiteral("konsole")' in shell_trusted
+      and 'parts.prepend(QStringLiteral("konsole"))' in apps
+      and "GlassTrusted::isTrustedTool(program)" in apps
+      and "GlassTrusted::startDetachedTrusted(program,args)" in apps
+      and 'QProcess::startDetached(QStringLiteral("paplay")' in system)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

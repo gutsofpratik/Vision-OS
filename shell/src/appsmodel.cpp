@@ -643,8 +643,10 @@ bool AppsModel::launchProgram(const QString& program,const QStringList& args) co
     if(program.isEmpty()) return false;
     // Trusted names (batch59 glass-files; batch60 every
     // first-party glass-* app in .desktop Exec lines and QML
-    // launchExec hardcodes) resolve in trusted dirs only with
-    // the scrubbed env; absent = honest refusal, so callers
+    // launchExec hardcodes; batch61 konsole, the hardcoded
+    // Terminal=true wrapper below) resolve in trusted dirs
+    // only, with the scrubbed env; absent = honest refusal,
+    // so callers
     // fall back to the registered handler instead of running a
     // PATH shadow as that app. Other programs are genuine
     // user-app launches, unchanged.

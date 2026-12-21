@@ -2347,6 +2347,69 @@ int main(int argc, char** argv) {
         sharedSet("a11y/accessibility-voice-control", false);
     }
 
+    // Trusted Terminal=true wrapper (security batch61):
+    // launchExec(terminal=true) hardcodes bare "konsole" -- the
+    // shell's chosen system terminal (declared glass-shell
+    // dependency), not a user app -- with the user's app as its
+    // -e argument. A ~/.local/bin/konsole shadow would intercept
+    // every Terminal=true launch, see the full command line and
+    // run with the full inherited env. Temp fake only under
+    // GLASS_SHELL_TEST_HARNESS=1 (fakeBin first on PATH); the
+    // wrapped user app itself stays a documented PATH launch
+    // inside the real terminal.
+    {
+        expect(GlassTrusted::isTrustedTool(
+                   QStringLiteral("konsole")),
+               "konsole trusted-only");
+        const QString konLog = conf + "/konsole.log";
+        const QString konEnv = conf + "/konsole-env.log";
+        QFile::remove(konLog); QFile::remove(konEnv);
+        writeFile(fakeBin + "/konsole",
+                  ("#!/bin/sh\nenv > " + konEnv
+                   + "\necho \"konsole $@\" >> " + konLog
+                   + "\n").toUtf8());
+        QFile::setPermissions(fakeBin + "/konsole",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        AppsModel apps61;
+        expect(apps61.launchExec(
+                   QStringLiteral("myuserapp hello"), true),
+               "Terminal=true launches trusted konsole");
+        spin(600);
+        QFile kl(konLog);
+        const QString kbody = kl.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kl.readAll()) : QString();
+        expect(kbody.contains("konsole -e myuserapp hello"),
+               "trusted konsole received -e user app");
+        QFile ke(konEnv);
+        const QString kebody = ke.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(ke.readAll()) : QString();
+        expect(!kebody.isEmpty()
+                   && !kebody.contains("LD_PRELOAD=")
+                   && !kebody.contains("BASH_ENV=")
+                   && kebody.contains(
+                       "PATH=/usr/local/sbin:/usr/local/bin:"
+                       "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "konsole env scrubbed, trusted PATH");
+        qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
+        // Without harness opt-in the PATH shadow never runs:
+        // absent from trusted dirs = honest refusal.
+        QFile::remove(konLog);
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        if (GlassTrusted::trustedExe(
+                QStringLiteral("konsole")).isEmpty())
+            expect(!apps61.launchExec(
+                       QStringLiteral("myuserapp hello"), true),
+                   "konsole PATH shadow refused");
+        spin(500);
+        expect(!QFile::exists(konLog),
+               "konsole PATH shadow never ran");
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

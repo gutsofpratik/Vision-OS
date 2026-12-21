@@ -50,6 +50,14 @@
 // (Settings/Passwords/Store/Terminal impersonation) with the
 // full inherited env. Genuine user-app launches (any other
 // .desktop Exec, paplay/pw-play/aplay) stay PATH-resolved.
+// konsole joined in security batch61: AppsModel::launchExec
+// (terminal=true) hardcodes it as the shell's chosen system
+// terminal (a declared glass-shell dependency) with the user's
+// app as its -e argument, so a ~/.local/bin/konsole shadow
+// intercepted every Terminal=true launch, saw the full command
+// line and ran with the full inherited env. The wrapped user
+// app stays a documented PATH launch inside the real terminal;
+// absent konsole = honest refusal, never the shadow.
 namespace GlassTrusted {
 
 inline const QString& trustedPath() {
@@ -78,6 +86,7 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("espeak-ng"),
         QStringLiteral("espeak"),
         QStringLiteral("xdg-open"),
+        QStringLiteral("konsole"),
         QStringLiteral("glass-about"), QStringLiteral("glass-archive"), QStringLiteral("glass-books"),
         QStringLiteral("glass-browser"), QStringLiteral("glass-calculator"), QStringLiteral("glass-calendar"),
         QStringLiteral("glass-camera"), QStringLiteral("glass-clock"), QStringLiteral("glass-code"),
