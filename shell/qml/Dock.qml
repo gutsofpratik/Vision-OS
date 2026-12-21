@@ -1501,6 +1501,29 @@ Window {
         }
     }
 
+    // Batch57: context panel floats on glassStrong (dark 0.42
+    // Clear) over arbitrary wallpaper, but header + disabled
+    // rows sat unhaloed at muted white 0.72 -- washed
+    // grey-on-pale where the Trash menu's right edge crosses
+    // the lavender band in Dark (same study-wallpaper harness;
+    // Light clean; batch48/56 scouted it legible over indigo,
+    // the pale-edge crossing is the gap). Same float recipe
+    // as MenuBar dropdowns batch48: Dark muted ink white 0.88
+    // (Increase Contrast / Light keep Theme.muted) +
+    // Text.Outline black 0.65 halo on header/row ink +
+    // DemiBold disabled rows in Dark only; Light dark ink +
+    // Raised white halo + regular. Highlight rows keep
+    // white-on-accent with no halo. No scrim/slab/invented
+    // options, Clear/Tinted veil untouched, MacTahoe
+    // unchanged.
+    readonly property color ctxMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int ctxTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color ctxHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int ctxMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     // Context menu panel inward of the plate (above it on the
     // bottom edge, beside it on a side edge), spring in, Esc
     // closes.
@@ -1540,7 +1563,8 @@ Window {
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0
-            Text { text: win.contextName; color: Theme.muted
+            Text { text: win.contextName; color: win.ctxMuted
+                   style: win.ctxTextStyle; styleColor: win.ctxHalo
                    width: contextCol.width; elide: Text.ElideRight
                    leftPadding: 10; rightPadding: 10
                    topPadding: 4; bottomPadding: 4
@@ -1577,7 +1601,7 @@ Window {
                            name: ctxItem.modelData.glyph || "info"
                            width: 15; height: 15
                            color: ctxItem.modelData.enabled === false
-                                  ? Theme.muted
+                                  ? win.ctxMuted
                                   : (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text }
@@ -1587,13 +1611,21 @@ Window {
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxItem.modelData.label
                            color: ctxItem.modelData.enabled === false
-                                  ? Theme.muted
+                                  ? win.ctxMuted
                                   : (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text
+                           style: (ctxHover.hovered
+                                   || win.contextHighlight === ctxItem.index)
+                                  && ctxItem.modelData.enabled !== false
+                                  ? Text.Normal : win.ctxTextStyle
+                           styleColor: win.ctxHalo
                            Behavior on color { ColorAnimation {
                                duration: Theme.hoverMs } }
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.weight: ctxItem.modelData.enabled === false
+                                        ? win.ctxMutedWeight
+                                        : Font.Normal }
                     HoverHandler { id: ctxHover
                         onHoveredChanged: if (hovered
                                 && ctxItem.modelData.enabled !== false)
