@@ -1162,9 +1162,16 @@ int main(int argc, char* argv[]) {
             }
         }
         // Daemon died before suspend (or no bus): start it detached; it
-        // evaluates missed/next alarms on startup.
-        const bool started = QProcess::startDetached(
-            QCoreApplication::applicationFilePath(), {});
+        // evaluates missed/next alarms on startup. Security
+        // batch68: scrubbed env like every other clock child --
+        // the static startDetached handed the long-lived daemon
+        // the full inherited env (LD_PRELOAD/BASH_ENV planted in
+        // the user-manager env rode in and persisted).
+        QProcess respawn;
+        respawn.setProgram(QCoreApplication::applicationFilePath());
+        respawn.setProcessEnvironment(scrubbedClockEnvironment());
+        qint64 respawnPid = 0;
+        const bool started = respawn.startDetached(&respawnPid);
         logLine(QStringLiteral("wake-ping: daemon not reachable, start %1")
                     .arg(started ? QStringLiteral("requested")
                                  : QStringLiteral("FAILED")));

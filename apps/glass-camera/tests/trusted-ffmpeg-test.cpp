@@ -30,6 +30,21 @@ static QString readFile(const QString& path) {
     return f.open(QIODevice::ReadOnly)
         ? QString::fromUtf8(f.readAll()) : QString();
 }
+// Security batch68 (testing67 race): the fake redirection
+// creates the record before printf flushes, so existence alone
+// read an empty receipt under load. Wait for the complete
+// record: trailing BASH_ENV line present and newline-ended.
+static bool waitForRecord(const QString& path) {
+    auto complete = [&] {
+        const QString c = readFile(path);
+        return c.contains("BASH_ENV=") && c.endsWith("\n");
+    };
+    for (int i = 0; i < 300 && !complete(); ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(10);
+    }
+    return complete();
+}
 static bool waitIdle(CameraBackend& cam) {
     for (int i = 0; i < 500 && cam.exportActive(); ++i) {
         QCoreApplication::processEvents();
@@ -141,9 +156,7 @@ int main(int argc, char* argv[]) {
         ::chmod(QFile::encodeName(fakeBin + "/xdg-open").constData(), 0755);
         qputenv("BASH_ENV", "/tmp/evil.sh");
         check(cam.openPhoto(video), "camera handler openPhoto ok");
-        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
-            QCoreApplication::processEvents(); QThread::msleep(10);
-        }
+        waitForRecord(record);
         const QString rec = readFile(record);
         check(rec.contains("clip.mp4"),
               "camera handler xdg-open received photo");
@@ -156,9 +169,7 @@ int main(int argc, char* argv[]) {
               "camera handler LD_PRELOAD/BASH_ENV stripped");
         QFile::remove(record);
         check(cam.openPictures(), "camera handler openPictures ok");
-        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
-            QCoreApplication::processEvents(); QThread::msleep(10);
-        }
+        waitForRecord(record);
         check(readFile(record).contains("file://"),
               "camera handler xdg-open received pictures folder");
     }

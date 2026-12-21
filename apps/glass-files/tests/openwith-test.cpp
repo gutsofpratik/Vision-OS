@@ -235,8 +235,22 @@ int main(int argc, char** argv) {
     proc.setProgram(argv2.first());
     proc.setArguments(argv2.mid(1));
     expectTrue("launch starts", proc.startDetached());
-    for (int i = 0; i < 50 && !QFile::exists(recordOut); ++i)
-        QProcess::execute(QStringLiteral("sleep"), {QStringLiteral("0.1")});
+    // Security batch68 (testing67 race): redirection creates
+    // the receipt before printf flushes; wait for both argv
+    // lines, not mere existence.
+    auto waitForRecord = [&] {
+        for (int i = 0; i < 50; ++i) {
+            QFile probe(recordOut);
+            if (probe.open(QIODevice::ReadOnly)
+                && QString::fromUtf8(probe.readAll())
+                       .contains(QStringLiteral("/tmp/two.txt\n")))
+                return true;
+            QProcess::execute(QStringLiteral("sleep"),
+                              {QStringLiteral("0.1")});
+        }
+        return false;
+    };
+    expectTrue("launch receipt complete", waitForRecord());
     QFile rec(recordOut);
     rec.open(QIODevice::ReadOnly);
     expect("launch argv", QString::fromUtf8(rec.readAll()),

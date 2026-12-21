@@ -37,12 +37,20 @@ static QString readAll(const QString& path) {
     return f.open(QIODevice::ReadOnly)
         ? QString::fromUtf8(f.readAll()) : QString();
 }
-static bool waitForFile(const QString& path, int ms = 3000) {
+// Security batch68 (testing67 race): the fake redirection
+// creates the record before printf flushes, so existence alone
+// read an empty receipt under load. Wait for the complete
+// record: trailing BASH_ENV line present and newline-ended.
+static bool recordComplete(const QString& path) {
+    const QString c = readAll(path);
+    return c.contains("BASH_ENV=") && c.endsWith("\n");
+}
+static bool waitForRecord(const QString& path, int ms = 3000) {
     for (int waited = 0; waited < ms; waited += 50) {
-        if (QFileInfo::exists(path)) return true;
+        if (recordComplete(path)) return true;
         QThread::msleep(50);
     }
-    return QFileInfo::exists(path);
+    return recordComplete(path);
 }
 
 int main(int argc, char* argv[]) {
@@ -93,7 +101,7 @@ int main(int argc, char* argv[]) {
     QFile::remove(record);
     r = b.openLink("https://example.com/page").toMap();
     check(r.value("ok").toBool(), "harness fake launch reports ok");
-    check(waitForFile(record), "harness fake actually ran");
+    check(waitForRecord(record), "harness fake actually ran");
     const QString rec = readAll(record);
     check(rec.contains("args:https://example.com/page"),
           "xdg-open received the link");

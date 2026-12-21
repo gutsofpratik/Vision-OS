@@ -1615,6 +1615,42 @@ check("D81 translate spd-say stop owned, awaited, honest",
           "apps/glass-translate/tests/translate-test.cpp")
       and "stop-hang: timed-out stop is honest" in read(
           "apps/glass-translate/tests/translate-test.cpp"))
+# --- D82 security batch68 (renumbered over backend68 D81): handler-test receipt race + wake-ping env ---
+# testing67: handler-test waitForFile() returned on existence, but
+# the fake xdg-open redirection creates record.txt before printf
+# flushes, so under load readAll() got an empty receipt and the
+# PATH/LD_PRELOAD checks FAILed spuriously (notes-mailshare,
+# browser, screenshot first runs; all passed re-run). Handler
+# tests now waitForRecord: the trailing BASH_ENV line complete.
+# Audit (new surface): glass-alarmd --wake-ping respawned the
+# long-lived daemon via static startDetached with the full
+# inherited env (LD_PRELOAD/BASH_ENV from the user-manager env
+# rode into the daemon); absolute self path, so no shadow, but
+# the respawn now uses scrubbedClockEnvironment like every other
+# clock child. Terminal $SHELL + Code interpreter stay user
+# dev-env (judged, unchanged); Files/Photos batch64, paplay
+# batch40 untouched.
+_handler_tests = [
+    "apps/glass-browser/tests/openhandler-test.cpp",
+    "apps/glass-maps/tests/openhandler-test.cpp",
+    "apps/glass-music/tests/openhandler-test.cpp",
+    "apps/glass-podcasts/tests/openhandler-test.cpp",
+    "apps/glass-notes/tests/mailshare-test.cpp",
+    "apps/glass-text/tests/openlink-test.cpp",
+    "apps/glass-camera/tests/trusted-ffmpeg-test.cpp",
+    "apps/glass-screenshot/tests/trusted-spectacle-test.cpp",
+    "apps/glass-disks/tests/backend-test.cpp",
+]
+check("D82 handler tests wait for complete record, wake-ping scrubbed",
+      all("waitForRecord" in read(f) and "waitForFile" not in read(f)
+          and "exists(record); ++i" not in read(f)
+          for f in _handler_tests)
+      and "waitForRecord" in read(
+          "apps/glass-files/tests/openwith-test.cpp")
+      and "QProcess::startDetached(\n            QCoreApplication::applicationFilePath"
+          not in read("apps/glass-clock/daemon/main.cpp")
+      and "wake-ping: daemon not reachable" in read(
+          "apps/glass-clock/daemon/main.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

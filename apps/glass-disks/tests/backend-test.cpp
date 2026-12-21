@@ -23,6 +23,23 @@ static void pump(int ms) {
     }
     QCoreApplication::processEvents();
 }
+// Security batch68 (testing67 race): the fake redirection
+// creates the record before printf flushes, so existence alone
+// read an empty receipt under load. Wait for the complete
+// record: trailing BASH_ENV line present and newline-ended.
+static bool waitForRecord(const QString& path) {
+    auto complete = [&] {
+        QFile rf(path);
+        const QString c = rf.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(rf.readAll()) : QString();
+        return c.contains("BASH_ENV=") && c.endsWith("\n");
+    };
+    for (int i = 0; i < 300 && !complete(); ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(10);
+    }
+    return complete();
+}
 static bool waitFor(bool (*pred)(DisksBackend&), DisksBackend& d,
                     int timeoutMs = 8000) {
     for (int i = 0; i < timeoutMs / 10; ++i) {
@@ -194,9 +211,7 @@ int main(int argc, char* argv[]) {
         qputenv("LD_PRELOAD", "/tmp/evil.so");
         qputenv("BASH_ENV", "/tmp/evil.sh");
         disks.revealVolume(revealDevice, revealMount);
-        for (int i = 0; i < 300 && !QFile::exists(record); ++i) {
-            QCoreApplication::processEvents(); QThread::msleep(10);
-        }
+        waitForRecord(record);
         QFile rf(record);
         const QString rec = rf.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(rf.readAll()) : QString();

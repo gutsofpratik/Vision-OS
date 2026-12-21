@@ -29,6 +29,21 @@ static QString readFile(const QString& path) {
     return f.open(QIODevice::ReadOnly)
         ? QString::fromUtf8(f.readAll()) : QString();
 }
+// Security batch68 (testing67 race): the fake redirection
+// creates the record before printf flushes, so existence alone
+// read an empty receipt under load. Wait for the complete
+// record: trailing BASH_ENV line present and newline-ended.
+static bool waitForRecord(const QString& path) {
+    auto complete = [&] {
+        const QString c = readFile(path);
+        return c.contains("BASH_ENV=") && c.endsWith("\n");
+    };
+    for (int i = 0; i < 300 && !complete(); ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(10);
+    }
+    return complete();
+}
 static bool waitIdle(ShotBackend& shot) {
     for (int i = 0; i < 500 && shot.busy(); ++i) {
         QCoreApplication::processEvents();
@@ -129,9 +144,7 @@ int main(int argc, char* argv[]) {
         qputenv("BASH_ENV", "/tmp/evil.sh");
         check(shot.revealInFolder(shot.lastFile()),
               "screenshot handler revealInFolder ok");
-        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
-            QCoreApplication::processEvents(); QThread::msleep(10);
-        }
+        waitForRecord(record);
         const QString rec = readFile(record);
         check(rec.contains("file://"),
               "screenshot handler xdg-open received folder");
@@ -144,9 +157,7 @@ int main(int argc, char* argv[]) {
               "screenshot handler LD_PRELOAD/BASH_ENV stripped");
         QFile::remove(record);
         shot.openSaveFolder();
-        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
-            QCoreApplication::processEvents(); QThread::msleep(10);
-        }
+        waitForRecord(record);
         check(readFile(record).contains("file://")
                   && !shot.isError(),
               "screenshot handler openSaveFolder via xdg-open");

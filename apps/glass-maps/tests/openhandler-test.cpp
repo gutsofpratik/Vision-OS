@@ -12,7 +12,12 @@ static int failures=0;
 static void check(bool ok,const QString& what){std::printf("%s %s\n",ok?"PASS":"FAIL",qPrintable(what));if(!ok)++failures;}
 static bool writeExe(const QString& path,const QString& text){QFile f(path);if(!f.open(QIODevice::WriteOnly))return false;f.write(text.toUtf8());f.close();::chmod(QFile::encodeName(path).constData(),0755);return true;}
 static QString readAll(const QString& path){QFile f(path);return f.open(QIODevice::ReadOnly)?QString::fromUtf8(f.readAll()):QString();}
-static bool waitForFile(const QString& path){for(int i=0;i<300&&!QFileInfo::exists(path);++i){QCoreApplication::processEvents();QThread::msleep(10);}return QFileInfo::exists(path);}
+// Security batch68 (testing67 race): the fake redirection
+// creates record.txt before printf flushes, so existence alone
+// read an empty receipt under load. Wait for the complete
+// record: trailing BASH_ENV line present and newline-ended.
+static bool recordComplete(const QString& path){const QString c=readAll(path);return c.contains("BASH_ENV=")&&c.endsWith("\n");}
+static bool waitForRecord(const QString& path){for(int i=0;i<300&&!recordComplete(path);++i){QCoreApplication::processEvents();QThread::msleep(10);}return recordComplete(path);}
 static QString setupFake(QTemporaryDir& tmp,const char* harness){
     const QString fakeDir=tmp.path()+"/fakebin"; QDir().mkpath(fakeDir);
     qputenv("HOME",(tmp.path()+"/home").toLocal8Bit()); QDir().mkpath(tmp.path()+"/home");
@@ -26,7 +31,7 @@ static QString setupFake(QTemporaryDir& tmp,const char* harness){
     return record;
 }
 static void checkRecord(const QString& record,const QString& needle,const QString& label){
-    check(waitForFile(record),label+" trusted xdg-open actually ran");
+    check(waitForRecord(record),label+" trusted xdg-open actually ran");
     const QString rec=readAll(record);
     check(rec.contains(needle),label+" xdg-open received "+needle+" ("+rec.left(120)+")");
     check(rec.contains("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"),label+" handler PATH is fixed trusted PATH");
