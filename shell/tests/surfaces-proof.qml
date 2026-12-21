@@ -116,7 +116,12 @@ Window {
                 ? Number(root.deskMenuX) : 980
             desktopWin.deskMenuY = root.deskMenuY !== ""
                 ? Number(root.deskMenuY) : 300
-            desktopWin.deskCtxOpen = true
+            // Batch58: GLASS_QA_DESKTOP=viewoptions (qa/desktop)
+            // opens View Options in Wallpaper.onCompleted; do
+            // not also open the context menu over it.
+            if (ShellPrefs.getString("qa/desktop", "")
+                    !== "viewoptions")
+                desktopWin.deskCtxOpen = true
         }
         grabTimer.start()
     }

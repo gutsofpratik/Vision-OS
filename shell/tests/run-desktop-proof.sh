@@ -37,8 +37,12 @@
 # opens that Control Centre view in the desktop shot (CC
 # qa/cc-view) so its edit/Add Controls picker text renders;
 # empty = main view.
+# GLASS_QA_DESKTOP=viewoptions opens View Options instead of
+# the desktop context menu (surface=desktop, batch58).
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
-# recent|recent-running|downloads|apps|trash-empty|trash-full
+# recent|recent-running|downloads|apps|trash-empty|trash-full|
+# stack|tooltip (batch58: stack seeds downloadsItems below,
+# tooltip opens the hover pill over the Downloads cell)
 # opens that Dock right-click menu state in the shot (Dock.qml
 # qa/dock-context; trash-full also stubs Apps.trashCount=3 so
 # Empty Trash renders enabled, trash-empty leaves it disabled).
@@ -243,7 +247,15 @@ QtObject {
     // Batch29: Dock calls prewarmDockApps (TypeError in
     // proof log) + downloads stack / dock-order persist.
     function prewarmDockApps() {}
-    function downloadsItems(n) { return [] }
+    // Batch58: sample Downloads items so GLASS_QA_DOCK_CONTEXT=stack
+    // renders the real stack panel; inert unless activateStack runs.
+    function downloadsItems(n) { return [
+        { name: "Vision-OS-notes.pdf", path: "/tmp/Vision-OS-notes.pdf", isDir: false },
+        { name: "wallpaper-study.png", path: "/tmp/wallpaper-study.png", isDir: false },
+        { name: "Projects", path: "/tmp/Projects", isDir: true },
+        { name: "invoice-2026.pdf", path: "/tmp/invoice-2026.pdf", isDir: false },
+        { name: "screen-recording.mov", path: "/tmp/screen-recording.mov", isDir: false },
+        { name: "Archive", path: "/tmp/Archive", isDir: true } ] }
     function setDockOrder(list) {}
     // Batch32 Dock menu backends (real AppsModel in product).
     function quitApp(e) { return true }
@@ -437,6 +449,8 @@ QtObject {
             return "${GLASS_QA_DOCK_CONTEXT:-}"
         if (k === "qa/cc-view")
             return "${GLASS_QA_CC_VIEW:-}"
+        if (k === "qa/desktop")
+            return "${GLASS_QA_DESKTOP:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper
         // the proof composites over, 1600x1000 screen, and the
         // composite offset per surface (desktop-proof CC at

@@ -895,8 +895,14 @@ Window {
                 x: 1.5; y: -5; rotation: 45
                 color: Theme.glassStrong
                 border.color: Theme.hairline; border.width: 1 } }
+        // Batch58: pill floats on glassStrong over arbitrary
+        // wallpaper; unhaloed white washed where the Trash
+        // pill's right end crosses the lavender band in Dark
+        // (same study-wallpaper harness; Light clean). Halo
+        // recipe shared with the context panel below.
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
-               color: Theme.text; font.family: Theme.font
+               color: Theme.text; style: win.ctxTextStyle
+               styleColor: win.ctxHalo; font.family: Theme.font
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
                font.bold: win.hoverLarge } }
     // Dock plate casts NO shadow of its own (Pratik Dec 20,
@@ -1673,7 +1679,13 @@ Window {
         Column { id: stackCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 8; spacing: 6
+            // Batch58: stack panel is the same floating
+            // glassStrong as the context panel; header/item/
+            // footer ink takes the same halo (caption names
+            // are the smallest floating text in the Dock).
+            // Hover rows keep white-on-accent, no halo.
             Text { text: qsTr("Downloads"); color: Theme.text
+                   style: win.ctxTextStyle; styleColor: win.ctxHalo
                    font.family: Theme.font
                    font.pixelSize: Theme.subhead; font.bold: true
                    leftPadding: 4 }
@@ -1712,6 +1724,9 @@ Window {
                                text: stackItem.modelData.name
                                color: stackItemHover.hovered
                                       ? "white" : Theme.text
+                               style: stackItemHover.hovered
+                                      ? Text.Normal : win.ctxTextStyle
+                               styleColor: win.ctxHalo
                                font.family: Theme.font
                                font.pixelSize: Theme.caption }
                         HoverHandler { id: stackItemHover }
@@ -1733,6 +1748,9 @@ Window {
                        text: qsTr("Open Downloads folder")
                        color: stackFootHover.hovered
                               ? "white" : Theme.text
+                       style: stackFootHover.hovered
+                              ? Text.Normal : win.ctxTextStyle
+                       styleColor: win.ctxHalo
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize }
                 HoverHandler { id: stackFootHover }
@@ -1869,6 +1887,9 @@ Window {
         //   recent-running   recent app, running
         //   downloads|apps   Open-only menus
         //   trash-empty|trash-full|trash
+        //   stack            Downloads stack panel (batch58:
+        //                    proof stub seeds downloadsItems)
+        //   tooltip          hover pill over Trash cell (pale edge)
         var qaCtx = ShellPrefs.getString("qa/dock-context", "")
         if (qaCtx !== "" && win.entries.length > 0) {
             var along = win.vertical ? plate.y : plate.x
@@ -1880,7 +1901,13 @@ Window {
                 if (ex !== "" && ex !== "glass-files"
                         && ex !== "glass-launcher") {
                     appIdx = i; break } }
-            if (qaCtx === "trash" || qaCtx === "trash-empty"
+            if (qaCtx === "stack")
+                win.activateStack("Downloads")
+            else if (qaCtx === "tooltip") {
+                win.hoverCentre = win.stackCentre(1) + along
+                win.hoverLabel = "Trash — Empty"
+                win.tipReady = true
+            } else if (qaCtx === "trash" || qaCtx === "trash-empty"
                     || qaCtx === "trash-full")
                 win.openContext("Trash", "", false,
                                 win.stackCentre(1) + along, "trash")
