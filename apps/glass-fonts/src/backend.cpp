@@ -63,8 +63,36 @@ void FontsBackend::refresh() {
     QProcess p;
     p.setProcessEnvironment(scrubbedEnvironment());
     p.start(fc, {QStringLiteral("--format=%{family[0]}\n")});
-    if (!p.waitForFinished(10000)) {
+    // Failure honesty (backend batch54, mirrors Text spell-check):
+    // a tool that cannot start is not a timeout, a hung tool is
+    // killed rather than left to the destructor, and a nonzero /
+    // crashed run never presents its partial output as the
+    // complete installed-font list.
+    if (!p.waitForStarted(3000)) {
+        m_error = QStringLiteral("fc-list could not start: %1")
+                      .arg(p.errorString());
+        emit changed(); return;
+    }
+    int timeoutMs = 10000;
+    if (qEnvironmentVariable("GLASS_FONTS_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        bool ok = false;
+        const int cap = qEnvironmentVariableIntValue(
+            "GLASS_FONTS_TEST_TIMEOUT_MS", &ok);
+        if (ok && cap > 0) timeoutMs = cap;
+    }
+    if (!p.waitForFinished(timeoutMs)) {
+        p.kill();
+        p.waitForFinished(3000);
         m_error = QStringLiteral("fc-list did not finish in time.");
+        emit changed(); return;
+    }
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+        const QString err =
+            QString::fromUtf8(p.readAllStandardError()).trimmed();
+        m_error = QStringLiteral("fc-list failed%1")
+                      .arg(err.isEmpty() ? QString()
+                                         : QStringLiteral(": ") + err);
         emit changed(); return;
     }
     QHash<QString, int> counts;

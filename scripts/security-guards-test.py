@@ -1051,5 +1051,13 @@ check("D49 clock players/helpers never PATH-resolved",
       and alarmd.count("scrubbedClockEnvironment())") >= 2
       and "findExecutable" not in alarmd)
 
+# --- D50 backend batch54: fonts fc-list failure honesty ------
+check("D50 fonts fc-list FTS/timeout/exit-status honest",
+      "waitForStarted(3000)" in fonts_be
+      and "fc-list could not start" in fonts_be
+      and "p.kill();" in fonts_be
+      and "p.exitStatus() != QProcess::NormalExit" in fonts_be
+      and "fc-list failed" in fonts_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

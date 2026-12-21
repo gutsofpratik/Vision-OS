@@ -1,0 +1,98 @@
+// Backend harness: fc-list failure honesty. refresh() used to
+// ignore fc-list's exit status entirely: a run that printed a
+// partial family list then exited nonzero (or crashed) was shown
+// as the complete installed-font list with no error, a tool that
+// could not start was misreported as "did not finish in time",
+// and a hung fc-list was left to the QProcess destructor instead
+// of being killed. Now mirrors the Text spell-check pattern:
+// waitForStarted (honest could-not-start), kill on timeout,
+// nonzero/crash = honest failure with stderr, partial output
+// never presented as the full list.
+// Run via tests/run-fclist-test.sh. Harness, NOT VM proof.
+#include "backend.h"
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QThread>
+#include <cstdio>
+#include <cstdlib>
+#include <csignal>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static int failures = 0;
+static void check(bool ok, const QString& what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
+    if (!ok) ++failures;
+}
+static bool writeExe(const QString& path, const QByteArray& body) {
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write(body);
+    f.close();
+    return ::chmod(qPrintable(path), 0755) == 0;
+}
+
+int main(int argc, char* argv[]) {
+    QGuiApplication app(argc, argv);
+    char tmpl[] = "/tmp/glass-fonts-fclist-test-XXXXXX";
+    const char* made = ::mkdtemp(tmpl);
+    if (!made) { std::printf("FAIL mkdtemp\n"); return 1; }
+    const QString fakeDir = QString::fromLatin1(made);
+    const QString fake = fakeDir + "/fc-list";
+    qputenv("PATH", (fakeDir + ":/usr/bin:/bin").toUtf8());
+    qputenv("GLASS_FONTS_TEST_HARNESS", "1");
+    qputenv("GLASS_FONTS_TEST_TIMEOUT_MS", "400");
+
+    FontsBackend b; // ctor refresh runs against whatever fake exists
+
+    // 1. Partial output then nonzero exit: never a fake full list.
+    check(writeExe(fake,
+        "#!/bin/sh\nprintf 'PartialFamily\\n'\n"
+        "printf 'fontconfig boom\\n' >&2\nexit 3\n"),
+        "failing fake fc-list written");
+    b.refresh();
+    check(b.families().isEmpty(),
+          "nonzero fc-list: partial list not presented");
+    check(b.error().contains(QStringLiteral("failed"))
+              && b.error().contains(QStringLiteral("fontconfig boom")),
+          "nonzero fc-list: honest failure with stderr: " + b.error());
+
+    // 2. Unstartable tool: could-not-start, not a fake timeout.
+    check(writeExe(fake, "#!/nonexistent/interp\nexit 0\n"),
+          "bad-interpreter fake written");
+    b.refresh();
+    check(b.families().isEmpty()
+              && b.error().contains(QStringLiteral("could not start")),
+          "unstartable fc-list: honest could-not-start: " + b.error());
+
+    // 3. Hung tool: timeout error and the process is killed.
+    const QString pidFile = fakeDir + "/pid";
+    check(writeExe(fake,
+        "#!/bin/sh\nprintf '%s' \"$$\" > \"" + pidFile.toUtf8()
+        + "\"\nexec /bin/sleep 30\n"),
+        "hung fake fc-list written");
+    b.refresh();
+    check(b.error().contains(QStringLiteral("did not finish")),
+          "hung fc-list: timeout error: " + b.error());
+    QFile pf(pidFile);
+    const pid_t pid = pf.open(QIODevice::ReadOnly)
+        ? pf.readAll().trimmed().toInt() : 0;
+    bool dead = pid <= 0;
+    for (int i = 0; i < 20 && !dead; ++i) {
+        dead = ::kill(pid, 0) != 0;
+        if (!dead) QThread::msleep(50);
+    }
+    check(dead, "hung fc-list: process killed, not left running");
+
+    // 4. Good run still delivers the real list.
+    check(writeExe(fake,
+        "#!/bin/sh\nprintf 'Alpha\\nBeta\\nAlpha\\n'\n"),
+        "good fake fc-list written");
+    b.refresh();
+    check(b.error().isEmpty() && b.families().size() == 2,
+          "good fc-list: families delivered, no error");
+
+    std::printf(failures ? "%d FAIL\n" : "ALL PASS\n", failures);
+    return failures ? 1 : 0;
+}
