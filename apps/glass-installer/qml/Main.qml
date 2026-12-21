@@ -1102,34 +1102,49 @@ GlassWindow {
                        text: Installer.statusText
                              + (Installer.remainingText
                                 ? "  ·  " + Installer.remainingText : "") }
-                Grid { anchors.horizontalCenter: parent.horizontalCenter
-                       columns: 2; columnSpacing: 32; rowSpacing: 6
-                       visible: !win.showLog
-                    Repeater { model: Installer.stepLabels
-                        Row { required property string modelData
-                              required property int index; spacing: 10
-                              width: 348
-                            Text { width: 20
-                                   horizontalAlignment: Text.AlignHCenter
-                                   color: index < Installer.phaseIndex
-                                          ? Theme.accent : Theme.muted
-                                   font.pixelSize: 13
-                                   Behavior on color { ColorAnimation {
-                                       duration: Theme.fadeMs } }
-                                   rotation: index === Installer.phaseIndex
-                                             && Installer.running
-                                             && !Theme.reduceMotion
-                                             ? stage.spinAngle : 0
-                                   text: index < Installer.phaseIndex ? "✓"
-                                         : index === Installer.phaseIndex
-                                           && Installer.running ? "◐" : "○" }
-                            Text { text: modelData; font.family: Theme.font
-                                   width: 318; elide: Text.ElideRight
-                                   font.pixelSize: 13
-                                   color: index === Installer.phaseIndex
-                                          ? Theme.text : Theme.muted
-                                   font.weight: index === Installer.phaseIndex
-                                                ? Font.DemiBold : Font.Normal } } } }
+                // ONE checklist read top-to-bottom, then the
+                // second column continues it (column-major).
+                // The old Grid columns:2 filled row-major,
+                // interleaving the single phase list into what
+                // read as two mismatched checklists side by
+                // side (Pratik, Dec 21 19:50 photo).
+                Row { anchors.horizontalCenter: parent.horizontalCenter
+                      spacing: 32; visible: !win.showLog
+                    Repeater { model: 2
+                        Column { required property int index
+                                 spacing: 6
+                            readonly property int col: index
+                            readonly property int perCol: Math.ceil(
+                                Installer.stepLabels.length / 2)
+                            Repeater {
+                                model: Installer.stepLabels.slice(
+                                    col * perCol, (col + 1) * perCol)
+                                Row { required property string modelData
+                                      required property int index
+                                      spacing: 10; width: 348
+                                      readonly property int phase:
+                                          col * perCol + index
+                                    Text { width: 20
+                                           horizontalAlignment: Text.AlignHCenter
+                                           color: phase < Installer.phaseIndex
+                                                  ? Theme.accent : Theme.muted
+                                           font.pixelSize: 13
+                                           Behavior on color { ColorAnimation {
+                                               duration: Theme.fadeMs } }
+                                           rotation: phase === Installer.phaseIndex
+                                                     && Installer.running
+                                                     && !Theme.reduceMotion
+                                                     ? stage.spinAngle : 0
+                                           text: phase < Installer.phaseIndex ? "✓"
+                                                 : phase === Installer.phaseIndex
+                                                   && Installer.running ? "◐" : "○" }
+                                    Text { text: modelData; font.family: Theme.font
+                                           width: 318; elide: Text.ElideRight
+                                           font.pixelSize: 13
+                                           color: phase === Installer.phaseIndex
+                                                  ? Theme.text : Theme.muted
+                                           font.weight: phase === Installer.phaseIndex
+                                                        ? Font.DemiBold : Font.Normal } } } } } }
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       spacing: 10
                     PillButton { label: win.showLog ? qsTr("Hide log")
