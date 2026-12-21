@@ -228,6 +228,31 @@ Window {
         ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, Theme.light ? 0.6 : 0.45)
     readonly property int barTextStyle: win.solidBar || !Theme.light
         ? Text.Raised : Text.Outline
+    // Batch48: dropdown + submenu panels are a single weak
+    // Theme.glass veil (dark 0.30 Clear, same as Launcher
+    // batch45 -- menuGlass token is glassStrong but these
+    // panels never adopted it) and their muted lines --
+    // shortcut/detail, disabled rows, chevrons -- sat at
+    // white 0.72 with no halo, washed over the pink/mustard
+    // bands in Dark (Vision power/user menu included; same
+    // class NC41 Widgets42 CC43 Accessibility44 Launcher45
+    // desktop46 Lock47, same study wallpaper proof; Search
+    // double-glass + Dock-context/Stage glassStrong legible,
+    // not duplicated). CC recipe: Dark muted ink white 0.88
+    // (Increase Contrast / Light keep Theme.muted) +
+    // Text.Outline black 0.65 halo on menu ink/muted lines
+    // + DemiBold muted lines in Dark only. Light keeps dark
+    // ink + Raised white halo + regular. Highlight rows keep
+    // white-on-accent with no halo. No scrim/slab, Clear/
+    // Tinted and the veil untouched.
+    readonly property color menuMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int menuTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color menuHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int menuMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     readonly property color barHover: win.solidBar ? Theme.off
         : Qt.rgba(0, 0, 0, 0.16)
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
@@ -2293,6 +2318,9 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                    && menuItem.modelData.checked === true
                            sourceComponent: GlassUI.GlassIcon {
                                name: "check"; width: 13; height: 13
+                               haloColor: win.highlight === menuItem.index
+                                      && menuItem.modelData.enabled !== false
+                                      ? "transparent" : win.menuHalo
                                color: win.highlight === menuItem.index
                                       && menuItem.modelData.enabled !== false
                                       ? "white" : Theme.text } }
@@ -2303,8 +2331,11 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            sourceComponent: GlassUI.GlassIcon {
                                name: win.glyphFor(menuItem.modelData)
                                width: 15; height: 15
+                               haloColor: win.highlight === menuItem.index
+                                      && menuItem.modelData.enabled !== false
+                                      ? "transparent" : win.menuHalo
                                color: menuItem.modelData.enabled === false
-                                      ? Theme.muted
+                                      ? win.menuMuted
                                       : win.highlight === menuItem.index
                                         ? "white" : Theme.text } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 48
@@ -2315,17 +2346,25 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            anchors.verticalCenter: parent.verticalCenter
                            visible: !menuItem.modelData.sep
                            text: menuItem.modelData.label || ""
-                           color: menuItem.modelData.enabled === false ? Theme.muted
+                           color: menuItem.modelData.enabled === false ? win.menuMuted
                                 : win.highlight === menuItem.index ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                           style: win.highlight === menuItem.index
+                                && menuItem.modelData.enabled !== false
+                                ? Text.Normal : win.menuTextStyle
+                           styleColor: win.menuHalo
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.weight: menuItem.modelData.enabled === false
+                                ? win.menuMutedWeight : Font.Normal }
                     Loader { anchors.right: parent.right
                            anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            active: !!menuItem.modelData.submenu
                            sourceComponent: GlassUI.GlassIcon {
                                name: "chevron-right"; width: 13; height: 13
+                               haloColor: win.highlight === menuItem.index
+                                      ? "transparent" : win.menuHalo
                                color: win.highlight === menuItem.index
-                                      ? "white" : Theme.muted } }
+                                      ? "white" : win.menuMuted } }
                     Text { anchors.right: parent.right; anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            visible: !menuItem.modelData.sep
@@ -2333,8 +2372,13 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            text: menuItem.modelData.shortcut || menuItem.modelData.detail || ""
                            color: win.highlight === menuItem.index
                                   && menuItem.modelData.enabled !== false
-                                  ? Qt.rgba(1,1,1,0.75) : Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead }
+                                  ? Qt.rgba(1,1,1,0.75) : win.menuMuted
+                           style: win.highlight === menuItem.index
+                                  && menuItem.modelData.enabled !== false
+                                  ? Text.Normal : win.menuTextStyle
+                           styleColor: win.menuHalo
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: win.menuMutedWeight }
                     DwellArea { anchors.fill: parent
                         enabled: win.openMenu !== ""
                                  && !menuItem.modelData.sep
@@ -2377,7 +2421,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
             GlassUI.GlassIcon { name: "chevron-down"; width: 12; height: 12
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 3
-                color: Theme.muted } }
+                haloColor: win.menuHalo
+                color: win.menuMuted } }
     }
 
     GlassPanel { id: submenuPanel
@@ -2442,6 +2487,9 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            active: subItem.modelData.checked === true
                            sourceComponent: GlassUI.GlassIcon {
                                name: "check"; width: 13; height: 13
+                               haloColor: win.subHighlight === subItem.index
+                                      && subItem.modelData.enabled !== false
+                                      ? "transparent" : win.menuHalo
                                color: win.subHighlight === subItem.index
                                       ? "white" : Theme.text } }
                     Loader { anchors.left: parent.left
@@ -2451,8 +2499,11 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            sourceComponent: GlassUI.GlassIcon {
                                name: win.glyphFor(subItem.modelData)
                                width: 15; height: 15
+                               haloColor: win.subHighlight === subItem.index
+                                      && subItem.modelData.enabled !== false
+                                      ? "transparent" : win.menuHalo
                                color: subItem.modelData.enabled === false
-                                      ? Theme.muted
+                                      ? win.menuMuted
                                       : win.subHighlight === subItem.index
                                         ? "white" : Theme.text } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 48
@@ -2460,17 +2511,30 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            anchors.rightMargin: 84; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: subItem.modelData.label || ""
-                           color: win.subHighlight === subItem.index
-                                  ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                           color: subItem.modelData.enabled === false
+                                  ? win.menuMuted
+                                  : win.subHighlight === subItem.index
+                                    ? "white" : Theme.text
+                           style: win.subHighlight === subItem.index
+                                  && subItem.modelData.enabled !== false
+                                  ? Text.Normal : win.menuTextStyle
+                           styleColor: win.menuHalo
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.weight: subItem.modelData.enabled === false
+                                  ? win.menuMutedWeight : Font.Normal }
                     Text { anchors.right: parent.right; anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            text: subItem.modelData.shortcut
                                  || subItem.modelData.detail || ""
                            color: win.subHighlight === subItem.index
                                   && subItem.modelData.enabled !== false
-                                  ? Qt.rgba(1,1,1,0.75) : Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead }
+                                  ? Qt.rgba(1,1,1,0.75) : win.menuMuted
+                           style: win.subHighlight === subItem.index
+                                  && subItem.modelData.enabled !== false
+                                  ? Text.Normal : win.menuTextStyle
+                           styleColor: win.menuHalo
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: win.menuMutedWeight }
                     DwellArea { anchors.fill: parent
                         enabled: win.submenu.length > 0
                         dwellArmed: win.submenu.length > 0
