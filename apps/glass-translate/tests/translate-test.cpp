@@ -677,6 +677,9 @@ int main(int argc, char** argv) {
           "silence cleans to nothing");
 
     // --- Dictation backend, fake pw-record + whisper-cli --------
+    // Dictation tools are trusted-dirs only (security batch51):
+    // the temp fakes run only under the explicit harness opt-in.
+    qputenv("GLASS_TRANSLATE_TEST_HARNESS", "1");
     const QString recLogPath =
         fakeDir.path() + QStringLiteral("/record.log");
     const QString whisperLogPath =
@@ -950,6 +953,8 @@ int main(int argc, char** argv) {
           }) && dictSignals == 3,
           "recorder failure reported, emits no text");
     qputenv("GLASS_DICT_REC_EXIT", "");
+
+    qunsetenv("GLASS_TRANSLATE_TEST_HARNESS");
 
     // Dictionary browser search: findable by any stored field,
     // ranked exact > prefix > word-prefix > substring, capped,

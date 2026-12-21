@@ -4697,9 +4697,10 @@ QString TranslateBackend::exportFlashcards() const {
 
 namespace {
 // Translate helper tools are never PATH-resolved (security
-// batches 49-50): a ~/.local/bin shadow first on PATH could run
+// batches 49-51): a ~/.local/bin shadow first on PATH could run
 // arbitrary code in the user session, read everything handed to
-// the tool (spoken text, OCR images), and fake the result.
+// the tool (spoken text, OCR images, microphone audio), and
+// fake the result (speech, OCR text, transcript).
 // Trusted system dirs only, re-resolved at each call; a
 // temp-dir fake is accepted ONLY under explicit
 // GLASS_TRANSLATE_TEST_HARNESS=1 (harnesses cannot write
@@ -5069,9 +5070,9 @@ QString dictationLangName(const QString& lang) {
 }
 } // namespace
 bool TranslateBackend::dictationAvailable() const {
-    return !QStandardPaths::findExecutable(
+    return !trustedTranslateTool(
                 GlassDictation::recorderCandidate()).isEmpty()
-        && !QStandardPaths::findExecutable(
+        && !trustedTranslateTool(
                 GlassDictation::recogniserCandidate()).isEmpty()
         && !findDictationModels().isEmpty();
 }
@@ -5107,9 +5108,9 @@ bool TranslateBackend::startDictation(const QString& lang) {
         emit dictationChanged();
         return false;
     };
-    const QString recorder = QStandardPaths::findExecutable(
+    const QString recorder = trustedTranslateTool(
         GlassDictation::recorderCandidate());
-    const QString recogniser = QStandardPaths::findExecutable(
+    const QString recogniser = trustedTranslateTool(
         GlassDictation::recogniserCandidate());
     const QStringList models = findDictationModels();
     QStringList missing;
@@ -5177,6 +5178,7 @@ bool TranslateBackend::startDictation(const QString& lang) {
                 endDictation(tr("pw-record could not be started, "
                                 "so nothing was recorded."));
             });
+    proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(cmd.program, cmd.arguments);
     setDictationState(QStringLiteral("recording"));
     if (!m_dictationCap) {
@@ -5221,7 +5223,9 @@ void TranslateBackend::transcribeDictation() {
                         "closer to the microphone."));
         return;
     }
-    const QString recogniser = QStandardPaths::findExecutable(
+    // Re-resolve the recogniser like startDictation does: the
+    // path checked at record time is never re-run on trust.
+    const QString recogniser = trustedTranslateTool(
         GlassDictation::recogniserCandidate());
     const QString model = findDictationModel(m_dictationLang);
     const GlassDictation::Command cmd =
@@ -5293,6 +5297,7 @@ void TranslateBackend::transcribeDictation() {
         });
     }
     m_dictationTimeout->start(transcribeTimeoutMs());
+    proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(cmd.program, cmd.arguments);
     setDictationState(QStringLiteral("transcribing"));
 }

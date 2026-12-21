@@ -1000,5 +1000,12 @@ check("D44 screenshot bounded capture watchdog, region exempt",
       and "Capture timed out" in shot_be
       and "GLASS_SCREENSHOT_CAPTURE_TIMEOUT_MS" in shot_be)
 
+# --- D45 security batch51: translate dictation tools trusted -
+check("D45 translate pw-record/whisper-cli never PATH-resolved",
+      tr_be.count("trustedTranslateTool(") >= 7
+      and "findExecutable(\n                GlassDictation" not in tr_be
+      and "findExecutable(\n        GlassDictation" not in tr_be
+      and tr_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 5)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
