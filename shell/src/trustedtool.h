@@ -35,6 +35,11 @@
 // notification text, and xdg-open fires automatically on
 // removable-media mount with no click -- a shadow of any of
 // them captures screen/text or runs unprompted at mount.
+// First-party glass-files joined in security batch59: the shell
+// hardcodes it for desktop menu verbs and Trash/Downloads/
+// Show-in-Files, so a shadow runs as Files itself and receives
+// the location -- impersonation, not a user-app launch. (Photos
+// speech was already trusted-only since batch46.)
 namespace GlassTrusted {
 
 inline const QString& trustedPath() {
@@ -62,7 +67,8 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("spd-say"),
         QStringLiteral("espeak-ng"),
         QStringLiteral("espeak"),
-        QStringLiteral("xdg-open")};
+        QStringLiteral("xdg-open"),
+        QStringLiteral("glass-files")};
     return tools.contains(program);
 }
 

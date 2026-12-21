@@ -2148,6 +2148,69 @@ int main(int argc, char** argv) {
                "non-allowlist verb refused");
     }
 
+
+    // Trusted glass-files (security batch59): the shell hardcodes
+    // the first-party Files binary for desktop menu verbs and
+    // Trash/Downloads/Show-in-Files, so a ~/.local/bin shadow
+    // must never run as Files or receive the location. Temp fake
+    // only under GLASS_SHELL_TEST_HARNESS=1 (still set, fakeBin
+    // still first on PATH from the a11y block).
+    {
+        expect(GlassTrusted::isTrustedTool(
+                   QStringLiteral("glass-files")),
+               "glass-files is trusted-only");
+        const QString filesLog = conf + "/glass-files.log";
+        const QString filesEnv = conf + "/glass-files-env.log";
+        QFile::remove(filesLog); QFile::remove(filesEnv);
+        writeFile(fakeBin + "/glass-files",
+                  ("#!/bin/sh\nenv > " + filesEnv
+                   + "\necho \"$@\" >> " + filesLog + "\n")
+                      .toUtf8());
+        QFile::setPermissions(fakeBin + "/glass-files",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        FocusedApp fa;
+        expect(fa.invokeAction(QStringLiteral("app:go-home"), -1),
+               "desktop Go Home launches trusted Files");
+        AppsModel apps;
+        expect(apps.openTrash(),
+               "Trash launches trusted Files");
+        spin(500);
+        QFile fl(filesLog);
+        const QString fbody = fl.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(fl.readAll()) : QString();
+        expect(fbody.contains(QDir::homePath())
+                   && fbody.contains(QStringLiteral("trash://")),
+               "trusted Files received home + trash locations");
+        QFile fe(filesEnv);
+        const QString ebody = fe.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(fe.readAll()) : QString();
+        expect(!ebody.isEmpty()
+                   && !ebody.contains("LD_PRELOAD=")
+                   && !ebody.contains("BASH_ENV=")
+                   && ebody.contains(
+                       "PATH=/usr/local/sbin:/usr/local/bin:"
+                       "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "Files env scrubbed, trusted PATH");
+        qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
+        // Without harness opt-in the PATH shadow never runs:
+        // absent from trusted dirs = honest refusal.
+        QFile::remove(filesLog);
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        if (GlassTrusted::trustedExe(
+                QStringLiteral("glass-files")).isEmpty())
+            expect(!fa.invokeAction(
+                       QStringLiteral("app:go-home"), -1),
+                   "glass-files PATH shadow refused");
+        spin(500);
+        expect(!QFile::exists(filesLog),
+               "glass-files PATH shadow never ran");
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

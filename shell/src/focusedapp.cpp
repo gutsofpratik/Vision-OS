@@ -1,4 +1,5 @@
 #include "focusedapp.h"
+#include "trustedtool.h"
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -1202,12 +1203,14 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
             location = QStandardPaths::writableLocation(
                 QStandardPaths::DesktopLocation);
         }
-        const QString exe = QStandardPaths::findExecutable(
-            QStringLiteral("glass-files"));
-        if (exe.isEmpty()) return false;
+        // Trusted-only (batch59): a ~/.local/bin glass-files
+        // shadow must not run as Files or receive the location;
+        // absent from trusted dirs = honest refusal.
         QStringList args;
         if (!location.isEmpty()) args << location;
-        if (!QProcess::startDetached(exe, args)) return false;
+        if (!GlassTrusted::startDetachedTrusted(
+                QStringLiteral("glass-files"), args))
+            return false;
         if (deliverVerb)
             deliverDesktopFilesVerb(verb, 20);
         return true;

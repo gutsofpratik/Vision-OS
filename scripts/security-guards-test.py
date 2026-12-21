@@ -595,6 +595,7 @@ check("D10 evdev EOF treated as dead device",
 
 # --- D11 batch33: Dock quit identity + pinned/show honesty -----
 apps = read("shell/src/appsmodel.cpp")
+focused = read("shell/src/focusedapp.cpp")
 check("D11 quitApp full canonical path, no basename match",
       "canonicalFilePath()==expected" in apps
       and "section(QLatin1Char('/'),-1)!=bin" not in apps)
@@ -1157,6 +1158,15 @@ check("D59 installer refreshDisks lsblk trusted, exit/timeout/parse honest",
       and "disksError" in installer_h
       and "Installer.disksError" in installer_qml
       and "Could not read disks" in installer)
+# --- D60 security batch59 (renumbered over backend59 D59): glass-files trusted ---
+check("D60 glass-files never PATH-resolved (desktop verbs + Trash/Downloads)",
+      focused.count("findExecutable") == 0
+      and 'QStringLiteral("glass-files")' in shell_trusted
+      and focused.count("startDetachedTrusted") == 1
+      and "GlassTrusted::isTrustedTool(program)" in apps
+      and "GlassTrusted::startDetachedTrusted(program,args)" in apps
+      and 'trustedPhotosTool(' in photos_be
+      and "scrubbedEnvironment()" in photos_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

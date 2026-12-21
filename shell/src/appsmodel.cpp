@@ -1,5 +1,6 @@
 #include "appsmodel.h"
 #include "glasswallpaper.h"
+#include "trustedtool.h"
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -640,6 +641,14 @@ bool AppsModel::openWebSearch(const QString& term) const {
 }
 bool AppsModel::launchProgram(const QString& program,const QStringList& args) const {
     if(program.isEmpty()) return false;
+    // Trusted names (batch59: glass-files, hardcoded above for
+    // Trash/Downloads/Show-in-Files and in first-party .desktop
+    // Exec lines) resolve in trusted dirs only with the scrubbed
+    // env; absent = honest refusal, so callers fall back to the
+    // registered handler instead of running a PATH shadow as
+    // Files. Other programs are user-app launches, unchanged.
+    if(GlassTrusted::isTrustedTool(program))
+        return GlassTrusted::startDetachedTrusted(program,args);
     return QProcess::startDetached(program,args);
 }
 bool AppsModel::launchExec(const QString& exec,bool terminal) {
