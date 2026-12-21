@@ -612,25 +612,26 @@ void NotificationServer::speakAnnouncement(const Item& it) const {
             ? QStringLiteral("hi")
         : voice == QStringLiteral("Marathi") ? QStringLiteral("mr")
                                              : QString();
-    const QString spd = QStandardPaths::findExecutable(
-        QStringLiteral("spd-say"));
-    if (!spd.isEmpty()) {
+    // Trusted only (batch58): the text is a notification
+    // summary, so a PATH speech-tool shadow would receive it.
+    if (!GlassTrusted::trustedExe(QStringLiteral("spd-say"))
+             .isEmpty()) {
         QStringList args{QStringLiteral("-r"),
                          QString::number(int(rate * 200 - 100))};
         if (!lang.isEmpty()) args << QStringLiteral("-l") << lang;
         args << text;
-        QProcess::startDetached(spd, args);
+        GlassTrusted::startDetachedTrusted(
+            QStringLiteral("spd-say"), args);
         return;
     }
     for (const QString& tool :
          {QStringLiteral("espeak-ng"), QStringLiteral("espeak")}) {
-        const QString exe = QStandardPaths::findExecutable(tool);
-        if (exe.isEmpty()) continue;
+        if (GlassTrusted::trustedExe(tool).isEmpty()) continue;
         QStringList args{QStringLiteral("-s"),
                          QString::number(int(80 + rate * 240))};
         if (!lang.isEmpty()) args << QStringLiteral("-v") << lang;
         args << text;
-        QProcess::startDetached(exe, args);
+        GlassTrusted::startDetachedTrusted(tool, args);
         return;
     }
 }

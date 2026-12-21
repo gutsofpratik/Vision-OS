@@ -1105,13 +1105,24 @@ check("D54 dictation recorder/whisper nonzero/crash/FailedToStart honest",
       and system.count("status!=QProcess::NormalExit || code!=0") == 2)
 # --- D56 security batch57 (renumbered over backend57 D55): shell dictation tools trusted ---
 check("D56 dictation pw-record/whisper-cli/wtype never PATH-resolved",
-      system.count("findExecutable") == 4
+      system.count("findExecutable") == 0
       and all(f'QStringLiteral("{t}")' in shell_trusted
               for t in ("pw-record", "whisper-cli", "wtype"))
       and system.count("GlassTrusted::trustedExe(") >= 5
       and system.count("GlassTrusted::trustedToolEnv(") == 2
       and 'run(QStringLiteral("wtype")' in system
       and "GLASS_SHELL_TEST_HARNESS" in shell_trusted)
+# --- D58 security batch58 (renumbered over backend58 D57): shell a11y/media tools trusted ---
+check("D58 orca/spd-say/espeak/xdg-open never PATH-resolved",
+      system.count("findExecutable") == 0
+      and shell_notif.count("findExecutable") == 0
+      and all(f'QStringLiteral("{t}")' in shell_trusted
+              for t in ("orca", "spd-say", "espeak-ng",
+                        "espeak", "xdg-open"))
+      and system.count("startDetachedTrusted") == 4
+      and shell_notif.count("startDetachedTrusted") == 2
+      and "startDetachedTrusted" in shell_trusted
+      and "trustedToolEnv(exe)" in shell_trusted)
 
 # --- D55 backend batch57: recorder helper exit honesty -------
 check("D55 recorder spontaneous nonzero/clean/crash exit honest, stop escalates",

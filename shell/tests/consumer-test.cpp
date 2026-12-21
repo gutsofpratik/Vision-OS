@@ -679,6 +679,116 @@ int main(int argc, char** argv) {
            "screen reader autostart entry exists");
     expect(sys.setScreenReader(false) && !sys.screenReaderEnabled(),
            "screen reader off removes autostart, re-reads off");
+    // Trusted a11y/media tools (security batch58): orca reads
+    // the whole screen and is baked into the autostart Exec,
+    // spd-say/espeak receive typed/selection/notification text,
+    // and xdg-open fires automatically on removable-media
+    // mount -- none may be PATH-resolved (~/.local/bin shadow)
+    // or inherit loader/shell hooks. Temp fakes run only under
+    // GLASS_SHELL_TEST_HARNESS=1 (set above).
+    expect(GlassTrusted::isTrustedTool(QStringLiteral("orca"))
+               && GlassTrusted::isTrustedTool(
+                      QStringLiteral("spd-say"))
+               && GlassTrusted::isTrustedTool(
+                      QStringLiteral("espeak-ng"))
+               && GlassTrusted::isTrustedTool(
+                      QStringLiteral("espeak"))
+               && GlassTrusted::isTrustedTool(
+                      QStringLiteral("xdg-open")),
+           "orca/speech/xdg-open tools are trusted-only");
+    {
+        const QString envLog = conf + "/speech-env.log";
+        QFile::remove(envLog);
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        writeFile(fakeBin + "/spd-say",
+                  ("#!/bin/sh\nenv > " + envLog
+                   + "\necho \"$@\" >> \"$GLASS_TEST_SPEECH_LOG\"\n")
+                      .toUtf8());
+        QFile::setPermissions(fakeBin + "/spd-say",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        expect(sys.speakTyped("env check words"),
+               "speech trusted env: speaks via spd-say");
+        spin(500);
+        QFile ef(envLog);
+        const QString body = ef.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(ef.readAll()) : QString();
+        expect(!body.isEmpty()
+                   && !body.contains("LD_PRELOAD=")
+                   && !body.contains("BASH_ENV=")
+                   && body.contains(
+                       "PATH=/usr/local/sbin:/usr/local/bin:"
+                       "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "speech tool env scrubbed, trusted PATH");
+        qunsetenv("LD_PRELOAD");
+        qunsetenv("BASH_ENV");
+        // Autostart Exec carries the trusted resolved path.
+        expect(sys.setScreenReader(true),
+               "screen reader on again for Exec check");
+        QFile desk(a11yRoot
+                   + "/autostart/org.glassos.screen-reader"
+                     ".desktop");
+        const QString deskBody = desk.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(desk.readAll()) : QString();
+        expect(deskBody.contains("Exec=" + fakeBin + "/orca"),
+               "screen reader autostart Exec is trusted path");
+        expect(sys.setScreenReader(false),
+               "screen reader off again after Exec check");
+        // Without the harness opt-in the PATH shadows in fakeBin
+        // must never run: absent from trusted dirs is the honest
+        // refusal (speak false, screen reader stays off, no
+        // autostart baked). Skipped per-tool only where a real
+        // trusted binary is installed.
+        const QString shadowLog = conf + "/a11y-shadow.log";
+        QFile::remove(shadowLog);
+        writeFile(fakeBin + "/spd-say",
+                  ("#!/bin/sh\necho spd >> " + shadowLog + "\n")
+                      .toUtf8());
+        writeFile(fakeBin + "/orca",
+                  ("#!/bin/sh\necho orca >> " + shadowLog + "\n")
+                      .toUtf8());
+        for (const char* tool : {"spd-say", "orca"})
+            QFile::setPermissions(fakeBin + "/" + tool,
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        if (GlassTrusted::trustedExe(QStringLiteral("spd-say"))
+                .isEmpty()
+            && GlassTrusted::trustedExe(
+                   QStringLiteral("espeak-ng")).isEmpty()
+            && GlassTrusted::trustedExe(QStringLiteral("espeak"))
+                   .isEmpty())
+            expect(!sys.speakTyped("shadow words"),
+                   "speech PATH shadow refused, stays silent");
+        if (GlassTrusted::trustedExe(QStringLiteral("orca"))
+                .isEmpty()) {
+            expect(!sys.setScreenReader(true)
+                       && !sys.screenReaderEnabled()
+                       && !QFile::exists(
+                              a11yRoot
+                              + "/autostart/"
+                                "org.glassos.screen-reader"
+                                ".desktop"),
+                   "orca PATH shadow refused, no autostart");
+        }
+        spin(500);
+        expect(!QFile::exists(shadowLog),
+               "a11y PATH shadows never ran");
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+        // Restore the recording/sleeping fakes for later blocks.
+        writeFile(fakeBin + "/spd-say",
+                  "#!/bin/sh\necho \"$@\" >> "
+                  "\"$GLASS_TEST_SPEECH_LOG\"\n");
+        writeFile(fakeBin + "/orca", "#!/bin/sh\nexec sleep 5\n");
+        for (const char* tool : {"spd-say", "orca"})
+            QFile::setPermissions(fakeBin + "/" + tool,
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+    }
     // Colour filters shortcut tile store (same kwinrc key the
     // Settings row writes).
     qputenv("GLASS_SHELL_CONFIG_ROOT", a11yRoot.toUtf8());

@@ -23,12 +23,18 @@
 // harness explicitly opts in with GLASS_SHELL_TEST_HARNESS=1
 // (harnesses cannot write /usr/bin); mere absence of a trusted
 // binary never enables it, and a home-directory shadow is never
-// accepted either way. User-app launches (orca, spd-say,
-// paplay, xdg-open) stay PATH-resolved on purpose. Dictation
-// tools joined the trusted set in security batch57: pw-record
-// captures the mic, whisper-cli receives the speech and wtype
-// injects keystrokes, so a shadow of any of them is a
-// microphone/keystroke hijack, not a user-app launch.
+// accepted either way. User-app launches (paplay/pw-play/
+// aplay sound playback) stay PATH-resolved on purpose.
+// Dictation tools joined the trusted set in security batch57:
+// pw-record captures the mic, whisper-cli receives the speech
+// and wtype injects keystrokes, so a shadow of any of them is
+// a microphone/keystroke hijack, not a user-app launch.
+// Accessibility/media tools joined in security batch58: orca
+// reads the whole screen (and its path is baked into the
+// autostart Exec), spd-say/espeak receive typed, selected and
+// notification text, and xdg-open fires automatically on
+// removable-media mount with no click -- a shadow of any of
+// them captures screen/text or runs unprompted at mount.
 namespace GlassTrusted {
 
 inline const QString& trustedPath() {
@@ -51,7 +57,12 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("kdeconnect-cli"),
         QStringLiteral("pw-record"),
         QStringLiteral("whisper-cli"),
-        QStringLiteral("wtype")};
+        QStringLiteral("wtype"),
+        QStringLiteral("orca"),
+        QStringLiteral("spd-say"),
+        QStringLiteral("espeak-ng"),
+        QStringLiteral("espeak"),
+        QStringLiteral("xdg-open")};
     return tools.contains(program);
 }
 
@@ -119,6 +130,24 @@ inline QString resolveForSpawn(QProcess& proc,
     if (!exe.isEmpty())
         proc.setProcessEnvironment(trustedToolEnv(exe));
     return exe;
+}
+
+// Detached launch of a trusted tool by name: re-resolves in
+// trusted dirs only (empty = honest refusal, never a PATH
+// fallback) and runs with the scrubbed trusted env. For
+// fire-and-forget spawns (screen reader, speech, xdg-open)
+// that used QProcess::startDetached on a PATH-resolved path
+// with the full inherited env.
+inline bool startDetachedTrusted(const QString& name,
+                                 const QStringList& args) {
+    const QString exe = trustedExe(name);
+    if (exe.isEmpty()) return false;
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments(args);
+    proc.setProcessEnvironment(trustedToolEnv(exe));
+    qint64 pid = 0;
+    return proc.startDetached(&pid);
 }
 
 } // namespace GlassTrusted

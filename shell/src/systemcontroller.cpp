@@ -721,10 +721,11 @@ void SystemController::checkDevices(){
         }
         const QString name=path.section(QLatin1Char('/'),-1);
         if(action==QStringLiteral("Open in Files")){
-            const QString opener=QStandardPaths::findExecutable(
-                QStringLiteral("xdg-open"));
-            if(!opener.isEmpty())
-                QProcess::startDetached(opener,{path});
+            // Trusted only (batch58): this fires automatically
+            // on mount, so a PATH xdg-open shadow would run
+            // unprompted. Absent trusted xdg-open = no launch.
+            GlassTrusted::startDetachedTrusted(
+                QStringLiteral("xdg-open"),{path});
         } else if(action!=QStringLiteral("Do nothing")){
             notifyShell(tr("Removable volume mounted"),
                         tr("\u201C%1\u201D is mounted. Open it from "
@@ -907,8 +908,11 @@ bool SystemController::screenReaderEnabled() const{
 }
 bool SystemController::setScreenReader(bool on){
     if(on){
-        const QString orca=
-            QStandardPaths::findExecutable(QStringLiteral("orca"));
+        // Trusted only (batch58): the path is baked into the
+        // autostart Exec, so a PATH orca shadow would persist
+        // across sign-ins reading the whole screen.
+        const QString orca=GlassTrusted::trustedExe(
+            QStringLiteral("orca"));
         if(orca.isEmpty()) return false; // nothing to turn on
         QDir().mkpath(QFileInfo(screenReaderAutostart())
                           .absolutePath());
@@ -928,7 +932,8 @@ bool SystemController::setScreenReader(bool on){
                    QStringLiteral("ScreenReader"),
                    QStringLiteral("Enabled"),QStringLiteral("true")))
             return false;
-        QProcess::startDetached(orca,{});
+        GlassTrusted::startDetachedTrusted(
+            QStringLiteral("orca"),{});
     }else{
         QFile::remove(screenReaderAutostart());
         if(!iniSet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),
@@ -1145,26 +1150,27 @@ bool SystemController::speakText(const QString& text){
             ? QStringLiteral("hi")
         : voice==QStringLiteral("Marathi") ? QStringLiteral("mr")
                                            : QString();
-    const QString spd=QStandardPaths::findExecutable(
-        QStringLiteral("spd-say"));
-    if(!spd.isEmpty()){
+    // Trusted only (batch58): the text is typed/selected
+    // content, so a PATH speech-tool shadow would receive it.
+    if(!GlassTrusted::trustedExe(QStringLiteral("spd-say"))
+            .isEmpty()){
         QStringList args{QStringLiteral("-r"),
                          QString::number(int(rate*200-100))};
         if(!lang.isEmpty()) args<<QStringLiteral("-l")<<lang;
         args<<text;
-        return QProcess::startDetached(spd,args);
+        return GlassTrusted::startDetachedTrusted(
+            QStringLiteral("spd-say"),args);
     }
     for(const QString& tool:{QStringLiteral("espeak-ng"),
                              QStringLiteral("espeak")}){
-        const QString exe=QStandardPaths::findExecutable(tool);
-        if(exe.isEmpty()) continue;
+        if(GlassTrusted::trustedExe(tool).isEmpty()) continue;
         QStringList args{QStringLiteral("-s"),
                          QString::number(int(80+rate*240))};
         if(!lang.isEmpty()) args<<QStringLiteral("-v")<<lang;
         args<<text;
-        return QProcess::startDetached(exe,args);
+        return GlassTrusted::startDetachedTrusted(tool,args);
     }
-    return false; // no speech tool installed: silent, never faked
+    return false; // no trusted speech tool: silent, never faked
 }
 QString SystemController::backlightDir() const {
     // GLASS_SHELL_BACKLIGHT_ROOT is the harness fixture hook
