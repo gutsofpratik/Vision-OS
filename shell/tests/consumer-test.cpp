@@ -884,6 +884,66 @@ int main(int argc, char** argv) {
         expect(sys.setScreenReader(false)
                    && !sys.screenReaderEnabled(),
                "screen reader off after recovery");
+        // Speech fallback (backend batch63): a trusted spd-say
+        // that exists but cannot exec (bad interpreter) was a
+        // dead end -- speakText returned the launch failure
+        // without trying espeak-ng/espeak, and
+        // speakAnnouncement ignored the result and returned
+        // after the first existing tool. Launch failure must
+        // fall through to the next tool; all tools failing
+        // stays an honest false/silence, and a working spd-say
+        // still wins first (normal path unchanged).
+        auto writeSpeechFake = [&](const char* tool, bool works) {
+            writeFile(fakeBin + "/" + tool,
+                      works ? ("#!/bin/sh\necho \""
+                               + QByteArray(tool)
+                               + " $@\" >> "
+                                 "\"$GLASS_TEST_SPEECH_LOG\"\n")
+                            : QByteArray("#!/nonexistent/"
+                                         "glass-speech-interp\n"
+                                         "exec sleep 5\n"));
+            QFile::setPermissions(fakeBin + "/" + tool,
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+        };
+        auto speechLogHas = [&](const char* needle) {
+            spin(500);
+            QFile f(speechLog);
+            return f.open(QIODevice::ReadOnly)
+                && QString::fromUtf8(f.readAll())
+                       .contains(QLatin1String(needle));
+        };
+        writeSpeechFake("spd-say", false);
+        writeSpeechFake("espeak-ng", true);
+        writeSpeechFake("espeak", false);
+        expect(sys.speakTyped("fallback typed words"),
+               "spd-say launch failure falls through to espeak-ng");
+        expect(speechLogHas("espeak-ng")
+                   && speechLogHas("fallback typed words"),
+               "espeak-ng received the typed text");
+        sharedSet("a11y/a11y-speech-speak-announcements", true);
+        server.notify("Mail", 0, "", "Announcement fallback words",
+                      "body", {}, {{"urgency", 1}}, -1);
+        expect(speechLogHas("Announcement fallback words"),
+               "announcement falls through to espeak-ng");
+        sharedSet("a11y/a11y-speech-speak-announcements", false);
+        writeSpeechFake("espeak-ng", false);
+        writeSpeechFake("espeak", true);
+        expect(sys.speakTyped("last resort words"),
+               "espeak-ng launch failure falls through to espeak");
+        expect(speechLogHas("last resort words"),
+               "espeak received the typed text");
+        writeSpeechFake("espeak", false);
+        expect(!sys.speakTyped("no tool words"),
+               "all speech tools failing stays honest false");
+        // Restore the recording spd-say, drop the espeak fakes.
+        writeSpeechFake("spd-say", true);
+        QFile::remove(fakeBin + "/espeak-ng");
+        QFile::remove(fakeBin + "/espeak");
+        expect(sys.speakTyped("recovered words")
+                   && speechLogHas("recovered words"),
+               "speech recovers via spd-say after fallback");
     }
     // Colour filters shortcut tile store (same kwinrc key the
     // Settings row writes).

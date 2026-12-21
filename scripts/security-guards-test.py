@@ -1157,8 +1157,10 @@ check("D58 orca/spd-say/espeak/xdg-open never PATH-resolved",
       and all(f'QStringLiteral("{t}")' in shell_trusted
               for t in ("orca", "spd-say", "espeak-ng",
                         "espeak", "xdg-open"))
-      and system.count("startDetachedTrusted") == 5
-      and shell_notif.count("startDetachedTrusted") == 2
+      # batch63 unified each speech path into one fallback loop
+      # (was spd-say call + espeak-loop call = 2 per file).
+      and system.count("startDetachedTrusted") == 4
+      and shell_notif.count("startDetachedTrusted") == 1
       and "startDetachedTrusted" in shell_trusted
       and "trustedToolEnv(exe)" in shell_trusted)
 
@@ -1414,6 +1416,20 @@ check("D71 first-party .desktop Exec never PATH-resolved",
           "apps/glass-terminal/data/org.glassos.Terminal.desktop")
       and "absolute /usr/bin glass-* trusted-only" in read(
           "shell/tests/consumer-test.cpp"))
+# --- D72 backend batch63 (renumbered over security63 D71): speech fallback on launch failure ---
+# speakText returned spd-say's launch failure without trying
+# espeak-ng/espeak; speakAnnouncement ignored the launch result
+# and returned after the first existing tool; Photos
+# speakDescription picked the first existing tool and returned
+# its startDetached result. A broken-but-present spd-say meant
+# silence even with a working espeak installed. All three now
+# fall through on launch failure, warn per failed tool, and
+# stay honest (false/silent) when every tool fails.
+check("D72 speech launch failure falls through to next tool",
+      "failed to start, trying next speech tool" in system
+      and "failed to start, trying next speech tool" in shell_notif
+      and "failed to start, trying next speech tool" in photos_be
+      and "Speech fallback" in read("shell/tests/consumer-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

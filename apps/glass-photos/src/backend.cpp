@@ -8,6 +8,7 @@
 #include "places.h"
 #include "selection.h"
 #include <QClipboard>
+#include <QDebug>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
 #include <QLocale>
@@ -1412,15 +1413,23 @@ bool PhotosBackend::speakDescription(const QString& path) {
     const QString text =
         GlassAudioDescription::spokenText(metadata(path));
     if (text.isEmpty()) return false;
-    const QString exe = trustedPhotosTool(
-        {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
-         QStringLiteral("espeak")});
-    if (exe.isEmpty()) return false;
-    QProcess proc;
-    proc.setProgram(exe);
-    proc.setArguments({text.left(500)});
-    proc.setProcessEnvironment(scrubbedEnvironment());
-    return proc.startDetached();
+    // Launch failure falls through (batch63, shell twin): a
+    // present but broken spd-say must not silence the
+    // description while a working espeak is installed.
+    for (const QString& tool :
+         {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
+          QStringLiteral("espeak")}) {
+        const QString exe = trustedPhotosTool({tool});
+        if (exe.isEmpty()) continue;
+        QProcess proc;
+        proc.setProgram(exe);
+        proc.setArguments({text.left(500)});
+        proc.setProcessEnvironment(scrubbedEnvironment());
+        if (proc.startDetached()) return true;
+        qWarning() << "glass-photos: speech tool" << tool
+                   << "failed to start, trying next speech tool";
+    }
+    return false; // no trusted speech tool ran: honest false
 }
 
 // --- Duplicates ------------------------------------------------------

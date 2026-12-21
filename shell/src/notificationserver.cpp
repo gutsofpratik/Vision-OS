@@ -616,25 +616,31 @@ void NotificationServer::speakAnnouncement(const Item& it) const {
                                              : QString();
     // Trusted only (batch58): the text is a notification
     // summary, so a PATH speech-tool shadow would receive it.
-    if (!GlassTrusted::trustedExe(QStringLiteral("spd-say"))
-             .isEmpty()) {
-        QStringList args{QStringLiteral("-r"),
-                         QString::number(int(rate * 200 - 100))};
-        if (!lang.isEmpty()) args << QStringLiteral("-l") << lang;
-        args << text;
-        GlassTrusted::startDetachedTrusted(
-            QStringLiteral("spd-say"), args);
-        return;
-    }
+    // Launch failure falls through (batch63): the result was
+    // ignored and the first existing tool ended the attempt,
+    // so a broken spd-say silenced announcements even with a
+    // working espeak installed.
     for (const QString& tool :
-         {QStringLiteral("espeak-ng"), QStringLiteral("espeak")}) {
+         {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
+          QStringLiteral("espeak")}) {
         if (GlassTrusted::trustedExe(tool).isEmpty()) continue;
-        QStringList args{QStringLiteral("-s"),
-                         QString::number(int(80 + rate * 240))};
-        if (!lang.isEmpty()) args << QStringLiteral("-v") << lang;
+        QStringList args;
+        if (tool == QStringLiteral("spd-say")) {
+            args << QStringLiteral("-r")
+                 << QString::number(int(rate * 200 - 100));
+            if (!lang.isEmpty())
+                args << QStringLiteral("-l") << lang;
+        } else {
+            args << QStringLiteral("-s")
+                 << QString::number(int(80 + rate * 240));
+            if (!lang.isEmpty())
+                args << QStringLiteral("-v") << lang;
+        }
         args << text;
-        GlassTrusted::startDetachedTrusted(tool, args);
-        return;
+        if (GlassTrusted::startDetachedTrusted(tool, args))
+            return;
+        qWarning() << "glass-shell: speech tool" << tool
+                   << "failed to start, trying next speech tool";
     }
 }
 void NotificationServer::reloadFocus(bool force) {
