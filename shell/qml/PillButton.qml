@@ -29,6 +29,15 @@ Rectangle {
     property bool compact: false
     property string backdropSurface: ""
     property bool glassPill: root.floating
+    // QA only (batch70): qa/pill-state=hover|focus renders
+    // that state so the proof harness can judge the in-card
+    // hover wash / focus ring over a pale band
+    // (GLASS_QA_PILL_STATE, runner stub); the pref is never
+    // set live, inert like qa/banner-hover.
+    readonly property string qaPillState:
+        ShellPrefs.getString("qa/pill-state", "")
+    readonly property bool qaHover: root.qaPillState === "hover"
+    readonly property bool qaFocus: root.qaPillState === "focus"
     signal clicked()
     width: labelText.implicitWidth
            + (root.floating && !root.compact ? 36 : 20)
@@ -36,11 +45,24 @@ Rectangle {
     radius: height / 2
     color: root.primary ? Theme.accent
          : root.floating
-           ? (area.containsMouse ? Theme.ccGlassHover
-                                 : Theme.ccGlass)
-           : area.containsMouse ? Theme.cardHover : Theme.off
-    border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
-    border.width: root.activeFocus ? 1 : 1
+           ? (area.containsMouse || root.qaHover
+                  ? Theme.ccGlassHover : Theme.ccGlass)
+           : area.containsMouse || root.qaHover
+                 // Batch70: in-card resting fill is Theme.off
+                 // (Dark white 0.20), but Theme.cardHover is
+                 // the card step (Dark white 0.13) -- hovering
+                 // an in-card pill DIMMED it in Dark (Reply
+                 // pill mean 112 -> 104 same-wallpaper
+                 // harness) while Light lifted. Dark hover
+                 // steps up from off instead (+0.06, the
+                 // card->cardHover step); Light keeps
+                 // cardHover, floating/primary untouched.
+                 ? (Theme.light ? Theme.cardHover
+                                : Qt.rgba(1, 1, 1, 0.26))
+                 : Theme.off
+    border.color: root.activeFocus || root.qaFocus
+                  ? Theme.focusRing : Theme.hairline
+    border.width: root.activeFocus || root.qaFocus ? 1 : 1
     // Jelly press: squash Y, stretch X (volume-preserving).
     transform: Scale { origin.x: root.width / 2; origin.y: root.height / 2
         xScale: area.pressed && !Theme.reduceMotion ? 1.0 + Theme.jellySquash : 1.0

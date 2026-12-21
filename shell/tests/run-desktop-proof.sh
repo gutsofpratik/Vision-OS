@@ -24,6 +24,16 @@
 # GLASS_QA_LOCK_MESSAGE=1 seeds the Lock screen's opt-in lock
 # message + battery glyph (surface=lock) so its floating
 # small lines render; empty = resting lock.
+# GLASS_QA_LOCK_AUTH=1 seeds a typed lock password + Caps
+# Lock on (surface=lock, LockScreen qa/lock-auth + System
+# stub) so the submit chevron / caps pill render; combine
+# with GLASS_QA_NOTIFICATIONS=1 for the lock notif bell.
+# GLASS_QA_PILL_STATE=hover|focus renders that PillButton
+# state (surface=nc + GLASS_QA_BANNER_HOVER=1 for in-card
+# pills); empty = resting.
+# GLASS_QA_WEATHER=1 seeds an available weather snapshot in
+# the System stub (surface=widgets) so the available-state
+# weather glyph/temp render; empty = honest empty state.
 # GLASS_QA_DESK_MENU_X/Y move the desktop context menu in
 # the surface=desktop shot (default 980,300) so it can be
 # judged over a pale wallpaper band, not only saturated ones.
@@ -190,6 +200,21 @@ EOF
 # top-right battery glyph only renders with a real level.
 if [ "${GLASS_QA_LOCK_MESSAGE:-}" = "1" ]; then
     sed -i 's/property int battery: -1/property int battery: 82/' \
+        "$work/GlassShell/System.qml"
+fi
+# Caps fixture for GLASS_QA_LOCK_AUTH=1 (batch70): the caps
+# pill only renders with capsLock on in the stub.
+if [ "${GLASS_QA_LOCK_AUTH:-}" = "1" ]; then
+    sed -i 's/property bool capsLock: false/property bool capsLock: true/' \
+        "$work/GlassShell/System.qml"
+fi
+# Weather fixture for GLASS_QA_WEATHER=1 (batch70): the
+# available-state glyph/temp only render with a snapshot in
+# the stub -- product never fakes one.
+if [ "${GLASS_QA_WEATHER:-}" = "1" ]; then
+    sed -i -e 's/available: false, hasPlace: false, name: ""/available: true, hasPlace: true, name: "Pune"/' \
+        -e 's/temp: 0, hi: 0, lo: 0/temp: 29, hi: 32, lo: 21/' \
+        -e 's/condition: "", stale: false/condition: "Partly cloudy", stale: false/' \
         "$work/GlassShell/System.qml"
 fi
 # Trash fixture for GLASS_QA_DOCK_CONTEXT=trash-full (batch34):
@@ -476,6 +501,10 @@ QtObject {
             return "${GLASS_QA_LAUNCHER_CATEGORY:-}"
         if (k === "qa/banner-hover")
             return "${GLASS_QA_BANNER_HOVER:-}"
+        if (k === "qa/lock-auth")
+            return "${GLASS_QA_LOCK_AUTH:-}"
+        if (k === "qa/pill-state")
+            return "${GLASS_QA_PILL_STATE:-}"
         if (k === "qa/desktop")
             return "${GLASS_QA_DESKTOP:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper

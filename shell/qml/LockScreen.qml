@@ -128,6 +128,13 @@ Window {
     property string confirmAction: ""
     property bool moreOpen: false
     property bool a11yOpen: false
+    // QA only (batch70): qa/lock-auth seeds a typed password
+    // so the submit chevron + Caps Lock pill render in the
+    // proof harness (GLASS_QA_LOCK_AUTH, runner stub also
+    // sets capsLock); the pref is never set live, inert like
+    // qa/banner-hover. Authenticate is never called.
+    readonly property bool qaLockAuth:
+        ShellPrefs.getString("qa/lock-auth", "") === "1"
     readonly property string displayName: System.userName !== "" && System.userName !== "root" ? System.userName
         : ShellPrefs.getString("qa/user", "")
     readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
@@ -1103,7 +1110,8 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
         win.refreshLockPrefs()
         if (ShellPrefs.getString("qa/lock-more", "") === "1") {
             win.moreOpen = true; win.a11yOpen = true }
-        password.text = ""; password.echoMode = TextInput.Password
+        password.text = win.qaLockAuth ? "password" : ""
+        password.echoMode = TextInput.Password
         userNameInput.text = ""
         win.focusAuth()
     }
