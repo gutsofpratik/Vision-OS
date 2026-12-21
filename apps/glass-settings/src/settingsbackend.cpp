@@ -670,9 +670,21 @@ static bool inTrustedDir(const QString& path) {
 static QString trustedExe(const QString& name) {
     if (name.contains(QLatin1Char('/'))) {
         const QFileInfo fi(name);
-        return fi.isAbsolute() && fi.isExecutable()
-                && inTrustedDir(name)
-            ? name : QString();
+        if (!fi.isAbsolute() || !fi.isExecutable())
+            return QString();
+        if (inTrustedDir(name)) return name;
+        // Already-resolved harness fake (e.g. balooctl path
+        // handed to runCapture): canonical temp only, opt-in
+        // only -- a home shadow path is never honoured.
+        if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+            == QStringLiteral("1")) {
+            const QString canon = fi.canonicalFilePath();
+            for (const QString& base : {QStringLiteral("/tmp/"),
+                                        QStringLiteral("/var/tmp/"),
+                                        QStringLiteral("/dev/shm/")})
+                if (canon.startsWith(base)) return canon;
+        }
+        return QString();
     }
     // Fake-tool harness (temp dirs only, explicit opt-in only,
     // see above): with the flag set a temp-dir fake wins even
@@ -774,10 +786,20 @@ static bool hardenPkexec(QString& exe, QStringList& args) {
 // their own child lookups (checkupdates -> fakeroot/pacman)
 // cannot be shadowed either; loader/interpreter hooks are
 // stripped for the same reason. Absent from trusted dirs =
-// honest refusal, never a PATH fallback. User-app launches
-// (orca, kwalletmanager, balooctl, xdg-open, glass-help) stay
-// PATH-resolved on purpose: launching the user's own apps is
-// normal desktop behaviour, not a privileged claim.
+// honest refusal, never a PATH fallback. Security batch54
+// extends this to the accessibility/helper launches that were
+// still PATH-resolved (orca, spd-say/espeak, xdg-open,
+// whisper-cli, notify-send, eviacam, glass-help, password /
+// account / pairing / disk managers, balooctl, glass-installer
+// and the remaining run() helpers id/ip/net/xdg-mime/
+// xdg-settings/avahi-browse/pgrep): a ~/.local/bin shadow ran
+// as the screen reader/head pointer, was baked into autostart
+// entries, systemd units and the live-captions script, and
+// could fake the CUPS/help launch -- same class as the tools
+// above, so they resolve through trustedExe only and launch
+// with trustedToolEnv. Generated shell scripts pin the fixed
+// trusted PATH so their bare coreutils/tool calls cannot be
+// shadowed either.
 static bool trustedOnlyTool(const QString& program) {
     return program == QStringLiteral("nmcli")
         || program == QStringLiteral("checkupdates")
@@ -814,6 +836,41 @@ static bool trustedOnlyTool(const QString& program) {
         || program == QStringLiteral("upower")
         || program == QStringLiteral("testparm")
         || program == QStringLiteral("ss")
+        || program == QStringLiteral("orca")
+        || program == QStringLiteral("spd-say")
+        || program == QStringLiteral("espeak-ng")
+        || program == QStringLiteral("espeak")
+        || program == QStringLiteral("xdg-open")
+        || program == QStringLiteral("whisper-cli")
+        || program == QStringLiteral("notify-send")
+        || program == QStringLiteral("eviacam")
+        || program == QStringLiteral("glass-help")
+        || program == QStringLiteral("glass-passwords")
+        || program == QStringLiteral("kwalletmanager6")
+        || program == QStringLiteral("kwalletmanager5")
+        || program == QStringLiteral("seahorse")
+        || program == QStringLiteral("gnome-secrets")
+        || program == QStringLiteral("balooctl6")
+        || program == QStringLiteral("balooctl")
+        || program == QStringLiteral("glass-installer")
+        || program == QStringLiteral("kcmshell6")
+        || program == QStringLiteral("systemsettings")
+        || program == QStringLiteral("gnome-control-center")
+        || program == QStringLiteral("bluedevil-wizard")
+        || program == QStringLiteral("glass-settings")
+        || program == QStringLiteral("partitionmanager")
+        || program == QStringLiteral("gparted")
+        || program == QStringLiteral("avahi-browse")
+        || program == QStringLiteral("pgrep")
+        || program == QStringLiteral("id")
+        || program == QStringLiteral("ip")
+        || program == QStringLiteral("net")
+        || program == QStringLiteral("xdg-mime")
+        || program == QStringLiteral("xdg-settings")
+        || program == QStringLiteral("pipewire")
+        || program == QStringLiteral("kdeconnect-cli")
+        || program == QStringLiteral("keyd")
+        || program == QStringLiteral("vdirsyncer")
         || program == QStringLiteral("uxplay");
 }
 static bool exeIsHarnessFake(const QString& exe) {
@@ -838,6 +895,21 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
                          + qEnvironmentVariable("PATH")
                    : kTrustedPath);
     return env;
+}
+// Detached launch with the scrubbed trusted env (batch54):
+// The static QProcess detached launch inherits the full session
+// env, so LD_PRELOAD/BASH_ENV rode into orca/eviacam/xdg-open/
+// glass-help and friends. Session env (display/bus) is kept by
+// trustedToolEnv; loader/shell hooks and PATH are not.
+static bool startTrustedDetached(const QString& exe,
+                                 const QStringList& args) {
+    if (exe.isEmpty()) return false;
+    QProcess p;
+    p.setProcessEnvironment(trustedToolEnv(exe));
+    p.setProgram(exe);
+    p.setArguments(args);
+    qint64 pid = 0;
+    return p.startDetached(&pid);
 }
 
 // Root-install without a user-writable staging file (TOCTOU): the
@@ -870,9 +942,12 @@ static QStringList rootInstallArgs(const QString& content,
 void SettingsBackend::run(const QString& program, const QStringList& args,
                           int timeoutMs, const QString& missingHint,
                           CmdCallback cb, const QByteArray& stdinData) {
-    const bool trustedOnly = trustedOnlyTool(program);
-    QString exe = trustedOnly ? trustedExe(program)
-                              : QStandardPaths::findExecutable(program);
+    // Batch54: every runner program is trusted-only now (the
+    // list above documents the classes; no PATH fallback for
+    // id/ip/net/xdg-mime/xdg-settings or anything else).
+    Q_UNUSED(trustedOnlyTool(program))
+    const bool trustedOnly = true;
+    QString exe = trustedExe(program);
     QStringList runArgs = args;
     const bool privileged =
         program == QStringLiteral("pkexec");
@@ -8050,7 +8125,10 @@ void SettingsBackend::setAutoEmptyTrash(bool on) {
     const QString service =
         QStringLiteral("[Unit]\nDescription=Vision: erase Trash "
                        "items older than 30 days\n\n[Service]\n"
-                       "Type=oneshot\nExecStart=/bin/sh -c \"find %1 %2 "
+                       "Type=oneshot\nEnvironment=PATH=/usr/local/sbin:"
+                       "/usr/local/bin:/usr/sbin:/usr/bin:"
+                       "/sbin:/bin\n"
+                       "ExecStart=/bin/sh -c \"find %1 %2 "
                        "-mindepth 1 -mtime +30 -exec rm -rf {} + "
                        "2>/dev/null; true\"\n")
             .arg(shellQuote(trash + QStringLiteral("/files")),
@@ -10164,7 +10242,7 @@ void SettingsBackend::applyProxy(const QString& http, const QString& https,
 
 // --- Help -----------------------------------------------------------------
 void SettingsBackend::openHelp() {
-    const QString exe = QStandardPaths::findExecutable(
+    const QString exe = trustedExe(
         QStringLiteral("glass-help"));
     if (exe.isEmpty()) {
         m_helpError = tr("Vision Help (glass-help) is not installed, "
@@ -10172,7 +10250,7 @@ void SettingsBackend::openHelp() {
         emit connectChanged();
         return;
     }
-    if (!QProcess::startDetached(exe, {})) {
+    if (!startTrustedDetached(exe, {})) {
         m_helpError = tr("Vision Help could not be started (%1).")
                           .arg(exe);
         emit connectChanged();
@@ -10677,6 +10755,8 @@ void SettingsBackend::setAskToJoinNetworks(const QString& mode) {
         visionScriptPath(QStringLiteral("glass-ask-join.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: ask-to-join watcher.\n"
         "mode=$1\n"
         "nm=%1\n"
@@ -10794,6 +10874,8 @@ void SettingsBackend::setVpnDisconnectOnSwitch(bool on) {
     }
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: disconnect VPN on lock.\n"
         "nm=%1\n"
         "%2 --system \"%3\" | while read -r line; do\n"
@@ -10868,6 +10950,8 @@ void SettingsBackend::setAskToJoinHotspots(const QString& mode) {
         QStringLiteral("glass-ask-hotspots.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: ask-to-join-hotspots.\n"
         "mode=$1\n"
         "nm=%1\n"
@@ -10990,6 +11074,8 @@ void SettingsBackend::setVpnOverMetered(bool allow) {
         QStringLiteral("glass-vpn-metered.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: VPN over metered guard.\n"
         "nm=%1\n"
         "ns=%2\n"
@@ -11177,6 +11263,8 @@ void SettingsBackend::setBtAudioAutoSwitch(bool on) {
         QStringLiteral("glass-bt-autoswitch.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: audio auto-switch.\n"
         "pactl=%1\n"
         "if [ \"$1\" = off ]; then\n"
@@ -11278,6 +11366,8 @@ void SettingsBackend::setVideoStreamingOnBattery(bool on) {
         QStringLiteral("glass-video-battery.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: video streaming on "
         "battery.\n"
         "pp=%1\n"
@@ -13891,6 +13981,7 @@ void SettingsBackend::setSignedAutoAllow(bool on) {
     // in the state file and closed again — a port the user
     // opened by hand is never adopted or removed.
     static const QString script = QString::fromUtf8(R"SH(#!/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 # Managed by Vision Settings - automatically allow signed
 # (pacman-packaged) software through firewalld. Removing this
 # file and the glass-signed-auto-allow units turns it off.
@@ -14910,6 +15001,8 @@ void SettingsBackend::applyAppLimit() {
         + QStringLiteral("/app-limit.sh");
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Vision daily screen limit: count non-idle minutes,\n"
         "# notify at the limit, optionally lock the session.\n"
         "limit=%1\nblock=%2\n"
@@ -15012,7 +15105,7 @@ void SettingsBackend::readLoginAccessibility() {
     // Stock SDDM greeter: no accessibility menu to switch on.
     // What can be read honestly is whether a screen reader is
     // installed and whether the greeter config already names it.
-    const bool orca = !QStandardPaths::findExecutable(
+    const bool orca = !trustedExe(
         QStringLiteral("orca")).isEmpty();
     bool configured = false;
     QStringList confs{etcRootDir()
@@ -15737,6 +15830,8 @@ void SettingsBackend::applyCommLimits(bool on) {
     // never signalled.
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: communication limits.\n"
         "# Freezes known communication apps (SIGSTOP) that are\n"
         "# not exempt at the current level; resumes (SIGCONT)\n"
@@ -16264,6 +16359,8 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
     // the pane detail says exactly that.
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: pause media when the\n"
         "# last Bluetooth audio sink disconnects.\n"
         "pactl=$1\n"

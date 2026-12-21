@@ -1,0 +1,198 @@
+// Security batch54: Settings accessibility/helper launches
+// (orca, spd-say, xdg-open, whisper-cli, notify-send, eviacam,
+// glass-help) must never be PATH-resolved. A ~/.local/bin shadow
+// would otherwise run as the screen reader / head pointer, be
+// baked into autostart + live-captions scripts, or fake the
+// CUPS/help launch, with LD_PRELOAD/BASH_ENV riding along.
+// Fakes: non-temp shadow dir + temp harness bin (runner script).
+// Without GLASS_SETTINGS_TEST_HARNESS=1 nothing shadow/temp runs;
+// with it, only canonical temp fakes run, scrubbed env.
+#include "personalinputbackend.h"
+#include "settingsbackend.h"
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QThread>
+#include <cstdio>
+
+static int failures = 0, checks = 0;
+static void check(bool ok, const QString& what) {
+    ++checks;
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
+    if (!ok) ++failures;
+}
+static QString readFile(const QString& p) {
+    QFile f(p);
+    return f.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(f.readAll()) : QString();
+}
+static bool waitMarker(const QString& p) {
+    for (int i = 0; i < 40 && !QFile::exists(p); ++i)
+        QThread::msleep(50);
+    QThread::msleep(150);
+    return QFile::exists(p);
+}
+
+int main(int argc, char* argv[]) {
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setOrganizationName("glass-test");
+    QGuiApplication::setApplicationName(
+        "glass-settings-trusted-a11y-test");
+    const QString shadow = qEnvironmentVariable("A11Y_SHADOW_BIN");
+    const QString tempBin = qEnvironmentVariable("A11Y_TEMP_BIN");
+    const QString markers = qEnvironmentVariable("A11Y_MARKERS");
+    const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+    const QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    auto ran = [&](const char* t) {
+        return QFile::exists(markers + "/" + t + ".ran");
+    };
+    auto clearMarkers = [&] {
+        for (const QString& f :
+             QDir(markers).entryList(QDir::Files))
+            QFile::remove(markers + "/" + f);
+    };
+    PersonalInputBackend b;
+    SettingsBackend s;
+
+    // Phase 1: no opt-in, non-temp shadow first on PATH.
+    qunsetenv("GLASS_SETTINGS_TEST_HARNESS");
+    qputenv("PATH", (shadow + ":/usr/bin:/bin").toUtf8());
+    clearMarkers();
+    b.setA11yToggle(QStringLiteral("screenReader"), true);
+    check(!b.screenReader()
+              && b.error().contains(QStringLiteral("Orca")),
+          "no opt-in: orca shadow refused, honest error ("
+              + b.error() + ")");
+    check(!waitMarker(markers + "/orca.ran"),
+          "no opt-in: shadow orca never ran");
+    check(!readFile(cfg + "/autostart/org.glassos.screen-reader"
+                          ".desktop")
+               .contains(shadow),
+          "no opt-in: shadow orca not baked into autostart");
+    b.setA11yToggle(QStringLiteral("announceTime"), true);
+    check(b.error().contains(QStringLiteral("speech tool")),
+          "no opt-in: spd-say shadow refused (" + b.error() + ")");
+    check(!ran("spd-say"), "no opt-in: shadow spd-say never ran");
+    check(!readFile(cfg + "/systemd/user/glass-announce-time"
+                          ".service")
+               .contains(shadow),
+          "no opt-in: shadow speaker not baked into unit");
+    b.openPrinterAdmin();
+    QThread::msleep(300);
+    check(!ran("xdg-open"),
+          "no opt-in: shadow xdg-open never ran (trusted or "
+          "honest absence)");
+    b.setLiveCaptions(true);
+    check(!b.liveCaptions()
+              && b.error().contains(QStringLiteral("whisper-cli")),
+          "no opt-in: whisper/notify shadows refused ("
+              + b.error() + ")");
+    check(!readFile(data + "/vision-os/glass-live-captions.sh")
+               .contains(shadow),
+          "no opt-in: shadows not baked into captions script");
+    b.setHeadPointer(true);
+    check(!b.headPointer()
+              && b.error().contains(QStringLiteral("eviacam")),
+          "no opt-in: eviacam shadow refused (" + b.error() + ")");
+    check(!waitMarker(markers + "/eviacam.ran"),
+          "no opt-in: shadow eviacam never ran");
+    s.openHelp();
+    check(s.helpError().contains(QStringLiteral("glass-help")),
+          "no opt-in: glass-help shadow refused ("
+              + s.helpError() + ")");
+    check(!waitMarker(markers + "/glass-help.ran"),
+          "no opt-in: shadow glass-help never ran");
+
+    // Phase 2: opt-in, but shadow is non-temp (and via a temp
+    // symlink): still refused.
+    qputenv("GLASS_SETTINGS_TEST_HARNESS", "1");
+    clearMarkers();
+    b.setA11yToggle(QStringLiteral("screenReader"), true);
+    check(!b.screenReader() && !waitMarker(markers + "/orca.ran"),
+          "opt-in non-temp: orca shadow still refused");
+    const QString linkBin =
+        qEnvironmentVariable("A11Y_LINK_BIN");
+    qputenv("PATH", (linkBin + ":/usr/bin:/bin").toUtf8());
+    b.setHeadPointer(true);
+    check(!b.headPointer()
+              && !waitMarker(markers + "/eviacam.ran"),
+          "opt-in temp symlink to non-temp: eviacam refused");
+
+    // Phase 3: opt-in + canonical temp fakes run, scrubbed env.
+    qputenv("PATH", (tempBin + ":/usr/bin:/bin").toUtf8());
+    clearMarkers();
+    b.setA11yToggle(QStringLiteral("screenReader"), true);
+    check(b.screenReader() && waitMarker(markers + "/orca.ran"),
+          "harness temp: orca runs, reads on");
+    const QString orcaEnv = readFile(markers + "/orca.env");
+    check(orcaEnv.contains(
+              "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+              "/usr/bin:/sbin:/bin:" + tempBin),
+          "harness temp: orca child fixed trusted PATH first");
+    check(!orcaEnv.contains("LD_PRELOAD=")
+              && !orcaEnv.contains("BASH_ENV="),
+          "harness temp: LD_*/BASH_ENV stripped for orca");
+    check(orcaEnv.contains("GLASS_SESSION_MARK=kept"),
+          "harness temp: session env kept for orca");
+    check(readFile(cfg + "/autostart/org.glassos.screen-reader"
+                         ".desktop")
+              .contains("Exec=" + tempBin + "/orca"),
+          "harness temp: autostart names resolved orca");
+    b.setA11yToggle(QStringLiteral("screenReader"), false);
+
+    b.openPrinterAdmin();
+    check(waitMarker(markers + "/xdg-open.ran")
+              && readFile(markers + "/xdg-open.args")
+                     .contains("http://localhost:631/admin"),
+          "harness temp: xdg-open gets CUPS URL");
+    check(!readFile(markers + "/xdg-open.env")
+               .contains("LD_PRELOAD="),
+          "harness temp: xdg-open env scrubbed");
+
+    b.setLiveCaptions(true);
+    const QString script =
+        readFile(data + "/vision-os/glass-live-captions.sh");
+    check(b.liveCaptions() && b.error().isEmpty(),
+          "harness temp: live captions on (" + b.error() + ")");
+    check(script.contains(tempBin + "/whisper-cli")
+              && script.contains(tempBin + "/notify-send"),
+          "harness temp: captions script names temp tools");
+    check(script.contains(
+              "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+              "/usr/bin:/sbin:/bin"),
+          "harness temp: captions script fixed trusted PATH");
+    b.setLiveCaptions(false);
+
+    clearMarkers();
+    b.setHeadPointer(true);
+    check(b.headPointer() && waitMarker(markers + "/eviacam.ran"),
+          "harness temp: eviacam runs, reads on");
+    check(!readFile(markers + "/eviacam.env")
+               .contains("BASH_ENV="),
+          "harness temp: eviacam env scrubbed");
+    b.setHeadPointer(false);
+
+    clearMarkers();
+    s.openHelp();
+    check(s.helpError().isEmpty()
+              && waitMarker(markers + "/glass-help.ran"),
+          "harness temp: glass-help runs");
+    check(!readFile(markers + "/glass-help.env")
+               .contains("LD_PRELOAD="),
+          "harness temp: glass-help env scrubbed");
+
+    // Phase 4: opt-in removed, temp fakes refused again.
+    qunsetenv("GLASS_SETTINGS_TEST_HARNESS");
+    clearMarkers();
+    b.setA11yToggle(QStringLiteral("screenReader"), true);
+    check(!b.screenReader() && !waitMarker(markers + "/orca.ran"),
+          "opt-in removed: temp orca re-refused");
+    s.openHelp();
+    check(!s.helpError().isEmpty()
+              && !waitMarker(markers + "/glass-help.ran"),
+          "opt-in removed: temp glass-help re-refused");
+
+    std::printf("%d/%d checks passed\n", checks - failures,
+                checks);
+    return failures ? 1 : 0;
+}

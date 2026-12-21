@@ -495,8 +495,11 @@ for name, src in (("settingsbackend", settings),
 check("D7 uxplay no bare unit fallback",
       'uxplay = QStringLiteral("uxplay")' not in personal)
 check("D7 lpstat/lpoptions trusted start",
-      'lpstat.start(trustedExe' in personal
-      and 'lpoptions.start(trustedExe' in personal)
+      'trustedExe(QStringLiteral("lpstat"))' in personal
+      and 'trustedExe(QStringLiteral("lpoptions"))' in personal
+      and "lpstat.setProcessEnvironment(trustedToolEnv" in personal
+      and "trustedToolEnv(" in personal
+      and "lpoptionsExe" in personal)
 # --- D8 input group keylog surface + crash-loop breaker --------
 # Batch29 P2: no human user in "input" (persistent evdev read);
 # seat ACL + honest evdev degradation instead. Existing installs
@@ -1058,6 +1061,24 @@ check("D50 fonts fc-list FTS/timeout/exit-status honest",
       and "p.kill();" in fonts_be
       and "p.exitStatus() != QProcess::NormalExit" in fonts_be
       and "fc-list failed" in fonts_be)
+# --- D51 security batch54 (renumbered over backend54 D50): settings a11y/helpers trusted ---
+pers_be = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D51 settings orca/xdg-open/whisper/notify/eviaCam/help never PATH-resolved",
+      pers_be.count("findExecutable") == 1
+      and set_be.count("findExecutable") == 1
+      and "QProcess::startDetached" not in pers_be
+      and "QProcess::startDetached" not in set_be
+      and pers_be.count("startTrustedDetached(") >= 10
+      and set_be.count("startTrustedDetached(") >= 2
+      and all(f'"{t}"' in pers_be and f'"{t}"' in set_be
+              for t in ("orca", "xdg-open", "whisper-cli",
+                        "notify-send", "eviacam", "glass-help",
+                        "spd-say", "avahi-browse", "pgrep",
+                        "xdg-mime", "xdg-settings"))
+      and pers_be.count("export PATH") >= 7
+      and set_be.count("export PATH") >= 9
+      and "trustedExe(program)" in pers_be
+      and "trustedExe(program)" in set_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

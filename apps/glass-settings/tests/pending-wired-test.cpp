@@ -292,13 +292,13 @@ int main(int argc, char* argv[]) {
     check(b.familyPurchaseSharing() && b.error().isEmpty()
               && readFile(purchasesFile)
                      .contains("org.example.App"),
-          "purchase sharing on: app library shared");
+          "purchase sharing on: app library shared (" + b.error() + ")");
     b.setFamilySubscriptionSharing(true);
     const QString subsFile =
         var + "/lib/vision/family/" + famUser + "/subscriptions.json";
     check(b.familySubscriptionSharing() && b.error().isEmpty()
               && readFile(subsFile).contains("flathub"),
-          "subscription sharing on: remotes shared");
+          "subscription sharing on: remotes shared (" + b.error() + ")");
     b.setFamilyPurchaseSharing(false);
     b.setFamilySubscriptionSharing(false);
     check(!b.familyPurchaseSharing()

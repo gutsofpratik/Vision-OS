@@ -218,9 +218,21 @@ static bool inTrustedDir(const QString& path) {
 static QString trustedExe(const QString& name) {
     if (name.contains(QLatin1Char('/'))) {
         const QFileInfo fi(name);
-        return fi.isAbsolute() && fi.isExecutable()
-                && inTrustedDir(name)
-            ? name : QString();
+        if (!fi.isAbsolute() || !fi.isExecutable())
+            return QString();
+        if (inTrustedDir(name)) return name;
+        // Already-resolved harness fake (e.g. balooctl path
+        // handed to runCapture): canonical temp only, opt-in
+        // only -- a home shadow path is never honoured.
+        if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+            == QStringLiteral("1")) {
+            const QString canon = fi.canonicalFilePath();
+            for (const QString& base : {QStringLiteral("/tmp/"),
+                                        QStringLiteral("/var/tmp/"),
+                                        QStringLiteral("/dev/shm/")})
+                if (canon.startsWith(base)) return canon;
+        }
+        return QString();
     }
     // Fake-tool harness (temp dirs only, explicit opt-in only,
     // see above): with the flag set a temp-dir fake wins even
@@ -322,10 +334,20 @@ static bool hardenPkexec(QString& exe, QStringList& args) {
 // their own child lookups (checkupdates -> fakeroot/pacman)
 // cannot be shadowed either; loader/interpreter hooks are
 // stripped for the same reason. Absent from trusted dirs =
-// honest refusal, never a PATH fallback. User-app launches
-// (orca, kwalletmanager, balooctl, xdg-open, glass-help) stay
-// PATH-resolved on purpose: launching the user's own apps is
-// normal desktop behaviour, not a privileged claim.
+// honest refusal, never a PATH fallback. Security batch54
+// extends this to the accessibility/helper launches that were
+// still PATH-resolved (orca, spd-say/espeak, xdg-open,
+// whisper-cli, notify-send, eviacam, glass-help, password /
+// account / pairing / disk managers, balooctl, glass-installer
+// and the remaining run() helpers id/ip/net/xdg-mime/
+// xdg-settings/avahi-browse/pgrep): a ~/.local/bin shadow ran
+// as the screen reader/head pointer, was baked into autostart
+// entries, systemd units and the live-captions script, and
+// could fake the CUPS/help launch -- same class as the tools
+// above, so they resolve through trustedExe only and launch
+// with trustedToolEnv. Generated shell scripts pin the fixed
+// trusted PATH so their bare coreutils/tool calls cannot be
+// shadowed either.
 static bool trustedOnlyTool(const QString& program) {
     return program == QStringLiteral("nmcli")
         || program == QStringLiteral("checkupdates")
@@ -362,6 +384,41 @@ static bool trustedOnlyTool(const QString& program) {
         || program == QStringLiteral("upower")
         || program == QStringLiteral("testparm")
         || program == QStringLiteral("ss")
+        || program == QStringLiteral("orca")
+        || program == QStringLiteral("spd-say")
+        || program == QStringLiteral("espeak-ng")
+        || program == QStringLiteral("espeak")
+        || program == QStringLiteral("xdg-open")
+        || program == QStringLiteral("whisper-cli")
+        || program == QStringLiteral("notify-send")
+        || program == QStringLiteral("eviacam")
+        || program == QStringLiteral("glass-help")
+        || program == QStringLiteral("glass-passwords")
+        || program == QStringLiteral("kwalletmanager6")
+        || program == QStringLiteral("kwalletmanager5")
+        || program == QStringLiteral("seahorse")
+        || program == QStringLiteral("gnome-secrets")
+        || program == QStringLiteral("balooctl6")
+        || program == QStringLiteral("balooctl")
+        || program == QStringLiteral("glass-installer")
+        || program == QStringLiteral("kcmshell6")
+        || program == QStringLiteral("systemsettings")
+        || program == QStringLiteral("gnome-control-center")
+        || program == QStringLiteral("bluedevil-wizard")
+        || program == QStringLiteral("glass-settings")
+        || program == QStringLiteral("partitionmanager")
+        || program == QStringLiteral("gparted")
+        || program == QStringLiteral("avahi-browse")
+        || program == QStringLiteral("pgrep")
+        || program == QStringLiteral("id")
+        || program == QStringLiteral("ip")
+        || program == QStringLiteral("net")
+        || program == QStringLiteral("xdg-mime")
+        || program == QStringLiteral("xdg-settings")
+        || program == QStringLiteral("pipewire")
+        || program == QStringLiteral("kdeconnect-cli")
+        || program == QStringLiteral("keyd")
+        || program == QStringLiteral("vdirsyncer")
         || program == QStringLiteral("uxplay");
 }
 static bool exeIsHarnessFake(const QString& exe) {
@@ -387,6 +444,21 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
                    : kTrustedPath);
     return env;
 }
+// Detached launch with the scrubbed trusted env (batch54):
+// The static QProcess detached launch inherits the full session
+// env, so LD_PRELOAD/BASH_ENV rode into orca/eviacam/xdg-open/
+// glass-help and friends. Session env (display/bus) is kept by
+// trustedToolEnv; loader/shell hooks and PATH are not.
+static bool startTrustedDetached(const QString& exe,
+                                 const QStringList& args) {
+    if (exe.isEmpty()) return false;
+    QProcess p;
+    p.setProcessEnvironment(trustedToolEnv(exe));
+    p.setProgram(exe);
+    p.setArguments(args);
+    qint64 pid = 0;
+    return p.startDetached(&pid);
+}
 
 // Root-install without a user-writable staging file (TOCTOU) --
 // mirrors SettingsBackend's kRootInstallFn: content travels as an
@@ -407,8 +479,12 @@ static const QString kRootInstallFn = QStringLiteral(
 static bool runCapture(const QString& program, const QStringList& args,
                        QString& out, QString& err,
                        int timeoutMs = 4000) {
-    const bool trustedOnly = trustedOnlyTool(program);
-    QString exe = trustedOnly ? trustedExe(program) : program;
+    // Batch54: every runner program is trusted-only now (the
+    // list above documents the classes; no PATH fallback for
+    // any of them, /bin/sh and resolved absolute paths included).
+    Q_UNUSED(trustedOnlyTool(program))
+    const bool trustedOnly = true;
+    QString exe = trustedExe(program);
     QStringList runArgs = args;
     QProcess p;
     if (trustedOnly && exe.isEmpty()) {
@@ -447,8 +523,12 @@ static bool runCaptureStdin(const QString& program,
                             const QByteArray& stdinData,
                             QString& out, QString& err,
                             int timeoutMs = 4000) {
-    const bool trustedOnly = trustedOnlyTool(program);
-    QString exe = trustedOnly ? trustedExe(program) : program;
+    // Batch54: every runner program is trusted-only now (the
+    // list above documents the classes; no PATH fallback for
+    // any of them, /bin/sh and resolved absolute paths included).
+    Q_UNUSED(trustedOnlyTool(program))
+    const bool trustedOnly = true;
+    QString exe = trustedExe(program);
     QStringList runArgs = args;
     QProcess p;
     if (trustedOnly && exe.isEmpty()) {
@@ -1949,7 +2029,7 @@ void PersonalInputBackend::readAll() {
     // Cast / mirror targets: mDNS discovery (avahi-browse
     // parseable output, resolved lines start with "=;"). Names
     // only; nothing is connected to or streamed.
-    if (QStandardPaths::findExecutable(
+    if (trustedExe(
             QStringLiteral("avahi-browse")).isEmpty()) {
         m_castTargets = tr("Discovery unavailable "
                            "(avahi-browse not installed)");
@@ -2905,9 +2985,16 @@ void PersonalInputBackend::setManageDefaultPrinter(bool on) {
     } else {
         // Pin the current default as the user default, confirmed
         // by lpoptions writing it back to ~/.cups/lpoptions.
+        const QString lpstatExe =
+            trustedExe(QStringLiteral("lpstat"));
+        if (lpstatExe.isEmpty()) {
+            fail(tr("lpstat is not installed, so no default "
+                    "printer can be pinned."));
+            return;
+        }
         QProcess lpstat;
-        lpstat.start(trustedExe(QStringLiteral("lpstat")),
-                     {QStringLiteral("-d")});
+        lpstat.setProcessEnvironment(trustedToolEnv(lpstatExe));
+        lpstat.start(lpstatExe, {QStringLiteral("-d")});
         if (!lpstat.waitForFinished(5000)
             || lpstat.exitCode() != 0) {
             fail(tr("lpstat could not report a default printer to "
@@ -2927,8 +3014,17 @@ void PersonalInputBackend::setManageDefaultPrinter(bool on) {
                     "choose one above first."));
             return;
         }
+        const QString lpoptionsExe =
+            trustedExe(QStringLiteral("lpoptions"));
+        if (lpoptionsExe.isEmpty()) {
+            fail(tr("lpoptions is not installed, so %1 cannot "
+                    "be pinned.").arg(printer));
+            return;
+        }
         QProcess lpoptions;
-        lpoptions.start(trustedExe(QStringLiteral("lpoptions")),
+        lpoptions.setProcessEnvironment(
+            trustedToolEnv(lpoptionsExe));
+        lpoptions.start(lpoptionsExe,
                         {QStringLiteral("-d"), printer});
         if (!lpoptions.waitForFinished(5000)
             || lpoptions.exitCode() != 0) {
@@ -3008,8 +3104,12 @@ static bool runTool(const QString& program, const QStringList& args,
     // Same trusted-only routing as runCapture (security batch30:
     // this runner bypassed it, so its 51 systemctl calls and the
     // pkill calls were PATH-resolved despite the extended list).
-    const bool trustedOnly = trustedOnlyTool(program);
-    QString exe = trustedOnly ? trustedExe(program) : program;
+    // Batch54: every runner program is trusted-only now (the
+    // list above documents the classes; no PATH fallback for
+    // any of them, /bin/sh and resolved absolute paths included).
+    Q_UNUSED(trustedOnlyTool(program))
+    const bool trustedOnly = true;
+    QString exe = trustedExe(program);
     QStringList runArgs = args;
     QProcess p;
     if (trustedOnly && exe.isEmpty()) {
@@ -3050,7 +3150,7 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     if (key == QStringLiteral("screenReader")) {
         if (on) {
             const QString orca =
-                QStandardPaths::findExecutable(QStringLiteral("orca"));
+                trustedExe(QStringLiteral("orca"));
             if (orca.isEmpty()) {
                 fail(tr("The Orca screen reader is not installed, so "
                         "there is nothing to turn on. Install Orca "
@@ -3070,7 +3170,7 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                            QStringLiteral("true"), error)) {
                 fail(error); return;
             }
-            QProcess::startDetached(orca, {});
+            startTrustedDetached(orca, {});
         } else {
             QFile::remove(screenReaderAutostart());
             if (!iniSet(kaccessPath(), QStringLiteral("ScreenReader"),
@@ -3096,7 +3196,7 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
             for (const QString& tool :
                  {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
                   QStringLiteral("espeak")}) {
-                speaker = QStandardPaths::findExecutable(tool);
+                speaker = trustedExe(tool);
                 if (!speaker.isEmpty()) break;
             }
             if (speaker.isEmpty()) {
@@ -3113,6 +3213,9 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
             const QString wrapped =
                 QStringLiteral("[Unit]\nDescription=Announce the time\n"
                                "[Service]\nType=oneshot\n"
+                               "Environment=PATH=/usr/local/sbin:"
+                               "/usr/local/bin:/usr/sbin:/usr/bin:"
+                               "/sbin:/bin\n"
                                "ExecStart=/bin/sh -c \"")
                 + speaker
                 // $$ / %% are systemd escapes: the shell must
@@ -3294,13 +3397,13 @@ void PersonalInputBackend::setDragStyle(const QString& label) {
 void PersonalInputBackend::openPrinterAdmin() {
     m_error.clear(); m_status.clear();
     const QString opener =
-        QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
+        trustedExe(QStringLiteral("xdg-open"));
     if (opener.isEmpty()) {
         fail(tr("xdg-open is not installed, so the CUPS admin page "
                 "cannot be opened."));
         return;
     }
-    if (!QProcess::startDetached(
+    if (!startTrustedDetached(
             opener, {QStringLiteral("http://localhost:631/admin")})) {
         fail(tr("Could not open the CUPS admin page "
                 "(http://localhost:631/admin)."));
@@ -3319,7 +3422,7 @@ void PersonalInputBackend::openPasswordManager() {
     // import/export lives in the manager itself.
     const QString manager = autofillManager();
     if (manager == QStringLiteral("Glass Passwords")) {
-        const QString path = QStandardPaths::findExecutable(
+        const QString path = trustedExe(
             QStringLiteral("glass-passwords"));
         if (path.isEmpty()) {
             fail(tr("Password manager is set to Glass "
@@ -3328,7 +3431,7 @@ void PersonalInputBackend::openPasswordManager() {
                     "keyring above."));
             return;
         }
-        if (!QProcess::startDetached(path, {})) {
+        if (!startTrustedDetached(path, {})) {
             fail(tr("Could not start glass-passwords."));
             return;
         }
@@ -3348,9 +3451,9 @@ void PersonalInputBackend::openPasswordManager() {
                                QStringLiteral("kwalletmanager5"),
                                QStringLiteral("seahorse"),
                                QStringLiteral("gnome-secrets")}) {
-        const QString path = QStandardPaths::findExecutable(exe);
+        const QString path = trustedExe(exe);
         if (path.isEmpty()) continue;
-        if (!QProcess::startDetached(path, {})) {
+        if (!startTrustedDetached(path, {})) {
             fail(tr("Could not start %1.").arg(exe));
             return;
         }
@@ -3653,9 +3756,9 @@ void PersonalInputBackend::togglePrivateFolder(const QString& path) {
 void PersonalInputBackend::rebuildSearchIndex() {
     m_error.clear(); m_status.clear();
     QString tool =
-        QStandardPaths::findExecutable(QStringLiteral("balooctl6"));
+        trustedExe(QStringLiteral("balooctl6"));
     if (tool.isEmpty())
-        tool = QStandardPaths::findExecutable(
+        tool = trustedExe(
             QStringLiteral("balooctl"));
     if (tool.isEmpty()) {
         fail(tr("balooctl6 is not installed, so there is no Baloo "
@@ -3863,7 +3966,7 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
             return;
         }
         const QString notify =
-            QStandardPaths::findExecutable(
+            trustedExe(
                 QStringLiteral("notify-send"));
         if (notify.isEmpty()) {
             fail(tr("notify-send is not installed, so deleted "
@@ -3877,6 +3980,8 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
         const QString scriptPath = backupWatchScriptPath();
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Managed by Vision Settings: report deleted "
             "snapshots.\n"
             "snap=%1\n"
@@ -4537,7 +4642,7 @@ void PersonalInputBackend::openInstaller() {
     m_error.clear(); m_status.clear();
     // Transfer and erase live in the installer; Settings only
     // opens it and never touches accounts, apps or files itself.
-    const QString path = QStandardPaths::findExecutable(
+    const QString path = trustedExe(
         QStringLiteral("glass-installer"));
     if (path.isEmpty()) {
         fail(tr("The Vision OS installer (glass-installer) is not "
@@ -4545,7 +4650,7 @@ void PersonalInputBackend::openInstaller() {
                 "opened from here."));
         return;
     }
-    if (!QProcess::startDetached(path, {})) {
+    if (!startTrustedDetached(path, {})) {
         fail(tr("Could not start the Vision OS installer."));
         return;
     }
@@ -4753,9 +4858,9 @@ void PersonalInputBackend::openAccountManager() {
     };
     for (const auto& candidate : candidates) {
         const QString path =
-            QStandardPaths::findExecutable(candidate.first);
+            trustedExe(candidate.first);
         if (path.isEmpty()) continue;
-        if (!QProcess::startDetached(path, candidate.second)) {
+        if (!startTrustedDetached(path, candidate.second)) {
             fail(tr("Could not start %1.").arg(candidate.first));
             return;
         }
@@ -4773,10 +4878,10 @@ void PersonalInputBackend::openPairDevice() {
     m_error.clear(); m_status.clear();
     // Pairing itself (discovery, codes, trust) lives in the
     // Bluetooth wizard, or this app's own Bluetooth pane.
-    const QString wizard = QStandardPaths::findExecutable(
+    const QString wizard = trustedExe(
         QStringLiteral("bluedevil-wizard"));
     if (!wizard.isEmpty()) {
-        if (!QProcess::startDetached(wizard, {})) {
+        if (!startTrustedDetached(wizard, {})) {
             fail(tr("Could not start the Bluetooth pairing "
                     "wizard."));
             return;
@@ -4785,7 +4890,7 @@ void PersonalInputBackend::openPairDevice() {
         emit changed();
         return;
     }
-    const QString settings = QStandardPaths::findExecutable(
+    const QString settings = trustedExe(
         QStringLiteral("glass-settings"));
     if (settings.isEmpty()) {
         fail(tr("Neither the Bluetooth pairing wizard "
@@ -4793,7 +4898,7 @@ void PersonalInputBackend::openPairDevice() {
                 "found, so pairing cannot be opened from here."));
         return;
     }
-    if (!QProcess::startDetached(
+    if (!startTrustedDetached(
             settings, {QStringLiteral("--pane=Bluetooth")})) {
         fail(tr("Could not open Bluetooth settings."));
         return;
@@ -4872,9 +4977,9 @@ void PersonalInputBackend::openDisks() {
                                QStringLiteral("gnome-disks"),
                                QStringLiteral("partitionmanager"),
                                QStringLiteral("gparted")}) {
-        const QString path = QStandardPaths::findExecutable(exe);
+        const QString path = trustedExe(exe);
         if (path.isEmpty()) continue;
-        if (!QProcess::startDetached(path, {})) {
+        if (!startTrustedDetached(path, {})) {
             fail(tr("Could not start %1.").arg(exe));
             return;
         }
@@ -4992,6 +5097,8 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
         // Offline / lookup failure exits 0 and changes nothing.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Managed by Vision Settings: set the system time "
             "zone\n# from the network (IP) location.\n"
             "zone=$(\"%1\" -fsS --max-time 10 "
@@ -5707,7 +5814,7 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
                     "counts from its date."));
             return;
         }
-        if (QStandardPaths::findExecutable(
+        if (trustedExe(
                 QStringLiteral("notify-send")).isEmpty()) {
             fail(tr("notify-send is not installed, so the "
                     "reminder could not be shown."));
@@ -5720,6 +5827,8 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
         // the user to check, never claims cover ends.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Vision warranty reminder (installed by Settings).\n"
             "dir=\"%1\"\n"
             "proof=$(ls -t \"$dir\"/proof-of-purchase* "
@@ -5940,7 +6049,7 @@ void PersonalInputBackend::setAirplayRequirePin(bool on) {
 // can never leave the machine silent.
 void PersonalInputBackend::setHeadphoneAccommodations(bool on) {
     m_error.clear(); m_status.clear();
-    if (QStandardPaths::findExecutable(
+    if (trustedExe(
             QStringLiteral("pipewire")).isEmpty()) {
         fail(tr("PipeWire is not installed, so headphone "
                 "accommodations cannot be applied."));
@@ -6038,7 +6147,7 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
     m_error.clear(); m_status.clear();
     QString error, out;
     if (on) {
-        if (QStandardPaths::findExecutable(
+        if (trustedExe(
                 QStringLiteral("kdeconnect-cli")).isEmpty()) {
             fail(tr("KDE Connect is not installed, so Screen "
                     "Time cannot be shared to a phone."));
@@ -6046,6 +6155,8 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
         }
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Vision Screen Time share (installed by Settings).\n"
             "# Top CPU-time programs since boot, pinged to the\n"
             "# first reachable paired phone. No phone = no send.\n"
@@ -6142,7 +6253,7 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
         QStringLiteral("service"));
     if (on) {
         QStringList missing;
-        const QString whisper = QStandardPaths::findExecutable(
+        const QString whisper = trustedExe(
             QStringLiteral("whisper-cli"));
         if (whisper.isEmpty())
             missing << tr("whisper-cli (whisper.cpp)");
@@ -6153,7 +6264,7 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
         if (parec.isEmpty()) missing << tr("parec (libpulse)");
         const QString pactl = trustedExe(QStringLiteral("pactl"));
         if (pactl.isEmpty()) missing << tr("pactl (libpulse)");
-        const QString notify = QStandardPaths::findExecutable(
+        const QString notify = trustedExe(
             QStringLiteral("notify-send"));
         if (notify.isEmpty()) missing << tr("notify-send");
         if (!missing.isEmpty()) {
@@ -6168,6 +6279,8 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
         // silence transcribes to nothing and shows nothing.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Vision live captions (installed by Settings).\n"
             "# Records the default sink's monitor in ~6s chunks,\n"
             "# transcribes on-device with whisper.cpp and shows\n"
@@ -6253,7 +6366,7 @@ void PersonalInputBackend::setHeadPointer(bool on) {
     m_error.clear(); m_status.clear();
     QString error;
     if (on) {
-        const QString eviacam = QStandardPaths::findExecutable(
+        const QString eviacam = trustedExe(
             QStringLiteral("eviacam"));
         if (eviacam.isEmpty()) {
             fail(tr("eviacam (the head-tracking pointer) is not "
@@ -6280,7 +6393,7 @@ void PersonalInputBackend::setHeadPointer(bool on) {
                        error)) {
             fail(error); return;
         }
-        QProcess::startDetached(eviacam, {});
+        startTrustedDetached(eviacam, {});
     } else {
         QFile::remove(headPointerAutostart());
         QString ignored;
@@ -6393,6 +6506,8 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
         // uploaded anywhere; the user shares it by hand.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Vision diagnostics report (installed by Settings).\n"
             "# Writes a local report for the user to review or\n"
             "# share by hand. Nothing is uploaded.\n"
@@ -6541,6 +6656,8 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
         }
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+            "/usr/bin:/sbin:/bin; export PATH\n"
             "# Vision family location (installed by Settings).\n"
             "# Asks GeoClue for a fix and writes it where other\n"
             "# local accounts on this computer can read it.\n"
@@ -6718,12 +6835,16 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                                                + QStringLiteral(".py"));
     QString error, out;
     if (on) {
-        if (trustedExe(QStringLiteral("flatpak")).isEmpty()) {
+        const QString flatpakExe =
+            trustedExe(QStringLiteral("flatpak"));
+        if (flatpakExe.isEmpty()) {
             fail(tr("Flatpak is not installed, so there is no "
                     "app library or remote list to share."));
             return;
         }
-        if (trustedExe(QStringLiteral("python3")).isEmpty()) {
+        const QString pythonExe =
+            trustedExe(QStringLiteral("python3"));
+        if (pythonExe.isEmpty()) {
             fail(tr("python3 is not installed, so the sharing "
                     "script cannot run."));
             return;
@@ -6750,7 +6871,7 @@ void PersonalInputBackend::setFamilyLibrarySharing(
         }
         const QString script = purchases
             ? QStringLiteral(
-                  "#!/usr/bin/env python3\n"
+                  "#!%3\n"
                   "# Vision family purchase sharing (Settings).\n"
                   "# Writes this account's Flatpak app library\n"
                   "# where other local accounts can read it.\n"
@@ -6759,7 +6880,7 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                   "rows = []\n"
                   "try:\n"
                   "    txt = subprocess.run(\n"
-                  "        [\"flatpak\", \"list\", \"--user\","
+                  "        [\"%2\", \"list\", \"--user\","
                   " \"--app\", \"--columns=application,name,"
                   "version\"], capture_output=True, text=True,"
                   " timeout=60).stdout\n"
@@ -6779,9 +6900,10 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                   "with open(tmp, \"w\") as fh:\n"
                   "    json.dump(data, fh)\n"
                   "os.chmod(tmp, 0o644)\n"
-                  "os.replace(tmp, out)\n").arg(sharedFile)
+                  "os.replace(tmp, out)\n")
+                      .arg(sharedFile, flatpakExe, pythonExe)
             : QStringLiteral(
-                  "#!/usr/bin/env python3\n"
+                  "#!%3\n"
                   "# Vision family subscription sharing\n"
                   "# (Settings). Writes this account's Flatpak\n"
                   "# remotes where other local accounts can\n"
@@ -6791,7 +6913,7 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                   "rows = []\n"
                   "try:\n"
                   "    txt = subprocess.run(\n"
-                  "        [\"flatpak\", \"remotes\", \"--user\","
+                  "        [\"%2\", \"remotes\", \"--user\","
                   " \"--columns=name,url\"],"
                   " capture_output=True, text=True,"
                   " timeout=60).stdout\n"
@@ -6810,7 +6932,8 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                   "with open(tmp, \"w\") as fh:\n"
                   "    json.dump(data, fh)\n"
                   "os.chmod(tmp, 0o644)\n"
-                  "os.replace(tmp, out)\n").arg(sharedFile);
+                  "os.replace(tmp, out)\n")
+                      .arg(sharedFile, flatpakExe, pythonExe);
         if (!writeText(scriptPath, script, error)
             || !QFile::setPermissions(scriptPath,
                     QFileDevice::ReadOwner | QFileDevice::WriteOwner
@@ -6824,7 +6947,10 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                        QStringLiteral(
                            "[Unit]\nDescription=Vision family "
                            "%1 sharing\n\n[Service]\n"
-                           "Type=oneshot\nExecStart=%2\n")
+                           "Type=oneshot\n"
+                           "Environment=PATH=/usr/local/sbin:"
+                           "/usr/local/bin:/usr/sbin:/usr/bin:"
+                           "/sbin:/bin\nExecStart=%2\n")
                            .arg(purchases ? QStringLiteral("purchase")
                                           : QStringLiteral("subscription"),
                                 scriptPath),
@@ -6937,7 +7063,7 @@ void PersonalInputBackend::setFnKeyAction(const QString& label) {
             }
         }
     } else {
-        if (QStandardPaths::findExecutable(
+        if (trustedExe(
                 QStringLiteral("keyd")).isEmpty()) {
             fail(tr("keyd is not installed, so the fn key "
                     "cannot be remapped on this computer."));
