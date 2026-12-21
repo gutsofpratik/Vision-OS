@@ -112,6 +112,28 @@ Window {
             if (list[i].recent === true) out.push(list[i])
         return out }
     property string stageClock: ""
+    // Batch67: the strip is a single glassStrong veil
+    // (dark 0.42 Clear) floating over arbitrary wallpaper
+    // and every line in it sat unhaloed at caption size
+    // (10px, the smallest text in the shell) -- muted
+    // lines washed pale over the pink band in Dark beside
+    // the haloed NC/CC lines (batch38/43/56, same study
+    // wallpaper; Light dark ink crisp). Same float recipe:
+    // muted ink white 0.88 (Increase Contrast / Light keep
+    // Theme.muted) + Text.Outline black 0.8 halo (NC/card
+    // strength at this size; CC 0.65 is for larger text) +
+    // DemiBold muted lines in Dark only; white labels/
+    // clock/glyphs halo only, ink kept. Light keeps dark
+    // ink + Raised white halo + regular. No scrim/slab,
+    // Clear/Tinted and the veil untouched.
+    readonly property color stageMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int stageTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color stageHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.8)
+    readonly property int stageMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     function prefBool(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         if (v === "" || v === undefined || v === null)
@@ -238,7 +260,10 @@ Window {
             Text { width: parent.width; text: qsTr("Stage")
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
-                   color: Theme.muted; font.family: Theme.font
+                   color: win.stageMuted
+                   style: win.stageTextStyle
+                   styleColor: win.stageHalo
+                   font.family: Theme.font
                    font.pixelSize: Theme.caption; font.bold: true
                    horizontalAlignment: Text.AlignHCenter }
             Text { width: parent.width
@@ -246,8 +271,12 @@ Window {
                             && !win.stageWidgets
                    text: qsTr("Nothing shown — turn on recent apps, items or widgets in Settings.")
                    wrapMode: Text.WordWrap
-                   color: Theme.muted; font.family: Theme.font
+                   color: win.stageMuted
+                   style: win.stageTextStyle
+                   styleColor: win.stageHalo
+                   font.family: Theme.font
                    font.pixelSize: Theme.caption
+                   font.weight: win.stageMutedWeight
                    horizontalAlignment: Text.AlignHCenter }
             Column { width: parent.width; spacing: 8
                 visible: win.stageRecent
@@ -255,8 +284,12 @@ Window {
                        visible: win.stageRecents.length === 0
                        text: qsTr("No recent apps yet")
                        wrapMode: Text.WordWrap
-                       color: Theme.muted; font.family: Theme.font
+                       color: win.stageMuted
+                       style: win.stageTextStyle
+                       styleColor: win.stageHalo
+                       font.family: Theme.font
                        font.pixelSize: Theme.caption
+                       font.weight: win.stageMutedWeight
                        horizontalAlignment: Text.AlignHCenter }
                 Repeater { model: win.stageRecents
                     delegate: Item { id: stageApp
@@ -280,6 +313,8 @@ Window {
                                         text: stageApp.modelData.name
                                               .charAt(0).toUpperCase()
                                         color: Theme.text
+                                        style: win.stageTextStyle
+                                        styleColor: win.stageHalo
                                         font.family: Theme.font
                                         font.pixelSize: Theme.title3
                                         font.bold: true } }
@@ -297,6 +332,8 @@ Window {
                                    text: stageApp.modelData.name
                                    elide: Text.ElideRight
                                    color: Theme.text
+                                   style: win.stageTextStyle
+                                   styleColor: win.stageHalo
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    horizontalAlignment:
@@ -338,7 +375,8 @@ Window {
                                 name: stageItem.modelData === "Trash"
                                       ? "trash" : "download"
                                 width: 28; height: 28
-                                color: Theme.text }
+                                color: Theme.text
+                                haloColor: win.stageHalo }
                             Text { width: parent.width
                                    Accessible.ignored: true
                                    text: stageItem.modelData
@@ -349,6 +387,8 @@ Window {
                                        : stageItem.modelData
                                    elide: Text.ElideRight
                                    color: Theme.text
+                                   style: win.stageTextStyle
+                                   styleColor: win.stageHalo
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    horizontalAlignment:
@@ -389,6 +429,8 @@ Window {
                            Accessible.ignored: true
                            text: win.stageClock
                            color: Theme.text
+                           style: win.stageTextStyle
+                           styleColor: win.stageHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.title3
                            font.bold: true
@@ -403,9 +445,12 @@ Window {
                                ? qsTr("Battery %1%").arg(
                                      System.battery)
                                : qsTr("No battery")
-                           color: Theme.muted
+                           color: win.stageMuted
+                           style: win.stageTextStyle
+                           styleColor: win.stageHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
+                           font.weight: win.stageMutedWeight
                            horizontalAlignment: Text.AlignHCenter } }
                 Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
                     color: Theme.cardHover

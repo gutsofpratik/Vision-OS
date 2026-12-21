@@ -43,6 +43,13 @@ Window {
     // the circled ellipsis dots (faint on green) now take
     // the same panelHalo; sort menu is near-opaque and
     // fallback letters large/bold, both untouched.
+    // Batch67: category token judged rendered (QA fixture
+    // below, short + longest chip name, same wallpaper):
+    // bold token text on the selection wash is legible in
+    // both modes, untouched; its 11px muted x was the
+    // faintest header glyph (pale at the wash edge over
+    // mustard on the long token) -- panelMuted ink +
+    // panelHalo, same recipe.
     readonly property color panelMuted: Theme.increaseContrast
         || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
     readonly property int panelTextStyle: Theme.light
@@ -288,7 +295,15 @@ Window {
                           || Apps.entries() } }
     function prepare() {
         win.primed = true
-        win.category = ""
+        // QA only (batch67): qa/launcher-category seeds the
+        // category token so the proof harness can render it
+        // (GLASS_QA_LAUNCHER_CATEGORY, runner stub); the pref
+        // is never set live, inert like qa/cc-view. Only a
+        // real chip name seeds, anything else stays all-view.
+        var qaCat = ShellPrefs.getString(
+            "qa/launcher-category", "")
+        win.category = win.categoryNames.indexOf(qaCat) >= 0
+            ? qaCat : ""
         win.sortMenuOpen = false
         // Stat-fingerprint gate: a full .desktop rescan + icon
         // re-resolve on every open was the Launcher's main cost;
@@ -395,7 +410,8 @@ Window {
                         anchors.right: parent.right
                         anchors.rightMargin: 9
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.muted }
+                        color: win.panelMuted
+                        haloColor: win.panelHalo }
                     MouseArea { anchors.fill: parent
                         onClicked: win.category = "" } }
             TextFieldLike { id: field; height: 44; bare: true

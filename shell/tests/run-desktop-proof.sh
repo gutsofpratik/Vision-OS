@@ -37,6 +37,10 @@
 # opens that Control Centre view in the desktop shot (CC
 # qa/cc-view) so its edit/Add Controls picker text renders;
 # empty = main view.
+# GLASS_QA_LAUNCHER_CATEGORY=<chip name> seeds the Launcher
+# category token (surface=launcher, Launcher qa/launcher-
+# category) so its selection-wash text/x render; empty =
+# all-view with chips.
 # GLASS_QA_DESKTOP=viewoptions opens View Options instead of
 # the desktop context menu (surface=desktop, batch58).
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
@@ -449,6 +453,8 @@ QtObject {
             return "${GLASS_QA_DOCK_CONTEXT:-}"
         if (k === "qa/cc-view")
             return "${GLASS_QA_CC_VIEW:-}"
+        if (k === "qa/launcher-category")
+            return "${GLASS_QA_LAUNCHER_CATEGORY:-}"
         if (k === "qa/desktop")
             return "${GLASS_QA_DESKTOP:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper
