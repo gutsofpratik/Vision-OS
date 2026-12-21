@@ -1292,6 +1292,7 @@ Window {
                             icon: "sun"; iconRight: "sun"
                             label: "Display brightness"
                             enabled: System.brightness >= 0 && !win.editing
+                            unavailable: System.brightness < 0
                             value: System.brightness >= 0 ? System.brightness : 0
                             // Backend set*() runs CLIs synchronously;
                             // debounce drags, commit on release.
@@ -1349,6 +1350,7 @@ Window {
                             icon: System.volumeMuted ? "sound-mute" : "sound"
                             iconRight: "sound"
                             enabled: System.volume >= 0 && !win.editing
+                            unavailable: System.volume < 0
                             value: System.volume >= 0 ? System.volume : 0
                             onMoved: v => { volTimer.pending = v; if (!volTimer.running) volTimer.start() }
                             whiteFill: true
@@ -1654,6 +1656,8 @@ Window {
                                    ? "Display brightness" : "Sound volume"
                             enabled: win.view === "display"
                                      ? System.brightness >= 0 : System.volume >= 0
+                            unavailable: win.view === "display"
+                                     ? System.brightness < 0 : System.volume < 0
                             value: win.view === "display"
                                    ? Math.max(0, System.brightness)
                                    : Math.max(0, System.volume)

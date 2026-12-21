@@ -17,6 +17,12 @@ Item {
     property int value: 50
     property real shown: 50
     property bool enabled: true
+    // Batch73: `enabled` also goes false in CC edit mode,
+    // where the value is real and must keep rendering
+    // (video f-1604 edit sliders keep their fill) -- only
+    // an unavailable backend dims + parks at 0. Callers
+    // set this from the backend sentinel, not editing.
+    property bool unavailable: false
     property string icon: ""
     property string iconRight: ""
     property string label: ""
@@ -37,7 +43,7 @@ Item {
     signal released(int v)
     signal leadingClicked()
     height: 30
-    opacity: root.enabled ? 1.0 : 0.45
+    opacity: root.unavailable ? 0.45 : 1.0
     onValueChanged: if (!area.pressed) root.shown = root.clamp(root.value)
     Component.onCompleted: root.shown = root.clamp(root.value)
     // NaN guard: a corrupt backend value poisoned shown/frac
@@ -45,13 +51,14 @@ Item {
     function clamp(v) {
         return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0 }
     // Fill width and knob x both derived this per drag tick.
-    readonly property real frac: root.enabled ? root.shown / 100 : 0
+    readonly property real frac: root.unavailable
+        ? 0 : root.shown / 100
     Accessible.role: Accessible.Slider
     Accessible.name: root.label
     // The value an assistive tool announces; an unavailable
     // backend says so instead of reading its parked 0% as real.
-    Accessible.description: root.enabled
-        ? Math.round(root.shown) + " percent" : "Not available"
+    Accessible.description: root.unavailable
+        ? "Not available" : Math.round(root.shown) + " percent"
     Accessible.onIncreaseAction: root.step(5)
     Accessible.onDecreaseAction: root.step(-5)
     // Full Keyboard Access / Keyboard navigation (Theme, live).
