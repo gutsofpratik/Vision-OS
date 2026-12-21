@@ -184,7 +184,7 @@ jobs:
         # against a rolling DB that flips under it. Full pacstrap
         # closure: Vision files from Pages (previous generations
         # retained), Arch files from archive.archlinux.org
-        # permanent URLs. Schema: packaging/install-targets.txt
+        # permanent URLs. Schema: scripts/install-targets.txt
         # header + scripts/build-dependency-manifest.py.
         env:
           VERSION: ${{ steps.buildpkgs.outputs.version }}

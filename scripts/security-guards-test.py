@@ -208,7 +208,7 @@ check("Pages retains previous generations (flip safeguard)",
       and 'RETAIN_GENERATIONS: "10"' in pkgs_yml
       and 'PRUNE_KEEP_PREV: "10"' in pkgs_yml
       and 'PRUNE_KEEP_PREV: "0"' not in pkgs_yml)
-_targets = [ln.strip() for ln in read("packaging/install-targets.txt").splitlines()
+_targets = [ln.strip() for ln in read("scripts/install-targets.txt").splitlines()
             if ln.strip() and not ln.strip().startswith("#")]
 _pac = re.search(r'\{"pacstrap", "/mnt",(.*?)\},\s*\{\}, 62\)',
                  _backend, re.S)

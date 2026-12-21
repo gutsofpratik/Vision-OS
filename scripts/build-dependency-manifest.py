@@ -6,7 +6,7 @@ installer, it keeps fetching the list).
 
 Published every generation at the stable URL
   https://gutsofpratik.github.io/Vision-OS/x86_64/install-dependencies.json
-listing the FULL pacstrap closure (packaging/install-targets.txt
+listing the FULL pacstrap closure (scripts/install-targets.txt
 + every dependency): package name, exact filename, download URL,
 sha256, size, and the generation id. The installer downloads
 exactly those files, verifies sha256, and pacstraps from the
@@ -52,7 +52,7 @@ def parse_desc(text):
 def main():
     glass_dir, out_json, generation = sys.argv[1], sys.argv[2], sys.argv[3]
     glass_dir = os.path.abspath(glass_dir)
-    targets = [ln.strip() for ln in open("packaging/install-targets.txt")
+    targets = [ln.strip() for ln in open("scripts/install-targets.txt")
                if ln.strip() and not ln.strip().startswith("#")]
     if not targets:
         sys.exit("error: no install targets")
