@@ -49,11 +49,12 @@ Rectangle {
             easing.type: Easing.OutQuint }
         running: root.staggerIndex >= 0 }
     HoverHandler { id: cardHover }
-    // QA only (batch68): qa/banner-hover renders the banner
-    // hover state (close badge + action pills) so the proof
-    // harness can judge it over a pale wallpaper band
-    // (GLASS_QA_BANNER_HOVER, runner stub); the pref is
-    // never set live, inert like qa/cc-view.
+    // QA only (batch68/69): qa/banner-hover renders the
+    // hover state (banner close badge + action pills; NC
+    // snooze/dismiss pills) so the proof harness can judge
+    // it over a pale wallpaper band (GLASS_QA_BANNER_HOVER,
+    // runner stub); the pref is never set live, inert like
+    // qa/cc-view.
     readonly property bool qaBannerHover:
         ShellPrefs.getString("qa/banner-hover", "") === "1"
     readonly property bool captionClassic:
@@ -333,7 +334,7 @@ Rectangle {
                        ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 visible: cardHover.hovered || root.activeFocus
-                         || (root.bannerMode && root.qaBannerHover)
+                         || root.qaBannerHover
                 Repeater { model: root.item.actions || []
                     PillButton { id: actionPill
                         required property var modelData

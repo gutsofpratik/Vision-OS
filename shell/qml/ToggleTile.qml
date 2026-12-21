@@ -93,7 +93,17 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
         GlassUI.GlassIcon { anchors.centerIn: parent; name: root.icon
                weight: root.on && root.enabled && !root.actionMode ? "fill" : "bold"
                width: 19; height: 19
-               color: root.on && root.enabled && !root.actionMode ? "white" : root.tileMuted
+               // Batch69: off glyph at muted ink (Light black
+               // 0.62) washed out -- sparse 1px strokes (Zoom
+               // expand brackets) on the pale off disc over
+               // lavender, same study wallpaper, while the
+               // haloed label/subtitle beside it stayed crisp
+               // (NC snooze/dismiss pills, urgency dot, CC
+               // mirror/transport, lock battery/avatar, Search
+               // chips, Dock stack all judged defined). Full
+               // Theme.text ink + existing tileHalo, the
+               // batch43/44 recipe; subtitle stays muted.
+               color: root.on && root.enabled && !root.actionMode ? "white" : Theme.text
                haloColor: root.on && root.enabled && !root.actionMode
                           ? "transparent" : root.tileHalo
                Behavior on color { ColorAnimation {
@@ -116,7 +126,7 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
                font.family: Theme.font; font.pixelSize: Theme.subhead } }
     GlassUI.GlassIcon { id: chevron; visible: root.actionMode
         name: root.actionMode ? "chevron-right" : ""
-        width: 16; height: 16; color: root.tileMuted
+        width: 16; height: 16; color: Theme.text // batch69, as above
         haloColor: root.tileHalo
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter }
