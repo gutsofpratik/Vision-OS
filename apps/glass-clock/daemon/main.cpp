@@ -29,7 +29,9 @@
 //    "alarmSoundFile" wins, $GLASS_ALARM_SOUND overrides for tests;
 //    "alarmVolume" 0..100 applied per player. The tone repeats until
 //    Snooze/Dismiss, capped at GLASS_ALARMD_RING_SECONDS (default 300).
-//    No file or no player = logged no-op, never faked.
+//    No file or no player = logged no-op, never faked; a player
+//    that cannot start (FailedToStart, no finished()) likewise
+//    logs and clears the ring state instead of fake-ringing.
 //  * RTC wake: for the next alarm (minus 60 s) the daemon tries, in
 //    order, writing /sys/class/rtc/rtc0/wakealarm directly (never
 //    stomping an earlier/foreign wake alarm), `rtcwake -m no`, and a
@@ -775,6 +777,23 @@ private:
     void playRingOnce() {
         auto* proc = new QProcess(this);
         m_ringProc = proc;
+        // A player that vanishes / becomes unexecutable between
+        // soundPlayerCommand resolve and start emits FailedToStart
+        // and no finished(): clear the proc and the ring deadline
+        // and say so, never leak it and pretend to ring (same race
+        // as the Clock app's timer/preview players).
+        connect(proc, &QProcess::errorOccurred, this,
+                [this, proc](QProcess::ProcessError e) {
+                    if (e != QProcess::FailedToStart || m_ringProc != proc)
+                        return;
+                    m_ringProc = nullptr;
+                    m_ringUntil = QDateTime();
+                    proc->deleteLater();
+                    logLine(QStringLiteral(
+                        "sound: player could not start (%1); not ringing "
+                        "(notification still waiting)")
+                                .arg(m_ringCommand.name));
+                });
         connect(proc, &QProcess::finished, this,
                 [this, proc](int code, QProcess::ExitStatus) {
                     if (m_ringProc == proc) m_ringProc = nullptr;

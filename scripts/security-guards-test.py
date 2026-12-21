@@ -969,6 +969,13 @@ check("D40 clock timer/preview FailedToStart clears state + error",
       and clock_be.count("QProcess::FailedToStart") >= 2
       and "m_timerRingUntilMs = 0;" in clock_be
       and clock_be.count("Sound player could not start") >= 2)
+# --- D42 backend batch49: alarmd ring FailedToStart ----------
+alarmd = read("apps/glass-clock/daemon/main.cpp")
+check("D42 alarmd ring FailedToStart clears proc + ring deadline",
+      "&QProcess::errorOccurred" in alarmd
+      and "QProcess::FailedToStart" in alarmd
+      and "m_ringProc != proc" in alarmd
+      and "sound: player could not start" in alarmd)
 
 # --- D41 security batch49: translate OCR tool trusted only --
 check("D41 translate tesseract never PATH-resolved",
