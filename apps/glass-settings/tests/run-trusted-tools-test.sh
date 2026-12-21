@@ -55,6 +55,8 @@ cat > "$work/bin/nmcli" <<EOF
 #!/bin/sh
 touch "$work/markers/nmcli-ran"
 case " \$* " in
+  *" connection show uuid "*) echo 'endpoint=203.0.113.10:51820' ;;
+  *" connection show "*) printf 'TestVPN:uuid-1:wireguard\n' ;;
   *" radio "*) echo enabled ;;
   *" list "*) printf '*:TestNet:80:WPA2\n' ;;
   *" connect "*) cat > "$work/markers/nmcli-secret"; echo ok ;;
@@ -107,6 +109,10 @@ case "\$verb" in
     rm -f "$work/markers/enabled/\$unit"
     [ -e "$work/markers/unit-stop-ignored" ] || \
       rm -f "$work/markers/active/\$unit" ;;
+  restart|start)
+    if [ -e "$work/markers/unit-start-dies" ]; then
+      rm -f "$work/markers/active/\$unit"
+    else touch "$work/markers/active/\$unit"; fi ;;
 esac
 exit 0
 EOF
@@ -130,6 +136,12 @@ printf '#!/bin/sh\nexit 0\n' > "$work/bin/flatpak"
 # shell); securityResponses on requires a trusted fwupdmgr.
 printf '#!/bin/sh\nexec "$@"\n' > "$work/bin/pkexec"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/fwupdmgr"
+# batch77: signed-auto-allow on requires firewall-cmd/ss;
+# vpn kill switch on requires nft (nmcli stub above lists a
+# wireguard profile with a literal endpoint).
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/firewall-cmd"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/ss"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/nft"
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \

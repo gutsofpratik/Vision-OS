@@ -334,6 +334,79 @@ int main(int argc, char* argv[]) {
                   + backend.wiredError() + ")");
     }
 
+
+    // Phase 8 (backend batch77): glass-signed-auto-allow.timer
+    // and glass-vpn-killswitch.service checked the pkexec exit
+    // and settle re-read is-enabled only -- batch74-76 class;
+    // both off paths also ignored disable failure
+    // (`disable ... 2>/dev/null; rm; reload`, files deleted
+    // while the unit may still run; the kill switch on path
+    // only enabled, never started, its boot unit). A unit
+    // dying at once read clean on; a unit still running after
+    // disable read clean off. Same stateful stub markers.
+    backend.setSignedAutoAllow(false);
+    waitFor([&] { return !backend.wiredBusy(); });
+    marker(QStringLiteral("unit-start-dies"), true);
+    backend.setSignedAutoAllow(true);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().contains(
+                     QStringLiteral("did not stay running")),
+          QStringLiteral("signed-auto-allow on not-active: "
+                         "honest (")
+              + backend.wiredError() + ")");
+    marker(QStringLiteral("unit-start-dies"), false);
+    backend.setSignedAutoAllow(true);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().isEmpty(),
+          QStringLiteral("signed-auto-allow on active: clean (")
+              + backend.wiredError() + ")");
+    marker(QStringLiteral("unit-stop-ignored"), true);
+    backend.setSignedAutoAllow(false);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().contains(
+                     QStringLiteral("is still running")),
+          QStringLiteral("signed-auto-allow off still-active: "
+                         "honest (")
+              + backend.wiredError() + ")");
+    marker(QStringLiteral("unit-stop-ignored"), false);
+    backend.setSignedAutoAllow(false);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().isEmpty(),
+          QStringLiteral("signed-auto-allow off inactive: "
+                         "clean (")
+              + backend.wiredError() + ")");
+
+    backend.setVpnKillSwitch(false);
+    waitFor([&] { return !backend.networkBusy(); });
+    marker(QStringLiteral("unit-start-dies"), true);
+    backend.setVpnKillSwitch(true);
+    check(waitFor([&] { return !backend.networkBusy(); })
+              && backend.networkError().contains(
+                     QStringLiteral("did not stay running")),
+          QStringLiteral("vpn-killswitch on not-active: "
+                         "honest (")
+              + backend.networkError() + ")");
+    marker(QStringLiteral("unit-start-dies"), false);
+    backend.setVpnKillSwitch(true);
+    check(waitFor([&] { return !backend.networkBusy(); })
+              && backend.networkError().isEmpty(),
+          QStringLiteral("vpn-killswitch on active: clean (")
+              + backend.networkError() + ")");
+    marker(QStringLiteral("unit-stop-ignored"), true);
+    backend.setVpnKillSwitch(false);
+    check(waitFor([&] { return !backend.networkBusy(); })
+              && backend.networkError().contains(
+                     QStringLiteral("is still running")),
+          QStringLiteral("vpn-killswitch off still-active: "
+                         "honest (")
+              + backend.networkError() + ")");
+    marker(QStringLiteral("unit-stop-ignored"), false);
+    backend.setVpnKillSwitch(false);
+    check(waitFor([&] { return !backend.networkBusy(); })
+              && backend.networkError().isEmpty(),
+          QStringLiteral("vpn-killswitch off inactive: clean (")
+              + backend.networkError() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

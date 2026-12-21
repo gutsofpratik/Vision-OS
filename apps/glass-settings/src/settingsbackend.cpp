@@ -11933,11 +11933,30 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
     const QString unitPath = etcRootDir()
         + QStringLiteral("/systemd/system/"
                          "glass-vpn-killswitch.service");
+    // Batch77: systemctl travels as a trusted absolute path
+    // into the root shell (never a bare name it resolves),
+    // the off path requires rm + daemon-reload success
+    // (disable exit alone is not required: disabling an
+    // already-absent unit fails, but the verified end state
+    // below is what counts), and system is-active is
+    // verified after pkexec -- pkexec exit + is-enabled
+    // alone read a dead unit clean on and a still-running
+    // unit clean off (batch74-76 class).
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        m_networkError = tr(
+            "systemctl is not installed, so the VPN kill "
+            "switch cannot be changed.");
+        emit networkChanged();
+        return;
+    }
     auto settle = [this, on](const QString& setError) {
-        readSharingExtras([this, on, setError] {
+        auto reRead = [this, on](const QString& error) {
+        readSharingExtras([this, on, error] {
             m_networkBusy = false;
-            if (!setError.isEmpty())
-                m_networkError = setError;
+            if (!error.isEmpty())
+                m_networkError = error;
             else if (!m_vpnKillSwitchKnown || m_vpnKillSwitch != on)
                 m_networkError = tr(
                     "The VPN kill switch was turned %1, but its "
@@ -11949,23 +11968,32 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
                              : tr("unknown"));
             emit networkChanged();
         });
+        };
+        if (!setError.isEmpty()) { reRead(setError); return; }
+        verifySystemUnitSwitch(
+            QStringLiteral("glass-vpn-killswitch.service"), on,
+            tr("The VPN kill switch"), reRead);
     };
     m_networkBusy = true;
     m_networkError.clear();
     emit networkChanged();
     if (!on) {
-        // Remove the live table first so traffic flows again even
-        // if a later step fails; every step is best-effort except
-        // the final daemon-reload, and the re-read settles truth.
+        // Remove the live table first so traffic flows again
+        // even if a later step fails; rm + daemon-reload
+        // must succeed and is-active must agree after
+        // (batch77), never clean on a swallowed failure.
         run(QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
              QStringLiteral(
                  "\"$1\" delete table inet vision_killswitch "
-                 "2>/dev/null; systemctl disable --now "
-                 "glass-vpn-killswitch.service 2>/dev/null; "
-                 "rm -f \"$2\" \"$3\"; systemctl daemon-reload"),
+                 "2>/dev/null; \"$4\" disable --now "
+                 "glass-vpn-killswitch.service; "
+                 "rm -f \"$2\" \"$3\"; r=$?; "
+                 "\"$4\" daemon-reload; l=$?; "
+                 "[ \"$r\" -eq 0 ] && [ \"$l\" -eq 0 ]"),
              QStringLiteral("sh"),
-             exeOr(QStringLiteral("nft")), unitPath, rulesPath},
+             exeOr(QStringLiteral("nft")), unitPath, rulesPath,
+             systemctl},
             120000, kPkexecHint,
             [settle](const CmdResult& r) {
                 settle(r.ok ? QString() : r.error);
@@ -11988,7 +12016,8 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
         {QStringLiteral("-t"), QStringLiteral("-f"),
          QStringLiteral("NAME,UUID,TYPE"),
          QStringLiteral("connection"), QStringLiteral("show")},
-        10000, kNmHint, [this, settle, rulesPath, unitPath](
+        10000, kNmHint,
+        [this, settle, rulesPath, unitPath, systemctl](
                             const CmdResult& r) {
         if (!r.ok) {
             m_networkBusy = false;
@@ -12015,8 +12044,8 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
         }
         auto hosts = std::make_shared<QStringList>();
         auto step = std::make_shared<std::function<void(int)>>();
-        *step = [this, settle, rulesPath, unitPath, uuids, hosts,
-                 step](int i) {
+        *step = [this, settle, rulesPath, unitPath, systemctl,
+                 uuids, hosts, step](int i) {
             if (i >= uuids.size()) {
                 if (hosts->isEmpty()) {
                     m_networkBusy = false;
@@ -12034,7 +12063,8 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
                 auto ips4 = std::make_shared<QStringList>();
                 auto ips6 = std::make_shared<QStringList>();
                 auto pending = std::make_shared<int>(hosts->size());
-                auto resolved = [this, settle, rulesPath, unitPath,
+                auto resolved = [this, settle, rulesPath,
+                                 unitPath, systemctl,
                                  ips4, ips6] {
                     if (ips4->isEmpty() && ips6->isEmpty()) {
                         m_networkBusy = false;
@@ -12074,7 +12104,7 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
                         "[Service]\nType=oneshot\n"
                         "RemainAfterExit=yes\n"
                         "ExecStart=%1 -f %2\n"
-                        "ExecStop=%1 delete table inet "
+                        "ExecStop=-%1 delete table inet "
                         "vision_killswitch\n\n"
                         "[Install]\nWantedBy=multi-user.target\n")
                         .arg(exeOr(QStringLiteral("nft")), rulesPath);
@@ -12086,13 +12116,15 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
                              "\"$5\" -c -f \"$3\" && "
                              "(\"$5\" delete table inet "
                              "vision_killswitch 2>/dev/null; true) && "
-                             "\"$5\" -f \"$3\" && "
-                             "systemctl daemon-reload && "
-                             "systemctl enable "
+                             "\"$6\" daemon-reload && "
+                             "\"$6\" enable "
+                             "glass-vpn-killswitch.service && "
+                             "\"$6\" restart "
                              "glass-vpn-killswitch.service"),
                          QStringLiteral("sh"), rules, unit,
                          rulesPath, unitPath,
-                         exeOr(QStringLiteral("nft"))},
+                         exeOr(QStringLiteral("nft")),
+                         systemctl},
                         120000, kPkexecHint,
                         [settle](const CmdResult& r2) {
                             settle(r2.ok ? QString() : r2.error);
@@ -14194,6 +14226,25 @@ rm -f "$kept"
         "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n\n"
         "[Install]\nWantedBy=timers.target\n");
     const QString destDir = etc + QStringLiteral("/systemd/system");
+    // Batch77: same as setBackgroundUpdates -- trusted
+    // absolute systemctl into the root shell, off requires
+    // cleanup + rm + daemon-reload success (disable exit
+    // alone is not required: disabling an already-absent
+    // timer fails, but the verified end state below is
+    // what counts), and system is-active is verified after
+    // pkexec (never clean on pkexec exit + is-enabled
+    // alone).
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        const QString e = tr(
+            "systemctl is not installed, so signed software "
+            "cannot be allowed automatically.");
+        m_firewallError = e;
+        wiredFail(e);
+        emit connectChanged();
+        return;
+    }
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
@@ -14201,26 +14252,29 @@ rm -f "$kept"
                 "vi \"$4/vision/signed-auto-allow.sh\" 0755 \"$1\" && "
                 "vi \"$3/glass-signed-auto-allow.service\" 0644 \"$2\" && "
                 "vi \"$3/glass-signed-auto-allow.timer\" 0644 \"$5\" && "
-                "systemctl daemon-reload && "
-                "systemctl enable --now "
+                "\"$6\" daemon-reload && "
+                "\"$6\" enable --now "
                 "glass-signed-auto-allow.timer"),
             QStringLiteral("sh"), script, service, destDir,
-            etc, timer};
+            etc, timer, systemctl};
     } else {
         // Cleanup first (closes only watcher-opened ports),
-        // then remove units + script.
+        // then remove units + script; every step's failure
+        // counts, never clean on a swallowed one.
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
-                "systemctl disable --now "
-                "glass-signed-auto-allow.timer 2>/dev/null; "
+                "\"$3\" disable --now "
+                "glass-signed-auto-allow.timer; "
                 "if [ -f \"$2/vision/signed-auto-allow.sh\" ]; "
                 "then sh \"$2/vision/signed-auto-allow.sh\" "
-                "cleanup; fi; "
+                "cleanup; fi; c=$?; "
                 "rm -f \"$1/glass-signed-auto-allow.service\" "
                 "\"$1/glass-signed-auto-allow.timer\" "
-                "\"$2/vision/signed-auto-allow.sh\"; "
-                "systemctl daemon-reload"),
-            QStringLiteral("sh"), destDir, etc};
+                "\"$2/vision/signed-auto-allow.sh\"; r=$?; "
+                "\"$3\" daemon-reload; l=$?; "
+                "[ \"$c\" -eq 0 ] && [ \"$r\" -eq 0 ] && "
+                "[ \"$l\" -eq 0 ]"),
+            QStringLiteral("sh"), destDir, etc, systemctl};
     }
     m_wiredBusy = true;
     m_wiredError.clear();
@@ -14229,7 +14283,7 @@ rm -f "$kept"
     emit connectChanged();
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
         [this, on](const CmdResult& r) {
-        const QString setError = r.ok ? QString() : r.error;
+        auto reRead = [this, on](const QString& setError) {
         readSecurityExtras([this, on, setError] {
             m_wiredBusy = false;
             QString e = setError;
@@ -14250,6 +14304,11 @@ rm -f "$kept"
             emit wiredChanged();
             emit connectChanged();
         });
+        };
+        if (!r.ok) { reRead(r.error); return; }
+        verifySystemUnitSwitch(
+            QStringLiteral("glass-signed-auto-allow.timer"), on,
+            tr("Automatically allow signed software"), reRead);
     });
 }
 

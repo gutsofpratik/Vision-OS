@@ -2169,5 +2169,33 @@ check("D103 fonts/recorder/translate/clock trusted env scrubs qt plugin env",
       and "clock trusted env scrubs qt plugin env" in read(
           "apps/glass-clock/tests/trusted-player-test.cpp"))
 
+# --- D104 backend batch77 (renumbered over security77 D103): signed-auto-allow + vpn killswitch verify is-active ---
+# setSignedAutoAllow / setVpnKillSwitch checked the pkexec
+# exit and settle re-read is-enabled only -- batch74-76
+# class; both off paths ignored disable failure
+# (`disable ... 2>/dev/null; rm; reload`, files deleted
+# while the unit may still run), and the kill switch on
+# path only enabled (never started) its boot unit. Both now
+# verify system is-active after pkexec (on = active only,
+# off = inactive/failed only, unknown =
+# could-not-be-confirmed), off requires rm + daemon-reload
+# success with the end state verified after, root shell
+# gets trusted absolute systemctl, kill switch unit is
+# restarted on (ExecStop tolerant of an already-deleted
+# table).
+_sb77 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt77 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D104 signed-auto-allow + vpn killswitch verified is-active, honest",
+      _sb77.count("verifySystemUnitSwitch(") >= 5
+      and "glass-signed-auto-allow.timer 2>/dev/null; "
+          not in _sb77
+      and "glass-vpn-killswitch.service 2>/dev/null; "
+          not in _sb77
+      and "ExecStop=-%1 delete table" in _sb77
+      and all(n in _tt77 for n in (
+          "signed-auto-allow", "vpn-killswitch"))
+      and " on not-active: honest" in _tt77
+      and " off still-active: honest" in _tt77)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
