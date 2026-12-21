@@ -160,6 +160,13 @@ GlassWindow {
                 Installer.refreshDisks()
         }
         function onDisksChanged() {
+            // The disk list could not be read at all: drop any
+            // selection made from the previous list and say why,
+            // instead of leaving Continue lit on a stale disk.
+            if (Installer.disksError.length > 0 && win.diskPath.length > 0) {
+                win.diskPath = ""; win.partPath = ""; win.partLabel = ""
+                win.diskNotice = Installer.disksError
+            }
             // Refresh contents for the selected disk. If it became
             // the live install medium after a refresh, unselect it
             // and say why instead of leaving Continue lit.
@@ -760,9 +767,14 @@ GlassWindow {
                                            text: qsTr("Existing partitions: none") }
                                 } }
                             Text { visible: Installer.disks.length === 0
+                                   width: 740; wrapMode: Text.WordWrap
                                    color: Theme.danger; font.family: Theme.font
                                    font.pixelSize: 14
-                                   text: qsTr("No disks found.") }
+                                   // A failed lsblk read is not
+                                   // "no disks" (backend batch59).
+                                   text: Installer.disksError.length > 0
+                                       ? Installer.disksError
+                                       : qsTr("No disks found.") }
                         } } }
             }
 

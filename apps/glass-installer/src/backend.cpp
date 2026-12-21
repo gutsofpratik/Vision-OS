@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
@@ -165,6 +166,56 @@ bool mntTreeMounted() {
             return true;
     }
     return false;
+}
+// Trusted-tool resolution (backend batch59, mirrors Disks
+// security batch41): the disk list the erase click is chosen
+// from must come from the real system lsblk, never a PATH
+// shadow that could hide the live medium or invent a target.
+// Resolve only in trusted system dirs, run with a fixed trusted
+// PATH and loader/shell hooks stripped; absent = honest error,
+// never a PATH fallback. Temp-dir fakes only under explicit
+// GLASS_INSTALLER_TEST_HARNESS=1, a home shadow is never accepted.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedExe(const QString& name) {
+    static const QStringList dirs = {
+        QStringLiteral("/usr/local/sbin"), QStringLiteral("/usr/local/bin"),
+        QStringLiteral("/usr/sbin"), QStringLiteral("/usr/bin"),
+        QStringLiteral("/sbin"), QStringLiteral("/bin")};
+    if (qEnvironmentVariable("GLASS_INSTALLER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const QString& d : dirs) {
+        const QString cand = d + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment trustedToolEnv(const QString& exe) {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    const QString trustedPath = QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+    env.insert(QStringLiteral("PATH"),
+               exeIsHarnessFake(exe)
+                   ? trustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : trustedPath);
+    return env;
 }
 QString humanSize(qint64 bytes) {
     if (bytes >= (qint64(1) << 40))
@@ -337,13 +388,74 @@ QString InstallerBackend::accountError(const QString& fullName,
 
 void InstallerBackend::refreshDisks() {
     m_disks.clear();
+    m_disksError.clear();
     const ProtectedDisks prot = protectedDisks();
+    // Trusted lsblk only, and every failure is a surfaced
+    // disksError with an empty list -- never a silent empty
+    // list that reads as "no disks" (backend batch59). The
+    // list is cleared first, so a failed refresh can never
+    // leave a stale disk selectable for erase.
+    const QString exe = trustedExe(QStringLiteral("lsblk"));
     QProcess p;
-    p.start(QStringLiteral("lsblk"),
-            {"-J", "-b", "-o",
-             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,SERIAL,FSTYPE,MOUNTPOINTS,LABEL,PARTLABEL"});
-    if (!p.waitForFinished(5000)) { emit disksChanged(); return; }
-    const QJsonArray devs = QJsonDocument::fromJson(p.readAllStandardOutput())
+    bool started = false, timedOut = false;
+    QByteArray output;
+    if (!exe.isEmpty()) {
+        p.setProcessEnvironment(trustedToolEnv(exe));
+        p.start(exe,
+                {"-J", "-b", "-o",
+                 "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,SERIAL,FSTYPE,MOUNTPOINTS,LABEL,PARTLABEL"});
+        started = p.waitForStarted(3000);
+        if (!started) {
+            if (p.error() != QProcess::FailedToStart) {
+                p.kill();
+                p.waitForFinished(1000);
+            }
+        } else if (!p.waitForFinished(5000)) {
+            timedOut = true;
+            p.kill();
+            p.waitForFinished(1000);
+        } else {
+            output = p.readAllStandardOutput();
+        }
+    }
+    const QString errKey = installer_safety::lsblkDisksError(
+        !exe.isEmpty(), started, timedOut,
+        started && !timedOut
+            && p.exitStatus() != QProcess::NormalExit,
+        started && !timedOut ? p.exitCode() : 0, output);
+    if (!errKey.isEmpty()) {
+        const QString detail = installer_safety::cleanIdentityField(
+            QString::fromUtf8(p.readAllStandardError())
+                .section(QLatin1Char('\n'), 0, 0),
+            160);
+        m_disksError =
+            errKey == QStringLiteral("missing")
+                ? tr("Could not read disks: lsblk is not available "
+                     "on this system. Restart from the install "
+                     "media and try again.")
+            : errKey == QStringLiteral("start")
+                ? tr("Could not read disks: lsblk could not start "
+                     "(%1).").arg(p.errorString())
+            : errKey == QStringLiteral("timeout")
+                ? tr("Could not read disks: lsblk did not answer "
+                     "in time. Try Refresh.")
+            : errKey == QStringLiteral("crash")
+                ? tr("Could not read disks: lsblk crashed. "
+                     "Try Refresh.")
+            : errKey == QStringLiteral("exit")
+                ? tr("Could not read disks: lsblk failed "
+                     "(exit %1%2). Try Refresh.")
+                      .arg(p.exitCode())
+                      .arg(detail.isEmpty()
+                               ? QString()
+                               : QStringLiteral(": ") + detail)
+                : tr("Could not read disks: lsblk returned "
+                     "unreadable disk data. Try Refresh.");
+        appendLog(m_disksError);
+        emit disksChanged();
+        return;
+    }
+    const QJsonArray devs = QJsonDocument::fromJson(output)
                                 .object().value("blockdevices").toArray();
     for (const QJsonValue& v : devs) {
         const QJsonObject o = v.toObject();
@@ -468,6 +580,9 @@ QString InstallerBackend::diskRefusal(const QString& diskPath) const {
         if (d["path"].toString() == diskPath)
             return d["refusal"].toString();
     }
+    // A failed lsblk refresh is the real reason the disk is
+    // not listed -- say that, not a bare "not found".
+    if (!m_disksError.isEmpty()) return m_disksError;
     return tr("Disk not found — refresh and try again.");
 }
 

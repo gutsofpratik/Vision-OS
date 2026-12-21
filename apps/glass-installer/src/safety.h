@@ -14,6 +14,10 @@
 //  - diskOp partition paths must belong to the selected disk
 //    exactly, not merely share a string prefix (/dev/sda is a
 //    prefix of /dev/sdab1, a different disk's partition).
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 #include <QRegularExpression>
 #include <QSet>
@@ -193,6 +197,33 @@ inline bool isPseudoDisk(const QString& nameOrPath) {
 
 inline bool isListableDisk(const QString& type, const QString& name) {
     return type == QStringLiteral("disk") && !isPseudoDisk(name);
+}
+
+// Did the lsblk disk-list run actually produce a trustworthy
+// list? Returns "" only for a clean run (tool found, started,
+// finished in time, normal exit 0) whose output is a JSON
+// object carrying a blockdevices array -- an empty array then
+// honestly means no disks. Anything else is a stable error key
+// the backend maps to a surfaced message, so a missing /
+// timed-out / crashed / nonzero / partial-JSON lsblk can never
+// silently read as "No disks found." (backend batch59). A
+// nonzero exit is an error even when the output parses: the
+// list may be partial.
+inline QString lsblkDisksError(bool toolFound, bool started,
+                               bool timedOut, bool crashed,
+                               int exitCode,
+                               const QByteArray& output) {
+    if (!toolFound) return QStringLiteral("missing");
+    if (!started) return QStringLiteral("start");
+    if (timedOut) return QStringLiteral("timeout");
+    if (crashed) return QStringLiteral("crash");
+    if (exitCode != 0) return QStringLiteral("exit");
+    const QJsonDocument doc = QJsonDocument::fromJson(output);
+    if (!doc.isObject()
+        || !doc.object().value(QStringLiteral("blockdevices"))
+                .isArray())
+        return QStringLiteral("parse");
+    return {};
 }
 
 // Live ISO session? The kernel cmdline archiso boots with

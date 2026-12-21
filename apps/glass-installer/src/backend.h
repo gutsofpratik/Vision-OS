@@ -29,6 +29,11 @@ class InstallerBackend : public QObject {
     QML_NAMED_ELEMENT(Installer)
     QML_SINGLETON
     Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
+    // Non-empty when the last refreshDisks lsblk run failed
+    // (missing/timeout/crash/nonzero/unreadable): the disk list
+    // is empty because it could not be read, NOT because there
+    // are no disks. QML shows this instead of "No disks found."
+    Q_PROPERTY(QString disksError READ disksError NOTIFY disksChanged)
     Q_PROPERTY(bool isRoot READ isRoot CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(bool finished READ finished NOTIFY stateChanged)
@@ -53,6 +58,7 @@ class InstallerBackend : public QObject {
 public:
     explicit InstallerBackend(QObject* parent = nullptr);
     QVariantList disks() const { return m_disks; }
+    QString disksError() const { return m_disksError; }
     bool isRoot() const;
     bool running() const { return m_running; }
     bool finished() const { return m_finished; }
@@ -142,6 +148,7 @@ private:
     void prependMntUnmount(const QString& diskPath);
     bool diskMntMounted(const QString& diskPath) const;
     QVariantList m_disks;
+    QString m_disksError;
     QList<Step> m_steps;
     int m_stepIndex = 0;
     // This run mounted the target tree under /mnt (real install

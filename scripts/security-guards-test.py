@@ -1141,5 +1141,22 @@ check("D57 recorder same-second memo never overwritten, mkpath + live-delete hon
       and "still in progress" in rec_be
       and "m_error.clear(); // a stale error" in rec_be)
 
+# --- D59 backend batch59: installer lsblk trusted + failure honest ---
+installer_h = read("apps/glass-installer/src/backend.h")
+installer_qml = read("apps/glass-installer/qml/Main.qml")
+installer_safety = read("apps/glass-installer/src/safety.h")
+check("D59 installer refreshDisks lsblk trusted, exit/timeout/parse honest",
+      installer.count("findExecutable") == 1
+      and 'trustedExe(QStringLiteral("lsblk"))' in installer
+      and "GLASS_INSTALLER_TEST_HARNESS" in installer
+      and "trustedToolEnv(exe)" in installer
+      and 'p.start(QStringLiteral("lsblk")' not in installer
+      and "lsblkDisksError(" in installer
+      and "lsblkDisksError(" in installer_safety
+      and "p.kill();" in installer
+      and "disksError" in installer_h
+      and "Installer.disksError" in installer_qml
+      and "Could not read disks" in installer)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

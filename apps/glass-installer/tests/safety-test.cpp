@@ -342,6 +342,41 @@ int main(int argc, char** argv) {
     CHECK(incOnly.count("[visionos]") == 1);
     CHECK(incOnly.contains("SigLevel = Optional"));
 
+    // lsblk disk-list honesty (backend batch59): a failed,
+    // timed-out, crashed or unreadable lsblk run must never
+    // read as "no disks" -- only a clean run whose JSON really
+    // carries a (possibly empty) blockdevices array may.
+    const QByteArray goodJson =
+        "{\"blockdevices\":[{\"name\":\"sda\",\"type\":\"disk\"}]}";
+    const QByteArray emptyJson = "{\"blockdevices\":[]}";
+    CHECK(lsblkDisksError(true, true, false, false, 0, goodJson)
+              .isEmpty());
+    CHECK(lsblkDisksError(true, true, false, false, 0, emptyJson)
+              .isEmpty()); // genuinely no disks is not an error
+    CHECK(lsblkDisksError(false, false, false, false, 0, {})
+          == "missing");
+    CHECK(lsblkDisksError(true, false, false, false, 0, {})
+          == "start");
+    CHECK(lsblkDisksError(true, true, true, false, 0, goodJson)
+          == "timeout");
+    CHECK(lsblkDisksError(true, true, false, true, 0, goodJson)
+          == "crash");
+    // Nonzero exit: even parseable output may be a partial list.
+    CHECK(lsblkDisksError(true, true, false, false, 1, goodJson)
+          == "exit");
+    CHECK(lsblkDisksError(true, true, false, false, 0, {})
+          == "parse");
+    CHECK(lsblkDisksError(true, true, false, false, 0,
+                          "{\"blockdevices\":[{\"name\":\"sd")
+          == "parse"); // truncated/partial JSON
+    CHECK(lsblkDisksError(true, true, false, false, 0, "{}")
+          == "parse"); // no blockdevices key
+    CHECK(lsblkDisksError(true, true, false, false, 0,
+                          "{\"blockdevices\":{}}")
+          == "parse"); // wrong shape
+    CHECK(lsblkDisksError(true, true, false, false, 0, "[]")
+          == "parse");
+
     // Dry-run/preview gate: one env switch, parsed by value.
     // "=0" must never enable preview (batch-9 LOW).
     // Env on: simulation allowed, destructive refused outright.
