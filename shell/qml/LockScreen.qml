@@ -132,6 +132,23 @@ Window {
         : ShellPrefs.getString("qa/user", "")
     readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
     readonly property color inkSoft: light ? Qt.rgba(0.11,0.11,0.12,0.58) : Qt.rgba(1,1,1,0.68)
+    // Floating small lines (lock message, password hint,
+    // auth-unavailable) sit directly on the wallpaper with
+    // no veil -- inkSoft white 0.68 / dark 0.58 with no halo
+    // washed over pale/saturated bands (batch47, same class
+    // NC38/41 Widgets42 CC43 Accessibility44 Launcher45
+    // desktop46; date/name/pill already haloed/dark). CC
+    // recipe: Dark ink white 0.88 + Text.Outline black 0.65
+    // halo + DemiBold; Light keeps inkSoft + Raised white
+    // halo. No scrim/slab invented, veil untouched.
+    readonly property color floatInk: Theme.increaseContrast
+        || light ? inkSoft : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int floatStyle: light
+        ? Text.Raised : Text.Outline
+    readonly property color floatHalo: light
+        ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int floatWeight: light
+        ? Font.Medium : Font.DemiBold
     // Increase Contrast solidifies like Reduce Transparency
     // (was RT-only: lock capsules stayed Clear under IC while
     // every other surface went solid).
@@ -510,6 +527,9 @@ Window {
     GlassUI.GlassIcon { anchors.top: parent.top; anchors.topMargin: 14
         anchors.right: parent.right; anchors.rightMargin: 18
         name: "battery"; width: 22; height: 16; color: "white"
+        // White glyph floats on wallpaper (pale band washed
+        // it out): dark halo copy, menu-bar icon grammar.
+        haloColor: Qt.rgba(0, 0, 0, win.light ? 0.6 : 0.45)
         level: System.battery; visible: System.battery >= 0
         Accessible.role: Accessible.StaticText
         Accessible.name: System.battery >= 0
@@ -597,8 +617,9 @@ Window {
                elide: Text.ElideRight
                text: win.lockMessage !== "" ? win.lockMessage
                      : "This computer is locked"
-               color: win.inkSoft; font.family: Theme.font
-               font.pixelSize: Theme.callout; font.weight: Font.Medium }
+               color: win.floatInk; font.family: Theme.font
+               style: win.floatStyle; styleColor: win.floatHalo
+               font.pixelSize: Theme.callout; font.weight: win.floatWeight }
         function tick() { var n = new Date()
             date.text = Qt.formatDateTime(n, "ddd d MMM") // Sat 19 Dec
             time.text = Qt.formatDateTime(n,
@@ -814,8 +835,9 @@ Window {
                Accessible.name: text
                         && System.passwordHint !== ""
                text: "Hint: " + System.passwordHint
-               color: win.inkSoft; font.family: Theme.font
-               font.pixelSize: Theme.callout
+               color: win.floatInk; font.family: Theme.font
+               style: win.floatStyle; styleColor: win.floatHalo
+               font.pixelSize: Theme.callout; font.weight: win.floatWeight
                anchors.horizontalCenter: parent.horizontalCenter }
         // Caps Lock indicator: real LED state when readable, labelled
         // typing inference otherwise, and an honest "couldn't detect"
@@ -859,7 +881,9 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                Accessible.role: Accessible.StaticText
                Accessible.name: text
                text: "Password check isn't available in this build, so this screen cannot be unlocked here"
-               color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.callout
+               color: win.floatInk; font.family: Theme.font; font.pixelSize: Theme.callout
+               style: win.floatStyle; styleColor: win.floatHalo
+               font.weight: win.floatWeight
                anchors.horizontalCenter: parent.horizontalCenter }
     }
     Shortcut { sequence: "Escape"

@@ -21,6 +21,9 @@
 # GLASS_QA_WIDGETS_STATE=editing|empty seeds the Widgets panel
 # layout (surface=widgets) so its floating Removed/empty text
 # layer renders; empty = default layout.
+# GLASS_QA_LOCK_MESSAGE=1 seeds the Lock screen's opt-in lock
+# message + battery glyph (surface=lock) so its floating
+# small lines render; empty = resting lock.
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
 # recent|recent-running|downloads|apps|trash-empty|trash-full
 # opens that Dock right-click menu state in the shot (Dock.qml
@@ -155,6 +158,12 @@ QtObject {
     function voiceControlToggle() {}
 }
 EOF
+# Battery fixture for GLASS_QA_LOCK_MESSAGE=1: the lock's
+# top-right battery glyph only renders with a real level.
+if [ "${GLASS_QA_LOCK_MESSAGE:-}" = "1" ]; then
+    sed -i 's/property int battery: -1/property int battery: 82/' \
+        "$work/GlassShell/System.qml"
+fi
 # Trash fixture for GLASS_QA_DOCK_CONTEXT=trash-full (batch34):
 # Dock.qml reads the real Apps.trashCount/trashEmpty, so the
 # stub is where the full state lives -- product never fakes it.
@@ -436,7 +445,14 @@ QtObject {
         if (k === "qa/surface-offset-banners") return "1220,36"
         return d }
     function setString(k, v) {}
-    function sharedGet(k, d) { return d }
+    function sharedGet(k, d) {
+        // GLASS_QA_LOCK_MESSAGE=1: opt-in lock message on.
+        if ("${GLASS_QA_LOCK_MESSAGE:-}" === "1") {
+            if (k === "customize/lock-screen-show-a-message-when-locked")
+                return true
+            if (k === "customize/lock-screen-lock-message")
+                return "This computer is locked" }
+        return d }
     function sharedSet(k, v) {}
     function inputLayouts() { return "us" }
     function sessionCount() { return 1 }
