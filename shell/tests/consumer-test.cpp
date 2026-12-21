@@ -617,6 +617,73 @@ int main(int argc, char** argv) {
     expect(previewBack, "preview returns when sharing ends");
     qunsetenv("GLASS_SHELL_SHARING_FIXTURE");
 
+    // Sharing probe failure honesty (backend batch61): a pw-dump
+    // nonzero exit or a kscreen-doctor crash is UNKNOWN, not
+    // "not sharing" -- the last successful probe result stands
+    // (previews stay hidden mid-share), and a clean probe after
+    // the failure recovers (no stuck sharing state). Fake tools
+    // in a temp dir via the harness opt-in (trustedtool.h).
+    {
+        const QString shareBin = conf + "/fake-bin-sharing";
+        auto writeTool = [&](const QString& name,
+                             const QByteArray& body) {
+            writeFile(shareBin + "/" + name, body);
+            QFile::setPermissions(shareBin + "/" + name,
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+        };
+        auto secretHidden = [&] {
+            for (const QVariant& v : server.items())
+                if (v.toMap().value("summary").toString()
+                        == "Secret subject")
+                    return v.toMap().value("body").toString()
+                        .isEmpty();
+            return false;
+        };
+        const QByteArray pwCast =
+            "#!/bin/sh\necho '[{\"info\":{\"props\":{"
+            "\"media.class\":\"Stream/Output/Video\","
+            "\"node.name\":\"kwin screencast\"}}}]'\n";
+        const QByteArray pwClean = "#!/bin/sh\necho '[]'\n";
+        const QByteArray ksMirror =
+            "#!/bin/sh\necho '{\"outputs\":["
+            "{\"connected\":true,\"enabled\":true,"
+            "\"pos\":{\"x\":0,\"y\":0}},"
+            "{\"connected\":true,\"enabled\":true,"
+            "\"pos\":{\"x\":0,\"y\":0}}]}'\n";
+        const QByteArray ksClean =
+            "#!/bin/sh\necho '{\"outputs\":[]}'\n";
+        writeTool("pw-dump", pwCast);
+        writeTool("kscreen-doctor", ksClean);
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+        const QByteArray savedPath = qgetenv("PATH");
+        qputenv("PATH", (shareBin + ":"
+                         + QString::fromUtf8(savedPath)).toUtf8());
+        spin(5600); // screencast probe lands
+        expect(secretHidden(),
+               "screencast probe hides preview");
+        writeTool("pw-dump", "#!/bin/sh\nexit 3\n");
+        spin(5600);
+        expect(secretHidden(),
+               "pw-dump nonzero keeps last screencast state");
+        writeTool("pw-dump", pwClean);
+        writeTool("kscreen-doctor", ksMirror);
+        spin(5600);
+        expect(secretHidden(),
+               "mirror probe hides preview");
+        writeTool("kscreen-doctor",
+                  "#!/bin/sh\nkill -SEGV $$\n");
+        spin(5600);
+        expect(secretHidden(),
+               "kscreen-doctor crash keeps last mirror state");
+        writeTool("kscreen-doctor", ksClean);
+        spin(5600);
+        expect(!secretHidden(),
+               "clean probes after failure end sharing");
+        qputenv("PATH", savedPath);
+    }
+
     // Speak typing feedback gate: off (default) never speaks.
     expect(!sys.speakTypingFeedback("hello"),
            "typing feedback off stays silent");

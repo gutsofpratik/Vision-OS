@@ -14,7 +14,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QClipboard>
+#include <QDebug>
 #include <QGuiApplication>
+#include <functional>
 #include <memory>
 #include <cstring>
 #ifdef __linux__
@@ -1250,7 +1252,12 @@ static bool sharingToolPresent(const char* tool) {
     static qint64 probedAtMs = 0;
     static bool pwPresent = false, ksPresent = false;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (now - probedAtMs >= 600000 || probedAtMs == 0) {
+    // Harness fakes appear/disappear mid-run: re-probe every
+    // poll under the explicit opt-in (inert in production).
+    const bool harness =
+        qEnvironmentVariable("GLASS_SHELL_TEST_HARNESS")
+        == QLatin1String("1");
+    if (harness || now - probedAtMs >= 600000 || probedAtMs == 0) {
         probedAtMs = now;
         pwPresent = !GlassTrusted::trustedExe(
                          QStringLiteral("pw-dump")).isEmpty();
@@ -1276,75 +1283,117 @@ void NotificationServer::pollSharing() {
     }
     if (m_sharingPollBusy) return;
     const bool remote = remoteDesktopServerRunning();
-    if (!sharingToolPresent("pw-dump")) {
-        // No pw-dump = screencast unknown, not sharing; the
-        // remote-server check above still counts. (Same result
-        // the spawn-error path produced, without the spawn.)
-        setSharingActive(remote);
-        return;
-    }
     m_sharingPollBusy = true;
-    auto* pw = new QProcess(this);
-    // errorOccurred(Crashed) and finished can both fire after the
-    // timeout kill; the done flag keeps each probe single-shot.
-    auto pwDone = std::make_shared<bool>(false);
-    connect(pw, &QProcess::finished, this,
-            [this, pw, remote, pwDone](int, QProcess::ExitStatus) {
-        if (*pwDone) return;
-        *pwDone = true;
-        const bool cast = screencastNodePresent(pw->readAll());
-        pw->deleteLater();
-        auto* ks = new QProcess(this);
-        auto ksDone = std::make_shared<bool>(false);
-        connect(ks, &QProcess::finished, this,
-                [this, ks, remote, cast, ksDone](
-                    int, QProcess::ExitStatus) {
-            if (*ksDone) return;
-            *ksDone = true;
-            const bool mirror = mirroredOutputsPresent(ks->readAll());
-            ks->deleteLater();
+    // Probe failure is logged (throttled: a persistently broken
+    // tool must not spam the journal every 5 s) and keeps the
+    // last successful result -- unknown is not "not sharing".
+    auto warnProbe = [this](bool isPw, const QString& detail) {
+        qint64& last = isPw ? m_pwProbeWarnMs : m_ksProbeWarnMs;
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (now - last < 60000) return;
+        last = now;
+        if (isPw)
+            qWarning() << "glass-shell: pw-dump probe failed, keeping last screencast state:"
+                       << detail;
+        else
+            qWarning() << "glass-shell: kscreen-doctor probe failed, keeping last mirror state:"
+                       << detail;
+    };
+    // Mirror probe runs whatever the screencast probe did: a
+    // missing/failed pw-dump must not blind mirroring detection.
+    std::function<void(bool)> runKs = [this, remote, warnProbe](
+                                          bool cast) {
+        auto finish = [this, remote, cast](bool mirror) {
             m_sharingPollBusy = false;
             if (!qEnvironmentVariableIsSet(
                     "GLASS_SHELL_SHARING_FIXTURE"))
                 setSharingActive(remote || cast || mirror);
-        });
-        connect(ks, &QProcess::errorOccurred, this,
-                [this, ks, remote, cast, ksDone](
-                    QProcess::ProcessError) {
-            if (*ksDone) return;
-            *ksDone = true;
-            ks->deleteLater();
-            m_sharingPollBusy = false;
-            // No kscreen-doctor = mirroring unknown, not sharing.
-            if (!qEnvironmentVariableIsSet(
-                    "GLASS_SHELL_SHARING_FIXTURE"))
-                setSharingActive(remote || cast);
-        });
+        };
         if (!sharingToolPresent("kscreen-doctor")) {
-            // No kscreen-doctor = mirroring unknown, not sharing.
-            ks->deleteLater();
-            m_sharingPollBusy = false;
-            if (!qEnvironmentVariableIsSet(
-                    "GLASS_SHELL_SHARING_FIXTURE"))
-                setSharingActive(remote || cast);
+            // Absent = mirroring unknown: last known stands
+            // (false until the first successful probe).
+            finish(m_lastMirror);
             return;
         }
+        auto* ks = new QProcess(this);
+        // errorOccurred(Crashed) and finished can both fire
+        // after the timeout kill; done keeps it single-shot.
+        auto ksDone = std::make_shared<bool>(false);
+        connect(ks, &QProcess::finished, this,
+                [this, ks, ksDone, finish, warnProbe](
+                    int code, QProcess::ExitStatus status) {
+            if (*ksDone) return;
+            *ksDone = true;
+            if (status != QProcess::NormalExit || code != 0) {
+                warnProbe(false,
+                          status != QProcess::NormalExit
+                              ? QStringLiteral(
+                                    "crashed or timed out")
+                              : QStringLiteral("exited %1")
+                                    .arg(code));
+                ks->deleteLater();
+                finish(m_lastMirror);
+                return;
+            }
+            m_lastMirror = mirroredOutputsPresent(ks->readAll());
+            ks->deleteLater();
+            finish(m_lastMirror);
+        });
+        connect(ks, &QProcess::errorOccurred, this,
+                [this, ks, ksDone, finish, warnProbe](
+                    QProcess::ProcessError error) {
+            if (*ksDone) return;
+            *ksDone = true;
+            warnProbe(false,
+                      error == QProcess::FailedToStart
+                          ? QStringLiteral("could not start")
+                          : QStringLiteral(
+                                "crashed or timed out"));
+            ks->deleteLater();
+            finish(m_lastMirror);
+        });
         QTimer::singleShot(3000, ks, [ks] { ks->kill(); });
         ks->start(GlassTrusted::resolveForSpawn(
                       *ks, QStringLiteral("kscreen-doctor")),
                   {QStringLiteral("-j")});
-    });
-    connect(pw, &QProcess::errorOccurred, this,
-            [this, pw, remote, pwDone](QProcess::ProcessError) {
+    };
+    if (!sharingToolPresent("pw-dump")) {
+        // Absent = screencast unknown: last known stands, and
+        // the mirror probe above still runs.
+        runKs(m_lastCast);
+        return;
+    }
+    auto* pw = new QProcess(this);
+    auto pwDone = std::make_shared<bool>(false);
+    connect(pw, &QProcess::finished, this,
+            [this, pw, pwDone, runKs, warnProbe](
+                int code, QProcess::ExitStatus status) {
         if (*pwDone) return;
         *pwDone = true;
+        if (status != QProcess::NormalExit || code != 0) {
+            warnProbe(true,
+                      status != QProcess::NormalExit
+                          ? QStringLiteral("crashed or timed out")
+                          : QStringLiteral("exited %1").arg(code));
+            pw->deleteLater();
+            runKs(m_lastCast);
+            return;
+        }
+        m_lastCast = screencastNodePresent(pw->readAll());
         pw->deleteLater();
-        m_sharingPollBusy = false;
-        // No pw-dump = screencast unknown, not sharing; the
-        // remote-server check above still counts.
-        if (!qEnvironmentVariableIsSet(
-                "GLASS_SHELL_SHARING_FIXTURE"))
-            setSharingActive(remote);
+        runKs(m_lastCast);
+    });
+    connect(pw, &QProcess::errorOccurred, this,
+            [this, pw, pwDone, runKs, warnProbe](
+                QProcess::ProcessError error) {
+        if (*pwDone) return;
+        *pwDone = true;
+        warnProbe(true,
+                  error == QProcess::FailedToStart
+                      ? QStringLiteral("could not start")
+                      : QStringLiteral("crashed or timed out"));
+        pw->deleteLater();
+        runKs(m_lastCast);
     });
     QTimer::singleShot(3000, pw, [pw] { pw->kill(); });
     pw->start(GlassTrusted::resolveForSpawn(

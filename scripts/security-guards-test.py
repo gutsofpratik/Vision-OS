@@ -1243,6 +1243,20 @@ check("D63 voice+launcher glass-* apps never PATH-resolved",
       and "GlassTrusted::isTrustedTool(program)" in apps
       and "GlassTrusted::startDetachedTrusted(program,args)" in apps
       and 'QProcess::startDetached(QStringLiteral("paplay")' in system)
+# --- D67 backend batch61 (renumbered over packaging D64 + backend D65 + security D66): sharing probe exit honesty ---
+# pollSharing's pw-dump/kscreen-doctor finished handlers ignored
+# exit code+status: a crashed/nonzero probe read as empty output
+# = "not sharing", unhiding previews/releasing banners mid-share.
+# Failure is unknown: last successful result stands, logged.
+check("D67 sharing pw/ks probe crash/nonzero honest, last state kept",
+      "pw-dump probe failed, keeping last screencast state"
+          in shell_notif
+      and "kscreen-doctor probe failed, keeping last mirror state"
+          in shell_notif
+      and shell_notif.count(
+          "status != QProcess::NormalExit || code != 0") == 2
+      and "m_lastCast" in shell_notif
+      and "m_lastMirror" in shell_notif)
 
 # --- D64 packaging Dec 21: manifest publish-time schema gate ---
 # Pratik's VM 12:44: installer fetched gen571.1 manifest 100%

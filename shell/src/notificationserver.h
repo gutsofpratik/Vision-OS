@@ -222,6 +222,12 @@ private:
     bool m_allowWhileSharing = false;
     bool m_sharingActive = false;
     bool m_sharingPollBusy = false;
+    // Last successful sharing-probe results. A crashed/nonzero
+    // probe is unknown, not "not sharing": it keeps the last
+    // known state instead of unhiding previews mid-share, and
+    // the next clean probe recovers (no stuck state).
+    bool m_lastCast = false, m_lastMirror = false;
+    qint64 m_pwProbeWarnMs = 0, m_ksProbeWarnMs = 0;
     qint64 m_nextSharingPollMs = 0;
     int m_lastSummaryHour = -1;
     // Parsed shared-store snapshot. reloadFocus() stats the
