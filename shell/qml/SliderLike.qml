@@ -25,6 +25,12 @@ Item {
     // CC passes its local clear-glass tokens (white ink both
     // modes at Clear); defaults keep Theme behaviour.
     property color ink: Theme.ccInk
+    // Batch62: end glyphs float on the card glass over raw
+    // wallpaper; unhaloed white sun/speaker washed pale Dark
+    // over lavender (same-wallpaper harness) while the haloed
+    // card label beside them stayed crisp. CC passes ccHalo;
+    // transparent default keeps other surfaces unchanged.
+    property color haloColor: "transparent"
     property color fillColor: Theme.ccSliderFill
     property color trackColor: Theme.ccSliderTrack
     signal moved(int v)
@@ -146,13 +152,13 @@ Item {
         width: 15; height: 15
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        color: root.ink }
+        color: root.ink; haloColor: root.haloColor }
     GlassUI.GlassIcon { visible: root.iconRight !== ""
         name: root.iconRight
         width: 21; height: 21
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        color: root.ink }
+        color: root.ink; haloColor: root.haloColor }
     Item { id: track
         anchors.left: parent.left
         anchors.leftMargin: root.icon !== "" ? 26 : 14

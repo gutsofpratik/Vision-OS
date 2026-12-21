@@ -330,10 +330,16 @@ Window {
         property string kind: "airdrop"
         property color tint: win.ccInk
         property color fill: "transparent"
+        // Batch62: opt-in legibility halo for glyphs floating
+        // directly on card glass (Now Playing transport washed
+        // pale Dark over lavender, same-wallpaper harness).
+        // Disc-seated glyphs leave it transparent.
+        property color haloColor: "transparent"
         width: 24; height: 24
         antialiasing: true
         onKindChanged: requestPaint()
         onTintChanged: requestPaint()
+        onHaloColorChanged: requestPaint()
         onFillChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
@@ -341,6 +347,10 @@ Window {
             var ctx = getContext("2d"); ctx.reset()
             var w = width, h = height
             var lw = Math.max(2.2, w * 0.105)
+            if (mg.haloColor.a > 0.01) {
+                ctx.shadowColor = mg.haloColor
+                ctx.shadowBlur = 3
+                ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0 }
             ctx.strokeStyle = mg.tint; ctx.fillStyle = mg.tint
             ctx.lineWidth = lw; ctx.lineCap = "round"
             function rr(x, y, rw, rh, r) {
@@ -1111,7 +1121,8 @@ Window {
                                                 width: transport.modelData === "play"
                                                        ? 23 : 21
                                                 height: width
-                                                tint: win.ccInk }
+                                                tint: win.ccInk
+                                                haloColor: win.ccHalo }
                                             MouseArea { id: transportArea
                                                 anchors.fill: parent
                                                 anchors.margins: -4
@@ -1249,7 +1260,8 @@ Window {
                             // debounce drags, commit on release.
                             onMoved: v => { brightTimer.pending = v; if (!brightTimer.running) brightTimer.start() }
                             whiteFill: true
-                            ink: win.ccInk; fillColor: win.ccSliderFill
+                            ink: win.ccInk; haloColor: win.ccHalo
+                            fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             onReleased: v => { brightTimer.stop()
                                 var okB = System.setBrightness(v)
@@ -1303,7 +1315,8 @@ Window {
                             value: System.volume >= 0 ? System.volume : 0
                             onMoved: v => { volTimer.pending = v; if (!volTimer.running) volTimer.start() }
                             whiteFill: true
-                            ink: win.ccInk; fillColor: win.ccSliderFill
+                            ink: win.ccInk; haloColor: win.ccHalo
+                            fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             onReleased: v => { volTimer.stop()
                                 var okV = System.setVolume(v)
@@ -1591,7 +1604,8 @@ Window {
                                   : System.volumeMuted ? "sound-mute" : "sound"
                             iconRight: win.view === "display" ? "sun" : "sound"
                             whiteFill: true
-                            ink: win.ccInk; fillColor: win.ccSliderFill
+                            ink: win.ccInk; haloColor: win.ccHalo
+                            fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             label: win.view === "display"
                                    ? "Display brightness" : "Sound volume"
