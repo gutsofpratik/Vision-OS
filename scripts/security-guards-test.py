@@ -1220,5 +1220,15 @@ check("D61 installer installs from fetched dependency manifest",
       and "manifest.targets" in installer
       and "install-dependencies.json" in installer_docs)
 
+# --- D62 backend batch60: daemon ring crash/stale honesty ----
+# Shell dictation (D54) and Clock app players (D52) already check
+# CrashExit; the alarm daemon ring checked exit code only (code
+# is undefined on crash) and a superseded ring proc's late
+# finished() could clear/double the replacement ring.
+check("D62 daemon ring crash/nonzero honest, stale proc ignored",
+      "sound: player crashed, not repeating" in alarmd
+      and "status != QProcess::NormalExit || code != 0" in alarmd
+      and "if (m_ringProc != proc)" in alarmd)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

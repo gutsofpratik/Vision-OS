@@ -825,21 +825,38 @@ private:
                                 .arg(m_ringCommand.name));
                 });
         connect(proc, &QProcess::finished, this,
-                [this, proc](int code, QProcess::ExitStatus) {
-                    if (m_ringProc == proc) m_ringProc = nullptr;
+                [this, proc](int code, QProcess::ExitStatus status) {
+                    // A superseded ring (stopRinging killed it, a
+                    // new alarm already replaced it) finishes
+                    // late: it must not clear the new ring's
+                    // deadline, log as its failure, or start a
+                    // second overlapping ring.
+                    if (m_ringProc != proc) {
+                        proc->deleteLater();
+                        return;
+                    }
+                    m_ringProc = nullptr;
                     proc->deleteLater();
                     if (!m_ringUntil.isValid()) return; // stopped on purpose
+                    if (status != QProcess::NormalExit || code != 0) {
+                        // A failing/crashing player would spin (and
+                        // exit code is undefined on crash); ring
+                        // once, log honestly, stop -- same as the
+                        // Clock app players (batch55).
+                        logLine(status != QProcess::NormalExit
+                            ? QStringLiteral(
+                                  "sound: player crashed, not repeating "
+                                  "(notification still waiting)")
+                            : QStringLiteral(
+                                  "sound: player exited %1, not repeating")
+                                  .arg(code));
+                        m_ringUntil = QDateTime();
+                        return;
+                    }
                     if (QDateTime::currentDateTime() >= m_ringUntil) {
                         logLine(QStringLiteral(
                             "sound: ring cap reached, stopping "
                             "(notification still waiting)"));
-                        m_ringUntil = QDateTime();
-                        return;
-                    }
-                    if (code != 0) {
-                        // A failing player would spin; ring once, log, stop.
-                        logLine(QStringLiteral(
-                            "sound: player exited %1, not repeating").arg(code));
                         m_ringUntil = QDateTime();
                         return;
                     }

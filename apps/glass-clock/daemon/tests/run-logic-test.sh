@@ -354,4 +354,33 @@ PYEOF
 HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR timeout 5 "$DAEMON" > "$WORK/s8d-daemon.log" 2>&1
 grep -q "FIRE timer" "$WORK/s8d-daemon.log" && fail "paused timer rang"
 echo "scenario 8 PASS"
+echo "== scenario 9: crashing player rings once, logged, no repeat =="
+H=$(mkhome s9); D=$(datadir s9)
+mkdir -p "$WORK/fakebin9"
+cat > "$WORK/fakebin9/paplay" <<'EOS'
+#!/bin/sh
+echo "paplay $@" >> "$FAKE_PLAYER_LOG"
+kill -SEGV $$
+EOS
+chmod +x "$WORK/fakebin9/paplay"
+cp "$(datadir s2)/alarms.json" "$D/alarms.json"
+python3 - "$D" <<'PYEOF'
+import json, sys, datetime
+now = datetime.datetime.now().astimezone()
+json.dump({"lastRun": (now - datetime.timedelta(minutes=10)).isoformat(),
+           "fired": [], "missed": []},
+          open(sys.argv[1] + "/alarmd-state.json", "w"))
+json.dump([{"alarmSound": "glass-chime", "alarmVolume": 50}],
+          open(sys.argv[1] + "/settings.json", "w"))
+PYEOF
+ADDR=$(start_bus)
+HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR \
+    PATH="$WORK/fakebin9:$PATH" \
+    FAKE_PLAYER_LOG="$WORK/s9-player.log" \
+    GLASS_ALARM_SOUND_DIR="$SOUNDS" GLASS_ALARMD_RING_SECONDS=30 \
+    timeout 8 "$DAEMON" > "$WORK/s9-daemon.log" 2>&1
+wait_grep "$WORK/s9-daemon.log" "sound: player crashed, not repeating" 5 "crash logged honestly"
+COUNT=$(grep -c paplay "$WORK/s9-player.log")
+[ "$COUNT" = "1" ] || fail "crashing player repeated (count=$COUNT)"
+echo "scenario 9 PASS"
 echo "ALL PASS (logs: $WORK)"
