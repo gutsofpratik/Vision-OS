@@ -165,16 +165,33 @@ Window {
             : card.labelText + ", " + card.valueText
         Accessible.onPressAction: if (card.interactive)
                                       card.activated()
+        // Batch55: mini-card plate is Theme.card + one
+        // Theme.glass veil (dark 0.30 Clear, the WidgetsPanel
+        // card recipe batch51 fixed) floating in the
+        // transparent NC column, but value/label sat unhaloed
+        // -- muted label (white 0.72) washed grey-on-pale
+        // over the lavender band in Dark vs the haloed
+        // date/group lines beside it (same study wallpaper
+        // proof). Same float recipe: label floatMuted +
+        // halo + DemiBold in Dark, value halo only (ink and
+        // Medium weight kept, batch51 numeral grammar).
+        // Light keeps dark ink + Raised white halo. No
+        // scrim/slab, Clear/Tinted veil untouched.
         Column { anchors.fill: parent; anchors.margins: 12
                  spacing: 2
             Text { text: card.valueText; color: Theme.text
                    Accessible.ignored: true
+                   style: win.floatTextStyle
+                   styleColor: win.floatHalo
                    font.family: Theme.font
                    font.pixelSize: card.valueSize
                    font.weight: Font.Medium }
-            Text { text: card.labelText; color: Theme.muted
+            Text { text: card.labelText; color: win.floatMuted
                    Accessible.ignored: true
+                   style: win.floatTextStyle
+                   styleColor: win.floatHalo
                    font.family: Theme.font
+                   font.weight: win.floatWeight
                    font.pixelSize: Theme.callout
                    elide: Text.ElideRight
                    width: parent.width } }
