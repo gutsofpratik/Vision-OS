@@ -112,6 +112,9 @@ int main(int argc, char** argv) {
     // stripped, session env (audio/bus) kept.
     qputenv("LD_PRELOAD", "/tmp/evil.so");
     qputenv("BASH_ENV", "/tmp/evil.sh");
+    qputenv("QT_PLUGIN_PATH", "/tmp/evil-plugins");
+    qputenv("QML2_IMPORT_PATH", "/tmp/evil-qml");
+    qputenv("GLIBC_TUNABLES", "glibc.malloc.check=3");
     qputenv("XDG_RUNTIME_DIR", "/run/user/1000");
     const QProcessEnvironment env = GlassAlarm::scrubbedClockEnvironment();
     expect(env.value(QStringLiteral("PATH"))
@@ -121,11 +124,18 @@ int main(int argc, char** argv) {
     expect(!env.contains(QStringLiteral("LD_PRELOAD"))
                && !env.contains(QStringLiteral("BASH_ENV")),
            "LD_PRELOAD/BASH_ENV stripped from child env");
+    expect(!env.contains(QStringLiteral("QT_PLUGIN_PATH"))
+               && !env.contains(QStringLiteral("QML2_IMPORT_PATH"))
+               && !env.contains(QStringLiteral("GLIBC_TUNABLES")),
+           "clock trusted env scrubs qt plugin env");
     expect(env.value(QStringLiteral("XDG_RUNTIME_DIR"))
                == QStringLiteral("/run/user/1000"),
            "session env kept for audio/bus");
     qunsetenv("LD_PRELOAD");
     qunsetenv("BASH_ENV");
+    qunsetenv("QT_PLUGIN_PATH");
+    qunsetenv("QML2_IMPORT_PATH");
+    qunsetenv("GLIBC_TUNABLES");
 
     qputenv("PATH", origPath);
     QDir(base).removeRecursively();

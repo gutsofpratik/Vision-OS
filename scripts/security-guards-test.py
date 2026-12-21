@@ -2151,5 +2151,23 @@ check("D102 greeter recipe + watchdog fallback",
       and "--drm" in read(
           "profile/airootfs/etc/sddm.conf.d/glass.conf"))
 
+# --- D103 security batch77: last scrub lists Qt env ---
+# Batches 73-76 scrubbed QT_PLUGIN_PATH/QML_IMPORT_PATH/
+# QML2_IMPORT_PATH/QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES
+# from every trusted-launch env copy except four: fonts
+# (fc-list), recorder (arecord/parecord), translate (speech/
+# OCR/dictation tools) and clock -- whose scrubbed env also
+# respawns the Qt alarm daemon itself (daemon/main.cpp
+# wake-ping), so a planted QT_PLUGIN_PATH rode into the
+# long-lived daemon. GLIBC_TUNABLES reached every glibc child.
+check("D103 fonts/recorder/translate/clock trusted env scrubs qt plugin env",
+      all(all(k in read(f) for k in _qt74) for f in (
+          "apps/glass-fonts/src/backend.cpp",
+          "apps/glass-recorder/src/backend.cpp",
+          "apps/glass-translate/src/backend.cpp",
+          "apps/glass-clock/src/alarmstore.h"))
+      and "clock trusted env scrubs qt plugin env" in read(
+          "apps/glass-clock/tests/trusted-player-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
