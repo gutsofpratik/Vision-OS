@@ -193,101 +193,6 @@ jobs:
           python3 scripts/build-dependency-manifest.py \
             repo/x86_64 repo/x86_64/install-dependencies.json "$VERSION"
           python3 -c "import json; m=json.load(open('repo/x86_64/install-dependencies.json')); assert m['generation']=='$VERSION'; assert m['package_count']>100, m['package_count']; print('manifest ok:', m['package_count'], 'packages')"
-      - name: Prune stale pacman cache before cache save
-        shell: bash
-        run: |
-          pacman -Sc --noconfirm || true
-          rm -f /var/cache/pacman/pkg/*.part
-      - name: Add landing page
-        shell: bash
-        run: cp site/index.html repo/index.html
-      - name: Upload unsigned repo for sign job
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: visionos-repo-unsigned
-          path: repo
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
-  sign:
-    # C1: signing key isolation. This job holds the private key
-    # (secret VISIONOS_SIGNING_KEY) and runs NO repo code: no
-    # checkout, only the built artifact + inline shell. The build
-    # job runs PKGBUILD code, so the key must never enter it.
-    needs: build
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    container: archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c # pinned: sign job holds private key
-    steps:
-      - name: Download unsigned repo
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: visionos-repo-unsigned
-          path: repo
-      - name: Sign if possible and create repo database
-        env:
-          VISIONOS_SIGNING_KEY: ${{ secrets.VISIONOS_SIGNING_KEY }}
-          # Opportunistic signing only (Pratik, Dec 20 2026: leave
-          # the key, never block on it). A missing or invalid
-          # secret must never stop the publish: sign when the
-          # secret is present AND valid for the trusted key,
-          # otherwise fall back to an unsigned database and
-          # publish UNSIGNED immediately. No fail-closed gate.
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd repo/x86_64
-          rm -f -- *.sig
-          sign_repo() {
-            # Every step checked explicitly: this runs in an `if`
-            # condition, where set -e does not abort on failure.
-            [ -n "$VISIONOS_SIGNING_KEY" ] || return 1
-            export GNUPGHOME="$(mktemp -d)" || return 1
-            chmod 700 "$GNUPGHOME" || return 1
-            printf '%s' "$VISIONOS_SIGNING_KEY" | gpg --batch --import || return 1
-            KEY=756C1E5EE276672E7F7893DCB25CA2FA0C531761
-            gpg --list-secret-keys "$KEY" >/dev/null || return 1
-            for pkg in *.pkg.tar.*; do
-              case "$pkg" in *.sig) continue;; esac
-              gpg --batch --yes --pinentry-mode loopback --passphrase '' \
-                --detach-sign --no-armor -u "$KEY" "$pkg" || return 1
-              test -s "$pkg.sig" || return 1
-            done
-            repo-add --sign --key "$KEY" visionos.db.tar.gz *.pkg.tar.zst || return 1
-            cp visionos.db.tar.gz.sig visionos.db.sig || return 1
-            cp visionos.files.tar.gz.sig visionos.files.sig 2>/dev/null || true
-            pkgs=$(ls *.pkg.tar.zst | wc -l); sigs=$(ls *.pkg.tar.zst.sig | wc -l)
-            [ "$pkgs" -eq "$sigs" ] && test -s visionos.db.tar.gz.sig || return 1
-            echo "signed $sigs packages + database"
-          }
-          if sign_repo; then
-            echo "signed generation"
-          else
-            echo "::warning::signing secret absent or invalid; publishing UNSIGNED (opportunistic signing never blocks publish)"
-            # Drop any partial signatures/database from the failed
-            # attempt so the unsigned generation is clean.
-            rm -f -- *.sig visionos.db.tar.gz visionos.files.tar.gz
-            repo-add visionos.db.tar.gz *.pkg.tar.zst
-          fi
-          if [ -n "${GNUPGHOME:-}" ]; then rm -rf "$GNUPGHOME"; fi
-          ln -sf visionos.db.tar.gz visionos.db
-          ln -sf visionos.files.tar.gz visionos.files
-          test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
-            || { echo "::error::repo database incomplete"; ls -la; exit 1; }
-      # Upload the publish artifact BEFORE retention below: publish
-      # verifies exactly the 27 current-generation packages, and the
-      # release attach must carry only the fresh generation.
-      - name: Upload repo for publish job
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: visionos-repo
-          path: repo
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
       - name: Retain previous generations in Pages repo
         # Generation-versioned filenames + deploy-pages replacing the
         # whole site meant every publish deleted the previous
@@ -300,11 +205,13 @@ jobs:
         # under the Pages size limit) so a DB up to 10 generations
         # old still downloads. The DB itself stays current-only
         # (repo-add already ran above); retained files are inert
-        # unless an older DB references them. Downloads are our own
-        # release assets, never executed; this step's env carries no
-        # signing key. Failing here blocks publish+deploy, leaving
-        # the previous consistent repo live, which is safer than
-        # deploying a repo that 404s older DBs.
+        # unless an older DB/manifest references them. Runs in the
+        # build job (python3 present; the pinned sign container has
+        # none -- exit 127, run 565). Downloads are our own release
+        # assets, never executed. Failing here blocks
+        # publish+deploy, leaving the previous consistent repo
+        # live, which is safer than deploying a repo that 404s
+        # older manifests.
         env:
           GH_TOKEN: ${{ github.token }}
           RETAIN_GENERATIONS: "10"
@@ -382,6 +289,103 @@ jobs:
           print(f"Pages repo now carries {total} packages "
                 f"({len(current_files)} current + {total - len(current_files)} retained)")
           PYEOF
+      - name: Prune stale pacman cache before cache save
+        shell: bash
+        run: |
+          pacman -Sc --noconfirm || true
+          rm -f /var/cache/pacman/pkg/*.part
+      - name: Add landing page
+        shell: bash
+        run: cp site/index.html repo/index.html
+      - name: Upload unsigned repo for sign job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: visionos-repo-unsigned
+          path: repo
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  sign:
+    # C1: signing key isolation. This job holds the private key
+    # (secret VISIONOS_SIGNING_KEY) and runs NO repo code: no
+    # checkout, only the built artifact + inline shell. The build
+    # job runs PKGBUILD code, so the key must never enter it.
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container: archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c # pinned: sign job holds private key
+    steps:
+      - name: Download unsigned repo
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: visionos-repo-unsigned
+          path: repo
+      - name: Sign if possible and create repo database
+        env:
+          VISIONOS_SIGNING_KEY: ${{ secrets.VISIONOS_SIGNING_KEY }}
+          VERSION: ${{ needs.build.outputs.version }}
+          # Opportunistic signing only (Pratik, Dec 20 2026: leave
+          # the key, never block on it). A missing or invalid
+          # secret must never stop the publish: sign when the
+          # secret is present AND valid for the trusted key,
+          # otherwise fall back to an unsigned database and
+          # publish UNSIGNED immediately. No fail-closed gate.
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd repo/x86_64
+          rm -f -- *.sig
+          sign_repo() {
+            # Every step checked explicitly: this runs in an `if`
+            # condition, where set -e does not abort on failure.
+            [ -n "$VISIONOS_SIGNING_KEY" ] || return 1
+            export GNUPGHOME="$(mktemp -d)" || return 1
+            chmod 700 "$GNUPGHOME" || return 1
+            printf '%s' "$VISIONOS_SIGNING_KEY" | gpg --batch --import || return 1
+            KEY=756C1E5EE276672E7F7893DCB25CA2FA0C531761
+            gpg --list-secret-keys "$KEY" >/dev/null || return 1
+            # Retained previous generations ride along unsigned and
+            # outside the DB; only the fresh generation is signed.
+            for pkg in *-"$VERSION"-1-*.pkg.tar.zst; do
+              gpg --batch --yes --pinentry-mode loopback --passphrase '' \
+                --detach-sign --no-armor -u "$KEY" "$pkg" || return 1
+              test -s "$pkg.sig" || return 1
+            done
+            repo-add --sign --key "$KEY" visionos.db.tar.gz *-"$VERSION"-1-*.pkg.tar.zst || return 1
+            cp visionos.db.tar.gz.sig visionos.db.sig || return 1
+            cp visionos.files.tar.gz.sig visionos.files.sig 2>/dev/null || true
+            pkgs=$(ls *-"$VERSION"-1-*.pkg.tar.zst | wc -l); sigs=$(ls *-"$VERSION"-1-*.pkg.tar.zst.sig | wc -l)
+            [ "$pkgs" -eq "$sigs" ] && test -s visionos.db.tar.gz.sig || return 1
+            echo "signed $sigs packages + database"
+          }
+          if sign_repo; then
+            echo "signed generation"
+          else
+            echo "::warning::signing secret absent or invalid; publishing UNSIGNED (opportunistic signing never blocks publish)"
+            # Drop any partial signatures/database from the failed
+            # attempt so the unsigned generation is clean.
+            rm -f -- *.sig visionos.db.tar.gz visionos.files.tar.gz
+            repo-add visionos.db.tar.gz *-"$VERSION"-1-*.pkg.tar.zst
+          fi
+          if [ -n "${GNUPGHOME:-}" ]; then rm -rf "$GNUPGHOME"; fi
+          ln -sf visionos.db.tar.gz visionos.db
+          ln -sf visionos.files.tar.gz visionos.files
+          test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
+            || { echo "::error::repo database incomplete"; ls -la; exit 1; }
+      # Upload the publish artifact BEFORE retention below: publish
+      # verifies exactly the 27 current-generation packages, and the
+      # release attach must carry only the fresh generation.
+      - name: Upload repo for publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: visionos-repo
+          path: repo
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
       - name: Publish repo to GitHub Pages
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
@@ -418,8 +422,10 @@ jobs:
               || { echo "::error::artifact missing $name-$VERSION-1"; exit 1; }
           done
           set -- $SHIPPED
-          count=$(ls repo/x86_64/*.pkg.tar.zst | wc -l)
-          [ "$count" -eq "$#" ] || { echo "::error::artifact has $count packages, expected $#"; exit 1; }
+          # Retained previous generations ride in the artifact for
+          # Pages; the fresh generation must be exactly the set.
+          count=$(ls repo/x86_64/*-"$VERSION"-1-*.pkg.tar.zst | wc -l)
+          [ "$count" -eq "$#" ] || { echo "::error::artifact has $count current packages, expected $#"; exit 1; }
           test -s repo/x86_64/visionos.db.tar.gz \
             || { echo "::error::artifact missing visionos.db.tar.gz"; exit 1; }
           test -s repo/x86_64/install-dependencies.json \
@@ -558,7 +564,7 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: packages-latest
-          files: repo/x86_64/*.pkg.tar.*
+          files: repo/x86_64/*-${{ needs.build.outputs.version }}-1-*.pkg.tar.*
           fail_on_unmatched_files: true
       - name: Attach repo database to release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
