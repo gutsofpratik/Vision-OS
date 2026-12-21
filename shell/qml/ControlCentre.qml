@@ -837,9 +837,14 @@ Window {
             width: (parent.width - 36) * tile.dwellProgress
             visible: tile.dwellProgress > 0 && !tile.dwellDone }
         // Hover-reveal expand chevron (video 01:52); none at rest.
+        // Batch64: bare ccMuted glyph on pill glass washed pale
+        // Dark over lavender/white stripe (hover-forced scout,
+        // same study wallpaper) while haloed labels beside it
+        // stayed crisp -- batch43 ccHalo, same as CircleBtn.
         GlassUI.GlassIcon { name: "chevron-right"; width: 14; height: 14
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
+            haloColor: win.ccHalo
             color: win.ccMuted
             opacity: tile.holdable && tileArea.containsMouse
                      && !win.editing ? 1 : 0
@@ -1553,8 +1558,14 @@ Window {
                             Keys.onReturnPressed: win.view = "main"
                             Keys.onEnterPressed: win.view = "main"
                             CcGlass { anchors.fill: parent; radius: 15 }
+                            // Batch64: back disc is translucent
+                            // ccGlass, not a saturated fill -- the
+                            // white chevron washed pale Dark over
+                            // the mint/lavender band beside the
+                            // haloed detail title; ccHalo.
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "chevron-left"; width: 16; height: 16
+                                haloColor: win.ccHalo
                                 color: win.ccInk }
                             HoverHandler { id: backHover }
                             MouseArea { id: backArea; anchors.fill: parent
