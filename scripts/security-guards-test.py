@@ -990,6 +990,15 @@ check("D43 translate spd-say/espeak never PATH-resolved",
       and "findExecutable(tool)" not in tr_be
       and "stopProc.setProcessEnvironment(scrubbedEnvironment())" in tr_be
       and tr_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 3)
+# --- D44 backend batch50: screenshot capture hang watchdog ---
+# (renumbered over security50 D43)
+shot_be = read("apps/glass-screenshot/src/backend.cpp")
+check("D44 screenshot bounded capture watchdog, region exempt",
+      "m_captureTimeout.start(" in shot_be
+      and shot_be.count("m_captureTimeout.stop()") >= 3
+      and 'mode == QStringLiteral("region")' in shot_be
+      and "Capture timed out" in shot_be
+      and "GLASS_SCREENSHOT_CAPTURE_TIMEOUT_MS" in shot_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

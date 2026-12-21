@@ -3,13 +3,19 @@
 #include <QtQml/qqmlregistration.h>
 #include <QProcess>
 #include <QString>
+#include <QTimer>
 #include <QVariantList>
 #include <QFileInfo>
 #include "captureoptions.h"
 // Capture via spectacle when installed (portal capture is the planned
 // native path, labelled as such — never faked). Capture is async so
 // the delay countdown stays live and can be cancelled; a cancelled or
-// failed capture removes any partial file. Annotation is native QML
+// failed capture removes any partial file. Full-screen and
+// active-window captures are bounded (the chosen delay, at most
+// 60 s, plus the capture itself), so a hung spectacle is
+// watchdog-killed instead of wedging busy forever; region capture
+// legitimately waits for the user's selection and carries no
+// watchdog. Annotation is native QML
 // Canvas over the captured file and saves a separate "-annotated" PNG
 // — the capture itself is never modified. Recent captures are the
 // real files in the chosen save folder, newest first. Capture
@@ -97,8 +103,13 @@ private:
     QVariantList m_recents;
     bool m_busy = false, m_isError = false, m_available = false;
     bool m_cancelled = false;
+    bool m_timedOut = false; // watchdog killed the capture tool
     bool m_copyAfter = false; // snapshot for the in-flight capture
     shotoptions::Options m_options;
     void persistOptions();
     QProcess m_proc;
+    // Hang watchdog for bounded (full/window) captures only;
+    // stopped on finished, FailedToStart and cancel so it can
+    // never fire into a later capture.
+    QTimer m_captureTimeout;
 };

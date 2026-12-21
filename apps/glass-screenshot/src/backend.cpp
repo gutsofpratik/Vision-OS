@@ -84,11 +84,38 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
         ? QStringLiteral("Pick a capture mode, then Capture.")
         : QStringLiteral("Capture is unavailable on this system. You can still open an existing image or a recent capture and annotate it.");
     m_isError = !m_available;
+    // Hang watchdog (backend batch50): armed in capture()
+    // for bounded full/window captures only. On expiry the
+    // tool is killed and the finished handler reports the
+    // timeout; if the tool is somehow already gone, settle
+    // here so busy can never wedge (Archive probe pattern).
+    m_captureTimeout.setSingleShot(true);
+    connect(&m_captureTimeout, &QTimer::timeout, this, [this] {
+        if (!m_busy) return;
+        m_timedOut = true;
+        if (m_proc.state() == QProcess::NotRunning) {
+            m_busy = false;
+            m_timedOut = false;
+            m_cancelled = false;
+            if (!m_pendingFile.isEmpty()) QFile::remove(m_pendingFile);
+            m_pendingFile.clear();
+            setStatus(QStringLiteral("Capture timed out — the capture tool did not answer. Nothing was saved."), true);
+            emit changed();
+        } else {
+            m_proc.kill();
+        }
+    });
     connect(&m_proc, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus es) {
+        m_captureTimeout.stop();
         m_busy = false;
         QString err = QString::fromUtf8(m_proc.readAllStandardError()).trimmed();
-        if (m_cancelled) {
+        if (m_timedOut) {
+            m_timedOut = false;
+            m_cancelled = false;
+            if (!m_pendingFile.isEmpty()) QFile::remove(m_pendingFile);
+            setStatus(QStringLiteral("Capture timed out — the capture tool did not answer. Nothing was saved."), true);
+        } else if (m_cancelled) {
             m_cancelled = false;
             if (!m_pendingFile.isEmpty()) QFile::remove(m_pendingFile);
             setStatus(QStringLiteral("Capture cancelled. Nothing was saved."), false);
@@ -119,8 +146,15 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
     });
     connect(&m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError e) {
+        // FailedToStart emits no finished(): stop the watchdog
+        // and clear the in-flight state here, or the timer
+        // leaks into the next capture and kills a healthy one.
         if (e == QProcess::FailedToStart && m_busy) {
+            m_captureTimeout.stop();
             m_busy = false;
+            m_timedOut = false;
+            m_cancelled = false;
+            m_pendingFile.clear();
             setStatus(QStringLiteral("Capture could not start. Nothing was saved."), true);
             emit changed();
         }
@@ -327,18 +361,35 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     }
     const int delay = qBound(0, delaySeconds, 60);
     m_pendingFile = file;
-    m_busy = true; m_cancelled = false;
+    m_busy = true; m_cancelled = false; m_timedOut = false;
     setStatus(delay > 0
         ? QStringLiteral("Capturing %1 in %2 s — arrange your windows now, or cancel.")
               .arg(label).arg(delay)
         : QStringLiteral("Capturing %1…").arg(label), false);
     emit changed();
+    // Bounded captures get the hang watchdog: the chosen
+    // delay plus 30 s for the capture itself.
+    // GLASS_SCREENSHOT_CAPTURE_TIMEOUT_MS overrides the total
+    // (test harness / very slow machines; Photos pattern).
+    // Region capture waits for the user's selection, so it
+    // is never armed.
+    if (mode == QStringLiteral("region")) {
+        m_captureTimeout.stop();
+    } else {
+        bool ok = false;
+        const int overrideMs = qEnvironmentVariableIntValue(
+            "GLASS_SCREENSHOT_CAPTURE_TIMEOUT_MS", &ok);
+        m_captureTimeout.start(ok && overrideMs > 0
+                                   ? overrideMs
+                                   : (delay + 30) * 1000);
+    }
     m_proc.setStandardInputFile(QProcess::nullDevice());
     m_proc.setProcessEnvironment(scrubbedEnvironment());
     m_proc.start(exe, args);
 }
 void ShotBackend::cancelCapture() {
     if (!m_busy) return;
+    m_captureTimeout.stop(); // no late timed-out error
     m_cancelled = true;
     m_proc.kill();
 }
