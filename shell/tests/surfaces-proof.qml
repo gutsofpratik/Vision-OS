@@ -197,12 +197,28 @@ Window {
             // layout here, after the panel's own onCompleted
             // loadLayout, so the floating Removed/empty text
             // layer renders over the wallpaper in-scene.
+            // Scroll-bar proof (batch75): qa/scrollbars seeds
+            // Theme.scrollBars (e.g. Always) so an overflowing
+            // list's thumb renders at rest; empty = Automatic
+            // shipped default, which hides at rest.
+            var qaBars = ShellPrefs.getString("qa/scrollbars", "")
+            if (qaBars !== "") Theme.scrollBars = qaBars
             if (root.surface === "widgets"
                     && root.widgetsState !== "") {
                 var lay = widgetsWin.defaults()
-                for (var wi = 0; wi < lay.length; ++wi)
-                    lay[wi].visible = root.widgetsState
-                        === "editing" && wi === 0
+                for (var wi = 0; wi < lay.length; ++wi) {
+                    // large (batch75): weather card large so
+                    // its H/L + as-of line renders; largeall:
+                    // every card large, so the column overflows
+                    // and the scroll-bar thumb can render.
+                    lay[wi].visible = root.widgetsState === "large"
+                        || root.widgetsState === "largeall"
+                        || (root.widgetsState === "editing"
+                            && wi === 0)
+                    lay[wi].large = root.widgetsState === "largeall"
+                        || (root.widgetsState === "large"
+                            && lay[wi].id === "weather")
+                }
                 widgetsWin.layout = lay
                 widgetsWin.refreshLayoutCaches()
                 widgetsWin.editing = root.widgetsState

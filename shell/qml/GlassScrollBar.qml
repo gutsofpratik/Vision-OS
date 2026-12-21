@@ -62,11 +62,31 @@ Item {
     Rectangle {
         id: thumb
         anchors.horizontalCenter: parent.horizontalCenter
-        width: barArea.containsMouse || barArea.pressed ? 8 : 5
+        // Batch75: the thumb was 5px Theme.muted at
+        // ghostOpacity -- in Dark that is white 0.72 x 0.75,
+        // and on the Widgets panel the dim layer (0.7)
+        // multiplies it again to ~0.38 effective, bare on
+        // the wallpaper beside the cards (no plate under
+        // it), so over the study wallpaper's pale lavender
+        // band the Dark thumb nearly vanished (pixel delta
+        // ~20 vs Light's ~70, same-wallpaper harness,
+        // Widgets largeall + Always). Same grammar as the
+        // app thumb (GlassUI, video f-0232 ~7px): 7px at
+        // rest / 9px hover, full Theme.text ink at the same
+        // ghost opacity, plus the opposite halo border the
+        // floating-text batches use (Dark black, Light
+        // white) so the edge defines on pale and saturated
+        // bands alike. Track, paging, drag, Accessible and
+        // the Automatic/When-scrolling/Always modes are
+        // untouched; no scrim/slab, veil untouched.
+        width: barArea.containsMouse || barArea.pressed ? 9 : 7
         Behavior on width { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
         radius: width / 2
-        color: Theme.muted
+        color: Theme.text
+        border.width: 1
+        border.color: Theme.light ? Qt.rgba(1, 1, 1, 0.45)
+                                  : Qt.rgba(0, 0, 0, 0.35)
         opacity: Theme.ghostOpacity
         height: bar.target
             ? Math.max(36, bar.height * bar.target.height

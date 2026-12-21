@@ -18,9 +18,14 @@
 # opens that menu in the shot. Default: Files, no menu open.
 # GLASS_QA_SEARCH_TEXT=<text> types into Search (surface=search)
 # via the real pendingSearchText handoff; empty = resting state.
-# GLASS_QA_WIDGETS_STATE=editing|empty seeds the Widgets panel
-# layout (surface=widgets) so its floating Removed/empty text
-# layer renders; empty = default layout.
+# GLASS_QA_WIDGETS_STATE=editing|empty|large|largeall seeds the
+# Widgets panel layout (surface=widgets) so its floating
+# Removed/empty text layer (editing/empty), the large weather
+# card's H/L line (large, batch75) or an overflowing column
+# (largeall, batch75) renders; empty = default layout.
+# GLASS_QA_SCROLLBARS=Always seeds Theme.scrollBars so an
+# overflowing list's thumb renders at rest (batch75); empty =
+# Automatic shipped default (hides at rest).
 # GLASS_QA_LOCK_MESSAGE=1 seeds the Lock screen's opt-in lock
 # message + battery glyph (surface=lock) so its floating
 # small lines render; empty = resting lock.
@@ -224,7 +229,7 @@ fi
 if [ "${GLASS_QA_WEATHER:-}" = "1" ]; then
     sed -i -e 's/available: false, hasPlace: false, name: ""/available: true, hasPlace: true, name: "Pune"/' \
         -e 's/temp: 0, hi: 0, lo: 0/temp: 29, hi: 32, lo: 21/' \
-        -e 's/condition: "", stale: false/condition: "Partly cloudy", stale: false/' \
+        -e 's/condition: "", stale: false/condition: "Partly cloudy", stale: false, updated: "9:41 AM"/' \
         "$work/GlassShell/System.qml"
 fi
 # Trash fixture for GLASS_QA_DOCK_CONTEXT=trash-full (batch34):
@@ -519,6 +524,8 @@ QtObject {
             return "${GLASS_QA_PILL_STATE:-}"
         if (k === "qa/desktop")
             return "${GLASS_QA_DESKTOP:-}"
+        if (k === "qa/scrollbars")
+            return "${GLASS_QA_SCROLLBARS:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper
         // the proof composites over, 1600x1000 screen, and the
         // composite offset per surface (desktop-proof CC at
