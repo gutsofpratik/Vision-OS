@@ -945,5 +945,13 @@ check("D37 fonts fc-list never PATH-resolved",
       and "setProcessEnvironment(scrubbedEnvironment())" in fonts_be
       and '"LD_"' in fonts_be)
 
+# --- D38 backend batch47: translate transcribe watchdog -----
+check("D38 translate transcribe watchdog armed, stopped on exit",
+      "m_dictationTimeout->start(transcribeTimeoutMs())" in tr_be
+      and "m_dictationTimeout->stop()" in tr_be
+      and "hung->kill()" in tr_be
+      and "Transcribing that recording timed out" in tr_be
+      and "GLASS_TRANSLATE_TRANSCRIBE_TIMEOUT_MS" in tr_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

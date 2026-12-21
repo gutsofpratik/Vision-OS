@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
                      "\"$GLASS_SPEECH_LOG\"; exit 0; fi\n"
                      "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
                      "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
-                     "exec sleep 30; fi\n"
+                     "exec /bin/sleep 30; fi\n"
                      "exit \"${GLASS_SPEECH_EXIT:-0}\"\n");
         script.close();
         script.setPermissions(QFileDevice::ReadOwner
@@ -686,7 +686,7 @@ int main(int argc, char** argv) {
                      "printf 'RIFFfake-wav-header-and-audio-"
                      "samples-padding-padding' > \"$last\"\n"
                      "trap 'exit 0' TERM\n"
-                     "while :; do sleep 0.2; done\n");
+                     "while :; do /bin/sleep 0.2; done\n");
         script.close();
         script.setPermissions(QFileDevice::ReadOwner
                               | QFileDevice::WriteOwner
@@ -701,7 +701,7 @@ int main(int argc, char** argv) {
                      "printf '%s\\n' \"$@\" > "
                      "\"$GLASS_DICT_WHISPER_LOG\"\n"
                      "if [ -n \"$GLASS_DICT_WHISPER_SLEEP\" ]; then "
-                     "exec sleep 30; fi\n"
+                     "exec /bin/sleep 30; fi\n"
                      "printf '%s' \"$GLASS_DICT_TEXT\"\n"
                      "exit \"${GLASS_DICT_EXIT:-0}\"\n");
         script.close();
@@ -879,6 +879,55 @@ int main(int argc, char** argv) {
           "cancel abandons transcription, emits no text");
     qputenv("GLASS_DICT_WHISPER_SLEEP", "");
 
+    // Hung recogniser: the watchdog ends transcription honestly
+    // instead of wedging in "transcribing" forever (recording
+    // is capped at 60 s; OCR got the same watchdog batch46).
+    qputenv("GLASS_TRANSLATE_TRANSCRIBE_TIMEOUT_MS", "300");
+    qputenv("GLASS_DICT_WHISPER_SLEEP", "1");
+    check(startAndWait("en"), "hung recogniser dictation starts");
+    b.stopDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState()
+                  == QStringLiteral("transcribing");
+          }),
+          "hung recogniser: transcribing state is real");
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle")
+                  && b.error().contains(
+                         QStringLiteral("timed out"));
+          }) && dictSignals == 2 && !QFile::exists(wavPath),
+          "hung recogniser timed out, idle, no text, wav deleted");
+    b.cancelDictation(); // unwedge a red run; no-op when green
+    // Cancel stops the watchdog: no late timed-out error, and
+    // the next dictation is not killed by a leaked timer.
+    check(startAndWait("en"),
+          "cancel-watchdog: dictation starts");
+    b.stopDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState()
+                  == QStringLiteral("transcribing");
+          }),
+          "cancel-watchdog: transcribing state is real");
+    b.cancelDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle");
+          }, 2000),
+          "cancel-watchdog: cancel ends transcription");
+    QThread::msleep(600);
+    app.processEvents();
+    check(b.error().isEmpty() && dictSignals == 2,
+          "cancel-watchdog: no late timed-out error");
+    qputenv("GLASS_TRANSLATE_TRANSCRIBE_TIMEOUT_MS", "");
+    qputenv("GLASS_DICT_WHISPER_SLEEP", "");
+    qputenv("GLASS_DICT_TEXT", "after timeout\n");
+    check(startAndWait("en"),
+          "dictation after timeout/cancel starts");
+    b.stopDictation();
+    check(waitFor(app, [&] { return dictSignals == 3; })
+              && dictText == QStringLiteral("after timeout")
+              && b.dictationState() == QStringLiteral("idle"),
+          "dictation after timeout/cancel still delivers");
+
     // Recorder dying on its own (no microphone) is a failure,
     // not an empty transcript.
     qputenv("GLASS_DICT_REC_EXIT", "1");
@@ -888,7 +937,7 @@ int main(int argc, char** argv) {
               return b.dictationState() == QStringLiteral("idle")
                   && b.error().contains(
                          QStringLiteral("could not record"));
-          }) && dictSignals == 2,
+          }) && dictSignals == 3,
           "recorder failure reported, emits no text");
     qputenv("GLASS_DICT_REC_EXIT", "");
 

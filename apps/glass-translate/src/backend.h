@@ -412,6 +412,7 @@ private:
     // recogniser), one temp wav, deleted on every exit path.
     QProcess* m_dictation = nullptr;
     QTimer* m_dictationCap = nullptr;
+    QTimer* m_dictationTimeout = nullptr; // hung-whisper watchdog
     QString m_dictationState = QStringLiteral("idle");
     QString m_dictationLang;
     QString m_dictationWav;

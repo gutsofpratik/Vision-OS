@@ -4950,13 +4950,25 @@ bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
 // The recorder and recogniser processes are owned like speech
 // and OCR: dictationState is the real process state, Stop ends
 // the recording and transcribes it, Cancel discards it, and a
-// cap stops a forgotten microphone. Success hands the cleaned
+// cap stops a forgotten microphone, and a watchdog stops a
+// hung recogniser (recording is capped, so transcription of
+// it is bounded too). Success hands the cleaned
 // transcript to the UI via dictationFinished; failure lands in
 // error and emits no text, so a bad recording can never wipe
 // what the user already typed. The temp wav is deleted on
 // every exit path. Same tools and model locations as shell
 // dictation; nothing is downloaded and no model is bundled.
 namespace {
+// GLASS_TRANSLATE_TRANSCRIBE_TIMEOUT_MS overrides the 5 min
+// cap (test harness / very slow machines with a large model);
+// it never changes the result. Recording is capped at 60 s,
+// so even a large model on a slow CPU finishes well inside.
+int transcribeTimeoutMs() {
+    bool ok = false;
+    const int v = qEnvironmentVariableIntValue(
+        "GLASS_TRANSLATE_TRANSCRIBE_TIMEOUT_MS", &ok);
+    return ok && v > 0 ? v : 300000;
+}
 // Every ggml model where shell dictation looks, best first:
 // the GLASS_DICTATION_MODEL override, then each directory
 // with multilingual models before English-only ones.
@@ -5005,6 +5017,9 @@ void TranslateBackend::setDictationState(const QString& state) {
 }
 void TranslateBackend::endDictation(const QString& error) {
     if (m_dictationCap) m_dictationCap->stop();
+    // Every exit (finish, FailedToStart, cancel) funnels here,
+    // so the watchdog can never fire into a later dictation.
+    if (m_dictationTimeout) m_dictationTimeout->stop();
     m_dictation = nullptr;
     m_dictationStopping = false;
     m_dictationLang.clear();
@@ -5193,6 +5208,26 @@ void TranslateBackend::transcribeDictation() {
                                 "started, so the recording could "
                                 "not be transcribed."));
             });
+    if (!m_dictationTimeout) {
+        m_dictationTimeout = new QTimer(this);
+        m_dictationTimeout->setSingleShot(true);
+        connect(m_dictationTimeout, &QTimer::timeout, this,
+                [this] {
+            if (m_dictationState
+                    != QStringLiteral("transcribing")
+                || !m_dictation
+                || m_dictation->state() == QProcess::NotRunning)
+                return;
+            QProcess* hung = m_dictation;
+            m_dictation = nullptr; // finished sees itself stale
+            hung->kill(); // read-only tool; nothing was written
+            endDictation(tr(
+                "Transcribing that recording timed out, so "
+                "no text was inserted. Try again, or use a "
+                "smaller speech model."));
+        });
+    }
+    m_dictationTimeout->start(transcribeTimeoutMs());
     proc->start(cmd.program, cmd.arguments);
     setDictationState(QStringLiteral("transcribing"));
 }
