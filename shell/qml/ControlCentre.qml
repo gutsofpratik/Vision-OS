@@ -1677,6 +1677,17 @@ Window {
             // control tiles with + badges; click + adds the
             // control back to the grid (drag-to-place is not
             // claimed). Done returns to in-place edit mode.
+            // Batch52: the picker plate is a plain glassStrong
+            // Rectangle (no GlassBackdrop blur), so wallpaper
+            // stripes stay sharp under it and its category /
+            // tile / footer lines sat unhaloed -- present tiles
+            // dimmed to 0.62 washed pale over the lavender
+            // band in Dark (batch43 haloed main/detail only;
+            // banners/Stage/Dock-context/Search/Launcher field
+            // scouted legible, not duplicated). Batch43 recipe
+            // on picker text + tile glyphs; footer muted ink
+            // white 0.88 Dark + DemiBold Dark only, Light
+            // Raised white halo. No scrim/slab, veil untouched.
             Item { id: pickerPane; anchors.fill: parent
                 visible: win.view === "add"
                 enabled: visible
@@ -1730,6 +1741,8 @@ Window {
                                                    parent.verticalCenter
                                                text: catRow.modelData
                                                color: Theme.text
+                                               style: win.ccTextStyle
+                                               styleColor: win.ccHalo
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
                                         HoverHandler { id: catHover }
@@ -1789,6 +1802,7 @@ Window {
                                                         parent.horizontalCenter
                                                     name: tilePick.modelData.icon
                                                     width: 28; height: 28
+                                                    haloColor: win.ccHalo
                                                     color: Theme.text }
                                                 MacGlyph {
                                                     visible: !!tilePick.modelData.macGlyph
@@ -1802,6 +1816,8 @@ Window {
                                                         parent.horizontalCenter
                                                     text: tilePick.modelData.label
                                                     color: Theme.text
+                                                    style: win.ccTextStyle
+                                                    styleColor: win.ccHalo
                                                     font.family: Theme.font
                                                     font.pixelSize: Theme.callout } }
                                             Rectangle { width: 22; height: 22
@@ -1829,7 +1845,10 @@ Window {
                                    anchors.verticalCenter:
                                        parent.verticalCenter
                                    text: "Click a control to add or remove it."
-                                   color: Theme.muted
+                                   color: win.ccMuted
+                                   style: win.ccTextStyle
+                                   styleColor: win.ccHalo
+                                   font.weight: win.ccMutedWeight
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout }
                             PillButton { id: donePick; label: "Done"

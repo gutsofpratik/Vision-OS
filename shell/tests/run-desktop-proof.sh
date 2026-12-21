@@ -33,6 +33,10 @@
 # GLASS_QA_NOTIFICATIONS=1 seeds the Notifications stub with
 # three items / two banners (surface=nc|banners) so the real
 # NotificationCard text renders; empty = no notifications.
+# GLASS_QA_CC_VIEW=edit|add|wifi|bluetooth|focus|display|sound
+# opens that Control Centre view in the desktop shot (CC
+# qa/cc-view) so its edit/Add Controls picker text renders;
+# empty = main view.
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
 # recent|recent-running|downloads|apps|trash-empty|trash-full
 # opens that Dock right-click menu state in the shot (Dock.qml
@@ -431,6 +435,8 @@ QtObject {
         if (k === "qa/icon-dir") return "$ICON_DIR"
         if (k === "qa/dock-context")
             return "${GLASS_QA_DOCK_CONTEXT:-}"
+        if (k === "qa/cc-view")
+            return "${GLASS_QA_CC_VIEW:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper
         // the proof composites over, 1600x1000 screen, and the
         // composite offset per surface (desktop-proof CC at
