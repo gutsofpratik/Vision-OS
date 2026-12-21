@@ -28,6 +28,10 @@
 # Lock on (surface=lock, LockScreen qa/lock-auth + System
 # stub) so the submit chevron / caps pill render; combine
 # with GLASS_QA_NOTIFICATIONS=1 for the lock notif bell.
+# GLASS_QA_LOCK_ERROR=1 seeds the Lock auth-error pill +
+# session-action pill (surface=lock, LockScreen qa/lock-error
+# + System stub sessionActionMessage) so their warning text
+# renders; empty = no error/session pill.
 # GLASS_QA_PILL_STATE=hover|focus renders that PillButton
 # state (surface=nc + GLASS_QA_BANNER_HOVER=1 for in-card
 # pills); empty = resting.
@@ -206,6 +210,12 @@ fi
 # pill only renders with capsLock on in the stub.
 if [ "${GLASS_QA_LOCK_AUTH:-}" = "1" ]; then
     sed -i 's/property bool capsLock: false/property bool capsLock: true/' \
+        "$work/GlassShell/System.qml"
+fi
+# Session fixture for GLASS_QA_LOCK_ERROR=1 (batch74): the
+# session-action pill only renders with a message in the stub.
+if [ "${GLASS_QA_LOCK_ERROR:-}" = "1" ]; then
+    sed -i 's/property string sessionActionMessage: ""/property string sessionActionMessage: "Couldn'"'"'t log out — you'"'"'re still signed in"/' \
         "$work/GlassShell/System.qml"
 fi
 # Weather fixture for GLASS_QA_WEATHER=1 (batch70): the
@@ -503,6 +513,8 @@ QtObject {
             return "${GLASS_QA_BANNER_HOVER:-}"
         if (k === "qa/lock-auth")
             return "${GLASS_QA_LOCK_AUTH:-}"
+        if (k === "qa/lock-error")
+            return "${GLASS_QA_LOCK_ERROR:-}"
         if (k === "qa/pill-state")
             return "${GLASS_QA_PILL_STATE:-}"
         if (k === "qa/desktop")

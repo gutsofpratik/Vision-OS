@@ -135,6 +135,13 @@ Window {
     // qa/banner-hover. Authenticate is never called.
     readonly property bool qaLockAuth:
         ShellPrefs.getString("qa/lock-auth", "") === "1"
+    // QA only (batch74): qa/lock-error seeds the auth-error
+    // pill so its warning text renders in the proof harness
+    // (GLASS_QA_LOCK_ERROR, runner stub also seeds the
+    // session-action pill); never set live, inert like
+    // qa/lock-auth. Authenticate is never called.
+    readonly property bool qaLockError:
+        ShellPrefs.getString("qa/lock-error", "") === "1"
     readonly property string displayName: System.userName !== "" && System.userName !== "root" ? System.userName
         : ShellPrefs.getString("qa/user", "")
     readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
@@ -783,6 +790,14 @@ Window {
                     width: 14; height: 14; color: "white" }
                 MouseArea { id: submitArea; anchors.fill: parent
                             onClicked: win.submit() } } }
+        // Batch74: warning pills (error/session/caps below)
+        // were the lock's one unhaloed small text -- warning
+        // orange Medium on Clear panelGlass (dark 0.30 /
+        // light 0.24) washed over the teal/purple bands in
+        // Light, thin in Dark, beside haloed hint/name.
+        // Same float recipe: Outline black 0.65 Dark /
+        // Raised white 0.65 Light + floatWeight. Pill glass,
+        // border, warning ink untouched; no scrim/slab.
         Rectangle { visible: opacity > 0.01
                opacity: System.authAvailable && win.error !== "" ? 1 : 0
                Behavior on opacity { NumberAnimation {
@@ -800,7 +815,8 @@ Window {
                       Accessible.role: Accessible.StaticText
                       Accessible.name: text
                       color: win.light ? Theme.warningOnLight : Theme.warning
-                      font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
+                      style: win.floatStyle; styleColor: win.floatHalo
+                      font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: win.floatWeight } }
         // Session-action line (batch25 P1-A): "Logging out…"
         // while loginctl runs behind this lock, and the
         // failure ("Couldn't log out — you're still signed
@@ -836,7 +852,8 @@ Window {
                       Accessible.role: Accessible.StaticText
                       Accessible.name: text
                       color: win.light ? Theme.warningOnLight : Theme.warning
-                      font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
+                      style: win.floatStyle; styleColor: win.floatHalo
+                      font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: win.floatWeight } }
         Text { visible: win.showHints && win.attempts > 0
                Accessible.role: Accessible.StaticText
                Accessible.name: text
@@ -869,6 +886,7 @@ Window {
                     easing.type: Easing.OutQuint } }
                 Row { id: capsRow; anchors.centerIn: parent; spacing: 6
 GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
+                        haloColor: win.floatHalo
                         color: win.light ? Theme.warningOnLight : Theme.warning
                         anchors.verticalCenter: parent.verticalCenter
                         visible: System.capsLockKnown && System.capsLock }
@@ -882,8 +900,9 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                                    ? " (from typing)" : "")
                               : "Caps Lock state couldn't be detected"
                         color: win.light ? Theme.warningOnLight : Theme.warning
+                        style: win.floatStyle; styleColor: win.floatHalo
                         font.family: Theme.font; font.pixelSize: Theme.callout
-                        font.weight: Font.Medium } } } }
+                        font.weight: win.floatWeight } } } }
         Text { visible: !System.authAvailable
                Accessible.role: Accessible.StaticText
                Accessible.name: text
@@ -1102,7 +1121,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
     onVisibleChanged: if (visible) {
         System.refreshCapsLock()
         heroIn.restart(); clockIn.restart(); authIn.restart()
-        win.error = ""
+        win.error = win.qaLockError ? "Incorrect password" : ""
         win.moreOpen = false; win.a11yOpen = false; win.confirmAction = ""
         win.refreshNotifs()
         win.light = ShellPrefs.appearanceLight()
