@@ -200,11 +200,18 @@ Item {
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
-        Rectangle { width: 21; height: 14; radius: 7
+        // Batch72: the CC (whiteFill) knob shadow was forced
+        // off, so in Dark the white knob sat on the white
+        // ccSliderFill with only its extra height to read by
+        // (fill 246 vs knob 255, same study wallpaper) while
+        // Light's dark fill outlined it. Same knobShadow
+        // recipe as the non-CC slider, sized to the knob.
+        Rectangle { width: knob.width; height: knob.height
+            radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 2
             x: knob.x; color: Theme.knobShadow
-            opacity: root.whiteFill ? 0 : Theme.knobShadowOpacity }
+            opacity: Theme.knobShadowOpacity }
         Rectangle { id: knob
             width: root.whiteFill ? 22 : 18
             height: root.whiteFill ? 15 : 12; radius: height / 2
