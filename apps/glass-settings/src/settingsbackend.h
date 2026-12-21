@@ -1919,6 +1919,14 @@ private:
     void verifyUserUnitSwitch(
         const QString& unit, bool on, const QString& label,
         std::function<void(const QString&)> done);
+    // Same is-active verification for a system unit (no
+    // --user), after its pkexec install/remove (batch76).
+    void verifySystemUnitSwitch(
+        const QString& unit, bool on, const QString& label,
+        std::function<void(const QString&)> done);
+    void verifyUnitSwitch(
+        const QString& unit, bool on, const QString& label,
+        bool user, std::function<void(const QString&)> done);
     // Write service+timer units, daemon-reload, enable/disable
     // --now the timer, verify is-active; done("") or the exact
     // systemctl / honest unconfirmed error.
@@ -1935,12 +1943,14 @@ private:
     void armWakeSchedule(); // pkexec rtcwake to next matching slot
     void readDiskSleepState(); // sync sysfs rotational-disk state
     void readSecurityExtras(std::function<void()> done);
-    // Install/remove a system service+timer via one pkexec;
-    // done("") or the exact error. Unit base has no suffix.
+    // Install/remove a system service+timer via one pkexec,
+    // then verify system is-active; done("") or the exact /
+    // honest unconfirmed error. Unit base has no suffix.
     void setSystemTimer(const QString& base,
                         const QString& service,
                         const QString& timer, bool on,
-                        std::function<void(const QString&)> done);
+                        std::function<void(const QString&)> done,
+                        const QString& label = QString());
     void readGuestUser(std::function<void()> done);
     void readEnergySchedule(); // sync sysfs + pref spec
     void applyPowerSchedule(const QString& action,

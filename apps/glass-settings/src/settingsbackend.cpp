@@ -10329,15 +10329,27 @@ void SettingsBackend::readUnitEnabled(
 void SettingsBackend::verifyUserUnitSwitch(
         const QString& unit, bool on, const QString& label,
         std::function<void(const QString&)> done) {
+    verifyUnitSwitch(unit, on, label, true, done);
+}
+void SettingsBackend::verifySystemUnitSwitch(
+        const QString& unit, bool on, const QString& label,
+        std::function<void(const QString&)> done) {
+    verifyUnitSwitch(unit, on, label, false, done);
+}
+void SettingsBackend::verifyUnitSwitch(
+        const QString& unit, bool on, const QString& label,
+        bool user, std::function<void(const QString&)> done) {
     // is-active exits non-zero for inactive: the word on stdout
     // is the state either way. On is clean only when actually
     // active; off only when inactive or failed --
-    // activating/deactivating is neither (batch74 pattern).
-    run(QStringLiteral("systemctl"),
-        {QStringLiteral("--user"), QStringLiteral("is-active"),
-         unit},
-        8000, kSystemdHint2,
-        [this, unit, on, label, done](const CmdResult& r) {
+    // activating/deactivating is neither (batch74 pattern;
+    // batch76 extends it to system timers after pkexec).
+    QStringList args;
+    if (user) args << QStringLiteral("--user");
+    args << QStringLiteral("is-active") << unit;
+    run(QStringLiteral("systemctl"), args, 8000, kSystemdHint2,
+        [this, unit, on, label, user, done](
+            const CmdResult& r) {
         const QString word = r.out.trimmed();
         const bool known =
             word == QStringLiteral("active")
@@ -10351,14 +10363,22 @@ void SettingsBackend::verifyUserUnitSwitch(
                     "running could not be confirmed.")
                      .arg(name, on ? tr("on") : tr("off")));
         else if (on && word != QStringLiteral("active"))
-            done(tr("%1 was turned on, but it did not stay "
-                    "running, so it may not take effect until "
-                    "you sign in again.").arg(name));
+            done(user
+                ? tr("%1 was turned on, but it did not stay "
+                     "running, so it may not take effect until "
+                     "you sign in again.").arg(name)
+                : tr("%1 was turned on, but it did not stay "
+                     "running, so it may not take effect until "
+                     "you restart.").arg(name));
         else if (!on && word != QStringLiteral("inactive")
                  && word != QStringLiteral("failed"))
-            done(tr("%1 was turned off, but it is still "
-                    "running and may keep working until you "
-                    "sign out.").arg(name));
+            done(user
+                ? tr("%1 was turned off, but it is still "
+                     "running and may keep working until you "
+                     "sign out.").arg(name)
+                : tr("%1 was turned off, but it is still "
+                     "running and may keep working until you "
+                     "restart.").arg(name));
         else
             done(QString());
     });
@@ -12865,6 +12885,21 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
         "[Install]\nWantedBy=timers.target\n");
     const QString destDir = etcRootDir()
         + QStringLiteral("/systemd/system");
+    // Batch76: systemctl travels as a trusted absolute path
+    // into the root shell (never a bare name it resolves),
+    // the off path requires rm + daemon-reload success
+    // (disable exit alone is not required: disabling an
+    // already-absent timer fails, but the verified end state
+    // below is what counts), and system is-active is verified
+    // after pkexec -- pkexec exit + is-enabled alone read a
+    // dead timer clean on and a still-running timer clean off.
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        wiredFail(tr("systemctl is not installed, so "
+                     "background updates cannot be changed."));
+        return;
+    }
     m_wiredBusy = true;
     m_wiredError.clear();
     emit wiredChanged();
@@ -12876,23 +12911,38 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
                 "0644 \"$1\" && "
                 "vi \"$3/glass-background-updates.timer\" "
                 "0644 \"$2\" && "
-                "systemctl daemon-reload && "
-                "systemctl enable --now "
+                "\"$4\" daemon-reload && "
+                "\"$4\" enable --now "
                 "glass-background-updates.timer"),
-            QStringLiteral("sh"), service, timer, destDir};
+            QStringLiteral("sh"), service, timer, destDir,
+            systemctl};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
-                "systemctl disable --now "
-                "glass-background-updates.timer 2>/dev/null; "
+                "\"$2\" disable --now "
+                "glass-background-updates.timer; "
                 "rm -f \"$1/glass-background-updates.service\" "
                 "\"$1/glass-background-updates.timer\"; "
-                "systemctl daemon-reload"),
-            QStringLiteral("sh"), destDir};
+                "r=$?; \"$2\" daemon-reload; l=$?; "
+                "[ \"$r\" -eq 0 ] && [ \"$l\" -eq 0 ]"),
+            QStringLiteral("sh"), destDir, systemctl};
     }
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
         [this, on](const CmdResult& r) {
-        const QString setError = r.ok ? QString() : r.error;
+        if (!r.ok) {
+            const QString setError = r.error;
+            readSecurityExtras([this, setError] {
+                m_wiredBusy = false;
+                m_wiredError = setError;
+                emit wiredChanged();
+            });
+            return;
+        }
+        verifySystemUnitSwitch(
+            QStringLiteral("glass-background-updates.timer"),
+            on, tr("Background updates"),
+            [this, on](const QString& verifyError) {
+        const QString setError = verifyError;
         readSecurityExtras([this, on, setError] {
             m_wiredBusy = false;
             if (!setError.isEmpty())
@@ -12908,35 +12958,53 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
                              : tr("unknown"));
             emit wiredChanged();
         });
+            });
     });
 }
 void SettingsBackend::setSystemTimer(
         const QString& base, const QString& service,
         const QString& timer, bool on,
-        std::function<void(const QString&)> done) {
+        std::function<void(const QString&)> done,
+        const QString& label) {
     const QString destDir = etcRootDir()
         + QStringLiteral("/systemd/system");
+    // Batch76: same as setBackgroundUpdates -- trusted
+    // absolute systemctl into the root shell, off requires
+    // rm + daemon-reload success, and system is-active is
+    // verified after pkexec (never clean on pkexec exit +
+    // is-enabled alone).
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        done(tr("systemctl is not installed, so this "
+                "automatic-update timer cannot be changed."));
+        return;
+    }
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             kRootInstallFn + QStringLiteral(
                 "vi \"$3/$4.service\" 0644 \"$1\" "
                 "&& vi \"$3/$4.timer\" 0644 \"$2\" "
-                "&& systemctl daemon-reload "
-                "&& systemctl enable --now \"$4.timer\""),
+                "&& \"$5\" daemon-reload "
+                "&& \"$5\" enable --now \"$4.timer\""),
             QStringLiteral("sh"), service, timer, destDir,
-            base};
+            base, systemctl};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
-                "systemctl disable --now \"$2.timer\" "
-                "2>/dev/null; rm -f \"$1/$2.service\" "
-                "\"$1/$2.timer\"; systemctl daemon-reload"),
-            QStringLiteral("sh"), destDir, base};
+                "\"$3\" disable --now \"$2.timer\"; "
+                "rm -f \"$1/$2.service\" "
+                "\"$1/$2.timer\"; r=$?; "
+                "\"$3\" daemon-reload; l=$?; "
+                "[ \"$r\" -eq 0 ] && [ \"$l\" -eq 0 ]"),
+            QStringLiteral("sh"), destDir, base, systemctl};
     }
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
-        [done](const CmdResult& r) {
-        done(r.ok ? QString() : r.error);
+        [this, base, on, label, done](const CmdResult& r) {
+        if (!r.ok) { done(r.error); return; }
+        verifySystemUnitSwitch(base + QStringLiteral(".timer"),
+                               on, label, done);
     });
 }
 
@@ -13027,7 +13095,8 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         emit wiredChanged();
         setSystemTimer(
             QStringLiteral("glass-security-responses"),
-            service, timer, on, settle);
+            service, timer, on, settle,
+            tr("Firmware security updates"));
         return;
     }
     if (on && trustedExe(QStringLiteral("pacman")).isEmpty()) {
@@ -13073,7 +13142,12 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
     setSystemTimer(download
                        ? QStringLiteral("glass-update-download")
                        : QStringLiteral("glass-update-install"),
-                   service, timer, on, settle);
+                   service, timer, on, settle,
+                   download
+                       ? tr("Automatic download of system "
+                            "updates")
+                       : tr("Automatic install of system "
+                            "updates"));
 }
 
 void SettingsBackend::setBetaUpdates(const QString& label) {

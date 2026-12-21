@@ -272,6 +272,68 @@ int main(int argc, char* argv[]) {
           "update-apps off inactive: clean ("
               + backend.wiredError() + ")");
 
+    // Phase 7 (backend batch76): system timers via pkexec
+    // setSystemTimer (download/installSystem/securityResponses)
+    // + setBackgroundUpdates checked the pkexec exit and settle
+    // re-read is-enabled only -- same class as batch74/75, plus
+    // the off path ignored disable/rm failure (`;` + rm +
+    // reload, files deleted while the timer may still run).
+    // A timer dying at once read clean on; a timer still
+    // running after disable read clean off. Same stateful stub
+    // markers as phase 5; fake pkexec execs the root shell,
+    // whose systemctl must be the trusted absolute stub.
+    struct SysCase {
+        const char* name;
+        const char* kind; // nullptr = background updates
+    };
+    const SysCase sysCases[] = {
+        {"system-download", "download"},
+        {"system-install", "installSystem"},
+        {"system-security", "securityResponses"},
+        {"background-updates", nullptr},
+    };
+    for (const SysCase& c : sysCases) {
+        auto setSys = [&backend, &c](bool on) {
+            if (c.kind)
+                backend.setUpdateAutomation(
+                    QString::fromLatin1(c.kind), on);
+            else
+                backend.setBackgroundUpdates(on);
+        };
+        setSys(false);
+        waitFor([&] { return !backend.wiredBusy(); });
+        marker(QStringLiteral("unit-start-dies"), true);
+        setSys(true);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().contains(
+                         QStringLiteral("did not stay running")),
+              QString::fromLatin1(c.name)
+                  + " on not-active: honest ("
+                  + backend.wiredError() + ")");
+        marker(QStringLiteral("unit-start-dies"), false);
+        setSys(true);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().isEmpty(),
+              QString::fromLatin1(c.name)
+                  + " on active: clean ("
+                  + backend.wiredError() + ")");
+        marker(QStringLiteral("unit-stop-ignored"), true);
+        setSys(false);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().contains(
+                         QStringLiteral("is still running")),
+              QString::fromLatin1(c.name)
+                  + " off still-active: honest ("
+                  + backend.wiredError() + ")");
+        marker(QStringLiteral("unit-stop-ignored"), false);
+        setSys(false);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().isEmpty(),
+              QString::fromLatin1(c.name)
+                  + " off inactive: clean ("
+                  + backend.wiredError() + ")");
+    }
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

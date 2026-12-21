@@ -126,6 +126,10 @@ printf '#!/bin/sh\necho media=A4\nexit 0\n' > "$work/bin/lpoptions"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/fakeroot"
 # batch75: installApps on requires a trusted flatpak to exist.
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/flatpak"
+# batch76: system timers go through pkexec (fake execs the root
+# shell); securityResponses on requires a trusted fwupdmgr.
+printf '#!/bin/sh\nexec "$@"\n' > "$work/bin/pkexec"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/fwupdmgr"
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \

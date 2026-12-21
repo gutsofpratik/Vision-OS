@@ -2104,5 +2104,31 @@ check("D100 handler-open trusted env scrubs qt plugin env",
       and "handler-open trusted env scrubs qt plugin env" in read(
           "apps/glass-browser/tests/openhandler-test.cpp"))
 
+# --- D101 backend batch76 (renumbered over installer D99 + security76 D100): system timers verify is-active ---
+# setSystemTimer (download/installSystem/securityResponses) +
+# setBackgroundUpdates checked the pkexec exit and settle
+# re-read is-enabled only -- batch74/75 class; off path also
+# ignored disable/rm failure (`;` + rm + reload, files deleted
+# while the timer may still run). Both now verify system
+# is-active after pkexec (on = active only, off =
+# inactive/failed only, unknown = could-not-be-confirmed),
+# off requires rm + daemon-reload success with the end state
+# verified after, root shell gets trusted absolute systemctl.
+_sb76 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt76 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D101 system timers verified is-active, honest",
+      _sb76.count("verifySystemUnitSwitch(") >= 3
+      and "may keep working until you " in _sb76
+      and "\"restart.\"" in _sb76
+      and "glass-background-updates.timer 2>/dev/null; "
+          not in _sb76
+      and "2>/dev/null; rm -f" not in _sb76
+      and all(n in _tt76 for n in (
+          "system-download", "system-install",
+          "system-security", "background-updates"))
+      and " on not-active: honest" in _tt76
+      and " off still-active: honest" in _tt76)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
