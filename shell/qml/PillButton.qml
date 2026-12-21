@@ -43,7 +43,17 @@ Rectangle {
            + (root.floating && !root.compact ? 36 : 20)
     height: root.floating && !root.compact ? 30 : 24
     radius: height / 2
-    color: root.primary ? Theme.accent
+    // Batch71: primary was the one pill with no hover
+    // feedback at all -- accent fill identical rest/hover
+    // (CC Add Done crops byte-identical dark+light,
+    // same-wallpaper harness) while in-card/floating pills
+    // lift and pressed shades. Hover lightens the accent
+    // (installer primary-pill recipe, Qt.lighter 1.12);
+    // pressed shade overlay + white label untouched.
+    color: root.primary
+           ? (area.containsMouse || root.qaHover
+                  ? Qt.lighter(Theme.accent, 1.12)
+                  : Theme.accent)
          : root.floating
            ? (area.containsMouse || root.qaHover
                   ? Theme.ccGlassHover : Theme.ccGlass)
