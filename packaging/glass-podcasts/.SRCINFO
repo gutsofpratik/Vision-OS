@@ -1,7 +1,7 @@
 pkgbase = glass-podcasts
 	pkgdesc = Vision OS Podcasts: Subscribe to podcast RSS feeds and browse episodes
 	pkgver = 0.1.0
-	pkgrel = 6
+	pkgrel = 7
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

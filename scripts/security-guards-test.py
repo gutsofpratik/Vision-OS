@@ -2080,5 +2080,29 @@ check("D99 installer sign-in verification, greeter fallback",
       and "passwordLayoutSensitive" in _iq99
       and "revealed" in _iq99)
 
+# --- D100 security batch76: handler-open apps Qt env ---
+# Batch75 scrubbed disks/installer/archive/screenshot; the
+# handler-open copies still passed QT_PLUGIN_PATH/
+# QML_IMPORT_PATH/QML2_IMPORT_PATH/QT_QPA_PLATFORM_PLUGIN_PATH/
+# GLIBC_TUNABLES into trusted xdg-open (handler often Qt
+# glass-files/glass-browser) or direct glass-files: browser,
+# camera (ffmpeg too), maps, music, podcasts, text (x2,
+# hunspell too), notes (mail/attachment), photos (glass-files,
+# tesseract, speech).
+check("D100 handler-open trusted env scrubs qt plugin env",
+      all(all(k in read(f) for k in _qt74) for f in (
+          "apps/glass-browser/src/backend.cpp",
+          "apps/glass-camera/src/backend.cpp",
+          "apps/glass-maps/src/backend.cpp",
+          "apps/glass-music/src/backend.cpp",
+          "apps/glass-podcasts/src/backend.cpp",
+          "apps/glass-text/src/backend.cpp",
+          "apps/glass-notes/src/backend.cpp",
+          "apps/glass-photos/src/backend.cpp"))
+      and read("apps/glass-text/src/backend.cpp").count(
+          '"QT_PLUGIN_PATH"') >= 2
+      and "handler-open trusted env scrubs qt plugin env" in read(
+          "apps/glass-browser/tests/openhandler-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

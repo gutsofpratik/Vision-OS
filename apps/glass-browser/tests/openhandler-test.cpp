@@ -17,8 +17,8 @@ static QString readAll(const QString& path){QFile f(path);return f.open(QIODevic
 // Security batch68 (testing67 race): the fake redirection
 // creates record.txt before printf flushes, so existence alone
 // read an empty receipt under load. Wait for the complete
-// record: trailing BASH_ENV line present and newline-ended.
-static bool recordComplete(const QString& path){const QString c=readAll(path);return c.contains("BASH_ENV=")&&c.endsWith("\n");}
+// record: trailing GLIBC_TUNABLES line present and newline-ended.
+static bool recordComplete(const QString& path){const QString c=readAll(path);return c.contains("GLIBC_TUNABLES=")&&c.endsWith("\n");}
 static bool waitForRecord(const QString& path){for(int i=0;i<300&&!recordComplete(path);++i){QCoreApplication::processEvents();QThread::msleep(10);}return recordComplete(path);}
 static QString setupFake(QTemporaryDir& tmp,const char* harness){
     const QString fakeDir=tmp.path()+"/fakebin"; QDir().mkpath(fakeDir);
@@ -26,9 +26,10 @@ static QString setupFake(QTemporaryDir& tmp,const char* harness){
     qputenv("XDG_DATA_HOME",(tmp.path()+"/data").toLocal8Bit());
     qputenv("XDG_CONFIG_HOME",(tmp.path()+"/config").toLocal8Bit());
     const QString record=fakeDir+"/record.txt";
-    writeExe(fakeDir+"/xdg-open","#!/bin/sh\n{\nprintf 'args:%s\\n' \"$*\"\nprintf 'PATH=%s\\n' \"$PATH\"\nprintf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"\nprintf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"\n} > \""+record+"\"\n");
+    writeExe(fakeDir+"/xdg-open","#!/bin/sh\n{\nprintf 'args:%s\\n' \"$*\"\nprintf 'PATH=%s\\n' \"$PATH\"\nprintf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"\nprintf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"\nprintf 'QT_PLUGIN_PATH=%s\\n' \"${QT_PLUGIN_PATH-}\"\nprintf 'QML2_IMPORT_PATH=%s\\n' \"${QML2_IMPORT_PATH-}\"\nprintf 'GLIBC_TUNABLES=%s\\n' \"${GLIBC_TUNABLES-}\"\n} > \""+record+"\"\n");
     qputenv("PATH",(fakeDir+":/usr/bin:/bin").toLocal8Bit());
     qputenv("LD_PRELOAD","/tmp/evil.so"); qputenv("BASH_ENV","/tmp/evil.sh");
+    qputenv("QT_PLUGIN_PATH","/tmp/evil76/plugins"); qputenv("QML2_IMPORT_PATH","/tmp/evil76/qml"); qputenv("GLIBC_TUNABLES","glibc.malloc.check=3");
     qputenv(harness,"1");
     return record;
 }
@@ -38,6 +39,7 @@ static void checkRecord(const QString& record,const QString& needle,const QStrin
     check(rec.contains(needle),label+" xdg-open received "+needle+" ("+rec.left(120)+")");
     check(rec.contains("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"),label+" handler PATH is fixed trusted PATH");
     check(rec.contains("LD_PRELOAD=\n")&&rec.contains("BASH_ENV=\n"),label+" LD_PRELOAD/BASH_ENV stripped from handler env");
+    check(rec.contains("QT_PLUGIN_PATH=\n")&&rec.contains("QML2_IMPORT_PATH=\n")&&rec.contains("GLIBC_TUNABLES=\n"),label+" handler-open trusted env scrubs qt plugin env");
 }
 
 int main(int argc,char* argv[]){QCoreApplication app(argc,argv);app.setOrganizationName("GlassOS");app.setApplicationName("glass-browser-test");
