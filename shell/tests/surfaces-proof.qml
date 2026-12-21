@@ -1,7 +1,7 @@
 // Real shell-surface screenshot proof (shell/tests).
 //
 // Instantiates ONE real overlay surface (Search / Launcher /
-// NotificationCentre / Widgets / Accessibility / LockScreen) from shell/qml over
+// NotificationCentre / BannerToasts / StageStrip / Widgets / Accessibility / LockScreen) from shell/qml over
 // the real wallpaper asset and grabs it composited in-scene at
 // desktop geometry, same recipe as desktop-proof.qml: only the
 // C++ backends are data stubs from the runner, every pixel of
@@ -9,7 +9,7 @@
 // refraction/blur behind the clear glass is NOT proven here.
 //
 //   qml -I <import-root> surfaces-proof.qml -- \
-//       --surface=search|launcher|nc|widgets|accessibility|lock \
+//       --surface=search|launcher|nc|banners|stage|widgets|accessibility|lock \
 //       --variant=dark|light --out=/path/out.png \
 //       --wallpaper=/path/wall.jpg
 import QtQuick
@@ -29,10 +29,14 @@ Window {
     property string wallpaper: ""
     property string searchText: ""
     property string widgetsState: ""
+    property string deskMenuX: ""
+    property string deskMenuY: ""
 
     SearchOverlay { id: searchWin }
     Launcher { id: launcherWin }
     NotificationCentre { id: ncWin }
+    BannerToasts { id: bannersWin }
+    StageStrip { id: stageWin }
     WidgetsPanel { id: widgetsWin }
     AccessibilityPanel { id: accessibilityWin }
     LockScreen { id: lockWin }
@@ -41,6 +45,8 @@ Window {
     function target() {
         if (root.surface === "launcher") return launcherWin
         if (root.surface === "nc") return ncWin
+        if (root.surface === "banners") return bannersWin
+        if (root.surface === "stage") return stageWin
         if (root.surface === "widgets") return widgetsWin
         if (root.surface === "accessibility") return accessibilityWin
         if (root.surface === "lock") return lockWin
@@ -63,6 +69,10 @@ Window {
                 root.searchText = args[i].substring(14)
             else if (args[i].indexOf("--widgets-state=") === 0)
                 root.widgetsState = args[i].substring(16)
+            else if (args[i].indexOf("--desk-menu-x=") === 0)
+                root.deskMenuX = args[i].substring(14)
+            else if (args[i].indexOf("--desk-menu-y=") === 0)
+                root.deskMenuY = args[i].substring(14)
         }
         Theme.light = root.variant === "light"
         Theme.reduceMotion = true
@@ -84,6 +94,8 @@ Window {
             ShellState.launcherOpen = true
         else if (root.surface === "nc")
             ShellState.notificationsOpen = true
+        // Banners show themselves from the seeded store
+        // (GLASS_QA_NOTIFICATIONS=1); nothing to open.
         else if (root.surface === "widgets")
             ShellState.widgetsOpen = true
         else if (root.surface === "accessibility")
@@ -100,8 +112,10 @@ Window {
         if (root.surface === "desktop") {
             // Desktop right-click proof: mac context strings
             // (New Folder / Change Wallpaper / Sort By...).
-            desktopWin.deskMenuX = 980
-            desktopWin.deskMenuY = 300
+            desktopWin.deskMenuX = root.deskMenuX !== ""
+                ? Number(root.deskMenuX) : 980
+            desktopWin.deskMenuY = root.deskMenuY !== ""
+                ? Number(root.deskMenuY) : 300
             desktopWin.deskCtxOpen = true
         }
         grabTimer.start()
@@ -121,7 +135,9 @@ Window {
         // Desktop placement: Search/Launcher centred, NC and
         // widgets in the right column under the menu bar,
         // lock full-bleed.
-        x: root.surface === "nc" || root.surface === "widgets"
+        x: root.surface === "stage" ? 0
+           : root.surface === "nc" || root.surface === "banners"
+           || root.surface === "widgets"
            || root.surface === "accessibility"
            ? root.width - width - 8
            : (root.width - width) / 2
@@ -130,7 +146,8 @@ Window {
         // y=0, not centred, or the proof floats it mid-screen.
         y: root.surface === "lock" || root.surface === "desktop"
            || root.surface === "search" ? 0
-           : root.surface === "nc" || root.surface === "widgets"
+           : root.surface === "nc" || root.surface === "banners"
+             || root.surface === "widgets"
              || root.surface === "accessibility"
              ? 36 : Math.max(36, (root.height - height) / 2)
         Image { id: surfImg } }

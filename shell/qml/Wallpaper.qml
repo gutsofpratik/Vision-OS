@@ -57,6 +57,27 @@ Window {
     // submenus, floating inspector. View prefs persist in the
     // shared store and drive the icon delegate live.
     property bool deskCtxOpen: false
+    // Batch49: the desktop context menus (empty-desktop +
+    // submenu + item menu) are single weak Theme.glass veil
+    // panels (dark 0.30 Clear, same as MenuBar dropdowns
+    // batch48) but cursor-positioned anywhere -- over the
+    // pale lavender band Dark white labels/glyphs sat
+    // unhaloed at ~3:1 and the muted chevrons washed out
+    // (batch48 only scouted them over saturated bands;
+    // banners/NC cards double-glassStrong + Stage/Dock-
+    // context glassStrong legible, not duplicated). Same
+    // CC/MenuBar recipe: Dark Text.Outline black 0.65 halo
+    // + muted ink white 0.88 (Increase Contrast / Light
+    // keep Theme.muted), Light Raised white halo; hover
+    // rows keep white-on-accent with no halo. No scrim/
+    // slab, Clear/Tinted and the veil untouched.
+    readonly property color deskMenuMuted:
+        Theme.increaseContrast || Theme.light
+        ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int deskMenuTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color deskMenuHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
     property string deskSubMenu: ""
     property bool viewOptionsOpen: false
     property int deskIconSize: 48
@@ -765,6 +786,8 @@ Window {
                             anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             name: deskCtxItem.modelData.glyph; width: 15; height: 15
+                            haloColor: deskHover.hovered
+                                       ? "transparent" : win.deskMenuHalo
                             color: deskHover.hovered ? "white" : Theme.text }
                         Text { anchors.left: parent.left
                                anchors.leftMargin: 31
@@ -772,6 +795,9 @@ Window {
                                text: deskCtxItem.modelData.label
                                color: deskHover.hovered
                                       ? "white" : Theme.text
+                               style: deskHover.hovered
+                                      ? Text.Normal : win.deskMenuTextStyle
+                               styleColor: win.deskMenuHalo
                                font.family: Theme.font
                                font.pixelSize: Theme.fontSize }
                         MouseArea { id: deskRow; anchors.fill: parent
@@ -811,11 +837,15 @@ Window {
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: deskMenuRow.modelData.glyph || "more"; width: 15; height: 15
+            haloColor: rowHover.hovered
+                       ? "transparent" : win.deskMenuHalo
             color: rowHover.hovered ? "white" : Theme.text }
         GlassUI.GlassIcon { visible: deskMenuRow.modelData.checked === true
             anchors.left: parent.left; anchors.leftMargin: 24
             anchors.verticalCenter: parent.verticalCenter
             name: "check"; width: 11; height: 11
+            haloColor: rowHover.hovered
+                       ? "transparent" : win.deskMenuHalo
             color: rowHover.hovered ? "white" : Theme.accent }
         Text { visible: !deskMenuRow.modelData.sep
             anchors.left: parent.left; anchors.leftMargin: 40
@@ -823,12 +853,17 @@ Window {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight; text: deskMenuRow.modelData.label || ""
             color: rowHover.hovered ? "white" : Theme.text
+            style: rowHover.hovered
+                   ? Text.Normal : win.deskMenuTextStyle
+            styleColor: win.deskMenuHalo
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
         GlassUI.GlassIcon { visible: !!deskMenuRow.modelData.submenu
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron-right"; width: 12; height: 12
-            color: rowHover.hovered ? "white" : Theme.muted }
+            haloColor: rowHover.hovered
+                       ? "transparent" : win.deskMenuHalo
+            color: rowHover.hovered ? "white" : win.deskMenuMuted }
         MouseArea { id: rowArea; anchors.fill: parent
             enabled: !deskMenuRow.modelData.sep
             function activate() {

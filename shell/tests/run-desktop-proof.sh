@@ -7,7 +7,7 @@
 # embeds). Fresh timestamped filenames, never overwrite a proof.
 #
 # Usage: sh shell/tests/run-desktop-proof.sh [output-dir] [surface]
-#   surface (optional): search|launcher|nc|widgets|accessibility|lock renders
+#   surface (optional): search|launcher|nc|banners|stage|widgets|accessibility|lock renders
 #   surfaces-proof.qml for that one overlay instead of the
 #   desktop trio.
 # GLASS_QA_FOCUSED=desktop|files|linux|wine|waydroid|darling picks the
@@ -24,6 +24,15 @@
 # GLASS_QA_LOCK_MESSAGE=1 seeds the Lock screen's opt-in lock
 # message + battery glyph (surface=lock) so its floating
 # small lines render; empty = resting lock.
+# GLASS_QA_DESK_MENU_X/Y move the desktop context menu in
+# the surface=desktop shot (default 980,300) so it can be
+# judged over a pale wallpaper band, not only saturated ones.
+# GLASS_QA_STAGE=1 turns Stage + all its sections on in the
+# ShellPrefs stub (surface=stage) so its muted caption lines
+# render; empty = Stage off (the shipped default).
+# GLASS_QA_NOTIFICATIONS=1 seeds the Notifications stub with
+# three items / two banners (surface=nc|banners) so the real
+# NotificationCard text renders; empty = no notifications.
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
 # recent|recent-running|downloads|apps|trash-empty|trash-full
 # opens that Dock right-click menu state in the shot (Dock.qml
@@ -447,6 +456,9 @@ QtObject {
     function setString(k, v) {}
     function sharedGet(k, d) {
         // GLASS_QA_LOCK_MESSAGE=1: opt-in lock message on.
+        if ("${GLASS_QA_STAGE:-}" === "1"
+                && k.indexOf("customize/desktop-dock-") === 0)
+            return true
         if ("${GLASS_QA_LOCK_MESSAGE:-}" === "1") {
             if (k === "customize/lock-screen-show-a-message-when-locked")
                 return true
@@ -514,6 +526,53 @@ QtObject {
 }
 EOF
 
+# Notification fixture for GLASS_QA_NOTIFICATIONS=1 (batch49):
+# the card body/time muted lines only render with real items
+# in the stub -- product never fakes them.
+if [ "${GLASS_QA_NOTIFICATIONS:-}" = "1" ]; then
+    cat > "$work/GlassShell/Notifications.qml" <<'QEOF'
+pragma Singleton
+import QtQuick
+QtObject {
+    signal changed()
+    property var items: [
+        { id: 1, app: "Mail", icon: "", urgency: 1,
+          time: "9:41 AM", grouping: "Automatic",
+          summary: "Design review moved to Friday",
+          body: "The weekly review now starts at 10 AM in the main studio. Bring the latest prototype.",
+          actions: [{ key: "default", label: "Open" },
+                    { key: "reply", label: "Reply" }] },
+        { id: 2, app: "Mail", icon: "", urgency: 1,
+          time: "8:15 AM", grouping: "Automatic",
+          summary: "Your receipt is ready",
+          body: "A copy was sent to your inbox for your records.",
+          actions: [{ key: "default", label: "Open" }] },
+        { id: 3, app: "Calendar", icon: "", urgency: 2,
+          time: "now", grouping: "Automatic",
+          summary: "Standup in 15 minutes",
+          body: "Daily standup with the whole team, bring blockers.",
+          actions: [{ key: "default", label: "Open" }] } ]
+    property var banners: [items[2], items[0]]
+    property var lockItems: items
+    property int count: 3
+    property int badgeCount: 3
+    property int snoozedCount: 0
+    property bool hideBadges: false
+    property bool dimLockScreen: false
+    property bool serviceRegistered: true
+    property string focusMode: ""
+    property string focusModeName: ""
+    function setFocusMode(m) { focusMode = m }
+    function clearAll() {}
+    function dismiss(id) {}
+    function dismissBanner(id) {}
+    function dismissGroup(app) {}
+    function invokeAction(id, a) {}
+    function invokeDefaultAction(id) { return true }
+    function snooze(id) {}
+}
+QEOF
+fi
 cat > "$work/GlassShell/TrayHost.qml" <<'EOF'
 pragma Singleton
 import QtQuick
@@ -611,7 +670,9 @@ for variant in dark light; do
             "--open-menu=${GLASS_QA_OPEN_MENU:-}" \
             "--search-text=${GLASS_QA_SEARCH_TEXT:-}" \
             "--widgets-state=${GLASS_QA_WIDGETS_STATE:-}" \
-            "--open-menu-x=${GLASS_QA_OPEN_MENU_X:-}"
+            "--open-menu-x=${GLASS_QA_OPEN_MENU_X:-}" \
+            "--desk-menu-x=${GLASS_QA_DESK_MENU_X:-}" \
+            "--desk-menu-y=${GLASS_QA_DESK_MENU_Y:-}"
     if [ ! -s "$out" ]; then
         echo "run-desktop-proof: $variant produced no image" >&2
         exit 1
