@@ -152,6 +152,37 @@ Server = file://{glass_dir}
     if absent:
         sys.exit(f"error: install targets missing from closure: {absent}")
 
+    # Installer self-update set (Pratik, Dec 21 19:52 IST):
+    # additive schema-1 field so the live installer can update
+    # ITSELF on launch (exact files + sha256, same contract).
+    # NOT pacstrap targets -- the installed system never gets
+    # the installer. glass-ui/glass-icon-theme are already in
+    # the closure; reuse those entries. Older installers ignore
+    # the field, so in-flight installs are unaffected.
+    by_name = {p["name"]: p for p in packages}
+    self_update = []
+    for name in ("glass-installer", "glass-ui", "glass-icon-theme"):
+        if name in by_name:
+            self_update.append(by_name[name])
+            continue
+        candidates = [f for f in pkgs
+                      if re.match(rf"^{re.escape(name)}-\d", f)]
+        if len(candidates) != 1:
+            sys.exit(f"error: self-update package {name}: "
+                     f"{len(candidates)} files in {glass_dir}")
+        filename = candidates[0]
+        local = os.path.join(glass_dir, filename)
+        h = hashlib.sha256()
+        with open(local, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        self_update.append({
+            "name": name, "filename": filename,
+            "download_url": PAGES_BASE + filename,
+            "sha256": h.hexdigest(),
+            "size": os.path.getsize(local),
+            "source": "visionos"})
+
     manifest = {
         "schema": 1,
         "generation": generation,
@@ -161,6 +192,7 @@ Server = file://{glass_dir}
         "packages": packages,
         "package_count": len(packages),
         "total_bytes": sum(p["size"] for p in packages),
+        "installer_self_update": self_update,
     }
     with open(out_json, "w") as fh:
         json.dump(manifest, fh, indent=2)

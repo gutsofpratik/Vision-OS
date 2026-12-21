@@ -62,6 +62,29 @@ class InstallerBackend : public QObject {
     // status line said Downloading).
     Q_PROPERTY(int phaseIndex READ phaseIndex NOTIFY stateChanged)
     Q_PROPERTY(QString restartError READ restartError NOTIFY stateChanged)
+    // Installer self-update (Pratik, Dec 21 19:52 IST): on
+    // launch in the live session the installer checks the
+    // dependency manifest and updates ITSELF before any disk
+    // work, so nobody hand-runs pacman -Syu + logout-login to
+    // get a fixed installer. State: "" (not live / not run),
+    // checking, updating, current, offline, failed. Offline
+    // or failure NEVER blocks installing with the bundled
+    // build; the text says so honestly.
+    Q_PROPERTY(QString selfUpdateState READ selfUpdateState
+                   NOTIFY stateChanged)
+    Q_PROPERTY(QString selfUpdateText READ selfUpdateText
+                   NOTIFY stateChanged)
+    // A Vision system already exists on a disk (VISION_EFI +
+    // VISION_ROOT labels) while booted from install media:
+    // the language screen must say so instead of silently
+    // starting a fresh install (Pratik, Dec 21 19:54 IST --
+    // restart booted the attached ISO again).
+    Q_PROPERTY(bool alreadyInstalled READ alreadyInstalled
+                   NOTIFY disksChanged)
+    // The live install medium is still attached: Done/restart
+    // warns to remove it, or firmware may boot it again.
+    Q_PROPERTY(bool liveMediumPresent READ liveMediumPresent
+                   NOTIFY disksChanged)
 public:
     explicit InstallerBackend(QObject* parent = nullptr);
     QVariantList disks() const { return m_disks; }
@@ -91,6 +114,10 @@ public:
     QStringList stepLabels() const;
     int phaseIndex() const { return m_phaseIndex; }
     QString restartError() const { return m_restartError; }
+    QString selfUpdateState() const { return m_selfUpdateState; }
+    QString selfUpdateText() const { return m_selfUpdateText; }
+    bool alreadyInstalled() const { return m_alreadyInstalled; }
+    bool liveMediumPresent() const { return m_liveMediumPresent; }
     Q_INVOKABLE void refreshDisks();
     // Human-readable plan for the summary screen.
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
@@ -139,6 +166,7 @@ private:
                   int kind = 0; // 0 normal, 1 fetch manifest,
                                 // 2 download, 3 verify checksums,
                                 // 4 pacstrap (package-count progress)
+                                // 5 EFI BootNext/BootOrder
                   double weight = 1;
                   bool destructive = false; // informational only
                   QStringList fallbackArgv; };
@@ -160,6 +188,15 @@ private:
     // otherwise keeps the old window forever). Never while an
     // install is running or after it finished.
     void checkForUpdatedBinary();
+    // Self-update on launch (live session, root, once per
+    // boot): fetch manifest -> compare glass-installer
+    // version -> download+verify the listed self-update set
+    // -> pacman -U -> checkForUpdatedBinary re-execs. Every
+    // failure path proceeds with the bundled installer.
+    void startSelfUpdateCheck();
+    void runSelfUpdateStep(int phase, const QString& detail);
+    void setSelfUpdate(const QString& state, const QString& text);
+    void refreshInstalledDetection();
     void runNextStep();
     // Byte/count-based intra-step progress + smoothed ETA
     // (Dec 21 frozen-2% fix): a 500 ms poll sums downloaded
@@ -215,6 +252,10 @@ private:
     QString m_lineBuffer;      // partial output line
     QTimer* m_pollTimer = nullptr;
     QString m_status, m_statusDetail, m_log, m_restartError;
+    QString m_selfUpdateState, m_selfUpdateText;
+    bool m_alreadyInstalled = false;
+    bool m_liveMediumPresent = false;
+    QProcess* m_selfUpdateProc = nullptr;
     // Tail of the current step's output, for surfacing the
     // real error line when a step fails.
     QString m_stepOutput;

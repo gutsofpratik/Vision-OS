@@ -759,6 +759,165 @@ int main(int argc, char** argv) {
         CHECK(!parseInstallCount("(1/0) installing x", done, tot));
     }
 
+    // Installer self-update + already-installed + EFI boot
+    // preference (Pratik, Dec 21 19:52/19:54 IST).
+    {
+        // Version extraction from exact filenames.
+        CHECK(packageVersionFromFilename(
+                  "glass-installer",
+                  "glass-installer-0.1.0.617.1-1-x86_64.pkg.tar.zst")
+              == "0.1.0.617.1-1");
+        CHECK(packageVersionFromFilename(
+                  "glass-icon-theme",
+                  "glass-icon-theme-0.1.0.617.1-1-any.pkg.tar.zst")
+              == "0.1.0.617.1-1");
+        CHECK(packageVersionFromFilename(
+                  "avahi", "avahi-1:0.9rc5-2-x86_64.pkg.tar.zst")
+              == "1:0.9rc5-2");
+        CHECK(packageVersionFromFilename(
+                  "glass-installer", "glass-shell-1-1-x86_64.pkg.tar.zst")
+                  .isEmpty());
+        CHECK(packageVersionFromFilename("glass-installer", "junk")
+                  .isEmpty());
+        CHECK(packageVersionFromFilename(
+                  "glass-installer",
+                  "glass-installer-1-1-unknownarch.pkg.tar.zst")
+                  .isEmpty());
+        // Version compare: generation ordering is numeric.
+        CHECK(comparePackageVersions("0.1.0.617.1-1",
+                                     "0.1.0.580.1-1") > 0);
+        CHECK(comparePackageVersions("0.1.0.580.1-1",
+                                     "0.1.0.617.1-1") < 0);
+        CHECK(comparePackageVersions("0.1.0.617.1-1",
+                                     "0.1.0.617.1-1") == 0);
+        CHECK(comparePackageVersions("0.1.0.99.1-1",
+                                     "0.1.0.617.1-1") < 0);
+        CHECK(comparePackageVersions("0.1.0.617.1-2",
+                                     "0.1.0.617.1-1") > 0);
+        CHECK(comparePackageVersions("1:0.9-1", "9.9-9") > 0);
+        CHECK(comparePackageVersions("0.1.0-1", "0.1.0.1-1") < 0);
+        CHECK(comparePackageVersions("2.0-1", "10.0-1") < 0);
+
+        const QString sha(64, 'e');
+        auto suManifest = [&](const QString& installerFile) {
+            return QStringLiteral(
+                       "{\"schema\":1,\"generation\":\"617.1\","
+                       "\"pacstrap_targets\":[\"base\"],"
+                       "\"packages\":[{\"name\":\"base\","
+                       "\"filename\":\"base-3-2-any.pkg.tar.zst\","
+                       "\"download_url\":\"https://example.invalid/"
+                       "base-3-2-any.pkg.tar.zst\",\"sha256\":\"%1\","
+                       "\"size\":1000,\"source\":\"arch\"}],"
+                       "\"installer_self_update\":["
+                       "{\"name\":\"glass-installer\",\"filename\":"
+                       "\"%2\",\"download_url\":"
+                       "\"https://example.invalid/%2\","
+                       "\"sha256\":\"%1\",\"size\":500,"
+                       "\"source\":\"visionos\"},"
+                       "{\"name\":\"glass-ui\",\"filename\":"
+                       "\"glass-ui-0.1.0.617.1-1-x86_64.pkg.tar.zst\","
+                       "\"download_url\":\"https://example.invalid/"
+                       "glass-ui-0.1.0.617.1-1-x86_64.pkg.tar.zst\","
+                       "\"sha256\":\"%1\",\"size\":900,"
+                       "\"source\":\"visionos\"}]}")
+                .arg(sha, installerFile)
+                .toUtf8();
+        };
+        const InstallManifest newer = parseInstallManifest(
+            suManifest(
+                "glass-installer-0.1.0.617.1-1-x86_64.pkg.tar.zst"));
+        CHECK(newer.error.isEmpty());
+        CHECK(newer.selfUpdateError.isEmpty());
+        CHECK(newer.selfUpdate.size() == 2);
+        // Newer listed installer -> update; same -> current;
+        // older listed -> current (never downgrade).
+        CHECK(selfUpdateDecision("0.1.0.580.1-1", newer, false)
+              == SelfUpdateDecision::Update);
+        CHECK(selfUpdateDecision("0.1.0.617.1-1", newer, false)
+              == SelfUpdateDecision::UpToDate);
+        CHECK(selfUpdateDecision("0.1.0.999.1-1", newer, false)
+              == SelfUpdateDecision::UpToDate);
+        // Loop guard: once per boot, whatever the versions.
+        CHECK(selfUpdateDecision("0.1.0.580.1-1", newer, true)
+              == SelfUpdateDecision::AlreadyTried);
+        // Unknown running version / no entry: proceed bundled.
+        CHECK(selfUpdateDecision("", newer, false)
+              == SelfUpdateDecision::UnknownVersion);
+        const InstallManifest noSu = parseInstallManifest(
+            suManifest(
+                "glass-installer-0.1.0.617.1-1-x86_64.pkg.tar.zst")
+                .replace("installer_self_update", "other_field"));
+        CHECK(noSu.error.isEmpty());
+        CHECK(selfUpdateDecision("0.1.0.580.1-1", noSu, false)
+              == SelfUpdateDecision::NoEntry);
+        // Malformed self-update set disables ONLY self-update;
+        // the install manifest stays valid (in-flight safety).
+        QByteArray badSu = suManifest(
+            "glass-installer-0.1.0.617.1-1-x86_64.pkg.tar.zst");
+        badSu.replace("https://example.invalid/glass-installer",
+                      "http://example.invalid/glass-installer");
+        const InstallManifest bad = parseInstallManifest(badSu);
+        CHECK(bad.error.isEmpty());
+        CHECK(!bad.selfUpdateError.isEmpty());
+        CHECK(bad.selfUpdate.isEmpty());
+        CHECK(selfUpdateDecision("0.1.0.580.1-1", bad, false)
+              == SelfUpdateDecision::NoEntry);
+        // Self-update set without glass-installer is unusable.
+        QByteArray noInstaller = suManifest(
+            "glass-installer-0.1.0.617.1-1-x86_64.pkg.tar.zst");
+        noInstaller.replace("\"name\":\"glass-installer\"",
+                            "\"name\":\"glass-other\"");
+        const InstallManifest ni =
+            parseInstallManifest(noInstaller);
+        CHECK(ni.error.isEmpty());
+        CHECK(!ni.selfUpdateError.isEmpty());
+
+        // Already-installed detection: both labels required.
+        CHECK(hasInstalledVision({"VISION_EFI", "VISION_ROOT"}));
+        CHECK(hasInstalledVision(
+            {"VISION_ROOT", "data", "VISION_EFI"}));
+        CHECK(!hasInstalledVision({"VISION_EFI"}));
+        CHECK(!hasInstalledVision({"VISION_ROOT"}));
+        CHECK(!hasInstalledVision({}));
+        CHECK(!hasInstalledVision({"EFI", "root"}));
+
+        // EFI entry parsing + preference (VMware ISO-boot fix).
+        const QString efiOut = QStringLiteral(
+            "BootCurrent: 0002\n"
+            "Timeout: 1 seconds\n"
+            "BootOrder: 0002,0000,0001\n"
+            "Boot0000* Linux Boot Manager\tHD(1,GPT,x)/"
+            "\\EFI\\systemd\\systemd-bootx64.efi\n"
+            "Boot0001* Vision\tHD(1,GPT,x)/\\EFI\\BOOT\\"
+            "BOOTX64.EFI\n"
+            "Boot0002* UEFI: VMware Virtual SATA CDROM Drive\n"
+            "Boot0003  UiApp\n");
+        const auto entries = parseEfiBootEntries(efiOut);
+        CHECK(entries.size() == 4);
+        CHECK(entries[0].number == "0000");
+        CHECK(entries[0].label == "Linux Boot Manager");
+        CHECK(entries[1].label == "Vision");
+        CHECK(chooseInstalledBootEntry(entries) == "0001");
+        CHECK(parseBootOrder(efiOut) == "0002,0000,0001");
+        CHECK(bootOrderWithFirst("0002,0000,0001", "0001")
+              == "0001,0002,0000");
+        CHECK(bootOrderWithFirst("", "0001") == "0001");
+        CHECK(bootOrderWithFirst("0001,0001,0002", "0001")
+              == "0001,0002");
+        // No Vision entry: systemd-boot entry is the fallback;
+        // removable/network only: honest none.
+        CHECK(chooseInstalledBootEntry(parseEfiBootEntries(
+                  "Boot0000* Linux Boot Manager\n"
+                  "Boot0002* UEFI: USB Drive\n"))
+              == "0000");
+        CHECK(chooseInstalledBootEntry(parseEfiBootEntries(
+                  "Boot0002* UEFI: VMware Virtual SATA CDROM\n"
+                  "Boot0003  UiApp\n"))
+                  .isEmpty());
+        CHECK(parseEfiBootEntries("").isEmpty());
+        CHECK(parseBootOrder("").isEmpty());
+    }
+
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

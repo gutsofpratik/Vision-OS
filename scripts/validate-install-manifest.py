@@ -123,6 +123,55 @@ def validate(manifest, generation=None):
                 errors.append(
                     f"{where}: {key} does not end with /<filename>: {url}")
 
+    # Installer self-update set: additive, optional for older
+    # manifests; when present it must be a valid entry list
+    # carrying glass-installer (Pratik, Dec 21 19:52 IST).
+    su = manifest.get("installer_self_update")
+    if su is not None:
+        if not isinstance(su, list) or not su:
+            errors.append("installer_self_update not a non-empty list")
+            su = []
+        su_names = set()
+        for i, p in enumerate(su):
+            where = f"installer_self_update[{i}]"
+            if not isinstance(p, dict):
+                errors.append(f"{where}: not an object")
+                continue
+            name = p.get("name")
+            if not isinstance(name, str) or not NAME_RE.match(name):
+                errors.append(f"{where}: name {name!r} invalid")
+            elif name in su_names:
+                errors.append(f"{where}: duplicate name")
+            else:
+                su_names.add(name)
+            filename = p.get("filename")
+            if (not isinstance(filename, str)
+                    or not FILE_RE.match(filename)
+                    or ".." in filename or "/" in filename
+                    or not filename.endswith(
+                        (".pkg.tar.zst", ".pkg.tar.xz"))):
+                errors.append(f"{where}: filename {filename!r} invalid")
+                filename = None
+            sha = p.get("sha256")
+            if not isinstance(sha, str) or not SHA_RE.match(sha):
+                errors.append(f"{where}: sha256 invalid")
+            size = p.get("size")
+            if (not isinstance(size, int) or isinstance(size, bool)
+                    or size <= 0):
+                errors.append(f"{where}: size invalid")
+            if p.get("source") != "visionos":
+                errors.append(f"{where}: source not visionos")
+            url = p.get("download_url")
+            if not isinstance(url, str) or not url.startswith("https://"):
+                errors.append(f"{where}: download_url not https")
+            elif filename and not url.endswith("/" + filename):
+                errors.append(
+                    f"{where}: download_url does not end with "
+                    f"/<filename>: {url}")
+        if su and "glass-installer" not in su_names:
+            errors.append(
+                "installer_self_update has no glass-installer")
+
     for t in targets:
         if t not in seen_names:
             errors.append(f"target {t!r} missing from packages closure")

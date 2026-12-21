@@ -62,7 +62,15 @@ The installer consumes exactly this schema:
      "mirror_url": "https://<mirror>/linux-<ver>-x86_64.pkg.tar.zst",
      "sha256": "<64 hex>", "size": 123456789, "source": "arch"}
   ],
-  "package_count": 0, "total_bytes": 0
+  "package_count": 0, "total_bytes": 0,
+  "installer_self_update": [
+    {"name": "glass-installer",
+     "filename": "glass-installer-0.1.0.561.1-1-x86_64.pkg.tar.zst",
+     "download_url": "https://gutsofpratik.github.io/Vision-OS/x86_64/glass-installer-0.1.0.561.1-1-x86_64.pkg.tar.zst",
+     "sha256": "<64 hex>", "size": 1234567, "source": "visionos"},
+    {"name": "glass-ui", "...": "same entry shape"},
+    {"name": "glass-icon-theme", "...": "same entry shape"}
+  ]
 }
 ```
 
@@ -89,6 +97,16 @@ targets from that `file://` repo. Download failure tries
 Publish order (packaging): package files first, manifest
 last, previous generations retained — a manifest fetched just
 before a flip still completes.
+
+`installer_self_update` (additive, Dec 21 19:52 IST) lists
+`glass-installer` + its Vision deps at this generation so the
+live installer can update **itself** on launch: fetch manifest,
+compare versions, download exactly those files, sha256-verify,
+`pacman -U`, re-exec — once per boot, offline proceeds with the
+bundled build. It is **not** part of the pacstrap closure (the
+installed system never gets the installer), older installers
+ignore it, and a malformed set disables only self-update, never
+the install. The publish-time validator checks it when present.
 
 ## Publishing checklist (packaging lane)
 

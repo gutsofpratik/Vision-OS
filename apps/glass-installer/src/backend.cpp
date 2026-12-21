@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QVector>
 
 namespace {
@@ -246,6 +247,295 @@ InstallerBackend::InstallerBackend(QObject* parent) : QObject(parent) {
     m_pollTimer->setInterval(500);
     connect(m_pollTimer, &QTimer::timeout, this,
             &InstallerBackend::pollProgress);
+    refreshInstalledDetection();
+    // Self-update before the user picks a disk (async; the
+    // language screen shows the honest state). Deferred one
+    // tick so the window paints first.
+    QTimer::singleShot(0, this,
+                       &InstallerBackend::startSelfUpdateCheck);
+}
+
+void InstallerBackend::setSelfUpdate(const QString& state,
+                                     const QString& text) {
+    m_selfUpdateState = state;
+    m_selfUpdateText = text;
+    appendLog(text);
+    emit stateChanged();
+}
+
+void InstallerBackend::refreshInstalledDetection() {
+    // Partition labels the installer itself creates. Both
+    // present while booted live = Vision is already installed
+    // on a disk (restart booted the attached ISO again --
+    // Pratik, Dec 21 19:54 IST). Live medium = archiso bootmnt
+    // mounted / archisolabel on the kernel cmdline.
+    QStringList labels;
+    const QDir byLabel(QStringLiteral("/dev/disk/by-partlabel"));
+    if (byLabel.exists())
+        labels = byLabel.entryList(QDir::NoDotAndDotDot);
+    QString cmdline;
+    QFile cmd(QStringLiteral("/proc/cmdline"));
+    if (cmd.open(QIODevice::ReadOnly))
+        cmdline = QString::fromUtf8(cmd.readAll());
+    QStringList mountpoints;
+    QFile mounts(QStringLiteral("/proc/mounts"));
+    if (mounts.open(QIODevice::ReadOnly))
+        for (const QByteArray& line : mounts.readAll().split('\n')) {
+            const QList<QByteArray> f = line.split(' ');
+            if (f.size() >= 2)
+                mountpoints << QString::fromUtf8(f[1]);
+        }
+    m_liveMediumPresent =
+        installer_safety::isLiveSession(cmdline, mountpoints);
+    m_alreadyInstalled = m_liveMediumPresent
+        && installer_safety::hasInstalledVision(labels);
+    emit disksChanged();
+}
+
+// Installer self-update (Pratik, Dec 21 19:52 IST). Root
+// process, not a band-aid: the same dependency manifest that
+// drives installs carries the current glass-installer set;
+// the live installer fetches it on launch, and a newer listed
+// installer is downloaded (exact files, sha256-verified),
+// installed with pacman -U, and re-exec'd via the existing
+// inode-change path -- single instance, flock/socket intact.
+// Once per boot (marker in /run, tmpfs): a generation flip or
+// a failed update can never relaunch-loop. Offline/failure
+// proceeds with the bundled installer and says so.
+void InstallerBackend::startSelfUpdateCheck() {
+    if (m_running || m_finished || !isRoot()) return;
+    if (!m_liveMediumPresent) return; // installed system: no-op
+    const bool harness =
+        qEnvironmentVariable("GLASS_INSTALLER_TEST_HARNESS")
+        == QStringLiteral("1");
+    QString marker = QStringLiteral(
+        "/run/glass-installer-selfupdate-attempted");
+    if (harness) {
+        const QString testMarker = qEnvironmentVariable(
+            "GLASS_INSTALLER_SELFUPDATE_MARKER");
+        if (!testMarker.isEmpty()) marker = testMarker;
+    }
+    if (QFileInfo::exists(marker)) {
+        setSelfUpdate(QStringLiteral("current"),
+                      tr("Installer already checked for updates "
+                         "this session."));
+        return;
+    }
+    setSelfUpdate(QStringLiteral("checking"),
+                  tr("Checking for an installer update…"));
+    runSelfUpdateStep(0, marker);
+}
+
+void InstallerBackend::runSelfUpdateStep(int phase,
+                                         const QString& detail) {
+    // Phases: 0 fetch manifest, 1 download set, 2 pacman -U.
+    // detail carries the marker path (phase 0) / work dir.
+    const bool harness =
+        qEnvironmentVariable("GLASS_INSTALLER_TEST_HARNESS")
+        == QStringLiteral("1");
+    QString manifestUrl = QStringLiteral(
+        "https://gutsofpratik.github.io/Vision-OS/x86_64/"
+        "install-dependencies.json");
+    if (harness) {
+        const QString testUrl = qEnvironmentVariable(
+            "GLASS_INSTALLER_MANIFEST_URL");
+        if (!testUrl.isEmpty()) manifestUrl = testUrl;
+    }
+    const QString workDir =
+        QStringLiteral("/run/glass-installer-selfupdate");
+    auto fail = [this](const QString& why) {
+        setSelfUpdate(
+            QStringLiteral("offline"),
+            tr("Could not update the installer (%1). "
+               "Continuing with this version — installing "
+               "still works.").arg(why));
+    };
+    QString exe;
+    QStringList args;
+    if (phase == 0) {
+        exe = trustedExe(QStringLiteral("curl"));
+        args = {"-fsSL", "--connect-timeout", "10",
+                "--max-time", "30", "-o",
+                workDir + QStringLiteral("/manifest.json"),
+                manifestUrl};
+        QDir().mkpath(workDir);
+    } else if (phase == 1) {
+        // detail = newline-joined "file\turl" pairs, validated
+        // by safety.h parsing before they reach here.
+        exe = trustedExe(QStringLiteral("curl"));
+        args = {"-fsSL", "--parallel", "--parallel-max", "3",
+                "--connect-timeout", "10", "--max-time", "300"};
+        for (const QString& pair :
+             detail.split('\n', Qt::SkipEmptyParts)) {
+            const QStringList fu = pair.split('\t');
+            if (fu.size() != 2) continue;
+            args << QStringLiteral("-o")
+                 << workDir + QLatin1Char('/') + fu[0] << fu[1];
+        }
+    } else {
+        exe = trustedExe(QStringLiteral("pacman"));
+        args = {"-U", "--noconfirm"};
+        for (const QString& file :
+             detail.split('\n', Qt::SkipEmptyParts))
+            args << workDir + QLatin1Char('/') + file;
+    }
+    if (exe.isEmpty()) {
+        fail(tr("a required tool is missing"));
+        return;
+    }
+    auto* proc = new QProcess(this);
+    m_selfUpdateProc = proc;
+    proc->setProcessEnvironment(trustedToolEnv(exe));
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    connect(proc, &QProcess::finished, this,
+            [this, proc, phase, detail, workDir, fail](
+                int code, QProcess::ExitStatus) {
+        const QString out =
+            QString::fromUtf8(proc->readAll()).trimmed();
+        proc->deleteLater();
+        if (m_selfUpdateProc == proc) m_selfUpdateProc = nullptr;
+        if (m_running || m_finished) return; // install took over
+        if (phase == 0) {
+            if (code != 0) {
+                fail(tr("no connection"));
+                return;
+            }
+            QFile mf(workDir
+                     + QStringLiteral("/manifest.json"));
+            if (!mf.open(QIODevice::ReadOnly)) {
+                fail(tr("update list unreadable"));
+                return;
+            }
+            const auto manifest =
+                installer_safety::parseInstallManifest(
+                    mf.readAll());
+            // Running version from the package database.
+            QString running;
+            const QString pacman =
+                trustedExe(QStringLiteral("pacman"));
+            if (!pacman.isEmpty()) {
+                QProcess q;
+                q.setProcessEnvironment(trustedToolEnv(pacman));
+                q.start(pacman, {"-Q", "glass-installer"});
+                if (q.waitForFinished(10000)
+                    && q.exitCode() == 0) {
+                    const QStringList parts =
+                        QString::fromUtf8(q.readAllStandardOutput())
+                            .trimmed()
+                            .split(' ', Qt::SkipEmptyParts);
+                    if (parts.size() == 2) running = parts[1];
+                }
+            }
+            const bool tried = QFileInfo::exists(detail);
+            const auto decision =
+                installer_safety::selfUpdateDecision(
+                    running, manifest, tried);
+            using installer_safety::SelfUpdateDecision;
+            if (decision == SelfUpdateDecision::UpToDate
+                || decision == SelfUpdateDecision::AlreadyTried) {
+                setSelfUpdate(
+                    QStringLiteral("current"),
+                    tr("Installer is up to date (%1).")
+                        .arg(running));
+                return;
+            }
+            if (decision != SelfUpdateDecision::Update) {
+                fail(manifest.selfUpdateError.isEmpty()
+                         ? tr("update list has no installer")
+                         : manifest.selfUpdateError);
+                return;
+            }
+            // Loop guard FIRST: mark the attempt before
+            // touching the installed package, so even a
+            // crash/re-exec cycle cannot update twice a boot.
+            QFile markerFile(detail);
+            if (markerFile.open(QIODevice::WriteOnly))
+                markerFile.write("attempted\n");
+            QString pairs;
+            for (const auto& e : manifest.selfUpdate)
+                pairs += e.file + QLatin1Char('\t') + e.url
+                    + QLatin1Char('\n');
+            setSelfUpdate(
+                QStringLiteral("updating"),
+                tr("Updating the installer to the latest "
+                   "version…"));
+            // Stash the manifest for sha256 verification.
+            QFile stash(workDir
+                        + QStringLiteral("/selfupdate.json"));
+            if (stash.open(QIODevice::WriteOnly))
+                stash.write(QJsonDocument(
+                                QJsonObject{
+                                    {"files", pairs}})
+                                .toJson());
+            runSelfUpdateStep(1, pairs);
+            return;
+        }
+        if (phase == 1) {
+            if (code != 0) {
+                fail(tr("download failed"));
+                return;
+            }
+            // Verify every downloaded file against the
+            // manifest sha256 before pacman sees it.
+            QFile mf(workDir
+                     + QStringLiteral("/manifest.json"));
+            if (!mf.open(QIODevice::ReadOnly)) {
+                fail(tr("update list unreadable"));
+                return;
+            }
+            const auto manifest =
+                installer_safety::parseInstallManifest(
+                    mf.readAll());
+            QString files;
+            for (const auto& e : manifest.selfUpdate) {
+                QFile f(workDir + QLatin1Char('/') + e.file);
+                if (!f.open(QIODevice::ReadOnly)
+                    || f.size() != e.size) {
+                    fail(tr("download incomplete: %1")
+                             .arg(e.file));
+                    return;
+                }
+                QCryptographicHash hash(
+                    QCryptographicHash::Sha256);
+                if (!hash.addData(&f)
+                    || QString::fromLatin1(
+                           hash.result().toHex())
+                           != e.sha256) {
+                    fail(tr("checksum mismatch: %1")
+                             .arg(e.file));
+                    return;
+                }
+                files += e.file + QLatin1Char('\n');
+            }
+            runSelfUpdateStep(2, files);
+            return;
+        }
+        // Phase 2: pacman -U done. The binary inode changed;
+        // re-exec into the new installer (same process slot,
+        // flock + Wayland session preserved).
+        if (code != 0) {
+            fail(tr("package install failed"));
+            return;
+        }
+        setSelfUpdate(QStringLiteral("updating"),
+                      tr("Installer updated — restarting it…"));
+        checkForUpdatedBinary();
+        // If exec did not happen (inode unchanged / failed),
+        // say so honestly instead of spinning.
+        if (m_selfUpdateState == QStringLiteral("updating"))
+            setSelfUpdate(
+                QStringLiteral("current"),
+                tr("Installer update installed; it will be "
+                   "used next time the installer opens."));
+    });
+    proc->start(exe, args);
+    // Hard timeout: a hung network must never hold the
+    // installer hostage; the bundled build proceeds.
+    QTimer::singleShot(phase == 0 ? 35000 : 310000, proc,
+                       [proc] {
+        if (proc->state() != QProcess::NotRunning)
+            proc->kill();
+    });
 }
 
 void InstallerBackend::checkForUpdatedBinary() {
@@ -726,7 +1016,7 @@ void InstallerBackend::refreshDisks() {
             installer_safety::existingContentsText(contents);
         m_disks.append(d);
     }
-    emit disksChanged();
+    refreshInstalledDetection(); // also emits disksChanged
 }
 
 QString InstallerBackend::diskRefusal(const QString& diskPath) const {
@@ -1141,6 +1431,57 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                             "modconf kms keyboard sd-vconsole block "
                             "filesystems fsck)\n"));
     add(sysLabel, {"arch-chroot", "/mnt", "mkinitcpio", "-P"}, {}, 6);
+    // Automatic system updates ON by default in the installed
+    // system (Pratik, Dec 21 19:52 IST: "system update bhi
+    // daal do taki khudse update hojaye"). The Settings
+    // toggles only created these units when a user flipped
+    // them, so a fresh install never updated itself. Same
+    // unit names/content Settings manages
+    // (glass-update-install / glass-update-check), so the
+    // toggles read the true state and can turn them off.
+    // Snapshot is best-effort, never a blocker (Dec 20);
+    // no Confirm step anywhere.
+    fileStep(sysLabel, "644",
+             "/mnt/etc/systemd/system/glass-update-install.service",
+             QStringLiteral(
+                 "[Unit]\n"
+                 "Description=Vision: install system updates\n"
+                 "After=network-online.target\n"
+                 "Wants=network-online.target\n\n"
+                 "[Service]\nType=oneshot\n"
+                 "ExecStart=/bin/sh -c \"/usr/bin/snapper -c "
+                 "root create --description 'Vision automatic "
+                 "update' || true; /usr/bin/pacman -Syu "
+                 "--noconfirm\"\n"));
+    fileStep(sysLabel, "644",
+             "/mnt/etc/systemd/system/glass-update-install.timer",
+             QStringLiteral(
+                 "[Unit]\n"
+                 "Description=Vision: daily install system "
+                 "updates\n\n"
+                 "[Timer]\nOnCalendar=daily\nPersistent=true\n"
+                 "RandomizedDelaySec=1h\n\n"
+                 "[Install]\nWantedBy=timers.target\n"));
+    fileStep(sysLabel, "644",
+             "/mnt/etc/systemd/user/glass-update-check.service",
+             QStringLiteral(
+                 "[Unit]\n"
+                 "Description=Vision: check for system "
+                 "updates\n\n"
+                 "[Service]\nType=oneshot\n"
+                 "Environment=PATH=/usr/local/sbin:"
+                 "/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n"
+                 "ExecStartPre=/bin/mkdir -p %h/.cache\n"
+                 "ExecStart=/bin/sh -c \"/usr/bin/checkupdates "
+                 "> %h/.cache/glass-updates.txt 2>/dev/null; "
+                 "true\"\n"));
+    fileStep(sysLabel, "644",
+             "/mnt/etc/systemd/user/glass-update-check.timer",
+             QStringLiteral(
+                 "[Unit]\n"
+                 "Description=Vision: daily update check\n\n"
+                 "[Timer]\nOnCalendar=daily\nPersistent=true\n\n"
+                 "[Install]\nWantedBy=timers.target\n"));
     // firewalld included: Settings firewall rows drive it, and
     // live-image enablement is NOT inherited by a pacstrapped
     // target. bluetooth/cups/power-profiles/avahi/udisks2 mirror
@@ -1152,7 +1493,12 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "avahi-daemon", "udisks2", "fstrim.timer",
          "fwupd-refresh.timer", "reflector.timer", "paccache.timer",
          "snapper-timeline.timer", "snapper-cleanup.timer",
+         "glass-update-install.timer",
          "vmtoolsd"});
+    // Daily update check for every account (global user unit).
+    add(sysLabel,
+        {"arch-chroot", "/mnt", "systemctl", "--global",
+         "enable", "glass-update-check.timer"});
     // KDE Connect + mDNS/AirPrint are first-party features; the
     // public zone would otherwise block both silently (mirrors
     // the live image's firewall-offline-cmd rules).
@@ -1240,6 +1586,25 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                             "initrd /initramfs-linux-fallback.img\n"
                             "options root=PARTLABEL=VISION_ROOT "
                             "rootflags=subvol=@ rw\n"));
+    // Firmware must prefer the installed disk over the still-
+    // attached install media (Pratik, Dec 21 19:54 IST:
+    // restart booted the ISO again, "same old installer").
+    // Create a "Vision" EFI entry for the target ESP, then
+    // (kind 5) set BootNext + BootOrder head to it. Both are
+    // non-fatal: a VM without writable efivars still installs,
+    // and the Done screen tells the user to remove the media.
+    {
+        Step st; st.label = bootLabel;
+        st.argv = {"efibootmgr", "--create", "--disk", disk,
+                   "--part", "1", "--label", "Vision",
+                   "--loader", "\\EFI\\BOOT\\BOOTX64.EFI"};
+        st.fallbackArgv = {"true"};
+        s << st;
+        Step next; next.label = bootLabel;
+        next.argv = {"efibootmgr", "-v"};
+        next.kind = 5; // parse + BootNext/BootOrder, non-fatal
+        s << next;
+    }
     if (!hint.isEmpty() || !avatarColor.isEmpty() || !keyboard.isEmpty()) {
         const QString keymap = keyboard.contains("UK") ? "uk"
             : keyboard.startsWith("Hindi")
@@ -1320,6 +1685,21 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "/mnt/usr/share/wayland-sessions/glass.desktop"});
     add(verifyLabel, {"test", "-f", "/mnt/etc/xdg/kwinrc"});
     add(verifyLabel, {"grep", "-q", "vision", "/mnt/etc/hosts"});
+    // Automatic updates really enabled by default, not just
+    // written: unit files + enable symlinks must exist.
+    add(verifyLabel,
+        {"test", "-f",
+         "/mnt/etc/systemd/system/glass-update-install.timer"});
+    add(verifyLabel,
+        {"test", "-L",
+         "/mnt/etc/systemd/system/timers.target.wants/"
+         "glass-update-install.timer"});
+    add(verifyLabel,
+        {"test", "-f",
+         "/mnt/etc/systemd/user/glass-update-check.timer"});
+    add(verifyLabel,
+        {"grep", "-q", "pacman -Syu",
+         "/mnt/etc/systemd/system/glass-update-install.service"});
     add(tr("Finishing up"), {"sync"});
     add(tr("Finishing up"), {"umount", "-R", "/mnt"});
     return s;
@@ -1332,6 +1712,13 @@ bool InstallerBackend::startInstall(const QString& diskPath,
                                     const QString& timezone,
                                     const QString& language) {
     if (m_running) return false;
+    if (m_selfUpdateState == QStringLiteral("updating")) {
+        // Never erase while the installer is replacing
+        // itself; it restarts into the new build in moments.
+        finish(false, tr("The installer is updating itself — "
+                         "wait for it to restart, then install."));
+        return false;
+    }
     refreshDisks(); // fresh disk list, never trust a stale one
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
@@ -1574,6 +1961,44 @@ void InstallerBackend::runNextStep() {
                              "list. Check the internet connection "
                              "and try again. Your disk was not "
                              "touched."));
+            return;
+        }
+        if (stepKind == 5) {
+            // EFI BootNext/BootOrder (non-fatal): prefer the
+            // installed disk over the attached install media.
+            const QString chosen =
+                installer_safety::chooseInstalledBootEntry(
+                    installer_safety::parseEfiBootEntries(
+                        m_stepOutput));
+            if (chosen.isEmpty()) {
+                appendLog(tr("Could not set the firmware boot "
+                             "preference — remove the install "
+                             "media before restarting."));
+            } else {
+                const QString order =
+                    installer_safety::bootOrderWithFirst(
+                        installer_safety::parseBootOrder(
+                            m_stepOutput),
+                        chosen);
+                const QString exe =
+                    trustedExe(QStringLiteral("efibootmgr"));
+                bool ok = false;
+                if (!exe.isEmpty()) {
+                    QProcess p;
+                    p.setProcessEnvironment(trustedToolEnv(exe));
+                    p.start(exe, {"--bootnext", chosen,
+                                  "--bootorder", order});
+                    ok = p.waitForFinished(10000)
+                        && p.exitCode() == 0;
+                }
+                appendLog(ok
+                    ? tr("Firmware will boot the installed "
+                         "Vision first (entry %1).").arg(chosen)
+                    : tr("Could not set the firmware boot "
+                         "preference — remove the install "
+                         "media before restarting."));
+            }
+            ++m_stepIndex; runNextStep();
             return;
         }
         if (code != 0 && stepKind == 2 && !m_triedMirror) {
@@ -1925,8 +2350,19 @@ void InstallerBackend::cancel() {
 void InstallerBackend::restartNow() {
     // Synchronous so a failed reboot is surfaced on the Done
     // screen instead of the button silently doing nothing.
+    // The QML Done screen warns first when the live medium is
+    // still attached (firmware may boot it again).
+    refreshInstalledDetection();
+    if (m_liveMediumPresent)
+        appendLog(tr("Install media is still attached — if "
+                     "the installer appears again after "
+                     "restart, remove the media and restart."));
+    const QString exe = trustedExe(QStringLiteral("systemctl"));
     QProcess p;
-    p.start(QStringLiteral("systemctl"), {"reboot"});
+    if (!exe.isEmpty()) {
+        p.setProcessEnvironment(trustedToolEnv(exe));
+        p.start(exe, {"reboot"});
+    }
     if (!p.waitForFinished(10000) || p.exitCode() != 0) {
         m_restartError = tr("Restart failed. Remove the install "
                             "media and restart the computer "

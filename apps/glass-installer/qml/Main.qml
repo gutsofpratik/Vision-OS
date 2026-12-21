@@ -82,6 +82,10 @@ GlassWindow {
     property string tzQuery: ""
     property string keyboard: "English (US)"
     property bool showLog: false
+    // Done-screen restart: first click warns when the install
+    // media is still attached (firmware may boot it again --
+    // Pratik, Dec 21 19:54 IST), second click restarts anyway.
+    property bool restartWarned: false
     property string diskOpKind: ""
     property string sheetKind: ""
     onDiskOpKindChanged: if (diskOpKind !== "") sheetKind = diskOpKind
@@ -428,6 +432,34 @@ GlassWindow {
 
             // 0 Language — 180+ locales, searchable, native names
             Column { visible: win.step === 0; anchors.fill: parent; spacing: win.gap
+                // Already-installed + self-update honesty banner:
+                // never silently start fresh when Vision is
+                // already on a disk, and show the installer
+                // updating itself (Pratik, Dec 21 19:52/19:54).
+                Rectangle {
+                    id: statusBanner
+                    width: parent.width
+                    visible: Installer.alreadyInstalled
+                             || Installer.selfUpdateState === "checking"
+                             || Installer.selfUpdateState === "updating"
+                             || Installer.selfUpdateState === "offline"
+                    height: visible ? bannerText.implicitHeight + 24 : 0
+                    radius: 12
+                    color: Installer.alreadyInstalled
+                           ? Qt.rgba(1, 0.62, 0.04, 0.16)
+                           : Qt.rgba(0.04, 0.52, 1, 0.14)
+                    Text {
+                        id: bannerText
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        wrapMode: Text.WordWrap
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: 14; lineHeight: 1.35
+                        text: Installer.alreadyInstalled
+                            ? qsTr("Vision is already installed on this computer. Restart without the installation media to use it — or continue below to install again.")
+                            : Installer.selfUpdateText
+                    }
+                }
                 SearchField { width: parent.width
                     placeholder: qsTr("Search languages and regions…")
                     onTextChanged: win.langQuery = text }
@@ -436,7 +468,10 @@ GlassWindow {
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 12 }
                 GroupCard { width: parent.width
-                            height: parent.height - 44 - 18 - win.gap * 2; clip: true
+                            height: parent.height - 44 - 18 - win.gap * 2
+                                    - (statusBanner.visible
+                                       ? statusBanner.height + win.gap : 0)
+                            clip: true
                     ListView {
                         id: langList; anchors.fill: parent; clip: true
                         model: win.filteredLocales
@@ -1149,12 +1184,24 @@ GlassWindow {
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 15; lineHeight: 1.35
                        text: qsTr("Your account, language and time zone are ready. Welcome to Vision.") }
-                Text { anchors.horizontalCenter: parent.horizontalCenter
-                       width: 620; horizontalAlignment: Text.AlignHCenter
-                       wrapMode: Text.WordWrap
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: 15
-                       text: qsTr("Remove the install media, then restart.") }
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 620
+                    height: mediaText.implicitHeight + 28
+                    radius: 12
+                    color: Qt.rgba(1, 0.62, 0.04, 0.16)
+                    Text {
+                        id: mediaText
+                        anchors.fill: parent; anchors.margins: 14
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: 15; lineHeight: 1.35
+                        text: win.restartWarned
+                            ? qsTr("The installation media is still attached. If you restart now, this installer may open again instead of your new Vision. Disconnect the media first, then restart.")
+                            : qsTr("Remove or disconnect the installation media before restarting, so your computer starts your new Vision — not this installer again.")
+                    }
+                }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: 620; horizontalAlignment: Text.AlignHCenter
                        wrapMode: Text.WordWrap
@@ -1163,8 +1210,17 @@ GlassWindow {
                        font.pixelSize: 15
                        text: Installer.restartError }
                 PillButton { anchors.horizontalCenter: parent.horizontalCenter
-                             label: qsTr("Restart"); primary: true
-                             onClicked: Installer.restartNow() }
+                             label: win.restartWarned
+                                    ? qsTr("Restart Anyway")
+                                    : qsTr("Restart")
+                             primary: true
+                             onClicked: {
+                                 if (Installer.liveMediumPresent
+                                         && !win.restartWarned)
+                                     win.restartWarned = true
+                                 else
+                                     Installer.restartNow()
+                             } }
             }
         }
         PillButton { anchors.bottom: parent.bottom; anchors.left: parent.left

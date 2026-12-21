@@ -8,7 +8,7 @@ url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'util-linux' 'gptfdisk'
          'dosfstools' 'btrfs-progs' 'parted' 'e2fsprogs' 'xfsprogs' 'arch-install-scripts' 'polkit'
-         'noto-fonts' 'noto-fonts-cjk' 'noto-fonts-emoji')
+         'noto-fonts' 'noto-fonts-cjk' 'noto-fonts-emoji' 'curl' 'efibootmgr')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 install=glass-installer.install
 source=()

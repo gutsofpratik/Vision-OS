@@ -2002,6 +2002,31 @@ check("D96 installer byte progress, EMA ETA, no curl spam, phase checklist",
       and "phaseLabels" in _safe96
       and "Installer.phaseIndex" in _qml96
       and "Installer.stepIndex" not in _qml96)
+# --- D97 installer self-update + boot preference (Pratik Dec 21
+# 19:52/19:54 IST): live installer updates itself from the
+# manifest set once per boot (marker), sha256-verified pacman
+# -U, offline proceeds; installed system gets automatic
+# updates ON by default; EFI BootNext prefers installed disk;
+# already-installed Vision is announced, not silently redone.
+_ib97 = read("apps/glass-installer/src/backend.cpp")
+_ih97 = read("apps/glass-installer/src/safety.h")
+_iq97 = read("apps/glass-installer/qml/Main.qml")
+check("D97 installer self-update, auto-update default, EFI preference",
+      "installer_self_update" in _ih97
+      and "selfUpdateDecision" in _ih97
+      and "glass-installer-selfupdate-attempted" in _ib97
+      and '"-U", "--noconfirm"' in _ib97
+      and "QCryptographicHash::Sha256" in _ib97
+      and "glass-update-install.timer" in _ib97
+      and "glass-update-check.timer" in _ib97
+      and '"--bootnext"' in _ib97
+      and "hasInstalledVision" in _ih97
+      and "alreadyInstalled" in _iq97
+      and "Restart Anyway" in _iq97
+      and "installer_self_update" in read(
+          "scripts/build-dependency-manifest.py")
+      and "installer_self_update" in read(
+          "scripts/validate-install-manifest.py"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

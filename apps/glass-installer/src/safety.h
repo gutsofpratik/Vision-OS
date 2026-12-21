@@ -515,6 +515,17 @@ struct InstallManifest {
     QStringList targets; // pacstrap targets, from the manifest
     InstallManifestEntry database;
     QList<InstallManifestEntry> packages; // full closure
+    // Installer self-update set (Pratik, Dec 21 19:52 IST:
+    // "installer me jab install ho usme system update bhi daal
+    // do taki future installer me woh khudse update hojaye"):
+    // additive schema-1 field listing glass-installer + its
+    // Vision deps at this generation. NOT pacstrap targets --
+    // the installed system never gets the installer. Optional:
+    // older manifests lack it, older installers ignore it, and
+    // a malformed set never fails the install manifest (it is
+    // reported in selfUpdateError and simply not used).
+    QList<InstallManifestEntry> selfUpdate;
+    QString selfUpdateError; // "" = usable (or absent)
     QString error; // "" = valid
 };
 
@@ -641,7 +652,229 @@ inline InstallManifest parseInstallManifest(const QByteArray& json) {
                 QStringLiteral("manifest target missing from closure");
             return out;
         }
+    // Self-update set: same entry validation, but a bad set
+    // only disables self-update -- it must never block an
+    // install (offline/older-manifest installs proceed with
+    // the bundled installer, honestly).
+    if (o.contains(QStringLiteral("installer_self_update"))) {
+        const QJsonArray su =
+            o.value(QStringLiteral("installer_self_update"))
+                .toArray();
+        QSet<QString> suNames;
+        for (const QJsonValue& v : su) {
+            InstallManifestEntry e;
+            if (!entry(v, e, true)
+                || !(e.file.endsWith(
+                         QStringLiteral(".pkg.tar.zst"))
+                     || e.file.endsWith(
+                            QStringLiteral(".pkg.tar.xz")))
+                || suNames.contains(e.name)
+                || !e.url.startsWith(QStringLiteral("https://"))
+                || !e.url.endsWith(QLatin1Char('/') + e.file)
+                || hasControl(e.url)
+                || e.url.contains(QLatin1Char(' '))) {
+                out.selfUpdate.clear();
+                out.selfUpdateError = QStringLiteral(
+                    "installer self-update entry invalid: %1")
+                    .arg(e.file.isEmpty() ? e.name : e.file);
+                break;
+            }
+            suNames.insert(e.name);
+            out.selfUpdate << e;
+        }
+        if (out.selfUpdateError.isEmpty()
+            && !suNames.contains(
+                   QStringLiteral("glass-installer"))) {
+            out.selfUpdate.clear();
+            out.selfUpdateError = QStringLiteral(
+                "installer self-update set has no glass-installer");
+        }
+    }
     return out;
+}
+
+// ---- Installer self-update (Pratik, Dec 21 19:52 IST) ----
+// On launch in the live session the installer fetches the same
+// dependency manifest, compares the glass-installer version it
+// lists against the running package, and if newer downloads
+// exactly the listed self-update files (sha256-verified),
+// pacman -U installs them, and re-execs itself -- no manual
+// sudo pacman -Syu + logout-login ever again. At most once per
+// boot (marker file), offline proceeds with the bundled build.
+
+// "glass-installer-0.1.0.617.1-1-x86_64.pkg.tar.zst" +
+// "glass-installer" -> "0.1.0.617.1-1". "" when the filename
+// does not carry that package's version.
+inline QString packageVersionFromFilename(const QString& name,
+                                          const QString& file) {
+    const QString prefix = name + QLatin1Char('-');
+    if (!file.startsWith(prefix)) return {};
+    QString rest = file.mid(prefix.size());
+    for (const char* suffix :
+         {".pkg.tar.zst", ".pkg.tar.xz"})
+        if (rest.endsWith(QLatin1String(suffix)))
+            rest.chop(int(qstrlen(suffix)));
+    // Drop the arch tail (-x86_64 / -any): version-pkgrel-arch.
+    const int dash = rest.lastIndexOf(QLatin1Char('-'));
+    if (dash <= 0) return {};
+    const QString arch = rest.mid(dash + 1);
+    if (arch != QStringLiteral("x86_64")
+        && arch != QStringLiteral("any")
+        && arch != QStringLiteral("aarch64"))
+        return {};
+    const QString ver = rest.left(dash);
+    static const QRegularExpression verRe(
+        R"(^[0-9][0-9A-Za-z._+:~-]*$)");
+    return verRe.match(ver).hasMatch() ? ver : QString();
+}
+
+// Numeric-segment version compare (epoch:pkgver-pkgrel shapes
+// Vision/Arch use): -1 a<b, 0 equal, 1 a>b. Non-numeric tails
+// compare lexically per segment; a missing segment is 0.
+inline int comparePackageVersions(const QString& a,
+                                  const QString& b) {
+    auto segments = [](const QString& v) {
+        QStringList out;
+        QString cur;
+        for (const QChar c : v) {
+            if (c.isDigit() || c.isLetter()) {
+                cur += c;
+            } else if (!cur.isEmpty()) {
+                out << cur;
+                cur.clear();
+            }
+        }
+        if (!cur.isEmpty()) out << cur;
+        return out;
+    };
+    // Epoch dominates everything after it.
+    auto epoch = [](const QString& v) {
+        const int colon = int(v.indexOf(QLatin1Char(':')));
+        return colon > 0 ? v.left(colon).toLongLong() : 0LL;
+    };
+    if (epoch(a) != epoch(b))
+        return epoch(a) < epoch(b) ? -1 : 1;
+    const QStringList sa = segments(a), sb = segments(b);
+    const int n = qMax(sa.size(), sb.size());
+    for (int i = 0; i < n; ++i) {
+        const QString x = i < sa.size() ? sa[i] : QStringLiteral("0");
+        const QString y = i < sb.size() ? sb[i] : QStringLiteral("0");
+        bool xNum = false, yNum = false;
+        const qlonglong xn = x.toLongLong(&xNum);
+        const qlonglong yn = y.toLongLong(&yNum);
+        if (xNum && yNum) {
+            if (xn != yn) return xn < yn ? -1 : 1;
+        } else {
+            const int c = x.compare(y);
+            if (c != 0) return c < 0 ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+enum class SelfUpdateDecision {
+    UpToDate,       // running >= manifest installer
+    Update,         // manifest installer is newer: self-update
+    AlreadyTried,   // once-per-boot marker present: proceed
+    NoEntry,        // manifest has no usable self-update set
+    UnknownVersion, // running version unreadable: proceed
+};
+
+inline SelfUpdateDecision selfUpdateDecision(
+    const QString& runningVersion, const InstallManifest& m,
+    bool alreadyTried) {
+    if (alreadyTried) return SelfUpdateDecision::AlreadyTried;
+    if (runningVersion.isEmpty())
+        return SelfUpdateDecision::UnknownVersion;
+    if (!m.selfUpdateError.isEmpty() || m.selfUpdate.isEmpty())
+        return SelfUpdateDecision::NoEntry;
+    for (const InstallManifestEntry& e : m.selfUpdate) {
+        if (e.name != QStringLiteral("glass-installer"))
+            continue;
+        const QString listed =
+            packageVersionFromFilename(e.name, e.file);
+        if (listed.isEmpty()) return SelfUpdateDecision::NoEntry;
+        return comparePackageVersions(listed, runningVersion) > 0
+            ? SelfUpdateDecision::Update
+            : SelfUpdateDecision::UpToDate;
+    }
+    return SelfUpdateDecision::NoEntry;
+}
+
+// ---- Already-installed detection + EFI boot preference ----
+// Pratik, Dec 21 19:54 IST: install completed, restart landed
+// back in the live installer because VMware booted the still-
+// attached ISO. The installer creates VISION_EFI/VISION_ROOT
+// GPT partition labels; both present in the live session means
+// a Vision system is already on a disk.
+inline bool hasInstalledVision(const QStringList& partLabels) {
+    return partLabels.contains(QStringLiteral("VISION_EFI"))
+        && partLabels.contains(QStringLiteral("VISION_ROOT"));
+}
+
+struct EfiBootEntry {
+    QString number; // "0001"
+    QString label;
+};
+
+// Parse `efibootmgr -v` Boot#### lines.
+inline QList<EfiBootEntry> parseEfiBootEntries(
+    const QString& output) {
+    QList<EfiBootEntry> out;
+    static const QRegularExpression re(
+        R"(^Boot([0-9A-Fa-f]{4})\*?\s+(.+?)\s*$)");
+    for (const QString& line : output.split('\n')) {
+        const auto m = re.match(line.trimmed());
+        if (!m.hasMatch()) continue;
+        QString label = m.captured(2).trimmed();
+        // -v appends the device path after a tab.
+        const int tab = int(label.indexOf('\t'));
+        if (tab >= 0) label = label.left(tab).trimmed();
+        out << EfiBootEntry{m.captured(1).toUpper(), label};
+    }
+    return out;
+}
+
+// The entry firmware should prefer after install: our "Vision"
+// entry (efibootmgr --create in the install steps), else the
+// systemd-boot "Linux Boot Manager". Never removable-media /
+// network / setup entries. "" = none found (honest no-op).
+inline QString chooseInstalledBootEntry(
+    const QList<EfiBootEntry>& entries) {
+    for (const EfiBootEntry& e : entries)
+        if (e.label.compare(QStringLiteral("Vision"),
+                            Qt::CaseInsensitive) == 0)
+            return e.number;
+    for (const EfiBootEntry& e : entries)
+        if (e.label.contains(
+                QStringLiteral("Linux Boot Manager"),
+                Qt::CaseInsensitive))
+            return e.number;
+    return {};
+}
+
+// BootOrder with the installed entry first, existing order
+// preserved after it, duplicates dropped.
+inline QString bootOrderWithFirst(const QString& currentOrder,
+                                  const QString& first) {
+    QStringList out{first};
+    for (const QString& n :
+         currentOrder.split(',', Qt::SkipEmptyParts)) {
+        const QString t = n.trimmed().toUpper();
+        if (!t.isEmpty() && t != first && !out.contains(t))
+            out << t;
+    }
+    return out.join(',');
+}
+
+inline QString parseBootOrder(const QString& output) {
+    static const QRegularExpression re(
+        R"(^BootOrder:\s*([0-9A-Fa-f,]+)\s*$)");
+    for (const QString& line : output.split('\n')) {
+        const auto m = re.match(line.trimmed());
+        if (m.hasMatch()) return m.captured(1).toUpper();
+    }
+    return {};
 }
 
 // A fetched manifest must carry an https URL per file, and the
