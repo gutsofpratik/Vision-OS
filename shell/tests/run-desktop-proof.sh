@@ -41,6 +41,13 @@
 # category token (surface=launcher, Launcher qa/launcher-
 # category) so its selection-wash text/x render; empty =
 # all-view with chips.
+# GLASS_QA_BANNER_HOVER=1 renders the banner hover state
+# (surface=banners, NotificationCard qa/banner-hover) so
+# its close badge/action pills render; empty = resting.
+# GLASS_QA_STAGE_BROKEN=1 seeds Stage recents in the Apps
+# stub (surface=stage + GLASS_QA_STAGE=1): two broken-icon
+# recents (initial plate) + one real-icon recent; empty =
+# no recents (the stub default).
 # GLASS_QA_DESKTOP=viewoptions opens View Options instead of
 # the desktop context menu (surface=desktop, batch58).
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
@@ -192,6 +199,18 @@ qa_trash_count=0; qa_trash_empty=true
 if [ "${GLASS_QA_DOCK_CONTEXT:-}" = "trash-full" ]; then
     qa_trash_count=3; qa_trash_empty=false
 fi
+# Stage broken-icon recents fixture (batch68): the initial
+# plate only renders for a recent app whose icon fails, and
+# the stub dock has no recents -- seed them here, product
+# never fakes them.
+qa_recent1=false; qa_recent2=false; qa_recent3=false
+qa_icon1="$ICON_DIR/apps/scalable/file-manager.svg"
+qa_icon2="$ICON_DIR/apps/scalable/preferences-system.svg"
+if [ "${GLASS_QA_STAGE_BROKEN:-}" = "1" ]; then
+    qa_recent1=true; qa_recent2=true; qa_recent3=true
+    qa_icon1="/nonexistent/vision-qa-broken-icon.svg"
+    qa_icon2="/nonexistent/vision-qa-broken-icon.svg"
+fi
 cat > "$work/GlassShell/Apps.qml" <<EOF
 pragma Singleton
 import QtQuick
@@ -201,11 +220,11 @@ QtObject {
     // QA pinned set (Dock.qml qaPinned names) with icon files from
     // the installed theme dir the runner resolved (ICON_DIR).
     property var dock: [
-        { name: "Files", exec: "glass-files", running: true, recent: false,
-          icon: "$ICON_DIR/apps/scalable/file-manager.svg" },
-        { name: "Settings", exec: "glass-settings", running: false, recent: false,
-          icon: "$ICON_DIR/apps/scalable/preferences-system.svg" },
-        { name: "Terminal", exec: "glass-terminal", running: false, recent: false,
+        { name: "Files", exec: "glass-files", running: true, recent: $qa_recent1,
+          icon: "$qa_icon1" },
+        { name: "Settings", exec: "glass-settings", running: false, recent: $qa_recent2,
+          icon: "$qa_icon2" },
+        { name: "Terminal", exec: "glass-terminal", running: false, recent: $qa_recent3,
           icon: "$ICON_DIR/apps/scalable/utilities-terminal.svg" },
         { name: "Text Editor", exec: "glass-text", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/text-editor.svg" },
@@ -455,6 +474,8 @@ QtObject {
             return "${GLASS_QA_CC_VIEW:-}"
         if (k === "qa/launcher-category")
             return "${GLASS_QA_LAUNCHER_CATEGORY:-}"
+        if (k === "qa/banner-hover")
+            return "${GLASS_QA_BANNER_HOVER:-}"
         if (k === "qa/desktop")
             return "${GLASS_QA_DESKTOP:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper

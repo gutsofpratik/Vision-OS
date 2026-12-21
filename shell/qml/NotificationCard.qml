@@ -49,6 +49,13 @@ Rectangle {
             easing.type: Easing.OutQuint }
         running: root.staggerIndex >= 0 }
     HoverHandler { id: cardHover }
+    // QA only (batch68): qa/banner-hover renders the banner
+    // hover state (close badge + action pills) so the proof
+    // harness can judge it over a pale wallpaper band
+    // (GLASS_QA_BANNER_HOVER, runner stub); the pref is
+    // never set live, inert like qa/cc-view.
+    readonly property bool qaBannerHover:
+        ShellPrefs.getString("qa/banner-hover", "") === "1"
     readonly property bool captionClassic:
         Theme.captionStyle === "Classic"
     readonly property bool captionLarge:
@@ -82,6 +89,17 @@ Rectangle {
                                 : Qt.rgba(0, 0, 0, 0.8)
     readonly property int inkMutedWeight: Theme.light
         || root.captionClassic ? Font.Normal : Font.DemiBold
+    // Batch68: the banner hover close badge is the card's
+    // one unhaloed glyph -- 11px x on a single glassStrong
+    // disc half outside the card over arbitrary wallpaper
+    // (the bell is 20px on the off plate inside the double
+    // veil, defined both modes, untouched). Same float
+    // recipe as the text above, keyed to Theme.light only:
+    // badge disc/ink follow Theme, not the Classic caption
+    // plate, so inkHalo's Classic arm would put a black
+    // halo under the dark Light x.
+    readonly property color badgeHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.8)
     radius: 18 // mac NC card corner, Clear glass (22 read stadium)
     // Banners float over arbitrary wallpaper: own glass backing
     // (Classic/Transparent caption styles override it above).
@@ -236,7 +254,8 @@ Rectangle {
     // (mac grammar), never a resting Close pill.
     Rectangle { z: 3; width: 22; height: 22; radius: 11
         x: -6; y: -6
-        visible: root.bannerMode && cardHover.hovered
+        visible: root.bannerMode
+                 && (cardHover.hovered || root.qaBannerHover)
         color: Theme.glassStrong
         border.color: Theme.hairline; border.width: 1
         Accessible.role: Accessible.Button
@@ -244,7 +263,8 @@ Rectangle {
                                        || "notification")
         Accessible.onPressAction: root.closeClicked()
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "x"
-            width: 11; height: 11; color: Theme.text }
+            width: 11; height: 11; color: Theme.text
+            haloColor: root.badgeHalo }
         MouseArea { anchors.fill: parent; anchors.margins: -6
             onClicked: root.closeClicked() } }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
@@ -313,6 +333,7 @@ Rectangle {
                        ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 visible: cardHover.hovered || root.activeFocus
+                         || (root.bannerMode && root.qaBannerHover)
                 Repeater { model: root.item.actions || []
                     PillButton { id: actionPill
                         required property var modelData
