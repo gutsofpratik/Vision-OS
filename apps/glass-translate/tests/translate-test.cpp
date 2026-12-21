@@ -460,6 +460,9 @@ int main(int argc, char** argv) {
                      QStringLiteral("not an image format")),
           "non-image file refused, file:// url understood");
 
+    // OCR tool is trusted-dirs only (security batch49): the
+    // temp fake runs only under the explicit harness opt-in.
+    qputenv("GLASS_TRANSLATE_TEST_HARNESS", "1");
     // No tool on PATH: honest refusal, no fake busy state.
     qputenv("PATH", fakeDir.path().toUtf8() + "/empty");
     check(!b.ocrAvailable(), "no tool, ocr unavailable");
@@ -570,6 +573,8 @@ int main(int argc, char** argv) {
               && ocrText == QStringLiteral("after timeout")
               && !b.ocrBusy(),
           "read after timeout/cancel still delivers");
+
+    qunsetenv("GLASS_TRANSLATE_TEST_HARNESS");
 
     // --- Dictation pure core ------------------------------------
     check(GlassDictation::languageCode(QStringLiteral("hi"))

@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
@@ -4813,9 +4814,56 @@ int ocrTimeoutMs() {
         "GLASS_TRANSLATE_OCR_TIMEOUT_MS", &ok);
     return ok && v > 0 ? v : 60000;
 }
+// OCR tool is never PATH-resolved (security batch49): a
+// ~/.local/bin tesseract shadow first on PATH could run
+// arbitrary code in the user session, read every image handed
+// to OCR, and fake the recognised text. Trusted system dirs
+// only, re-resolved at each ocrAvailable/recognizeImage; a
+// temp-dir fake is accepted ONLY under explicit
+// GLASS_TRANSLATE_TEST_HARNESS=1 (harnesses cannot write
+// /usr/bin); a home shadow never is. Absent from trusted dirs
+// = honest not-installed error, never fake OCR text.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedOcrTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_TRANSLATE_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand =
+            QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
 QString findOcrTool() {
     for (const QString& tool : GlassOcr::toolCandidates()) {
-        const QString exe = QStandardPaths::findExecutable(tool);
+        const QString exe = trustedOcrTool(tool);
         if (!exe.isEmpty()) return exe;
     }
     return QString();
@@ -4941,6 +4989,7 @@ bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
         });
     }
     m_ocrTimeout->start(ocrTimeoutMs());
+    proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(cmd.program, cmd.arguments);
     emit ocrChanged();
     return true;

@@ -970,5 +970,12 @@ check("D40 clock timer/preview FailedToStart clears state + error",
       and "m_timerRingUntilMs = 0;" in clock_be
       and clock_be.count("Sound player could not start") >= 2)
 
+# --- D41 security batch49: translate OCR tool trusted only --
+check("D41 translate tesseract never PATH-resolved",
+      "trustedOcrTool(tool)" in tr_be
+      and "GLASS_TRANSLATE_TEST_HARNESS" in tr_be
+      and tr_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 1
+      and '"LD_"' in tr_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
