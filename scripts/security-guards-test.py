@@ -1015,5 +1015,19 @@ check("D46 archive FailedToStart mirrors finished-failure cleanup",
       and "m_passwords.remove(m_partialPath)" in arc_be
       and "Could not start archive tool: " in arc_be)
 
+# --- D47 backend batch52: settings parecord trusted env + FTS -
+set_be = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D47 settings parecord scrubbed env + FailedToStart honest",
+      "proc->setProcessEnvironment(trustedToolEnv(exe));" in set_be
+      and "parecord \"\n                          \"could not start" in set_be
+      and set_be.count("&QProcess::errorOccurred") >= 2)
+# Archive probe fixture stays under the zip-bomb ratio floor so
+# the dest-appearing-mid-probe case reaches re-resolution
+# instead of the (correct) bomb refusal.
+probe_t = read("apps/glass-archive/tests/probe-test.cpp")
+check("D47 archive probe medium fixture under ratio floor",
+      "32LL * 1024 * 1024" in probe_t
+      and "160LL * 1024 * 1024" not in probe_t)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

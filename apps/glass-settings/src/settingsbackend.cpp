@@ -2061,6 +2061,25 @@ void SettingsBackend::sampleInputLevel() {
     m_inputSampling = true;
     auto* proc = new QProcess(this);
     proc->setStandardInputFile(QProcess::nullDevice());
+    // parecord captures the microphone and is a trustedOnlyTool,
+    // but this direct launch bypasses run(): give it the same
+    // trusted-tool environment run() would (fixed PATH, LD_*/
+    // shell hooks stripped), never the full session env.
+    proc->setProcessEnvironment(trustedToolEnv(exe));
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        // FailedToStart emits no finished() and the 700 ms
+        // timer below is tied to proc, so without this the
+        // sample was reported as "No microphone signal" -- a
+        // claim about a microphone that was never sampled --
+        // and the sampling flag stayed set until the timer.
+        m_inputSampling = false;
+        m_inputLevel = tr("Microphone unavailable: parecord "
+                          "could not start");
+        proc->deleteLater();
+        emit soundChanged();
+    });
     // Raw s16le mono 8 kHz from the default source; killed after
     // 700 ms and the peak of what arrived is the meter reading.
     // Binary output, so this cannot go through run() (QString).

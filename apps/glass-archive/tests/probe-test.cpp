@@ -217,9 +217,15 @@ int main(int argc, char* argv[]) {
     // free suffix instead of merging into the unseen folder. (The
     // mkdir lands before events are pumped, so the probe cannot
     // have applied its checks yet — deterministic.)
+    // The payload must stay under the 64 MiB zip-bomb ratio
+    // floor: at 160 MiB of zeros this fixture expands ~749000x
+    // its own size and bombRefusal (correctly, see bomb-test's
+    // 70 MiB zeros tar.gz) refuses it before the destination
+    // re-resolution this case exists to cover. 32 MiB still
+    // inflates through the real probe path.
     {
         check(makeBigTarBz2(root + "/med-src", root + "/medium.tar.bz2",
-                            160LL * 1024 * 1024),
+                            32LL * 1024 * 1024),
               "fixture medium tar.bz2");
         ArchiveBackend arc;
         arc.extract(root + "/medium.tar.bz2", true);
@@ -229,7 +235,7 @@ int main(int argc, char* argv[]) {
         check(mediumIdle && !arc.isError()
                   && readFile(root + "/medium/keep.txt") == "keep\n"
                   && QFileInfo(root + "/medium 2/zeros.bin").size()
-                         == 160LL * 1024 * 1024,
+                         == 32LL * 1024 * 1024,
               "dest appearing mid-probe: extracted to 'medium 2', "
               "existing folder untouched: " + arc.status()
                   + " [medium/zeros.bin exists="
