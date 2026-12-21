@@ -123,6 +123,10 @@ public:
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
                                     const QString& username) const;
     Q_INVOKABLE bool validUsername(const QString& u) const;
+    // Password symbols that move between keyboard layouts:
+    // QML warns before install so sign-in cannot surprise.
+    Q_INVOKABLE bool passwordLayoutSensitive(
+        const QString& password) const;
     // A real run needs root; the selected disk is refused only
     // if it is the live ISO medium.
     Q_INVOKABLE bool startInstall(const QString& diskPath,
@@ -167,6 +171,7 @@ private:
                                 // 2 download, 3 verify checksums,
                                 // 4 pacstrap (package-count progress)
                                 // 5 EFI BootNext/BootOrder
+                                // 6 verify sign-in (in-process)
                   double weight = 1;
                   bool destructive = false; // informational only
                   QStringList fallbackArgv; };
@@ -198,6 +203,11 @@ private:
     void setSelfUpdate(const QString& state, const QString& text);
     void refreshInstalledDetection();
     void runNextStep();
+    // Prove the installed system can sign in: account,
+    // password state, home ownership, display manager,
+    // graphical target, greeter theme/session/keymap.
+    // Returns "" when verified, else the named reasons.
+    QString verifyLogin(const QString& username) const;
     // Byte/count-based intra-step progress + smoothed ETA
     // (Dec 21 frozen-2% fix): a 500 ms poll sums downloaded
     // bytes against the manifest total; verify/pacstrap

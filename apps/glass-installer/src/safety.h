@@ -1211,4 +1211,138 @@ inline bool mbrHasGrubBootCode(const QByteArray& sector) {
     return sector.left(512).contains(QByteArrayLiteral("GRUB"));
 }
 
+// ---- Login verification (Pratik, Dec 21 20:03 IST: install
+// "complete", TTY reached, created username/password rejected
+// and no login screen). Verification used to prove only that
+// the user existed and was in wheel -- never that the password
+// was set/unlocked/unexpired, the home was owned, or SDDM was
+// actually enabled. These parsers let the backend prove the
+// installed system can really sign in before saying Done.
+
+struct PasswdFact {
+    bool found = false;
+    int uid = -1, gid = -1;
+    QString home, shell;
+};
+
+inline PasswdFact parsePasswdEntry(const QString& passwdText,
+                                   const QString& username) {
+    PasswdFact f;
+    for (const QString& line : passwdText.split('\n')) {
+        const QStringList c = line.split(':');
+        if (c.size() < 7 || c[0] != username) continue;
+        f.found = true;
+        f.uid = c[2].toInt();
+        f.gid = c[3].toInt();
+        f.home = c[5];
+        f.shell = c[6].trimmed();
+        return f;
+    }
+    return f;
+}
+
+struct ShadowFact {
+    bool found = false;
+    // passwd -S status letter: P = usable password,
+    // L = locked, NP = no password.
+    QString status;
+    bool hashPresent = false;
+    bool expired = false;       // account expiry day passed
+    bool passwordExpired = false; // max age passed / must change
+};
+
+// todayDays = days since epoch (shadow day fields).
+inline ShadowFact parseShadowEntry(const QString& shadowText,
+                                   const QString& username,
+                                   qint64 todayDays) {
+    ShadowFact f;
+    for (const QString& line : shadowText.split('\n')) {
+        const QStringList c = line.split(':');
+        if (c.size() < 2 || c[0] != username) continue;
+        f.found = true;
+        const QString hash = c[1];
+        static const QRegularExpression hashRe(
+            R"(^\$[0-9a-zA-Z]+\$[^:]+$)");
+        f.hashPresent = hashRe.match(hash).hasMatch();
+        if (hash.startsWith('!') || hash == QStringLiteral("*"))
+            f.status = QStringLiteral("L");
+        else if (hash.isEmpty())
+            f.status = QStringLiteral("NP");
+        else
+            f.status = QStringLiteral("P");
+        auto dayField = [&c](int i) -> qint64 {
+            return c.size() > i && !c[i].trimmed().isEmpty()
+                ? c[i].trimmed().toLongLong() : -1;
+        };
+        const qint64 lastChange = dayField(2);
+        const qint64 maxAge = dayField(4);
+        const qint64 expireDay = dayField(7);
+        if (expireDay >= 0 && todayDays > expireDay)
+            f.expired = true;
+        // lastChange 0 = must change at next login; a max age
+        // already passed means the password is expired.
+        if (lastChange == 0
+            || (lastChange > 0 && maxAge > 0
+                && todayDays > lastChange + maxAge))
+            f.passwordExpired = true;
+        return f;
+    }
+    return f;
+}
+
+// A symlink (display-manager.service, default.target) points
+// where we expect. Targets may be absolute (host-resolved, so
+// never test -e them from the live system) or relative.
+inline bool symlinkTargetEndsWith(const QString& target,
+                                  const QString& suffix) {
+    return !target.isEmpty() && target.endsWith(suffix);
+}
+
+// The SDDM drop-in the installer writes must select the
+// Wayland greeter with an absolute compositor that reads the
+// system keymap (--locale1), or the greeter can come up blank
+// or with the wrong keyboard for password symbols.
+inline bool sddmGlassConfOk(const QString& conf) {
+    return conf.contains(QStringLiteral("DisplayServer=wayland"))
+        && conf.contains(QStringLiteral(
+               "CompositorCommand=/usr/bin/kwin_wayland"))
+        && conf.contains(QStringLiteral("--locale1"))
+        && conf.contains(QStringLiteral("Relogin=false"));
+}
+
+struct KeyboardLayout {
+    QString vconsole;  // /etc/vconsole.conf KEYMAP
+    QString xkbLayout; // locale1 / X11 layout (greeter)
+    QString xkbVariant;
+};
+
+inline KeyboardLayout keyboardLayoutFor(const QString& keyboard) {
+    if (keyboard.contains(QStringLiteral("UK")))
+        return {QStringLiteral("uk"), QStringLiteral("gb"), {}};
+    if (keyboard.startsWith(QStringLiteral("Spanish")))
+        return {QStringLiteral("es"), QStringLiteral("es"), {}};
+    if (keyboard.startsWith(QStringLiteral("French")))
+        return {QStringLiteral("fr"), QStringLiteral("fr"), {}};
+    if (keyboard.startsWith(QStringLiteral("German")))
+        return {QStringLiteral("de"), QStringLiteral("de"), {}};
+    if (keyboard.startsWith(QStringLiteral("Japanese")))
+        return {QStringLiteral("jp106"), QStringLiteral("jp"), {}};
+    // Hindi/Marathi type Latin passwords on a US layout.
+    return {QStringLiteral("us"), QStringLiteral("us"), {}};
+}
+
+// Symbols whose key position changes between layouts (UK @/"
+// swap, DE/FR punctuation, non-ASCII): a password containing
+// them can be typed "correctly" in the installer and still
+// fail at a greeter/TTY using another layout.
+inline bool passwordLayoutSensitive(const QString& password) {
+    for (const QChar c : password) {
+        if (c.unicode() > 0x7f) return true;
+        if (QStringLiteral("@\"#~`\\|<>[]{};:'^&*()_+-=/")
+                .contains(c))
+            return true;
+    }
+    return false;
+}
+
 } // namespace installer_safety

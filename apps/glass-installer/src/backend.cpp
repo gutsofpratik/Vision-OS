@@ -812,6 +812,118 @@ bool InstallerBackend::validUsername(const QString& u) const {
     return installer_safety::validUsername(u);
 }
 
+bool InstallerBackend::passwordLayoutSensitive(
+    const QString& password) const {
+    return installer_safety::passwordLayoutSensitive(password);
+}
+
+QString InstallerBackend::verifyLogin(
+    const QString& username) const {
+    const QString root = QStringLiteral("/mnt");
+    auto readTarget = [&root](const QString& path) {
+        QFile f(root + path);
+        return f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    auto targetFile = [&root](const QString& path) {
+        return QFileInfo(root + path).isFile();
+    };
+    QStringList problems;
+    const auto passwd = installer_safety::parsePasswdEntry(
+        readTarget(QStringLiteral("/etc/passwd")), username);
+    if (!passwd.found)
+        problems << tr("account “%1” is missing").arg(username);
+    else {
+        if (passwd.uid < 1000)
+            problems << tr("account id is not a user id");
+        if (passwd.home != QStringLiteral("/home/") + username)
+            problems << tr("home directory is not /home/%1")
+                            .arg(username);
+        if (passwd.shell.isEmpty()
+            || !targetFile(passwd.shell))
+            problems << tr("login shell %1 is missing")
+                            .arg(passwd.shell);
+        struct stat st {};
+        const QByteArray homePath =
+            (root + passwd.home).toUtf8();
+        if (::stat(homePath.constData(), &st) != 0
+            || !S_ISDIR(st.st_mode))
+            problems << tr("home directory is missing");
+        else {
+            if (int(st.st_uid) != passwd.uid)
+                problems << tr("home directory is not owned "
+                               "by %1").arg(username);
+            if (!(st.st_mode & S_IWUSR))
+                problems << tr("home directory is not "
+                               "writable by %1").arg(username);
+        }
+    }
+    const qint64 todayDays =
+        QDateTime::currentDateTimeUtc().toSecsSinceEpoch()
+        / 86400;
+    const auto shadow = installer_safety::parseShadowEntry(
+        readTarget(QStringLiteral("/etc/shadow")), username,
+        todayDays);
+    if (!shadow.found)
+        problems << tr("password entry is missing");
+    else {
+        if (shadow.status != QStringLiteral("P")
+            || !shadow.hashPresent)
+            problems << tr("password is not set (status %1)")
+                            .arg(shadow.status);
+        if (shadow.expired)
+            problems << tr("account is expired");
+        if (shadow.passwordExpired)
+            problems << tr("password is expired");
+    }
+    // Symlink targets are absolute in the target system;
+    // read the link itself, never resolve it on the live host.
+    auto linkTarget = [&root](const QString& path) {
+        return QFileInfo(root + path).symLinkTarget();
+    };
+    if (!installer_safety::symlinkTargetEndsWith(
+            linkTarget(QStringLiteral(
+                "/etc/systemd/system/display-manager.service")),
+            QStringLiteral("sddm.service")))
+        problems << tr("login screen service is not enabled");
+    if (!installer_safety::symlinkTargetEndsWith(
+            linkTarget(QStringLiteral(
+                "/etc/systemd/system/default.target")),
+            QStringLiteral("graphical.target")))
+        problems << tr("default target is not graphical");
+    if (!installer_safety::sddmGlassConfOk(readTarget(
+            QStringLiteral("/etc/sddm.conf.d/glass.conf"))))
+        problems << tr("login screen configuration is wrong");
+    if (!readTarget(QStringLiteral(
+             "/etc/sddm.conf.d/vision-theme.conf"))
+             .contains(QStringLiteral("Current=vision")))
+        problems << tr("login screen theme is not selected");
+    if (!targetFile(QStringLiteral(
+            "/usr/share/sddm/themes/vision/Main.qml"))
+        || !targetFile(QStringLiteral(
+               "/usr/share/sddm/themes/vision/"
+               "metadata.desktop")))
+        problems << tr("login screen theme files are missing");
+    if (!targetFile(QStringLiteral(
+            "/usr/share/wayland-sessions/glass.desktop")))
+        problems << tr("desktop session file is missing");
+    if (!targetFile(QStringLiteral(
+            "/etc/systemd/system/"
+            "glass-greeter-fallback.service"))
+        || !targetFile(QStringLiteral(
+               "/etc/systemd/system/sddm.service.d/"
+               "vision-fallback.conf")))
+        problems << tr("login screen fallback is missing");
+    if (!readTarget(QStringLiteral("/etc/vconsole.conf"))
+             .contains(QStringLiteral("KEYMAP="))
+        || !readTarget(QStringLiteral(
+               "/etc/X11/xorg.conf.d/00-keyboard.conf"))
+                .contains(QStringLiteral("XkbLayout")))
+        problems << tr("keyboard layout is not configured "
+                       "for sign-in");
+    return problems.join(QStringLiteral("; "));
+}
+
 // Shared account validation for both install entry points.
 // Returns "" when acceptable. Password policy + newline/control
 // rejection live in safety.h (chpasswd line injection).
@@ -1402,7 +1514,31 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              QStringLiteral("[Autologin]\nRelogin=false\n\n"
                             "[General]\nDisplayServer=wayland\n\n"
                             "[Wayland]\nCompositorCommand=/usr/bin/kwin_wayland "
-                            "--no-lockscreen --no-global-shortcuts\n"));
+                            "--no-lockscreen --no-global-shortcuts --locale1\n"));
+    // Greeter failure must never be a silent blank screen
+    // (Pratik, Dec 21 20:01 IST: installed system booted,
+    // lock screen never appeared, only Ctrl+Alt+F3 worked).
+    // If sddm fails, say so on tty1 and offer a text login
+    // there instead of leaving a black display.
+    fileStep(confLabel, "644",
+             "/mnt/etc/systemd/system/"
+             "glass-greeter-fallback.service",
+             QStringLiteral(
+                 "[Unit]\n"
+                 "Description=Vision: login screen fallback\n"
+                 "After=sddm.service\n\n"
+                 "[Service]\nType=oneshot\n"
+                 "ExecStart=/bin/sh -c \"printf '\\\\nVision "
+                 "login screen could not start. Sign in "
+                 "below, then run: systemctl status sddm"
+                 "\\\\n' > /dev/tty1; /usr/bin/systemctl "
+                 "start getty@tty1.service\"\n"));
+    fileStep(confLabel, "644",
+             "/mnt/etc/systemd/system/sddm.service.d/"
+             "vision-fallback.conf",
+             QStringLiteral(
+                 "[Unit]\n"
+                 "OnFailure=glass-greeter-fallback.service\n"));
     add(confLabel, {"mkdir", "-p", "/mnt/.snapshots"});
     add(confLabel, {"chmod", "750", "/mnt/.snapshots"});
     const QString sysLabel = tr("Configuring the system");
@@ -1503,6 +1639,10 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "snapper-timeline.timer", "snapper-cleanup.timer",
          "glass-update-install.timer",
          "vmtoolsd"});
+    // First boot must land on the login screen, not a text
+    // console: graphical target is the default, explicitly.
+    add(sysLabel, {"arch-chroot", "/mnt", "systemctl",
+                   "set-default", "graphical.target"});
     // Daily update check for every account (global user unit).
     add(sysLabel,
         {"arch-chroot", "/mnt", "systemctl", "--global",
@@ -1629,31 +1769,44 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         next.kind = 5; // parse + BootNext/BootOrder, non-fatal
         s << next;
     }
-    if (!hint.isEmpty() || !avatarColor.isEmpty() || !keyboard.isEmpty()) {
-        const QString keymap = keyboard.contains("UK") ? "uk"
-            : keyboard.startsWith("Hindi")
-                      || keyboard.startsWith("Marathi") ? "us"
-            : keyboard.startsWith("Spanish") ? "es"
-            : keyboard.startsWith("French") ? "fr"
-            : keyboard.startsWith("German") ? "de"
-            : keyboard.startsWith("Japanese") ? "jp106" : "us";
+    {
+        // Session + keyboard are NOT optional personalisation:
+        // the greeter reads the system keymap (--locale1 ->
+        // 00-keyboard.conf) and the TTY reads vconsole, so a
+        // password typed in the installer must produce the
+        // same characters at sign-in. Always write them.
+        const auto layout =
+            installer_safety::keyboardLayoutFor(keyboard);
         const QString persLabel = tr("Personalising your account");
         fileStep(persLabel, "644",
                  "/mnt/var/lib/AccountsService/users/" + username,
                  QStringLiteral("[User]\nSession=glass\n"));
-        fileStep(persLabel, "644",
-                 "/mnt/home/" + username + "/.vision-avatar", avatar);
-        // arch-chroot, NEVER host-side chown: the new account
-        // exists only in the target, not on the live system
-        // (live user is "glass"), so host `chown <newuser>`
-        // failed with "invalid user" and killed the install
-        // before bootctl ever ran -- no bootloader, ~93%
-        // (Pratik, Dec 20).
-        add(persLabel, {"arch-chroot", "/mnt", "chown",
-                        username + ":" + username,
-                        "/home/" + username + "/.vision-avatar"});
         fileStep(persLabel, "644", "/mnt/etc/vconsole.conf",
-                 "KEYMAP=" + keymap + "\n");
+                 "KEYMAP=" + layout.vconsole + "\n");
+        fileStep(persLabel, "644",
+                 "/mnt/etc/X11/xorg.conf.d/00-keyboard.conf",
+                 QStringLiteral(
+                     "Section \"InputClass\"\n"
+                     "    Identifier \"system-keyboard\"\n"
+                     "    MatchIsKeyboard \"on\"\n"
+                     "    Option \"XkbLayout\" \"")
+                     + layout.xkbLayout
+                     + QStringLiteral("\"\nEndSection\n"));
+        if (!avatarColor.isEmpty()) {
+            fileStep(persLabel, "644",
+                     "/mnt/home/" + username + "/.vision-avatar",
+                     avatar);
+            // arch-chroot, NEVER host-side chown: the new
+            // account exists only in the target, not on the
+            // live system (live user is "glass"), so host
+            // `chown <newuser>` failed with "invalid user"
+            // and killed the install before bootctl ever ran
+            // -- no bootloader, ~93% (Pratik, Dec 20).
+            add(persLabel, {"arch-chroot", "/mnt", "chown",
+                            username + ":" + username,
+                            "/home/" + username
+                                + "/.vision-avatar"});
+        }
         if (!hint.isEmpty()) {
             fileStep(tr("Saving password hint"), "600",
                      "/mnt/home/" + username + "/.vision-hint",
@@ -1775,6 +1928,18 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     add(verifyLabel,
         {"grep", "-q", "pacman -Syu",
          "/mnt/etc/systemd/system/glass-update-install.service"});
+    {
+        // Prove sign-in will work (kind 6, in-process):
+        // password set/unlocked/unexpired, home owned,
+        // display-manager + graphical target + greeter
+        // theme/session/keymap present. Fail loudly here,
+        // never Done on a system nobody can log into
+        // (Pratik, Dec 21 20:03 IST).
+        Step st; st.label = verifyLabel;
+        st.argv = {"verify-login", username};
+        st.kind = 6;
+        s << st;
+    }
     add(tr("Finishing up"), {"sync"});
     add(tr("Finishing up"), {"umount", "-R", "/mnt"});
     return s;
@@ -1979,6 +2144,26 @@ void InstallerBackend::runNextStep() {
     if (step.argv.first() == QStringLiteral("mount")
         && installer_safety::isMntMount(step.argv.last()))
         m_targetMounted = true;
+    if (step.kind == 6) {
+        const QString err = verifyLogin(step.argv.value(1));
+        if (!err.isEmpty()) {
+            appendLog(tr("Sign-in verification failed: %1")
+                          .arg(err));
+            finish(false,
+                   tr("Installation stopped before finishing: "
+                      "sign-in could not be verified (%1). "
+                      "Your account would not have been able "
+                      "to log in.").arg(err));
+            return;
+        }
+        appendLog(tr("Sign-in verified for account “%1”: "
+                     "password set, home owned, login screen "
+                     "enabled.")
+                      .arg(step.argv.value(1)));
+        ++m_stepIndex;
+        runNextStep();
+        return;
+    }
     m_proc = new QProcess(this);
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
     m_stepOutput.clear();

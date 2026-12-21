@@ -978,6 +978,113 @@ int main(int argc, char** argv) {
         CHECK(!mbrHasGrubBootCode(QByteArray()));
     }
 
+    // Login verification parsers (Dec 21 20:03 IST: password
+    // rejected at TTY, no login screen, install said Done).
+    {
+        const QString passwd =
+            "root:x:0:0::/root:/bin/bash\n"
+            "pratik:x:1000:1000:Pratik Soni:/home/pratik:/bin/bash\n";
+        const auto pf = parsePasswdEntry(passwd, "pratik");
+        CHECK(pf.found && pf.uid == 1000 && pf.gid == 1000);
+        CHECK(pf.home == "/home/pratik");
+        CHECK(pf.shell == "/bin/bash");
+        CHECK(!parsePasswdEntry(passwd, "prati").found);
+        CHECK(!parsePasswdEntry(passwd, "rootx").found);
+        CHECK(!parsePasswdEntry("", "pratik").found);
+        CHECK(parsePasswdEntry(passwd, "root").uid == 0);
+
+        const qint64 today = 20400;
+        const QString good =
+            "root:!:20400:0:99999:7:::\n"
+            "pratik:$6$rounds=5000$salt$hashvalue:20400:0:99999:7:::\n";
+        const auto sf = parseShadowEntry(good, "pratik", today);
+        CHECK(sf.found && sf.status == "P" && sf.hashPresent);
+        CHECK(!sf.expired && !sf.passwordExpired);
+        // Locked / no-password / star accounts are not P.
+        CHECK(parseShadowEntry("u:!$6$s$h:20400:0:99999:7:::\n",
+                               "u", today).status == "L");
+        CHECK(parseShadowEntry("u::20400:0:99999:7:::\n",
+                               "u", today).status == "NP");
+        CHECK(parseShadowEntry("u:*:20400:0:99999:7:::\n",
+                               "u", today).status == "L");
+        CHECK(!parseShadowEntry("u:!:20400:0:99999:7:::\n",
+                                "u", today).hashPresent);
+        CHECK(!parseShadowEntry(good, "nobody", today).found);
+        CHECK(!parseShadowEntry("", "pratik", today).found);
+        // Exact user only, never a prefix neighbour.
+        CHECK(!parseShadowEntry(good, "prati", today).found);
+        // Account expiry day passed / still ahead / unset.
+        CHECK(parseShadowEntry(
+                  "u:$6$s$h:20000:0:99999:7::20399:\n", "u", today)
+                  .expired);
+        CHECK(!parseShadowEntry(
+                   "u:$6$s$h:20000:0:99999:7::20401:\n", "u", today)
+                   .expired);
+        // Must-change (lastChange 0) and max-age passed.
+        CHECK(parseShadowEntry("u:$6$s$h:0:0:99999:7:::\n",
+                               "u", today).passwordExpired);
+        CHECK(parseShadowEntry("u:$6$s$h:20000:0:90:7:::\n",
+                               "u", today).passwordExpired);
+        CHECK(!parseShadowEntry("u:$6$s$h:20350:0:90:7:::\n",
+                                "u", today).passwordExpired);
+        // yescrypt hash shape also counts.
+        CHECK(parseShadowEntry(
+                  "u:$y$j9T$salt$hash:20400:0:99999:7:::\n",
+                  "u", today).hashPresent);
+
+        CHECK(symlinkTargetEndsWith(
+            "/usr/lib/systemd/system/sddm.service",
+            "sddm.service"));
+        CHECK(symlinkTargetEndsWith(
+            "../sddm.service", "sddm.service"));
+        CHECK(!symlinkTargetEndsWith(
+            "/usr/lib/systemd/system/gdm.service",
+            "sddm.service"));
+        CHECK(!symlinkTargetEndsWith("", "sddm.service"));
+        CHECK(symlinkTargetEndsWith(
+            "/usr/lib/systemd/system/graphical.target",
+            "graphical.target"));
+        CHECK(!symlinkTargetEndsWith(
+            "/usr/lib/systemd/system/multi-user.target",
+            "graphical.target"));
+
+        const QString conf =
+            "[Autologin]\nRelogin=false\n\n[General]\n"
+            "DisplayServer=wayland\n\n[Wayland]\n"
+            "CompositorCommand=/usr/bin/kwin_wayland "
+            "--no-lockscreen --no-global-shortcuts --locale1\n";
+        CHECK(sddmGlassConfOk(conf));
+        CHECK(!sddmGlassConfOk(QString(conf).remove("--locale1")));
+        CHECK(!sddmGlassConfOk(
+            QString(conf).replace("/usr/bin/kwin_wayland",
+                                  "kwin_wayland")));
+        CHECK(!sddmGlassConfOk(
+            QString(conf).replace("wayland\n", "x11\n")));
+        CHECK(!sddmGlassConfOk(""));
+
+        CHECK(keyboardLayoutFor("English (US)").xkbLayout == "us");
+        CHECK(keyboardLayoutFor("English (UK)").xkbLayout == "gb");
+        CHECK(keyboardLayoutFor("English (UK)").vconsole == "uk");
+        CHECK(keyboardLayoutFor("English (India)").xkbLayout
+              == "us");
+        CHECK(keyboardLayoutFor("Hindi").xkbLayout == "us");
+        CHECK(keyboardLayoutFor("Marathi").vconsole == "us");
+        CHECK(keyboardLayoutFor("Spanish").xkbLayout == "es");
+        CHECK(keyboardLayoutFor("French").xkbLayout == "fr");
+        CHECK(keyboardLayoutFor("German").xkbLayout == "de");
+        CHECK(keyboardLayoutFor("Japanese").vconsole == "jp106");
+        CHECK(keyboardLayoutFor("Japanese").xkbLayout == "jp");
+        CHECK(keyboardLayoutFor("").xkbLayout == "us");
+
+        CHECK(passwordLayoutSensitive("Pass@word1"));
+        CHECK(passwordLayoutSensitive("say\"hi\"123"));
+        CHECK(passwordLayoutSensitive("pound£sign1"));
+        CHECK(passwordLayoutSensitive("under_score1"));
+        CHECK(passwordLayoutSensitive("dash-pass-1"));
+        CHECK(!passwordLayoutSensitive("PlainPass123"));
+        CHECK(!passwordLayoutSensitive(""));
+    }
+
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

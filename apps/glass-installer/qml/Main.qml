@@ -277,10 +277,12 @@ GlassWindow {
         border.width: 1; border.color: Theme.hairline
     }
     component FieldRow: Item {
+        id: fieldRow
         property string label: ""
         property alias text: rowInput.text
         property string placeholder: ""
         property bool secret: false
+        property bool revealed: false
         signal edited()
         height: win.rowH
         Rectangle { anchors.fill: parent; radius: 16
@@ -294,9 +296,11 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: 14 }
         TextInput { id: rowInput; x: win.fieldX
                     width: parent.width - win.fieldX - win.inset
+                           - (parent.secret ? 52 : 0)
                     anchors.verticalCenter: parent.verticalCenter; clip: true
-                    echoMode: parent.secret ? TextInput.Password
-                                            : TextInput.Normal
+                    echoMode: parent.secret && !parent.revealed
+                                  ? TextInput.Password
+                                  : TextInput.Normal
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: 14; activeFocusOnTab: true
                     onTextChanged: parent.edited() }
@@ -304,6 +308,21 @@ GlassWindow {
                x: win.fieldX; anchors.verticalCenter: parent.verticalCenter
                text: parent.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: 14 }
+        // Show/hide: a mistyped symbol must be visible before
+        // install, not discovered at the login screen
+        // (Pratik, Dec 21 20:03 IST).
+        Text { visible: parent.secret
+               anchors.right: parent.right
+               anchors.rightMargin: win.inset
+               anchors.verticalCenter: parent.verticalCenter
+               text: parent.revealed ? qsTr("Hide") : qsTr("Show")
+               color: Theme.accent; font.family: Theme.font
+               font.pixelSize: 13; font.weight: Font.DemiBold
+               MouseArea { anchors.fill: parent
+                           anchors.margins: -8
+                           cursorShape: Qt.PointingHandCursor
+                           onClicked: fieldRow.revealed
+                                          = !fieldRow.revealed } }
     }
     // Item root, not Row: the full-row MouseArea needs anchors.fill,
     // which is illegal for a Row child ("Row will not function" and
@@ -924,6 +943,15 @@ GlassWindow {
                        color: Theme.danger; font.family: Theme.font
                        font.pixelSize: 12
                        text: qsTr("Passwords do not match.") }
+                Text { visible: win.username.length > 0
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 12
+                       text: qsTr("You will sign in as \u201c%1\u201d \u2014 remember this exact account name.")
+                                 .arg(win.username) }
+                Text { visible: Installer.passwordLayoutSensitive(win.password)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 12
+                       text: qsTr("Your password has symbols that sit on different keys on some keyboards. Use Show to check it, and pick your real keyboard in the next step.") }
             }
 
             // 4 Region
@@ -998,6 +1026,13 @@ GlassWindow {
                 Text { text: qsTr("Language: %1").arg(win.languageLabel)
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 13 }
+                Text { visible: win.keyboard !== "English (US)"
+                                && win.keyboard !== "English (India)"
+                                && Installer.passwordLayoutSensitive(win.password)
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: 12; wrapMode: Text.WordWrap
+                       width: parent.width
+                       text: qsTr("Your password contains symbols that are on different keys on a %1 keyboard. The login screen will use this keyboard, so type the password the way it will be typed there.").arg(win.keyboard) }
             }
 
             // 5 Summary
@@ -1006,7 +1041,7 @@ GlassWindow {
                     Column { anchors.fill: parent
                         Repeater { model: [
                             [qsTr("Disk"), win.diskLabel],
-                            [qsTr("Account"), win.fullName + " (" + win.username + ")"],
+                            [qsTr("Sign in as"), win.username + "  \u00b7  " + win.fullName],
                             [qsTr("Language"), win.languageLabel + " · " + win.keyboard],
                             [qsTr("Time zone"), win.timezone] ]
                             Item { required property var modelData
@@ -1198,7 +1233,7 @@ GlassWindow {
                        wrapMode: Text.WordWrap
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 15; lineHeight: 1.35
-                       text: qsTr("Your account, language and time zone are ready. Welcome to Vision.") }
+                       text: qsTr("Sign in as \u201c%1\u201d with the password you created. Welcome to Vision.").arg(win.username) }
                 Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 620

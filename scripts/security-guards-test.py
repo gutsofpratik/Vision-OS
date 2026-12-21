@@ -2054,6 +2054,31 @@ check("D98 installer boots BIOS and UEFI, no silent black boot",
       and '"grep", "-aq", "GRUB"' in _inst97
       and "grubCfg()" in _inst97)
 
+# --- D99 installer sign-in verification (Pratik Dec 21 20:03
+# IST: install Done, password rejected at TTY, no login
+# screen): pre-Done verify proves password P/hash/unexpired,
+# home owned, display-manager + graphical target, greeter
+# theme/session/keymap; greeter failure falls back visibly;
+# exact sign-in name on Account/Summary/Done; show/hide.
+_ib99 = read("apps/glass-installer/src/backend.cpp")
+_ih99 = read("apps/glass-installer/src/safety.h")
+_iq99 = read("apps/glass-installer/qml/Main.qml")
+check("D99 installer sign-in verification, greeter fallback",
+      "parseShadowEntry" in _ih99
+      and "parsePasswdEntry" in _ih99
+      and "sddmGlassConfOk" in _ih99
+      and "passwordLayoutSensitive" in _ih99
+      and "verifyLogin" in _ib99
+      and '"verify-login"' in _ib99
+      and "display-manager.service" in _ib99
+      and "graphical.target" in _ib99
+      and "glass-greeter-fallback.service" in _ib99
+      and "OnFailure=glass-greeter-fallback.service" in _ib99
+      and "--locale1" in _ib99
+      and "00-keyboard.conf" in _ib99
+      and "Sign in as" in _iq99
+      and "passwordLayoutSensitive" in _iq99
+      and "revealed" in _iq99)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
