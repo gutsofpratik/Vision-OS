@@ -960,6 +960,7 @@ QVariant TextBackend::findMatchRangeEx(QObject* quickDocument,
 #include <QPainter>
 #include <QPdfWriter>
 #include <QProcess>
+#include <QProcessEnvironment>
 namespace {
 QVariant depthResult(const textdepth::EditResult& r) {
     return QVariant(QVariantMap{
@@ -1172,6 +1173,53 @@ QVariant TextBackend::diffAgainstDisk(const QString& path,
         {QStringLiteral("text"), d.text}});
 }
 
+namespace {
+// Spell checker is never PATH-resolved (security batch48): a
+// ~/.local/bin hunspell/aspell shadow first on PATH could run
+// arbitrary code in the user session, read every document handed
+// to spell check, and fake misspellings/suggestions. Trusted
+// system dirs only, re-resolved at each spellCheck/spellSuggest;
+// a temp-dir fake is accepted ONLY under explicit
+// GLASS_TEXT_TEST_HARNESS=1 (harnesses cannot write /usr/bin);
+// a home shadow never is. Absent from trusted dirs = honest
+// not-installed error, never fake spellcheck.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedTextTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_TEXT_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
+
 QVariant TextBackend::spellCheck(const QString& text) const {
     auto unavailable = [](const QString& error) {
         return QVariant(QVariantMap{
@@ -1184,13 +1232,11 @@ QVariant TextBackend::spellCheck(const QString& text) const {
     // hunspell first (Arch's usual), aspell as the fallback.
     // Neither installed is reported honestly, never faked with
     // a wordlist that would flag every plural.
-    QString checker = QStandardPaths::findExecutable(
-        QStringLiteral("hunspell"));
+    QString checker = trustedTextTool(QStringLiteral("hunspell"));
     QStringList args{QStringLiteral("-l")};
     QString name = QStringLiteral("hunspell");
     if (checker.isEmpty()) {
-        checker = QStandardPaths::findExecutable(
-            QStringLiteral("aspell"));
+        checker = trustedTextTool(QStringLiteral("aspell"));
         args = {QStringLiteral("list")};
         name = QStringLiteral("aspell");
     }
@@ -1201,6 +1247,7 @@ QVariant TextBackend::spellCheck(const QString& text) const {
     const bool truncated = text.size() > 200000;
     const QString checked = truncated ? text.left(200000) : text;
     QProcess process;
+    process.setProcessEnvironment(scrubbedEnvironment());
     process.start(checker, args);
     if (!process.waitForStarted(3000))
         return unavailable(QStringLiteral("could not start %1").arg(name));
@@ -1417,12 +1464,10 @@ QVariant TextBackend::spellSuggest(const QString& word) const {
     };
     // Same checker choice as spellCheck; pipe mode ("-a") is the
     // ispell protocol both hunspell and aspell speak.
-    QString checker =
-        QStandardPaths::findExecutable(QStringLiteral("hunspell"));
+    QString checker = trustedTextTool(QStringLiteral("hunspell"));
     QString name = QStringLiteral("hunspell");
     if (checker.isEmpty()) {
-        checker =
-            QStandardPaths::findExecutable(QStringLiteral("aspell"));
+        checker = trustedTextTool(QStringLiteral("aspell"));
         name = QStringLiteral("aspell");
     }
     if (checker.isEmpty())
@@ -1430,6 +1475,7 @@ QVariant TextBackend::spellSuggest(const QString& word) const {
             "no spell checker installed — install hunspell "
             "(plus a dictionary) for suggestions"));
     QProcess process;
+    process.setProcessEnvironment(scrubbedEnvironment());
     process.start(checker, {QStringLiteral("-a")});
     if (!process.waitForStarted(3000))
         return unavailable(

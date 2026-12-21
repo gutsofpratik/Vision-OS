@@ -953,5 +953,15 @@ check("D38 translate transcribe watchdog armed, stopped on exit",
       and "Transcribing that recording timed out" in tr_be
       and "GLASS_TRANSLATE_TRANSCRIBE_TIMEOUT_MS" in tr_be)
 
+# --- D39 security batch48: text spell checker trusted only ---
+text_be = read("apps/glass-text/src/backend.cpp")
+check("D39 text hunspell/aspell never PATH-resolved",
+      'findExecutable(QStringLiteral("hunspell"))' not in text_be
+      and 'findExecutable(QStringLiteral("aspell"))' not in text_be
+      and text_be.count("trustedTextTool(") >= 5
+      and "GLASS_TEXT_TEST_HARNESS" in text_be
+      and text_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 2
+      and '"LD_"' in text_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
