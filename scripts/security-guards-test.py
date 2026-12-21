@@ -1875,6 +1875,24 @@ check("D91 airplay + fn stops/restarts owned, awaited, verified, honest",
       and "fn remove rm-fail: honest"
           in read("apps/glass-settings/tests/"
                   "pending-wired-test.cpp"))
+# --- D92 security batch73 (renumbered over backend73 D91): shell trusted-tool env scrubs Qt hooks ---
+# Batch72 scrubbed the Qt plugin/QML paths in the session
+# scripts, but shell trustedToolEnv (every trusted launch:
+# all glass-* apps, orca, xdg-open, konsole, nmcli/systemctl)
+# still passed QT_PLUGIN_PATH/QML_IMPORT_PATH/
+# QML2_IMPORT_PATH/QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES
+# from the shell env -- a user-writable plugin/import path
+# shadowed packaged Qt plugins/QML inside Settings/Passwords/
+# Store. Per-launch env now scrubs the batch70/71/72 list.
+_tt73 = read("shell/src/trustedtool.h")
+check("D92 shell trusted tool env scrubs qt plugin env",
+      all(k in _tt73 for k in (
+          '"QT_PLUGIN_PATH"', '"QML_IMPORT_PATH"',
+          '"QML2_IMPORT_PATH"',
+          '"QT_QPA_PLATFORM_PLUGIN_PATH"',
+          '"GLIBC_TUNABLES"'))
+      and "trusted tool env scrubs qt plugin env" in read(
+          "shell/tests/consumer-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

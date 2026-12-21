@@ -2803,6 +2803,51 @@ int main(int argc, char** argv) {
         qunsetenv("GLASS_KWIN_ACTION_DIR");
     }
 
+    // Shell trusted-tool env Qt hooks (security batch73):
+    // trustedToolEnv scrubbed LD_*/DYLD_*/BASH_ENV but still
+    // passed QT_PLUGIN_PATH/QML_IMPORT_PATH/QML2_IMPORT_PATH/
+    // QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES from the
+    // shell env into every trusted launch (all first-party
+    // glass-* apps incl. Settings/Passwords/Store, orca,
+    // xdg-open, konsole) -- a user-writable Qt plugin/QML
+    // import path shadowed packaged plugins/imports inside
+    // those apps. Session scripts scrub at login (batch72);
+    // the per-launch env must not re-admit them.
+    {
+        qputenv("QT_PLUGIN_PATH", "/tmp/evil73/plugins");
+        qputenv("QML_IMPORT_PATH", "/tmp/evil73/qml");
+        qputenv("QML2_IMPORT_PATH", "/tmp/evil73/qml2");
+        qputenv("QT_QPA_PLATFORM_PLUGIN_PATH",
+                "/tmp/evil73/platforms");
+        qputenv("GLIBC_TUNABLES", "glibc.malloc.check=3");
+        qputenv("GLASS73_KEEP", "1");
+        const QProcessEnvironment env73 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        expect(!env73.contains(
+                   QStringLiteral("QT_PLUGIN_PATH"))
+                   && !env73.contains(
+                          QStringLiteral("QML_IMPORT_PATH"))
+                   && !env73.contains(
+                          QStringLiteral("QML2_IMPORT_PATH"))
+                   && !env73.contains(QStringLiteral(
+                          "QT_QPA_PLATFORM_PLUGIN_PATH"))
+                   && !env73.contains(
+                          QStringLiteral("GLIBC_TUNABLES")),
+               "trusted tool env scrubs qt plugin env");
+        expect(env73.value(QStringLiteral("GLASS73_KEEP"))
+                       == QStringLiteral("1")
+                   && env73.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps session vars, pins PATH");
+        qunsetenv("QT_PLUGIN_PATH");
+        qunsetenv("QML_IMPORT_PATH");
+        qunsetenv("QML2_IMPORT_PATH");
+        qunsetenv("QT_QPA_PLATFORM_PLUGIN_PATH");
+        qunsetenv("GLIBC_TUNABLES");
+        qunsetenv("GLASS73_KEEP");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
