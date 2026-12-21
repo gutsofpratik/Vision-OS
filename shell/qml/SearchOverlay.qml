@@ -120,10 +120,17 @@ Window {
     // anything. Load at idle (staggered after menu/launcher);
     // Apps.entries() is C++-cached, so the onVisibleChanged
     // refresh stays cheap and current. Never while locked.
+    // Capped tries (bug hunt Dec 22): with zero app entries
+    // (scan failure / empty dirs) the uncapped timer rescanned
+    // the applications dirs every 1.3 s forever -- a permanent
+    // wakeup + stat walk on VM disks. First real open still
+    // loads entries via onVisibleChanged.
+    property int _prewarmTries: 0
     Timer { id: prewarmTimer; interval: 1300; repeat: true
             running: true
         onTriggered: {
             if (ShellState.locked) return
+            if (++win._prewarmTries > 10) { stop(); return }
             if (win.appEntries.length === 0 && !win.open) {
                 Apps.reloadIfChanged()
                 win.appEntries = win.qaEntries() || Apps.entries() }

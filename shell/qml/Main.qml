@@ -61,7 +61,7 @@ Item {
     // load, never while locked (lock surfaces own the
     // machine then; the tick retries after unlock). Async
     // incubation means this never freezes the GUI thread.
-    Timer { interval: 3000; repeat: true; running: true
+    Timer { interval: 8000; repeat: true; running: true
         property int step: 0
         onTriggered: {
             if (ShellState.locked) return
@@ -72,7 +72,7 @@ Item {
             // The rest load async on first open.
             var loaders = [searchLoader, controlCentreLoader]
             if (step >= loaders.length) { stop(); return }
-            interval = 2000
+            interval = 4000
             loaders[step++].prewarm = true
             if (step >= loaders.length) stop()
         } }

@@ -71,10 +71,14 @@ Window {
     // the window is hidden; the identity cache above keeps
     // those cells across the first real open. Never while
     // locked; one shot once entries exist.
+    // Capped tries (bug hunt Dec 22): uncapped, an empty scan
+    // rescanned applications dirs every 900 ms forever.
+    property int _prewarmTries: 0
     Timer { id: prewarmTimer; interval: 900; repeat: true
             running: true
         onTriggered: {
             if (ShellState.locked) return
+            if (++win._prewarmTries > 10) { stop(); return }
             if (win.appEntries.length === 0 && !win.open) {
                 Apps.reloadIfChanged()
                 win.appEntries = win.qaEntries() || Apps.entries() }

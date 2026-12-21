@@ -148,9 +148,17 @@ Window {
         win.effectPaintingDock =
             ShellPrefs.glassEffectDockActive()
     }
-    Timer { interval: 4000; repeat: true; running: true
+    // Gated on !locked (bug hunt Dec 22): refreshBackdrop does
+    // prefs/file reads; polling every 4 s behind the lock
+    // screen forever is pure wakeup. Unlock refreshes below.
+    Timer { interval: 4000; repeat: true
+            running: !ShellState.locked
             triggeredOnStart: true
             onTriggered: win.refreshBackdrop() }
+    Connections { target: ShellState
+                  function onLockedChanged() {
+                      if (!ShellState.locked)
+                          win.refreshBackdrop() } }
     // Launch prewarm (delay round 3): page-cache warm pinned
     // app binaries + GlassUI plugin at idle, staggered after
     // menu/launcher/search prewarms; first Dock click after
