@@ -908,10 +908,31 @@ void ClockBackend::startTimerTone(bool repeat) {
                 emit changed();
             });
     connect(proc, &QProcess::finished, this,
-            [this, proc](int, QProcess::ExitStatus) {
+            [this, proc](int code, QProcess::ExitStatus status) {
                 if (m_timerProc != proc) return;
                 m_timerProc = nullptr;
                 proc->deleteLater();
+                if (status != QProcess::NormalExit || code != 0) {
+                    // Started but failed (no audio server, dead
+                    // sink, crash): say so and stop. Repeating
+                    // would respawn the failing player in a tight
+                    // loop until the 60 s cap, silently (the
+                    // alarm daemon already stops + logs here).
+                    // Dismiss/stop kills via killTimerProc, which
+                    // disconnects first, so this is a real failure.
+                    m_timerRingUntilMs = 0;
+                    m_error = status != QProcess::NormalExit
+                        ? QStringLiteral(
+                              "Sound player crashed "
+                              "(paplay/pw-play/ffplay/aplay) — "
+                              "no sound played.")
+                        : QStringLiteral(
+                              "Sound player exited with code %1 "
+                              "(paplay/pw-play/ffplay/aplay) — "
+                              "no sound played.").arg(code);
+                    emit changed();
+                    return;
+                }
                 // Ring again until dismissed or the 60 s cap passes.
                 if (m_timerRingUntilMs > QDateTime::currentMSecsSinceEpoch())
                     startTimerTone(true);
@@ -997,9 +1018,26 @@ void ClockBackend::previewAlarmSound() {
                 emit changed();
             });
     connect(proc, &QProcess::finished, this,
-            [this, proc](int, QProcess::ExitStatus) {
-                if (m_previewProc == proc) m_previewProc = nullptr;
+            [this, proc](int code, QProcess::ExitStatus status) {
+                const bool current = m_previewProc == proc;
+                if (current) m_previewProc = nullptr;
                 proc->deleteLater();
+                // A superseded preview was killed on purpose by
+                // the next previewAlarmSound(); only the current
+                // player's failure is the user's silent preview.
+                if (!current || (status == QProcess::NormalExit
+                                 && code == 0))
+                    return;
+                m_error = status != QProcess::NormalExit
+                    ? QStringLiteral(
+                          "Sound player crashed "
+                          "(paplay/pw-play/ffplay/aplay) — "
+                          "no sound played.")
+                    : QStringLiteral(
+                          "Sound player exited with code %1 "
+                          "(paplay/pw-play/ffplay/aplay) — "
+                          "no sound played.").arg(code);
+                emit changed();
             });
     m_previewProc->start(cmd.program, cmd.args);
     emit changed();

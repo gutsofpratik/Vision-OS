@@ -1080,5 +1080,12 @@ check("D51 settings orca/xdg-open/whisper/notify/eviaCam/help never PATH-resolve
       and "trustedExe(program)" in pers_be
       and "trustedExe(program)" in set_be)
 
+# --- D52 backend batch55: clock player exit honesty ----------
+check("D52 clock timer/preview player nonzero/crash exit honest",
+      clock_be.count("Sound player exited with code %1") == 2
+      and clock_be.count("Sound player crashed") == 2
+      and "status != QProcess::NormalExit || code != 0" in clock_be
+      and "m_timerRingUntilMs = 0;\n                    m_error" in clock_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
