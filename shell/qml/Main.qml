@@ -61,7 +61,8 @@ Item {
     // load, never while locked (lock surfaces own the
     // machine then; the tick retries after unlock). Async
     // incubation means this never freezes the GUI thread.
-    Timer { interval: 8000; repeat: true; running: true
+    Timer { interval: 8000; repeat: true
+            running: !ShellState.locked
         property int step: 0
         onTriggered: {
             if (ShellState.locked) return

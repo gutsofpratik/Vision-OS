@@ -38,6 +38,45 @@ mkdir -p "$state" 2>/dev/null || exit 0
 # stage sddm is stopped on purpose; getty owns the screen.)
 systemctl is-active --quiet sddm.service 2>/dev/null || exit 0
 
+# A logged-in session on seat0 owns the screen -- check this
+# FIRST, before the greeter probe (bug hunt Dec 22: the timer
+# kept firing every ~6 s after login, burning seconds of CPU
+# per tick in the VM, because a session whose Type logind
+# reports as "unspecified" matched neither wayland/x11 nor
+# tty and fell through to the stage machine every tick).
+# Class=user + seat0 + active + local is a real login whatever
+# Type says; the greeter session is Class=greeter and never
+# stands us down. Graphical (non-tty) login: clear markers
+# AND stop our own timer -- never fire again after login
+# (next boot / package install re-arms it via preset +
+# scriptlet). An active local TTY login is Pratik typing on
+# his rescue terminal: stand down completely, never restart
+# sddm or chvt over him (Dec 21 22:11 IST VT-steal loop),
+# but keep the timer: he may log out back to a greeter that
+# still needs guarding. Only loginctl's word counts.
+for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
+        | awk '{print $1}'); do
+    case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
+    props=$(loginctl show-session "$sid" \
+        -p Type -p Seat -p State -p Remote -p Class \
+        2>/dev/null) || continue
+    case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
+    case "$props" in *"State=active"*) ;; *) continue ;; esac
+    case "$props" in *"Remote=no"*) ;; *) continue ;; esac
+    case "$props" in
+        *"Class=greeter"*) continue ;;
+    esac
+    case "$props" in
+        *"Type=tty"*) exit 0 ;;
+        *"Class=user"*|*"Type=wayland"*|*"Type=x11"*)
+            rm -f "$state/misses" "$state/stage" "$state/stage-at" \
+                  "$state/healthy-since"
+            systemctl stop glass-greeter-watchdog.timer \
+                2>/dev/null || true
+            exit 0 ;;
+    esac
+done
+
 # Greeter alive? The sddm-greeter process itself under the
 # sddm user (kwin alone is a black screen with a cursor,
 # not a login). Stage markers clear only after >=120s of
@@ -57,32 +96,6 @@ if pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1; then
     exit 0
 fi
 rm -f "$state/healthy-since"
-
-# A logged-in session on seat0 owns the screen. Graphical
-# (wayland/x11) is healthy; an active local TTY login is
-# Pratik typing on his rescue terminal -- stand down
-# completely, never restart sddm or chvt over him
-# (Dec 21 22:11 IST VT-steal loop). Only loginctl's word
-# counts: Seat seat0, State active, not remote.
-for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
-        | awk '{print $1}'); do
-    case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
-    props=$(loginctl show-session "$sid" \
-        -p Type -p Seat -p State -p Remote 2>/dev/null) || continue
-    case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
-    case "$props" in *"State=active"*) ;; *) continue ;; esac
-    case "$props" in *"Remote=no"*) ;; *) continue ;; esac
-    case "$props" in
-        *"Type=wayland"*|*"Type=x11"*)
-            rm -f "$state/misses" "$state/stage" "$state/stage-at" \
-                  "$state/healthy-since"
-            exit 0 ;;
-        *"Type=tty"*)
-            # Active TTY user: his screen, his call. No
-            # restart, no chvt, no conf writes, no loop.
-            exit 0 ;;
-    esac
-done
 
 # How long has sddm been active? Greeter startup and logout
 # handoff pass through "no greeter" briefly; only act once

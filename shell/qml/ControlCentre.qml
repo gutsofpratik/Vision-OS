@@ -33,6 +33,38 @@ Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
     property bool surfaceConfigured: false
+
+    // Focus retry + outside-click dismiss (bug hunt Dec 22:
+    // dead Vision/CC/WiFi/clock clicks): requestActivate()
+    // in onVisibleChanged can fire before the layer surface
+    // is mapped/exposed and KWin drops it, leaving Escape/
+    // typing with the app behind. Retry on Exposed and on
+    // the first swapped frames of each open (bounded).
+    // Losing activation while open = outside click (mac
+    // grammar): dismiss after a short delay so the menu-bar
+    // click that toggles this panel -- focus loss lands
+    // before its click handler -- cannot close-then-reopen.
+    property int _focusRetries: 0
+    function _retryFocus() {
+        if (!win.open || win.active || win._focusRetries >= 2)
+            return
+        ++win._focusRetries
+        win.requestActivate()
+    }
+    Timer { id: dismissTimer; interval: 200
+            onTriggered: if (win.open && !win.active)
+                             ShellState.controlCentreOpen = false }
+    Connections { target: win
+        function onOpenChanged() {
+            if (win.open) win._focusRetries = 0
+            else dismissTimer.stop() }
+        function onVisibilityChanged() {
+            if (win.visibility === Window.Exposed)
+                win._retryFocus() }
+        function onFrameSwapped() { win._retryFocus() }
+        function onActiveChanged() {
+            if (win.active) dismissTimer.stop()
+            else if (win.open) dismissTimer.restart() } }
     visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
@@ -165,6 +197,20 @@ Window {
                                    ShellPrefs.publishGlassRects(
                                        "controlcentre", []) } } }
     onOpenChanged: { win.publishPills(); win.trackRects() }
+    // Menu-bar Wi-Fi icon lands here on the Wi-Fi detail
+    // (ShellState.pendingCcView): consume on open, and
+    // immediately when already open -- also cancelling the
+    // outside-click dismiss the menu-bar click just armed.
+    function applyPendingView() {
+        if (ShellState.pendingCcView === "") return
+        win.view = ShellState.pendingCcView
+        ShellState.pendingCcView = ""
+    }
+    Connections { target: ShellState
+        function onPendingCcViewChanged() {
+            if (ShellState.pendingCcView === "") return
+            dismissTimer.stop()
+            if (win.open) win.applyPendingView() } }
     onHeightChanged: win.trackRects()
     property bool showNearby: true
     property bool showStage: true
@@ -216,6 +262,28 @@ Window {
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       if (win.open) win.loadPrefs() } }
+    // Async setters (System.setterFailed): the click already
+    // returned "accepted", so a real backend failure lands
+    // here -- status in the owning pane + slider revert,
+    // never a silent optimistic lie.
+    Connections { target: System
+        function onSetterFailed(kind) {
+            if (!win.open) return
+            if (kind === "brightness") {
+                if (win.view === "main" || win.view === "display")
+                    win.status = "Brightness couldn't change"
+                brightSlider.revertToBackend()
+            } else if (kind === "volume") {
+                if (win.view === "main" || win.view === "sound")
+                    win.status = "Volume couldn't change"
+                volSlider.revertToBackend()
+            } else if (kind === "wifi") {
+                if (win.view === "main" || win.view === "wifi")
+                    win.status = "Wi-Fi couldn't change"
+            } else if (kind === "bluetooth") {
+                if (win.view === "main" || win.view === "bluetooth")
+                    win.status = "Bluetooth couldn't change"
+            } } }
     Timer { id: brightTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: { var okB = System.setBrightness(pending)
                 // Deferred commit may land after a view change;
@@ -505,9 +573,9 @@ Window {
         border.color: circ.activeFocus ? Theme.focusRing
                       : win.ccBorder
         border.width: circ.activeFocus ? 1 : 1
-        // Unavailable stays clearly legible white-on-grey
-        // (macOS), not half-faded: state reads from the disc.
-        opacity: circ.available ? 1.0 : 0.85
+        // Unavailable fades like a disabled menu row
+        // (Theme.menuDisabledOpacity, Pratik Dec 22).
+        opacity: circ.available ? 1.0 : Theme.menuDisabledOpacity
         scale: circArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -702,7 +770,7 @@ Window {
         border.color: tile.activeFocus ? Theme.focusRing
                       : win.ccBorder
         border.width: tile.activeFocus ? 1 : 1
-        opacity: tile.available ? 1.0 : 0.88
+        opacity: tile.available ? 1.0 : Theme.menuDisabledOpacity
         scale: tileArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -1989,6 +2057,7 @@ Window {
     }
     onVisibleChanged: {
         if (visible) {
+        win.applyPendingView()
         // Take keyboard focus on open: layer-shell OnDemand
         // alone grants focus only on interaction WITH this
         // surface, and the opening click landed on the menu

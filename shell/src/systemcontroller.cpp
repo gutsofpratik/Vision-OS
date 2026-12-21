@@ -21,6 +21,8 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <cmath>
+#include <functional>
+#include <memory>
 #include <ctime>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -524,7 +526,85 @@ static bool sharedPrefOn(const char* key,bool fallback){
     return v.toBool() || v.toString()==QLatin1String("true")
         || v.toString()==QLatin1String("1");
 }
+// Panel-open refresh probes run ASYNC. They used to be
+// synchronous run() calls (3 s timeout each) on the UI thread
+// from ControlCentre.onVisibleChanged -> System.refresh():
+// in the VM, where nmcli/bluetoothctl/wpctl can stall on
+// missing NetworkManager/BlueZ/PipeWire, first CC open froze
+// the shell for up to ~9 s before painting -- "icon dabane
+// par khulta hi nahi" (Pratik, Dec 20 2026), and a second
+// impatient click then toggled it shut. Now the panel paints
+// immediately with last-known state; each probe updates its
+// slice + emits changed() when it lands (killed at 3 s, same
+// bound as before). Setters still run() synchronously so
+// their ok/failure answer stays honest, then re-probe async.
+static QProcess* startProbe(QObject* parent, const QString& prog,
+                            const QStringList& args) {
+    auto* pr = new QProcess(parent);
+    pr->setStandardErrorFile(QProcess::nullDevice());
+    QObject::connect(pr, &QProcess::errorOccurred, pr,
+                     [pr](QProcess::ProcessError err) {
+                         // ONLY FailedToStart never emits
+                         // finished(); report it through the same
+                         // path once. Every other error (Crashed
+                         // after the 3 s kill below, Timedout,
+                         // Read/WriteError) is followed by the
+                         // real finished() -- synthesising one
+                         // here too ran the caller's handler
+                         // TWICE, and the second run dereferenced
+                         // the member the first had just nulled:
+                         // SIGSEGV ~3 s after startup whenever a
+                         // probe stalled in the VM (nmcli /
+                         // bluetoothctl / wpctl on missing
+                         // NM/BlueZ/PipeWire), restart, repeat --
+                         // Pratik Dec 20 signal 11 x8, breaker.
+                         // Same guard as the session-action proc.
+                         if (err == QProcess::FailedToStart)
+                             emit pr->finished(-1,
+                                 QProcess::CrashExit);
+                     });
+    QTimer::singleShot(3000, pr, [pr] {
+        if (pr->state() != QProcess::NotRunning) pr->kill();
+    });
+    const QString exe = GlassTrusted::resolveForSpawn(*pr, prog);
+    if (exe.isEmpty()) {
+        // No trusted tool: report through finished() once,
+        // async so the caller has connected its handler --
+        // same contract as FailedToStart above.
+        QTimer::singleShot(0, pr, [pr] {
+            emit pr->finished(-1, QProcess::CrashExit);
+        });
+        return pr;
+    }
+    pr->start(exe, args);
+    return pr;
+}
+// Async one-shot tool run: same trusted-exe + 3 s kill
+// contract as startProbe, callback with (ok, stdout).
+// Setters and the network poll use this so no nmcli /
+// bluetoothctl / wpctl / brightnessctl waitForFinished
+// ever blocks the GUI thread (bug hunt Dec 22: panel
+// clicks blacked the screen while the shell sat in a
+// synchronous CLI run on a stalled VM backend).
+static void startAsync(QObject* parent, const QString& prog,
+                       const QStringList& args,
+                       std::function<void(bool, const QString&)> done) {
+    auto* probe = startProbe(parent, prog, args);
+    QObject::connect(probe, &QProcess::finished, parent,
+                     [probe, done](int code, QProcess::ExitStatus st) {
+        const QString out = QString::fromUtf8(
+            probe->readAllStandardOutput()).trimmed();
+        probe->deleteLater();
+        done(st == QProcess::NormalExit && code == 0, out);
+    });
+}
 void SystemController::refreshNetwork(){
+    // Async end to end (bug hunt Dec 22): this 30 s poll used
+    // to run up to 2 + N synchronous nmcli calls (3 s timeout
+    // each) on the GUI thread -- on a VM with a stalled
+    // NetworkManager that froze the shell, panels included,
+    // for seconds at a time. One chain in flight at a time.
+    if (m_netBusy) return;
     // No nmcli = no NetworkManager to ask: spawning two failing
     // processes every 30 s forever is pure waste. Presence is
     // re-probed every 20th poll (10 min) so installing NM later
@@ -535,29 +615,43 @@ void SystemController::refreshNetwork(){
         nmcliPresent=!GlassTrusted::trustedExe(
             QStringLiteral("nmcli")).isEmpty();
     ++polls;
-    QString o;
-    const bool avail=nmcliPresent && run(QStringLiteral("nmcli"),
-        {QStringLiteral("radio"),QStringLiteral("wifi")},&o);
-    const bool wifi=avail && o==QLatin1String("enabled");
-    QString vpn;
-    if(nmcliPresent && run(QStringLiteral("nmcli"),
-           {QStringLiteral("-t"),QStringLiteral("-f"),
-            QStringLiteral("NAME,TYPE"),QStringLiteral("connection"),
-            QStringLiteral("show"),QStringLiteral("--active")},&o)){
-        for(const QString& line:o.split(QLatin1Char('\n'),
-                                        Qt::SkipEmptyParts)){
-            const QStringList f=splitTerseLine(line);
-            if(f.size()>=2 && (f.at(1)==QLatin1String("vpn")
-                               || f.at(1)==QLatin1String("wireguard"))){
-                vpn=f.at(0); break;
-            }
-        }
+    if(!nmcliPresent){
+        const bool dirty=m_wifiAvail || m_wifi
+            || !m_vpnName.isEmpty();
+        m_wifiAvail=false; m_wifi=false; m_vpnName.clear();
+        if(dirty) emit changed();
+        checkKnownWifi();
+        return;
     }
-    const bool dirty = avail!=m_wifiAvail || wifi!=m_wifi
-        || vpn!=m_vpnName;
-    m_wifiAvail=avail; m_wifi=wifi; m_vpnName=vpn;
-    if(dirty) emit changed();
-    checkKnownWifi();
+    m_netBusy=true;
+    startAsync(this, QStringLiteral("nmcli"),
+        {QStringLiteral("radio"),QStringLiteral("wifi")},
+        [this](bool avail, const QString& o){
+        const bool wifi=avail && o==QLatin1String("enabled");
+        startAsync(this, QStringLiteral("nmcli"),
+            {QStringLiteral("-t"),QStringLiteral("-f"),
+             QStringLiteral("NAME,TYPE"),QStringLiteral("connection"),
+             QStringLiteral("show"),QStringLiteral("--active")},
+            [this, avail, wifi](bool ok, const QString& out){
+            QString vpn;
+            if(ok){
+                for(const QString& line:out.split(QLatin1Char('\n'),
+                                                Qt::SkipEmptyParts)){
+                    const QStringList f=splitTerseLine(line);
+                    if(f.size()>=2 && (f.at(1)==QLatin1String("vpn")
+                                       || f.at(1)==QLatin1String("wireguard"))){
+                        vpn=f.at(0); break;
+                    }
+                }
+            }
+            m_netBusy=false;
+            const bool dirty = avail!=m_wifiAvail || wifi!=m_wifi
+                || vpn!=m_vpnName;
+            m_wifiAvail=avail; m_wifi=wifi; m_vpnName=vpn;
+            if(dirty) emit changed();
+            checkKnownWifi();
+        });
+    });
 }
 void SystemController::checkKnownWifi(){
     const bool pref=sharedPrefOn(
@@ -570,70 +664,94 @@ void SystemController::checkKnownWifi(){
     if(!m_notifyPrefWas) m_knownInRange.clear(); // just switched on
     m_notifyPrefWas=true;
     if(!m_wifi){ m_knownInRange.clear(); m_netSeeded=true; return; }
+    auto finishList=[this]{
+        startAsync(this, QStringLiteral("nmcli"),
+            {QStringLiteral("-t"),QStringLiteral("-f"),
+             QStringLiteral("SSID,IN-USE"),QStringLiteral("device"),
+             QStringLiteral("wifi"),QStringLiteral("list")},
+            [this](bool ok, const QString& o){
+            if(!ok) return; // NM unreadable: keep last state
+            QStringList inRange;
+            for(const QString& line:o.split(QLatin1Char('\n'),
+                                            Qt::SkipEmptyParts)){
+                const QStringList f=splitTerseLine(line);
+                if(f.size()<2) continue;
+                const QString ssid=f.at(0);
+                // Already joined is not "available"; hidden
+                // (empty) SSIDs cannot be matched by name.
+                if(ssid.isEmpty() || f.at(1).trimmed()==QLatin1String("*"))
+                    continue;
+                if(m_knownSsids.contains(ssid) && !inRange.contains(ssid))
+                    inRange.append(ssid);
+            }
+            QStringList fresh;
+            for(const QString& ssid:inRange)
+                if(!m_knownInRange.contains(ssid)) fresh.append(ssid);
+            const bool seed=!m_netSeeded;
+            m_knownInRange=inRange; m_netSeeded=true;
+            if(!seed && !fresh.isEmpty()) notifyKnownNetworks(fresh);
+        });
+    };
     // Saved-profile SSIDs, cached 5 minutes: profile name is not
     // always the SSID, and the hotspot profile (mode ap) is our own
     // network, never a "known network available" to join.
     const qint64 now=QDateTime::currentMSecsSinceEpoch();
-    if(now-m_knownSsidsAt>300000){
-        QString o;
-        if(!run(QStringLiteral("nmcli"),
-                {QStringLiteral("-t"),QStringLiteral("-f"),
-                 QStringLiteral("NAME,UUID,TYPE"),
-                 QStringLiteral("connection"),
-                 QStringLiteral("show")},&o))
-            return; // NM unreadable: keep last state, never guess
-        QStringList ssids;
+    if(now-m_knownSsidsAt<=300000){
+        if(m_knownSsids.isEmpty()){
+            m_knownInRange.clear(); m_netSeeded=true; return;
+        }
+        finishList();
+        return;
+    }
+    startAsync(this, QStringLiteral("nmcli"),
+        {QStringLiteral("-t"),QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"),
+         QStringLiteral("show")},
+        [this, finishList](bool ok, const QString& o){
+        if(!ok) return; // NM unreadable: keep last state, never guess
+        auto uuids=std::make_shared<QStringList>();
         for(const QString& line:o.split(QLatin1Char('\n'),
                                         Qt::SkipEmptyParts)){
             const QStringList f=splitTerseLine(line);
-            if(f.size()<3 || f.at(2)!=QLatin1String("802-11-wireless"))
-                continue;
-            QString g;
-            if(!run(QStringLiteral("nmcli"),
-                    {QStringLiteral("-g"),
-                     QStringLiteral("802-11-wireless.ssid,"
-                                    "802-11-wireless.mode"),
-                     QStringLiteral("connection"),
-                     QStringLiteral("show"),QStringLiteral("uuid"),
-                     f.at(1)},&g))
-                continue;
-            const QStringList vals=g.split(QLatin1Char('\n'));
-            const QString ssid=vals.value(0);
-            if(!ssid.isEmpty()
-               && vals.value(1).trimmed()!=QLatin1String("ap")
-               && !ssids.contains(ssid))
-                ssids.append(ssid);
+            if(f.size()>=3 && f.at(2)==QLatin1String("802-11-wireless"))
+                uuids->append(f.at(1));
         }
-        m_knownSsids=ssids; m_knownSsidsAt=now;
-    }
-    if(m_knownSsids.isEmpty()){
-        m_knownInRange.clear(); m_netSeeded=true; return;
-    }
-    QString o;
-    if(!run(QStringLiteral("nmcli"),
-            {QStringLiteral("-t"),QStringLiteral("-f"),
-             QStringLiteral("SSID,IN-USE"),QStringLiteral("device"),
-             QStringLiteral("wifi"),QStringLiteral("list")},&o))
-        return;
-    QStringList inRange;
-    for(const QString& line:o.split(QLatin1Char('\n'),
-                                    Qt::SkipEmptyParts)){
-        const QStringList f=splitTerseLine(line);
-        if(f.size()<2) continue;
-        const QString ssid=f.at(0);
-        // Already joined is not "available"; hidden (empty) SSIDs
-        // cannot be matched to a saved profile by name.
-        if(ssid.isEmpty() || f.at(1).trimmed()==QLatin1String("*"))
-            continue;
-        if(m_knownSsids.contains(ssid) && !inRange.contains(ssid))
-            inRange.append(ssid);
-    }
-    QStringList fresh;
-    for(const QString& ssid:inRange)
-        if(!m_knownInRange.contains(ssid)) fresh.append(ssid);
-    const bool seed=!m_netSeeded;
-    m_knownInRange=inRange; m_netSeeded=true;
-    if(!seed && !fresh.isEmpty()) notifyKnownNetworks(fresh);
+        auto ssids=std::make_shared<QStringList>();
+        auto idx=std::make_shared<int>(0);
+        auto step=std::make_shared<std::function<void()>>();
+        *step=[this, uuids, ssids, idx, step, finishList]{
+            if(*idx>=uuids->size()){
+                m_knownSsids=*ssids;
+                m_knownSsidsAt=QDateTime::currentMSecsSinceEpoch();
+                if(m_knownSsids.isEmpty()){
+                    m_knownInRange.clear(); m_netSeeded=true; return;
+                }
+                finishList();
+                return;
+            }
+            const QString uuid=uuids->at((*idx)++);
+            startAsync(this, QStringLiteral("nmcli"),
+                {QStringLiteral("-g"),
+                 QStringLiteral("802-11-wireless.ssid,"
+                                "802-11-wireless.mode"),
+                 QStringLiteral("connection"),
+                 QStringLiteral("show"),QStringLiteral("uuid"),
+                 uuid},
+                [ssids, step](bool ok2, const QString& g){
+                if(ok2){
+                    const QStringList vals=g.split(QLatin1Char('\n'));
+                    const QString ssid=vals.value(0);
+                    if(!ssid.isEmpty()
+                       && vals.value(1).trimmed()!=QLatin1String("ap")
+                       && !ssids->contains(ssid))
+                        ssids->append(ssid);
+                }
+                (*step)();
+            });
+        };
+        (*step)();
+    });
 }
 void SystemController::notifyShell(const QString& summary,
                                    const QString& body){
@@ -1254,59 +1372,6 @@ QString SystemController::backlightDir() const {
         : root+QLatin1Char('/')+entries.first();
     return m_backlightDir;
 }
-// Panel-open refresh probes run ASYNC. They used to be
-// synchronous run() calls (3 s timeout each) on the UI thread
-// from ControlCentre.onVisibleChanged -> System.refresh():
-// in the VM, where nmcli/bluetoothctl/wpctl can stall on
-// missing NetworkManager/BlueZ/PipeWire, first CC open froze
-// the shell for up to ~9 s before painting -- "icon dabane
-// par khulta hi nahi" (Pratik, Dec 20 2026), and a second
-// impatient click then toggled it shut. Now the panel paints
-// immediately with last-known state; each probe updates its
-// slice + emits changed() when it lands (killed at 3 s, same
-// bound as before). Setters still run() synchronously so
-// their ok/failure answer stays honest, then re-probe async.
-static QProcess* startProbe(QObject* parent, const QString& prog,
-                            const QStringList& args) {
-    auto* pr = new QProcess(parent);
-    pr->setStandardErrorFile(QProcess::nullDevice());
-    QObject::connect(pr, &QProcess::errorOccurred, pr,
-                     [pr](QProcess::ProcessError err) {
-                         // ONLY FailedToStart never emits
-                         // finished(); report it through the same
-                         // path once. Every other error (Crashed
-                         // after the 3 s kill below, Timedout,
-                         // Read/WriteError) is followed by the
-                         // real finished() -- synthesising one
-                         // here too ran the caller's handler
-                         // TWICE, and the second run dereferenced
-                         // the member the first had just nulled:
-                         // SIGSEGV ~3 s after startup whenever a
-                         // probe stalled in the VM (nmcli /
-                         // bluetoothctl / wpctl on missing
-                         // NM/BlueZ/PipeWire), restart, repeat --
-                         // Pratik Dec 20 signal 11 x8, breaker.
-                         // Same guard as the session-action proc.
-                         if (err == QProcess::FailedToStart)
-                             emit pr->finished(-1,
-                                 QProcess::CrashExit);
-                     });
-    QTimer::singleShot(3000, pr, [pr] {
-        if (pr->state() != QProcess::NotRunning) pr->kill();
-    });
-    const QString exe = GlassTrusted::resolveForSpawn(*pr, prog);
-    if (exe.isEmpty()) {
-        // No trusted tool: report through finished() once,
-        // async so the caller has connected its handler --
-        // same contract as FailedToStart above.
-        QTimer::singleShot(0, pr, [pr] {
-            emit pr->finished(-1, QProcess::CrashExit);
-        });
-        return pr;
-    }
-    pr->start(exe, args);
-    return pr;
-}
 void SystemController::refreshWifi(){
     if (m_wifiProbe) return; // one in flight; it will land
     m_wifiProbe = startProbe(this, QStringLiteral("nmcli"),
@@ -1426,7 +1491,7 @@ void SystemController::refresh(){
     // the targeted slices so one slider commit no longer spawns
     // nmcli + bluetoothctl + wpctl synchronously on the UI
     // thread and re-scans backlight/battery sysfs.
-    // The three probe slices are async (above) and gated to
+    // The three probe slices are async and gated to
     // one spawn per 2 s: reopening CC / toggling panels in
     // quick succession re-spawned all three each time for
     // state that cannot visibly change that fast (setters
@@ -1443,53 +1508,103 @@ void SystemController::refresh(){
     refreshBattery();
     emit changed();
 }
+// CC setters run ASYNC (bug hunt Dec 22): each used to be a
+// synchronous run() -- up to 3 s of waitForFinished on the
+// GUI thread per click/slider commit, freezing the panel
+// (and, with the supervisor heartbeat starved, looking like
+// a black-screen shell restart) whenever nmcli/
+// bluetoothctl/wpctl/brightnessctl stalled in the VM.
+// Return value now means "accepted" (trusted tool exists,
+// command spawned); state updates optimistically, the
+// targeted re-probe confirms it, and a real failure emits
+// setterFailed(kind) so QML can surface it + revert.
 bool SystemController::setWifi(bool on){
-    bool ok=run(QStringLiteral("nmcli"),
-                {QStringLiteral("radio"),QStringLiteral("wifi"),
-                 on?QStringLiteral("on"):QStringLiteral("off")});
-    refreshWifi(); emit changed(); return ok;
+    if(GlassTrusted::trustedExe(QStringLiteral("nmcli")).isEmpty())
+        return false;
+    m_wifi=on; m_wifiAvail=true; emit changed();
+    startAsync(this, QStringLiteral("nmcli"),
+        {QStringLiteral("radio"),QStringLiteral("wifi"),
+         on?QStringLiteral("on"):QStringLiteral("off")},
+        [this](bool ok, const QString&){
+            if(!ok) emit setterFailed(QStringLiteral("wifi"));
+            refreshWifi();
+        });
+    return true;
 }
 bool SystemController::setBluetooth(bool on){
-    bool ok=run(QStringLiteral("bluetoothctl"),
-                {QStringLiteral("power"),
-                 on?QStringLiteral("on"):QStringLiteral("off")});
-    refreshBluetooth(); emit changed(); return ok;
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("bluetoothctl")).isEmpty())
+        return false;
+    m_bt=on; m_btAvail=true; emit changed();
+    startAsync(this, QStringLiteral("bluetoothctl"),
+        {QStringLiteral("power"),
+         on?QStringLiteral("on"):QStringLiteral("off")},
+        [this](bool ok, const QString&){
+            if(!ok) emit setterFailed(QStringLiteral("bluetooth"));
+            refreshBluetooth();
+        });
+    return true;
 }
 bool SystemController::setVolume(int pct){
     pct=qBound(0,pct,100);
-    bool ok=run(QStringLiteral("wpctl"),
-                {QStringLiteral("set-volume"),
-                 QStringLiteral("@DEFAULT_AUDIO_SINK@"),
-                 QStringLiteral("%1%").arg(pct)});
-    refreshVolume(); emit changed(); return ok;
+    if(GlassTrusted::trustedExe(QStringLiteral("wpctl")).isEmpty())
+        return false;
+    m_vol=pct; emit changed();
+    startAsync(this, QStringLiteral("wpctl"),
+        {QStringLiteral("set-volume"),
+         QStringLiteral("@DEFAULT_AUDIO_SINK@"),
+         QStringLiteral("%1%").arg(pct)},
+        [this](bool ok, const QString&){
+            if(!ok) emit setterFailed(QStringLiteral("volume"));
+            refreshVolume();
+        });
+    return true;
 }
 bool SystemController::setMuted(bool muted){
-    bool ok=run(QStringLiteral("wpctl"),
-                {QStringLiteral("set-mute"),
-                 QStringLiteral("@DEFAULT_AUDIO_SINK@"),
-                 muted?QStringLiteral("1"):QStringLiteral("0")});
-    refreshVolume(); emit changed(); return ok;
+    if(GlassTrusted::trustedExe(QStringLiteral("wpctl")).isEmpty())
+        return false;
+    m_muted=muted; emit changed();
+    startAsync(this, QStringLiteral("wpctl"),
+        {QStringLiteral("set-mute"),
+         QStringLiteral("@DEFAULT_AUDIO_SINK@"),
+         muted?QStringLiteral("1"):QStringLiteral("0")},
+        [this](bool ok, const QString&){
+            if(!ok) emit setterFailed(QStringLiteral("volume"));
+            refreshVolume();
+        });
+    return true;
 }
 bool SystemController::setBrightness(int pct){
     pct=qBound(5,pct,100); // floor: never drive the panel fully black from here
-    bool ok=run(QStringLiteral("brightnessctl"),{QStringLiteral("-q"),QStringLiteral("set"),QStringLiteral("%1%").arg(pct)});
-    if(!ok){
-        // Direct sysfs write; succeeds only with write permission (video
-        // group / udev rule). Failure is reported, never masked.
+    auto sysfsWrite=[this, pct]{
+        // Direct sysfs write; succeeds only with write permission
+        // (video group / udev rule). Failure is reported, never masked.
         const QString bl=backlightDir();
-        if(!bl.isEmpty()){
-            QFile max(bl+QStringLiteral("/max_brightness"));
-            if(max.open(QIODevice::ReadOnly)){
-                const int maxVal=QString::fromUtf8(max.readAll()).trimmed().toInt();
-                QFile cur(bl+QStringLiteral("/brightness"));
-                if(maxVal>0&&cur.open(QIODevice::WriteOnly|QIODevice::Truncate)){
-                    const QByteArray raw=QByteArray::number(qMax(1,pct*maxVal/100));
-                    ok=cur.write(raw)==raw.size();
-                }
-            }
-        }
+        if(bl.isEmpty()) return false;
+        QFile max(bl+QStringLiteral("/max_brightness"));
+        if(!max.open(QIODevice::ReadOnly)) return false;
+        const int maxVal=QString::fromUtf8(max.readAll()).trimmed().toInt();
+        QFile cur(bl+QStringLiteral("/brightness"));
+        if(maxVal<=0||!cur.open(QIODevice::WriteOnly|QIODevice::Truncate))
+            return false;
+        const QByteArray raw=QByteArray::number(qMax(1,pct*maxVal/100));
+        return cur.write(raw)==raw.size();
+    };
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("brightnessctl")).isEmpty()){
+        const bool ok=sysfsWrite();
+        refreshBrightness(); emit changed(); return ok;
     }
-    refreshBrightness(); emit changed(); return ok;
+    m_bright=pct; emit changed();
+    startAsync(this, QStringLiteral("brightnessctl"),
+        {QStringLiteral("-q"),QStringLiteral("set"),
+         QStringLiteral("%1%").arg(pct)},
+        [this, sysfsWrite](bool ok, const QString&){
+            if(!ok && !sysfsWrite())
+                emit setterFailed(QStringLiteral("brightness"));
+            refreshBrightness(); emit changed();
+        });
+    return true;
 }
 bool SystemController::copyText(const QString& text){
     QClipboard* clip=QGuiApplication::clipboard();

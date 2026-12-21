@@ -30,6 +30,16 @@ QtObject {
     }
     // Look-up word handed from another panel (Launcher) to Search.
     property string pendingSearchText: ""
+    // Menu-bar Wi-Fi icon opens Control Centre straight on
+    // its Wi-Fi detail (mac grammar), not the main grid:
+    // the icon sets pendingCcView, CC consumes it on open
+    // (or immediately if already open). "" = main grid.
+    property string pendingCcView: ""
+    function openControlCentre(view) {
+        if (locked) return
+        pendingCcView = view || ""
+        if (!controlCentreOpen) toggleControlCentre()
+    }
     function toggleSearch() { if (locked && !searchOpen) return; searchOpen = !searchOpen; if (searchOpen) { launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
     function toggleLauncher() { if (locked && !launcherOpen) return; launcherOpen = !launcherOpen; if (launcherOpen) { searchOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
     function toggleControlCentre() { if (locked && !controlCentreOpen) return; controlCentreOpen = !controlCentreOpen; if (controlCentreOpen) { searchOpen = false; launcherOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }

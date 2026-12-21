@@ -14,9 +14,44 @@ Window {
     id: win
     objectName: "notifications"; property bool open: ShellState.notificationsOpen
     property bool surfaceConfigured: false
+
+    // Focus retry + outside-click dismiss (bug hunt Dec 22:
+    // dead Vision/CC/WiFi/clock clicks): requestActivate()
+    // in onVisibleChanged can fire before the layer surface
+    // is mapped/exposed and KWin drops it, leaving Escape/
+    // typing with the app behind. Retry on Exposed and on
+    // the first swapped frames of each open (bounded).
+    // Losing activation while open = outside click (mac
+    // grammar): dismiss after a short delay so the menu-bar
+    // click that toggles this panel -- focus loss lands
+    // before its click handler -- cannot close-then-reopen.
+    property int _focusRetries: 0
+    function _retryFocus() {
+        if (!win.open || win.active || win._focusRetries >= 2)
+            return
+        ++win._focusRetries
+        win.requestActivate()
+    }
+    Timer { id: dismissTimer; interval: 200
+            onTriggered: if (win.open && !win.active)
+                             ShellState.notificationsOpen = false }
+    Connections { target: win
+        function onOpenChanged() {
+            if (win.open) win._focusRetries = 0
+            else dismissTimer.stop() }
+        function onVisibilityChanged() {
+            if (win.visibility === Window.Exposed)
+                win._retryFocus() }
+        function onFrameSwapped() { win._retryFocus() }
+        function onActiveChanged() {
+            if (win.active) dismissTimer.stop()
+            else if (win.open) dismissTimer.restart() } }
     visible: surfaceConfigured && (open || panel.opacity > 0.01)
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 372; height: 760 // one right column
+    width: 372
+    // Cap by screen (Accessibility/Search grammar): fixed
+    // 760 overflowed short displays (800p VM) past the Dock.
+    height: Math.min(760, Math.max(240, Screen.height - 48))
     property var groups: []
     // Merged widgets (mac NC grammar): real Clock/Calendar
     // mini-cards live in this column, plus Weather only when

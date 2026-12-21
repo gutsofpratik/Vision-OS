@@ -163,7 +163,8 @@ Window {
     // app binaries + GlassUI plugin at idle, staggered after
     // menu/launcher/search prewarms; first Dock click after
     // login stops being a cold VM disk read. One-shot in C++.
-    Timer { interval: 1800; repeat: true; running: true
+    Timer { interval: 1800; repeat: true
+            running: !ShellState.locked
             onTriggered: { if (ShellState.locked) return
                            Apps.prewarmDockApps(); stop() } }
     Connections { target: ShellPrefs

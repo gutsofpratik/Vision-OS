@@ -392,6 +392,10 @@ public:
                                     const QString& modeId);
 signals:
     void changed();
+    // Async CC setter failure (kind: wifi/bluetooth/volume/
+    // brightness): setters return "accepted" immediately, so
+    // the honest failure arrives here for QML status/revert.
+    void setterFailed(const QString& kind);
     // logind asked us to lock (loginctl lock-session, lid/idle
     // policy, another session tool) or lockSession() was called.
     void lockRequested();
@@ -490,6 +494,7 @@ private:
     // pref is switched on). First poll after start seeds silently
     // so a shell restart never re-notifies what is already here.
     void refreshNetwork();
+    bool m_netBusy = false; // one async network chain at a time
     void checkKnownWifi();
     void notifyKnownNetworks(const QStringList& ssids);
     void notifyShell(const QString& summary, const QString& body);

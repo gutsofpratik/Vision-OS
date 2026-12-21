@@ -43,7 +43,7 @@ Item {
     signal released(int v)
     signal leadingClicked()
     height: 30
-    opacity: root.unavailable ? 0.45 : 1.0
+    opacity: root.unavailable ? Theme.menuDisabledOpacity : 1.0
     onValueChanged: if (!area.pressed) root.shown = root.clamp(root.value)
     Component.onCompleted: root.shown = root.clamp(root.value)
     // NaN guard: a corrupt backend value poisoned shown/frac

@@ -37,6 +37,39 @@ Window {
     objectName: "accessibility"
     property bool open: ShellState.accessibilityOpen
     property bool surfaceConfigured: false
+
+    // Focus retry + outside-click dismiss (bug hunt Dec 22:
+    // dead Vision/CC/WiFi/clock clicks): requestActivate()
+    // in onVisibleChanged can fire before the layer surface
+    // is mapped/exposed and KWin drops it, leaving Escape/
+    // typing with the app behind. Retry on Exposed and on
+    // the first swapped frames of each open (bounded).
+    // Losing activation while open = outside click (mac
+    // grammar): dismiss after a short delay so the menu-bar
+    // click that toggles this panel -- focus loss lands
+    // before its click handler -- cannot close-then-reopen.
+    property int _focusRetries: 0
+    function _retryFocus() {
+        if (!win.open || win.active || win._focusRetries >= 2)
+            return
+        ++win._focusRetries
+        win.requestActivate()
+        if (win.typeToSpeak) field.forceActiveFocus()
+    }
+    Timer { id: dismissTimer; interval: 200
+            onTriggered: if (win.open && !win.active)
+                             ShellState.accessibilityOpen = false }
+    Connections { target: win
+        function onOpenChanged() {
+            if (win.open) win._focusRetries = 0
+            else dismissTimer.stop() }
+        function onVisibilityChanged() {
+            if (win.visibility === Window.Exposed)
+                win._retryFocus() }
+        function onFrameSwapped() { win._retryFocus() }
+        function onActiveChanged() {
+            if (win.active) dismissTimer.stop()
+            else if (win.open) dismissTimer.restart() } }
     visible: surfaceConfigured && (open || panel.opacity > 0.01)
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 356

@@ -161,6 +161,41 @@ for name, props in [
         "SESSIONS": "2 1000 moo seat0 tty2", "SESSION_PROPS": props})
     check(f"{name} does not mask dead greeter", "restart" in calls)
 
+# Bug hunt Dec 22: graphical login stops the timer itself
+# (never fire after login), whatever Type logind reports --
+# "unspecified" used to fall through and burn CPU every tick.
+for name, props in [
+    ("unspecified user",
+     "Type=unspecified\nSeat=seat0\nState=active\nRemote=no\nClass=user"),
+    ("wayland user",
+     "Type=wayland\nSeat=seat0\nState=active\nRemote=no\nClass=user"),
+    ("x11 no class",
+     "Type=x11\nSeat=seat0\nState=active\nRemote=no"),
+]:
+    r, calls, state, d = run({
+        "SESSIONS": "2 1000 moo seat0 tty2", "SESSION_PROPS": props},
+        {"stage": 3, "stage-at": 900})
+    check(f"{name}: no sddm restart", "systemctl restart" not in calls)
+    check(f"{name}: timer stopped",
+          "systemctl stop glass-greeter-watchdog.timer" in calls)
+    check(f"{name}: markers cleared", not (state/"stage").exists())
+# Greeter-class session never stands the watchdog down.
+r, calls, state, d = run({
+    "SESSIONS": "1 961 sddm seat0 tty1",
+    "SESSION_PROPS":
+    "Type=wayland\nSeat=seat0\nState=active\nRemote=no\nClass=greeter"})
+check("greeter class does not mask dead greeter",
+      "systemctl restart" in calls)
+check("greeter class does not stop timer",
+      "stop glass-greeter-watchdog.timer" not in calls)
+# TTY rescue login: stand down but keep the timer armed.
+r, calls, state, d = run({
+    "SESSIONS": "3 1000 moo seat0 tty3",
+    "SESSION_PROPS":
+    "Type=tty\nSeat=seat0\nState=active\nRemote=no\nClass=user"})
+check("tty user: timer kept",
+      "stop glass-greeter-watchdog.timer" not in calls)
+
 # sddm inactive: no guard action.
 r, calls, state, d = run({"SDDM_ACTIVE": "0"})
 check("sddm inactive no action", "restart" not in calls)
@@ -188,7 +223,12 @@ for s in ("_fix_sddm_home", "/var/lib/sddm/.cache", "chown sddm:sddm",
 pkg = (ROOT/"packaging/glass-shell/PKGBUILD").read_text()
 check("xorg-server dep", "'xorg-server'" in pkg)
 check("libinput dep", "'xf86-input-libinput'" in pkg)
-check("pkgrel 216", "pkgrel=216" in pkg)
+import re as _re
+_rel = _re.search(r"^pkgrel=(\d+)", pkg, _re.M)
+check("pkgrel present", _rel is not None and int(_rel.group(1)) >= 217)
+_srcinfo = (ROOT/"packaging/glass-shell/.SRCINFO").read_text()
+check("SRCINFO pkgrel matches",
+      _rel is not None and f"pkgrel = {_rel.group(1)}" in _srcinfo)
 conf = (ROOT/"shell/data/sddm/conf.d/zz-vision-greeter.conf").read_text()
 for s in ("DisplayServer=wayland", "layer-shell", "--drm", "Current=vision"):
     check(f"greeter conf {s}", s in conf)

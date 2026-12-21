@@ -631,7 +631,7 @@ Window {
     // (the fallback still warms the component/icon caches).
     property int _prewarmTries: 0
     Timer { id: prewarmTimer; interval: 600; repeat: true
-            running: true
+            running: !ShellState.locked
         onTriggered: {
             if (ShellState.locked) return
             ++win._prewarmTries
@@ -1700,14 +1700,14 @@ Window {
                 visible: System.wifiAvailable && win.showWifi
                 Accessible.role: Accessible.Button
                 Accessible.name: System.wifiOn
-                    ? qsTr("Wi-Fi on. Control Centre")
-                    : qsTr("Wi-Fi off. Control Centre")
+                    ? qsTr("Wi-Fi on. Wi-Fi settings")
+                    : qsTr("Wi-Fi off. Wi-Fi settings")
                 Accessible.onPressAction:
-                    ShellState.toggleControlCentre()
+                    ShellState.openControlCentre("wifi")
                 DwellArea { anchors.fill: parent; anchors.margins: -6
                             onDwellActivated:
-                                ShellState.toggleControlCentre()
-                            onClicked: ShellState.toggleControlCentre() } }
+                                ShellState.openControlCentre("wifi")
+                            onClicked: ShellState.openControlCentre("wifi") } }
             GlassUI.GlassIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.bluetoothOn ? win.barInk : win.barInkDim; haloColor: win.barHalo
