@@ -57,6 +57,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
+#include <QProcessEnvironment>
 #include <algorithm>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -234,6 +235,64 @@ struct SoundPlayerCommand {
     bool volumeApplied = false; // aplay has no volume flag
 };
 
+// Clock/alarmd helper tools are never PATH-resolved (security
+// batch53): a ~/.local/bin shadow first on PATH could run
+// arbitrary code in the session, fake ringing while the alarm
+// stays silent (paplay), or fake RTC programming (systemctl /
+// systemd-run / rtcwake). Trusted system dirs only, re-resolved
+// at each call; a temp-dir fake is accepted ONLY under explicit
+// GLASS_CLOCK_TEST_HARNESS=1 (harnesses cannot write /usr/bin),
+// canonical path checked so a /tmp symlink to a home shadow is
+// refused. Absent from trusted dirs = honest no-player /
+// no-route result, never a fake ring or wake.
+inline bool clockExeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+inline bool clockExeIsTrusted(const QString& exe) {
+    for (const char* d : {"/usr/local/sbin/", "/usr/local/bin/",
+                          "/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"})
+        if (exe.startsWith(QLatin1String(d))) return true;
+    return false;
+}
+inline QString trustedClockTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_CLOCK_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (clockExeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand =
+            QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+// Child env for players/helpers: fixed trusted PATH, loader and
+// shell hooks stripped, session env (XDG_RUNTIME_DIR, bus, audio)
+// kept so playback and --user helpers still reach the session.
+inline QProcessEnvironment scrubbedClockEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+
 // First available player with the alarm volume applied where the player
 // supports it (paplay 0..65536, pw-play 0..1, ffplay 0..100).
 inline SoundPlayerCommand soundPlayerCommand(const QString& file, int volume) {
@@ -250,7 +309,7 @@ inline SoundPlayerCommand soundPlayerCommand(const QString& file, int volume) {
           QStringLiteral("-volume"), QString::number(vol), file}, true},
         {QStringLiteral("aplay"), {QStringLiteral("-q"), file}, false}};
     for (const Candidate& c : candidates) {
-        const QString exe = QStandardPaths::findExecutable(c.name);
+        const QString exe = trustedClockTool(c.name);
         if (!exe.isEmpty())
             return {exe, c.args, c.name, c.volumeApplied};
     }

@@ -889,6 +889,8 @@ void ClockBackend::startTimerTone(bool repeat) {
     }
     m_timerRingUntilMs = ringUntil;
     m_timerProc = new QProcess(this);
+    m_timerProc->setProcessEnvironment(
+        GlassAlarm::scrubbedClockEnvironment());
     QProcess* proc = m_timerProc;
     // A player that vanishes between resolve and start emits
     // FailedToStart and no finished(): clear the proc and the ring
@@ -977,6 +979,8 @@ void ClockBackend::previewAlarmSound() {
     }
     m_error.clear();
     m_previewProc = new QProcess(this);
+    m_previewProc->setProcessEnvironment(
+        GlassAlarm::scrubbedClockEnvironment());
     QProcess* proc = m_previewProc;
     // Same FailedToStart race as the timer tone: no finished()
     // follows, so clear the proc and report it instead of leaking

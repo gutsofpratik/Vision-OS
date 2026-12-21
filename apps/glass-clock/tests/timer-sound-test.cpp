@@ -65,8 +65,9 @@ int main(int argc, char** argv) {
                "none is silent");
     }
 
-    // Player command: volume applied where supported; no player on an
-    // empty PATH is reported as an empty program, not invented.
+    // Player command: volume applied where supported; players are
+    // trusted-dir only (batch53), so an empty PATH still finds a
+    // trusted player or honestly reports none, never invents one.
     const auto cmd = GlassAlarm::soundPlayerCommand(
         QStringLiteral("/x/glass-dawn.wav"), 80);
     if (!cmd.program.isEmpty()) {
@@ -78,9 +79,13 @@ int main(int argc, char** argv) {
     }
     const QByteArray path = qgetenv("PATH");
     qputenv("PATH", "/nonexistent-glass-clock-test");
-    expect(GlassAlarm::soundPlayerCommand(QStringLiteral("/x/a.wav"), 80)
-               .program.isEmpty(),
-           "no player found on empty PATH");
+    qunsetenv("GLASS_CLOCK_TEST_HARNESS");
+    const QString emptyPathProgram =
+        GlassAlarm::soundPlayerCommand(QStringLiteral("/x/a.wav"), 80)
+            .program;
+    expect(emptyPathProgram.isEmpty()
+               || GlassAlarm::clockExeIsTrusted(emptyPathProgram),
+           "empty PATH: trusted player or honest absence");
     qputenv("PATH", path);
 
     std::printf("%d checks, %d failures\n", checks, failures);

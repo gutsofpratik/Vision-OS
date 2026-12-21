@@ -19,4 +19,8 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     $(pkg-config --cflags --libs Qt6Core Qt6DBus Qt6Qml) \
     -o "$work/player-failedtostart-test"
 mkdir -p "$work/home"
-HOME="$work/home" "$work/player-failedtostart-test" "$app/sounds"
+# Fake paplay is a temp-dir player: trusted only under the
+# explicit harness opt-in (batch53), TMPDIR pinned to /tmp so
+# the canonical fake path is a temp path.
+TMPDIR=/tmp HOME="$work/home" GLASS_CLOCK_TEST_HARNESS=1 \
+    "$work/player-failedtostart-test" "$app/sounds"

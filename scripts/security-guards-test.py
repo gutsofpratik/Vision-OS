@@ -1038,5 +1038,18 @@ check("D48 notes xdg-email never PATH-resolved, scrubbed env",
       and 'startDetached(QStringLiteral("xdg-email")' not in notes_be
       and "xdg-email is not installed" in notes_be)
 
+# --- D49 security batch53: clock/alarmd tools trusted only ---
+alarmstore = read("apps/glass-clock/src/alarmstore.h")
+check("D49 clock players/helpers never PATH-resolved",
+      "trustedClockTool(c.name)" in alarmstore
+      and "GLASS_CLOCK_TEST_HARNESS" in alarmstore
+      and "scrubbedClockEnvironment" in alarmstore
+      and alarmstore.count("findExecutable") == 1
+      and clock_be.count("scrubbedClockEnvironment())") >= 2
+      and "trustedClockTool(fallbackName)" in alarmd
+      and "trustedClockTool(m_ringCommand.name)" in alarmd
+      and alarmd.count("scrubbedClockEnvironment())") >= 2
+      and "findExecutable" not in alarmd)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

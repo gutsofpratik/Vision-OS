@@ -33,6 +33,9 @@ export GLASS_ALARMD_WAKEALARM="$WORK/wakealarm-default"
 export GLASS_ALARMD_SYSTEMD_RUN=off GLASS_ALARMD_SYSTEMCTL=off
 export GLASS_ALARMD_RTCWAKE=off GLASS_ALARMD_RING_SECONDS=2
 export GLASS_ALARMD_RTC=off # scenarios 5/6 opt back in
+# Fake paplay/systemd-run/systemctl in $WORK (temp) run only
+# under the explicit harness opt-in (batch53 trusted tools).
+export GLASS_CLOCK_TEST_HARNESS=1
 PIDS=()
 cleanup() { kill "${PIDS[@]}" 2>/dev/null; }
 trap cleanup EXIT
@@ -146,11 +149,15 @@ now = datetime.datetime.now().astimezone()
 json.dump({"lastRun": (now - datetime.timedelta(minutes=10)).isoformat(),
            "fired": [], "missed": []},
           open(sys.argv[1] + "/alarmd-state.json", "w"))
+# Deterministic sound line: tone=none is silent on every host,
+# unlike the old no-op assumption (a host with a trusted player
+# + freedesktop fallback sound rings for real, batch53).
+json.dump([{"alarmSound": "none"}], open(sys.argv[1] + "/settings.json", "w"))
 PY
 HOME=$H env -u DBUS_SESSION_BUS_ADDRESS timeout 6 "$DAEMON" > "$WORK/s4-daemon.log" 2>&1
 wait_grep "$WORK/s4-daemon.log" "FIRE test-2" 5 "fires without bus"
 wait_grep "$WORK/s4-daemon.log" "notification NOT delivered: no session bus" 5 "honest no-bus log"
-wait_grep "$WORK/s4-daemon.log" "sound: no-op" 5 "honest sound no-op log"
+wait_grep "$WORK/s4-daemon.log" "sound: silent (tone=none)" 5 "honest silent-tone log"
 echo "scenario 4 PASS"
 echo "== scenario 5: RTC wake + sound selection/volume/repeat/dismiss =="
 H=$(mkhome s5); D=$(datadir s5)

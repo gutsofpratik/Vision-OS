@@ -23,7 +23,7 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$work" \
 home="$work/home"; data="$home/.local/share/GlassOS/glass-clock"
 mkdir -p "$data" "$work/fakebin"
 echo 0 > "$work/wakealarm"
-# Unstartable fake paplay: findExecutable resolves it, exec fails
+# Unstartable fake paplay: harness opt-in resolves it, exec fails
 # (bad interpreter) -- the same FailedToStart as a vanished player.
 printf '#!/nonexistent/interpreter\n' > "$work/fakebin/paplay"
 chmod +x "$work/fakebin/paplay"
@@ -38,7 +38,7 @@ json.dump({"lastRun": (now - datetime.timedelta(minutes=10)).isoformat(),
            "fired": [], "missed": []},
           open(sys.argv[1] + "/alarmd-state.json", "w"))
 PY
-HOME="$home" PATH="$work/fakebin:$PATH" \
+HOME="$home" PATH="$work/fakebin:$PATH" GLASS_CLOCK_TEST_HARNESS=1 \
     GLASS_ALARM_SOUND_DIR="$app/sounds" GLASS_ALARMD_RING_SECONDS=30 \
     GLASS_ALARMD_RTC=off GLASS_ALARMD_WAKEALARM="$work/wakealarm" \
     GLASS_ALARMD_SYSTEMD_RUN=off GLASS_ALARMD_SYSTEMCTL=off \

@@ -129,17 +129,32 @@ int ringCapSeconds() {
         qgetenv("GLASS_ALARMD_RING_SECONDS")).toInt(&ok);
     return ok && v > 0 ? v : 300;
 }
-// Env override for a helper binary: "" = find on PATH, "off" = disabled.
+// Helper binary (systemctl/systemd-run/rtcwake): never
+// PATH-resolved (security batch53, alarmstore.h). "off" disables
+// the route; an env override path is honoured only when it is a
+// trusted-dir binary, or a canonical temp fake under explicit
+// GLASS_CLOCK_TEST_HARNESS=1 -- any other override (home shadow,
+// /tmp symlink to one) is ignored and the trusted fallback runs,
+// so RTC programming is never faked by a shadow.
 QString helperBinary(const char* envName, const QString& fallbackName) {
     const QString env = QString::fromLocal8Bit(qgetenv(envName));
     if (env == QStringLiteral("off")) return {};
-    if (!env.isEmpty()) return env;
-    return QStandardPaths::findExecutable(fallbackName);
+    if (!env.isEmpty()) {
+        const QString canon = QFileInfo(env).canonicalFilePath();
+        if (!canon.isEmpty() && QFileInfo(canon).isExecutable()
+            && (clockExeIsTrusted(canon)
+                || (qEnvironmentVariable("GLASS_CLOCK_TEST_HARNESS")
+                        == QStringLiteral("1")
+                    && clockExeIsHarnessFake(canon))))
+            return canon;
+    }
+    return trustedClockTool(fallbackName);
 }
 struct HelperResult { bool ok = false; QString detail; };
 HelperResult runHelper(const QString& program, const QStringList& args,
                        int timeoutMs = 5000) {
     QProcess p;
+    p.setProcessEnvironment(scrubbedClockEnvironment());
     p.start(program, args);
     if (!p.waitForStarted(timeoutMs))
         return {false, QStringLiteral("could not start %1").arg(program)};
@@ -775,7 +790,22 @@ private:
         playRingOnce();
     }
     void playRingOnce() {
+        // Re-resolve the player at each repeat like the first
+        // ring: the stored path is never re-run on trust. If it
+        // no longer resolves from a trusted dir, stop honestly
+        // instead of ringing through a swapped shadow.
+        const QString exe = trustedClockTool(m_ringCommand.name);
+        if (exe.isEmpty()) {
+            m_ringUntil = QDateTime();
+            logLine(QStringLiteral(
+                "sound: player %1 no longer resolves from a "
+                "trusted directory; not ringing "
+                "(notification still waiting)")
+                        .arg(m_ringCommand.name));
+            return;
+        }
         auto* proc = new QProcess(this);
+        proc->setProcessEnvironment(scrubbedClockEnvironment());
         m_ringProc = proc;
         // A player that vanishes / becomes unexecutable between
         // soundPlayerCommand resolve and start emits FailedToStart
@@ -815,7 +845,7 @@ private:
                     }
                     playRingOnce();
                 });
-        proc->start(m_ringCommand.program, m_ringCommand.args);
+        proc->start(exe, m_ringCommand.args);
     }
     void stopRinging(const QString& why) {
         if (!m_ringUntil.isValid() && !m_ringProc) return;
@@ -1091,7 +1121,8 @@ int main(int argc, char* argv[]) {
                     "GLASS_ALARMD_RING_SECONDS (default 300),\n"
                     "GLASS_ALARMD_RTC=off, GLASS_ALARMD_WAKEALARM,\n"
                     "GLASS_ALARMD_SYSTEMD_RUN / _SYSTEMCTL / _RTCWAKE\n"
-                    "(helper path overrides, \"off\" disables a route).\n"
+                    "(helper path overrides: trusted-dir only, or temp fake\n"
+                    "under GLASS_CLOCK_TEST_HARNESS=1; \"off\" disables).\n"
                     "  --check      print alarms/sound/RTC state and exit\n"
                     "  --wake-ping  run by the WakeSystem timer after a\n"
                     "               wake: ping the daemon, or start it\n",
