@@ -1076,24 +1076,24 @@ GlassWindow {
                               width: 348
                             Text { width: 20
                                    horizontalAlignment: Text.AlignHCenter
-                                   color: index < Installer.stepIndex
+                                   color: index < Installer.phaseIndex
                                           ? Theme.accent : Theme.muted
                                    font.pixelSize: 13
                                    Behavior on color { ColorAnimation {
                                        duration: Theme.fadeMs } }
-                                   rotation: index === Installer.stepIndex
+                                   rotation: index === Installer.phaseIndex
                                              && Installer.running
                                              && !Theme.reduceMotion
                                              ? stage.spinAngle : 0
-                                   text: index < Installer.stepIndex ? "✓"
-                                         : index === Installer.stepIndex
+                                   text: index < Installer.phaseIndex ? "✓"
+                                         : index === Installer.phaseIndex
                                            && Installer.running ? "◐" : "○" }
                             Text { text: modelData; font.family: Theme.font
                                    width: 318; elide: Text.ElideRight
                                    font.pixelSize: 13
-                                   color: index === Installer.stepIndex
+                                   color: index === Installer.phaseIndex
                                           ? Theme.text : Theme.muted
-                                   font.weight: index === Installer.stepIndex
+                                   font.weight: index === Installer.phaseIndex
                                                 ? Font.DemiBold : Font.Normal } } } }
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       spacing: 10

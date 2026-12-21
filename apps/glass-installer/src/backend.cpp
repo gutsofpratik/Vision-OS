@@ -242,6 +242,10 @@ InstallerBackend::InstallerBackend(QObject* parent) : QObject(parent) {
     connect(updateTimer, &QTimer::timeout, this,
             &InstallerBackend::checkForUpdatedBinary);
     updateTimer->start();
+    m_pollTimer = new QTimer(this);
+    m_pollTimer->setInterval(500);
+    connect(m_pollTimer, &QTimer::timeout, this,
+            &InstallerBackend::pollProgress);
 }
 
 void InstallerBackend::checkForUpdatedBinary() {
@@ -338,20 +342,169 @@ QStringList InstallerBackend::keyboards() const {
 }
 QString InstallerBackend::remainingText() const {
     if (!m_running) return {};
-    if (m_progress <= 0.01) return tr("Estimating time remaining…");
-    const double elapsed = (QDateTime::currentMSecsSinceEpoch() - m_startedMs) / 1000.0;
-    const double remain = elapsed * (1.0 - m_progress) / m_progress;
-    if (remain < 60) return tr("About %1 seconds remaining").arg(int(remain) + 1);
+    // Smoothed progress-rate ETA. The old elapsed*(1-p)/p grew
+    // forever while p sat frozen at a step boundary (126 -> 173
+    // minutes in Pratik's Dec 21 photo at a healthy 8 MB/s).
+    // Until the rate has a few seconds of samples, say so.
+    if (m_rateSamples < 8 || m_progressRate <= 0)
+        return tr("Estimating time remaining…");
+    const double remain =
+        installer_safety::etaSeconds(m_progress, m_progressRate);
+    if (remain < 0) return tr("Estimating time remaining…");
+    if (remain < 60)
+        return tr("About %1 seconds remaining").arg(int(remain) + 1);
+    if (remain >= 10800) return tr("More than 3 hours remaining");
     return tr("About %1 minutes remaining").arg(int(remain / 60) + 1);
 }
+
+void InstallerBackend::resetProgress() {
+    m_progress = 0;
+    m_stepFraction = 0;
+    m_phaseIndex = -1;
+    m_dlBytes = m_dlTotalBytes = m_lastDlBytes = 0;
+    m_byteRate = m_progressRate = m_lastPollProgress = 0;
+    m_rateSamples = 0;
+    m_lastPollMs = 0;
+    m_verifiedFiles = 0;
+    m_lineBuffer.clear();
+    m_statusDetail.clear();
+}
+
+void InstallerBackend::recomputeProgress() {
+    QList<double> weights;
+    QStringList labels;
+    for (const Step& st : m_steps) {
+        weights << st.weight;
+        labels << st.label;
+    }
+    const double p = installer_safety::weightedProgress(
+        weights, m_stepIndex, m_stepFraction);
+    // Monotonic within a run: a manifest re-fetch/retry inserts
+    // steps and must never send the percent backwards.
+    if (p > m_progress) m_progress = p;
+    const int phase =
+        installer_safety::phaseIndexFor(labels, m_stepIndex);
+    if (phase > m_phaseIndex) m_phaseIndex = phase;
+}
+
+void InstallerBackend::pollProgress() {
+    if (!m_running || m_stepIndex >= m_steps.size()) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const int kind = m_steps[m_stepIndex].kind;
+    if (kind == 2 && m_dlTotalBytes > 0) {
+        // Byte-true download progress: sum what is actually on
+        // disk for the manifest closure (each file capped at
+        // its manifest size), not curl's meter and not a step
+        // boundary. Exact-size files kept from a previous
+        // attempt count too, so a resume starts where it left.
+        qint64 bytes = 0;
+        QList<installer_safety::InstallManifestEntry> all =
+            m_lastManifest.packages;
+        if (!m_lastManifest.database.file.isEmpty())
+            all.prepend(m_lastManifest.database);
+        for (const auto& e : all) {
+            const QFileInfo fi(m_installSource.repoDir
+                               + QLatin1Char('/') + e.file);
+            if (fi.isFile())
+                bytes += qMin(fi.size(), e.size);
+        }
+        m_dlBytes = bytes;
+        m_stepFraction =
+            installer_safety::byteFraction(bytes, m_dlTotalBytes);
+        if (m_lastPollMs > 0 && now > m_lastPollMs) {
+            const double dt = (now - m_lastPollMs) / 1000.0;
+            const double rate =
+                double(qMax<qint64>(0, bytes - m_lastDlBytes)) / dt;
+            m_byteRate = installer_safety::emaRate(
+                m_byteRate, rate, 0.25);
+        }
+        m_lastDlBytes = bytes;
+        m_statusDetail = tr("%1 of %2")
+            .arg(installer_safety::humanBytes(bytes),
+                 installer_safety::humanBytes(m_dlTotalBytes));
+        if (m_byteRate > 0)
+            m_statusDetail += QStringLiteral(" · ")
+                + tr("%1/s").arg(
+                      installer_safety::humanBytes(
+                          qint64(m_byteRate)));
+    } else if (kind == 3
+               && !m_lastManifest.packages.isEmpty()) {
+        m_stepFraction = installer_safety::byteFraction(
+            m_verifiedFiles, m_lastManifest.packages.size());
+        m_statusDetail = tr("%1 of %2 files")
+            .arg(m_verifiedFiles)
+            .arg(m_lastManifest.packages.size());
+    }
+    recomputeProgress();
+    // Smoothed progress rate for the ETA, sampled every poll.
+    // Step-boundary jumps are clamped so one boundary cannot
+    // make the ETA collapse; a stalled phase decays the rate
+    // (etaSeconds caps the display instead of climbing).
+    if (m_lastPollMs > 0 && now > m_lastPollMs) {
+        const double dt = (now - m_lastPollMs) / 1000.0;
+        double sample = (m_progress - m_lastPollProgress) / dt;
+        if (sample < 0) sample = 0;
+        if (sample > 0.02) sample = 0.02;
+        m_progressRate = installer_safety::emaRate(
+            m_progressRate, sample, 0.08);
+        ++m_rateSamples;
+    }
+    m_lastPollMs = now;
+    m_lastPollProgress = m_progress;
+    emit stateChanged();
+}
+
+// Split step output into lines, harvest progress signals, and
+// keep machine spam (curl meter, 788 checksum-OK lines,
+// pacstrap counters) out of the user log. Real errors stay.
+void InstallerBackend::noteOutputLines(const QString& chunk,
+                                       bool flush) {
+    m_lineBuffer += chunk;
+    QStringList lines = m_lineBuffer.split(QLatin1Char('\n'));
+    if (flush) {
+        m_lineBuffer.clear();
+    } else {
+        m_lineBuffer = lines.takeLast();
+        // A progress bar without newlines must not grow forever.
+        if (m_lineBuffer.size() > 8192)
+            m_lineBuffer = m_lineBuffer.right(8192);
+    }
+    const int kind = (m_stepIndex < m_steps.size())
+        ? m_steps[m_stepIndex].kind : 0;
+    QStringList keep;
+    for (QString line : lines) {
+        line.remove(QLatin1Char('\r'));
+        const QString t = line.trimmed();
+        if (t.isEmpty()) continue;
+        if (installer_safety::isCurlProgressLine(t)) continue;
+        if (kind == 3 && installer_safety::isChecksumOkLine(t)) {
+            ++m_verifiedFiles;
+            continue;
+        }
+        int done = 0, total = 0;
+        if (kind == 4
+            && installer_safety::parseInstallCount(t, done, total)) {
+            m_stepFraction =
+                installer_safety::byteFraction(done, total);
+            m_statusDetail = tr("%1 of %2 packages")
+                .arg(done).arg(total);
+            recomputeProgress();
+            continue;
+        }
+        keep << t;
+    }
+    if (!keep.isEmpty()) appendLog(keep.join(QLatin1Char('\n')));
+    else emit stateChanged();
+}
 QStringList InstallerBackend::stepLabels() const {
-    // One row per phase, not per command: consecutive steps share
-    // a label ("Mounting system" x8) and the Installing screen
-    // must not read like a nested step counter.
-    QStringList out;
-    for (const Step& s : m_steps)
-        if (out.isEmpty() || out.last() != s.label) out << s.label;
-    return out;
+    // One row per phase, not per command, de-duplicated
+    // globally: inserted manifest steps and later config steps
+    // reuse labels non-consecutively, and consecutive-only
+    // de-dup showed "Preparing installation files" /
+    // "Configuring the system" twice (Dec 21 photo).
+    QStringList labels;
+    for (const Step& s : m_steps) labels << s.label;
+    return installer_safety::phaseLabels(labels);
 }
 QString InstallerBackend::systemTimezone() const {
     const QString tz = QString::fromUtf8(QTimeZone::systemTimeZoneId());
@@ -820,7 +973,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         s << st;
         Step fetch;
         fetch.label = tr("Preparing installation files");
-        fetch.argv = {"curl", "-fL", "--retry", "3",
+        fetch.argv = {"curl", "-fsSL", "--retry", "3",
                       "--retry-all-errors", "--retry-delay", "3",
                       "--connect-timeout", "10", "-o",
                       "/var/cache/glass-installer/install-dependencies.json",
@@ -871,10 +1024,20 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // for post-install updates only (target pacman.conf
     // below). NO -K: copying the host keyring carries the Arch
     // keys into the target.
-    add(tr("Installing Vision OS (this takes a while)"),
-        {"pacstrap", "-C",
-         "/run/glass-installer/pacman-install.conf", "/mnt"},
-        {}, 62);
+    {
+        // kind 4: "(n/788) installing" lines drive intra-step
+        // progress so this long phase cannot freeze the percent
+        // either. Weight rebalanced with download (35): the two
+        // long phases carry the bar, quick config steps do not.
+        Step st;
+        st.label = tr("Installing Vision OS (this takes a while)");
+        st.argv = {"pacstrap", "-C",
+                   "/run/glass-installer/pacman-install.conf",
+                   "/mnt"};
+        st.kind = 4;
+        st.weight = 40;
+        s << st;
+    }
     {
         Step st; st.label = tr("Configuring the system");
         st.argv = {"genfstab", "-U", "/mnt"};
@@ -907,7 +1070,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
             "[core]\nInclude = /etc/pacman.d/mirrorlist\n"
             "[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
             "[multilib]\nInclude = /etc/pacman.d/mirrorlist\n");
-    const QString confLabel = tr("Configuring updates and session");
+    const QString confLabel = tr("Configuring the system");
     fileStep(confLabel, "644", "/mnt/etc/pacman.conf",
              installer_safety::targetPacmanConf(liveConf));
     add(confLabel, {"install", "-Dm644", "/etc/pacman.d/mirrorlist",
@@ -951,7 +1114,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                             "--no-lockscreen --no-global-shortcuts\n"));
     add(confLabel, {"mkdir", "-p", "/mnt/.snapshots"});
     add(confLabel, {"chmod", "750", "/mnt/.snapshots"});
-    const QString sysLabel = tr("Configuring system");
+    const QString sysLabel = tr("Configuring the system");
     add(sysLabel, {"ln", "-sf", "/usr/share/zoneinfo/" + tz,
                    "/mnt/etc/localtime"});
     add(sysLabel, {"arch-chroot", "/mnt", "hwclock", "--systohc"});
@@ -1181,7 +1344,7 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     m_stepIndex = 0; m_targetMounted = false;
     m_manifestAttempts = 0; m_triedMirror = false;
     m_running = true; m_finished = false; m_failed = false;
-    m_progress = 0; m_log.clear();
+    resetProgress(); m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
     appendLog(tr("Installing Vision…"));
     emit stateChanged();
@@ -1197,7 +1360,7 @@ void InstallerBackend::appendLog(const QString& line) {
 void InstallerBackend::insertFetchManifestStep() {
     Step fetch;
     fetch.label = tr("Preparing installation files");
-    fetch.argv = {"curl", "-fL", "--retry", "3",
+    fetch.argv = {"curl", "-fsSL", "--retry", "3",
                   "--retry-all-errors", "--retry-delay", "3",
                   "--connect-timeout", "10", "-o",
                   "/var/cache/glass-installer/install-dependencies.json",
@@ -1211,7 +1374,15 @@ void InstallerBackend::planManifestSteps(
     const installer_safety::InstallManifest& manifest,
     const QString& repoDir, bool download) {
     using namespace installer_safety;
-    if (download) m_lastManifest = manifest;
+    if (download) {
+        m_lastManifest = manifest;
+        m_dlTotalBytes = 0;
+        for (const auto& e : manifest.packages)
+            m_dlTotalBytes += e.size;
+        if (!manifest.database.file.isEmpty())
+            m_dlTotalBytes += manifest.database.size;
+        m_verifiedFiles = 0;
+    }
     QList<Step> insert;
     if (download) {
         QMap<QString, qint64> onDisk;
@@ -1231,15 +1402,22 @@ void InstallerBackend::planManifestSteps(
         if (!need.isEmpty()) {
             Step dl;
             dl.label = tr("Downloading installation files");
-            dl.argv = {"curl", "-fL", "--parallel",
-                       "--parallel-max", "5", "--retry", "3",
-                       "--retry-all-errors", "--retry-delay", "3"};
+            // -sS: no progress meter in the user log (progress
+            // is byte-polled); stall detection aborts a dead
+            // connection (<1 KB/s for 30 s) into --retry
+            // instead of hanging forever.
+            dl.argv = {"curl", "-fsSL", "--parallel",
+                       "--parallel-max", "10", "--retry", "3",
+                       "--retry-all-errors", "--retry-delay", "3",
+                       "--connect-timeout", "10",
+                       "--speed-limit", "1024",
+                       "--speed-time", "30"};
             for (const InstallManifestEntry& e : need)
                 dl.argv << QStringLiteral("-o")
                         << repoDir + QLatin1Char('/') + e.file
                         << e.url;
             dl.kind = 2; // download: 404 = re-fetch + resume
-            dl.weight = 20;
+            dl.weight = 35;
             insert << dl;
         }
     }
@@ -1248,7 +1426,7 @@ void InstallerBackend::planManifestSteps(
     verify.argv = {"sha256sum", "-c", "-"};
     verify.stdinData = manifestChecksumLines(manifest, repoDir);
     verify.kind = 3; // checksum: mismatch = re-fetch + repair
-    verify.weight = 4;
+    verify.weight = 3;
     insert << verify;
     if (manifest.database.file.isEmpty()) {
         // Packaging manifest lists files only: build the local
@@ -1291,12 +1469,13 @@ void InstallerBackend::runNextStep() {
     }
     const Step step = m_steps[m_stepIndex];
     m_status = step.label;
-    double doneW = 0, totalW = 0;
-    for (int i = 0; i < m_steps.size(); ++i) {
-        totalW += m_steps[i].weight;
-        if (i < m_stepIndex) doneW += m_steps[i].weight;
-    }
-    m_progress = totalW > 0 ? doneW / totalW : 0;
+    m_statusDetail.clear();
+    m_stepFraction = 0;
+    if (step.kind == 3) m_verifiedFiles = 0;
+    m_lineBuffer.clear();
+    recomputeProgress();
+    if (m_pollTimer && !m_pollTimer->isActive())
+        m_pollTimer->start();
     appendLog("▸ " + step.label);
     appendLog("  $ " + step.argv.join(' ')
               + (step.stdoutPath.isEmpty()
@@ -1318,8 +1497,7 @@ void InstallerBackend::runNextStep() {
         m_stepOutput += chunk;
         if (m_stepOutput.size() > 65536)
             m_stepOutput = m_stepOutput.right(65536);
-        const QString trimmed = chunk.trimmed();
-        if (!trimmed.isEmpty()) appendLog(trimmed);
+        noteOutputLines(chunk, false);
     });
     connect(m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError err) {
@@ -1337,11 +1515,13 @@ void InstallerBackend::runNextStep() {
             QString::fromUtf8(m_proc->readAll())
             + QString::fromUtf8(
                   m_proc->readAllStandardError());
-        if (!rest.trimmed().isEmpty()) {
+        if (!rest.isEmpty()) {
             m_stepOutput += rest;
             if (m_stepOutput.size() > 65536)
                 m_stepOutput = m_stepOutput.right(65536);
-            appendLog(rest.trimmed());
+            noteOutputLines(rest, true);
+        } else {
+            noteOutputLines(QString(), true);
         }
         m_proc->deleteLater(); m_proc = nullptr;
         if (!m_running) return; // cancelled; finish() already ran
@@ -1415,10 +1595,12 @@ void InstallerBackend::runNextStep() {
                 m_triedMirror = true;
                 Step dl;
                 dl.label = tr("Downloading installation files");
-                dl.argv = {"curl", "-fL", "--parallel",
-                           "--parallel-max", "5", "--retry", "3",
+                dl.argv = {"curl", "-fsSL", "--parallel",
+                           "--parallel-max", "10", "--retry", "3",
                            "--retry-all-errors", "--retry-delay",
-                           "3"};
+                           "3", "--connect-timeout", "10",
+                           "--speed-limit", "1024",
+                           "--speed-time", "30"};
                 for (const auto& e : need)
                     dl.argv << QStringLiteral("-o")
                             << m_installSource.repoDir
@@ -1426,7 +1608,7 @@ void InstallerBackend::runNextStep() {
                             << (e.mirrorUrl.isEmpty() ? e.url
                                                       : e.mirrorUrl);
                 dl.kind = 2;
-                dl.weight = 20;
+                dl.weight = 35;
                 appendLog(tr("Retrying downloads from the "
                              "fallback mirror."));
                 m_steps.insert(m_stepIndex + 1, dl);
@@ -1530,6 +1712,8 @@ void InstallerBackend::runNextStep() {
 }
 
 void InstallerBackend::finish(bool ok, const QString& message) {
+    if (m_pollTimer) m_pollTimer->stop();
+    m_statusDetail.clear();
     m_running = false; m_finished = ok; m_failed = !ok;
     m_progress = ok ? 1.0 : m_progress;
     m_status = message;
@@ -1585,7 +1769,7 @@ bool InstallerBackend::startInstall2(
     m_stepIndex = 0; m_targetMounted = false;
     m_manifestAttempts = 0; m_triedMirror = false;
     m_running = true; m_finished = false; m_failed = false;
-    m_progress = 0; m_log.clear();
+    resetProgress(); m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
     appendLog(tr("Installing Vision…"));
     emit stateChanged();
@@ -1718,7 +1902,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     m_stepIndex = 0; m_targetMounted = false;
     m_manifestAttempts = 0; m_triedMirror = false;
     m_running = true; m_finished = false; m_failed = false;
-    m_progress = 0; m_log.clear();
+    resetProgress(); m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
     appendLog(tr("Applying the disk change…"));
     emit stateChanged();

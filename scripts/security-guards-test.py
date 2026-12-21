@@ -1978,5 +1978,30 @@ check("D96 shared user-unit switches verified, honest",
       and "update-apps on not-active: honest" in _tt75
       and "update-apps off still-active: honest" in _tt75)
 
+
+# --- D96 installer progress/ETA (Pratik Dec 21 19:50 IST) ---
+# Percent froze at 2% (progress only at step boundaries,
+# download weight 20/~155) and ETA elapsed*(1-p)/p climbed
+# 126 -> 173 min at a healthy 8 MB/s; curl meter spam filled
+# the log; checklist compared label rows to the raw step
+# index (Verifying active while status said Downloading) and
+# duplicate labels showed twice. Byte-polled download
+# progress, parsed verify/pacstrap counts, EMA-rate ETA,
+# curl -sS + stall timeout, phaseIndex checklist.
+_inst96 = read("apps/glass-installer/src/backend.cpp")
+_safe96 = read("apps/glass-installer/src/safety.h")
+_qml96 = read("apps/glass-installer/qml/Main.qml")
+check("D96 installer byte progress, EMA ETA, no curl spam, phase checklist",
+      "elapsed * (1.0 - m_progress)" not in _inst96
+      and "etaSeconds(m_progress, m_progressRate)" in _inst96
+      and _inst96.count('"-fsSL"') >= 4
+      and '"--speed-limit", "1024"' in _inst96
+      and '"--parallel-max", "10"' in _inst96
+      and "byteFraction(bytes, m_dlTotalBytes)" in _inst96
+      and "isCurlProgressLine" in _safe96
+      and "phaseLabels" in _safe96
+      and "Installer.phaseIndex" in _qml96
+      and "Installer.stepIndex" not in _qml96)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

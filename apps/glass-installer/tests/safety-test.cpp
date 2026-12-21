@@ -623,6 +623,142 @@ int main(int argc, char** argv) {
         CHECK(!isRetrieveFailure(""));
     }
 
+
+    // ---- Progress / ETA (Pratik Dec 21 19:50 IST) ----
+    // Live manifest that day: 788 packages, 1,805,287,994
+    // bytes; his curl meter showed ~8 MB/s and 1.457 GB down
+    // while the screen froze at 2% / 126->173 min. Simulate
+    // that exact run through the new helpers.
+    {
+        const qint64 total = 1805287994LL;
+        CHECK(byteFraction(0, total) == 0.0);
+        CHECK(byteFraction(total, total) == 1.0);
+        CHECK(byteFraction(total * 2, total) == 1.0);
+        CHECK(byteFraction(-5, total) == 0.0);
+        CHECK(byteFraction(100, 0) == 0.0);
+        // 1.457 GB of 1.805 GB = ~81% of the download phase.
+        const double f = byteFraction(1457000000LL, total);
+        CHECK(f > 0.80 && f < 0.82);
+        // At 8 MB/s the whole download is ~226 s, and from
+        // 1.457 GB only ~44 s remain -- never 126 minutes.
+        CHECK(total / 8000000.0 > 220 && total / 8000000.0 < 230);
+        CHECK((total - 1457000000LL) / 8000000.0 < 60);
+        CHECK(humanBytes(total) == "1.68 GB");
+        CHECK(humanBytes(1457000000LL) == "1.36 GB");
+        CHECK(humanBytes(8000000) == "8 MB");
+        CHECK(humanBytes(512) == "512 B");
+        CHECK(humanBytes(2048) == "2 KB");
+        CHECK(humanBytes(-1) == "0 B");
+
+        // Weighted progress: download (35) inside a ~130 total
+        // must move the bar continuously, not freeze at 2%.
+        const QList<double> w = {1, 2, 35, 3, 2, 1, 40, 46};
+        const double atStart = weightedProgress(w, 2, 0.0);
+        const double at81 = weightedProgress(w, 2, f);
+        const double atEnd = weightedProgress(w, 2, 1.0);
+        CHECK(atStart > 0.01 && atStart < 0.04);
+        CHECK(at81 > 0.24 && at81 < 0.27);
+        CHECK(atEnd > 0.28 && atEnd < 0.30);
+        CHECK(weightedProgress(w, 0, 0.0) == 0.0);
+        CHECK(weightedProgress(w, 7, 1.0) == 1.0);
+        CHECK(weightedProgress({}, 0, 0.5) == 0.0);
+        CHECK(weightedProgress(w, 2, 2.0) == atEnd); // clamped
+        CHECK(weightedProgress(w, 2, -1.0) == atStart);
+        // Monotonic across the whole simulated install.
+        double prev = 0;
+        bool mono = true;
+        for (int step = 0; step < w.size(); ++step)
+            for (double fr = 0; fr <= 1.001; fr += 0.1) {
+                const double p = weightedProgress(w, step, fr);
+                if (p < prev - 1e-9) mono = false;
+                prev = p;
+            }
+        CHECK(mono);
+        CHECK(prev == 1.0);
+
+        // EMA rate + ETA: simulate 0.5 s polls at 8 MB/s.
+        double rate = 0, prog = atStart, lastProg = prog;
+        double etaAt81 = -1;
+        for (int tick = 0; tick <= 452; ++tick) {
+            const qint64 bytes = qMin<qint64>(
+                total, qint64(tick * 0.5 * 8000000.0));
+            prog = weightedProgress(
+                w, 2, byteFraction(bytes, total));
+            if (tick > 0) {
+                double sample = (prog - lastProg) / 0.5;
+                if (sample > 0.02) sample = 0.02;
+                rate = emaRate(rate, sample, 0.08);
+            }
+            lastProg = prog;
+            if (bytes >= 1457000000LL && etaAt81 < 0)
+                etaAt81 = etaSeconds(prog, rate);
+        }
+        CHECK(rate > 0);
+        // ETA at 81% downloaded: minutes, sane, and far below
+        // the 126/173-minute climb in the photo.
+        CHECK(etaAt81 > 60 && etaAt81 < 900);
+        CHECK(etaSeconds(0.5, 0.0) == -1.0);
+        CHECK(etaSeconds(0.5, -1.0) == -1.0);
+        CHECK(etaSeconds(1.0, 0.001) == 0.0);
+        CHECK(etaSeconds(0.02, 1e-9) == 10800.0); // capped
+        CHECK(etaSeconds(0.9, 0.001) > 99
+              && etaSeconds(0.9, 0.001) < 101);
+        // ETA decreases as progress advances at a steady rate.
+        CHECK(etaSeconds(0.3, 0.001) > etaSeconds(0.6, 0.001));
+        CHECK(emaRate(0, 5.0, 0.08) == 5.0);   // seed
+        CHECK(emaRate(5.0, 5.0, 0.08) == 5.0); // steady
+        CHECK(emaRate(5.0, 0.0, 0.08) < 5.0);  // stall decays
+        CHECK(emaRate(5.0, 10.0, 0.08) > 5.0
+              && emaRate(5.0, 10.0, 0.08) < 10.0);
+        CHECK(clamp01(-1) == 0.0 && clamp01(2) == 1.0
+              && clamp01(0.5) == 0.5);
+
+        // Checklist phases: duplicates collapse globally and
+        // the row follows the label, not the raw step index.
+        const QStringList labels = {
+            "Preparing", "Preparing", "Downloading",
+            "Verifying", "Preparing", "Erasing",
+            "Configuring", "Configuring updates",
+            "Configuring"};
+        const QStringList phases = phaseLabels(labels);
+        CHECK(phases.size() == 6);
+        CHECK(phases[0] == "Preparing" && phases[1] == "Downloading"
+              && phases[2] == "Verifying" && phases[3] == "Erasing");
+        CHECK(phaseIndexFor(labels, 2) == 1); // Downloading
+        CHECK(phaseIndexFor(labels, 3) == 2); // Verifying
+        CHECK(phaseIndexFor(labels, 4) == 0); // Preparing again
+        CHECK(phaseIndexFor(labels, 8) == 4); // Configuring
+        CHECK(phaseIndexFor(labels, -1) == -1);
+        CHECK(phaseIndexFor(labels, 99) == -1);
+        CHECK(phaseLabels({}).isEmpty());
+
+        // Log spam filters: Pratik's curl meter lines go,
+        // real errors stay.
+        CHECK(isCurlProgressLine(
+            "  0 1805M    0 1457M    0     0  8089k      0  "
+            "0:03:43  0:02:53  0:00:50 9050k"));
+        CHECK(isCurlProgressLine(
+            "% Total    % Received % Xferd  Average Speed"));
+        CHECK(isCurlProgressLine(
+            "Dload  Upload   Total   Spent    Left  Speed"));
+        CHECK(!isCurlProgressLine(
+            "curl: (22) The requested URL returned error: 404"));
+        CHECK(!isCurlProgressLine("Downloading installation files"));
+        CHECK(isChecksumOkLine(
+            "/var/cache/glass-installer/install-repo/a.pkg: OK"));
+        CHECK(!isChecksumOkLine(
+            "/var/cache/glass-installer/install-repo/a.pkg: FAILED"));
+        int done = 0, tot = 0;
+        CHECK(parseInstallCount("(123/788) installing firefox",
+                                done, tot)
+              && done == 123 && tot == 788);
+        CHECK(parseInstallCount("(788/788) installing x", done, tot)
+              && done == 788);
+        CHECK(!parseInstallCount("installing firefox", done, tot));
+        CHECK(!parseInstallCount("(900/788) installing x", done, tot));
+        CHECK(!parseInstallCount("(1/0) installing x", done, tot));
+    }
+
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

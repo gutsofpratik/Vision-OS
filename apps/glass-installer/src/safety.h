@@ -730,4 +730,134 @@ inline bool isRetrieveFailure(const QString& output) {
         || o.contains(QStringLiteral("the requested url returned error"));
 }
 
+
+// ---- Install progress / ETA (Pratik, Dec 21 19:50 IST) ----
+// The Installing screen froze at 2% with the ETA climbing
+// 126 -> 173 minutes while curl was happily pulling ~8 MB/s:
+// progress was only recomputed at step boundaries (download
+// weight 20 of ~155 total = the frozen 2%) and the ETA was
+// elapsed*(1-p)/p, which grows linearly forever when p is
+// frozen. Progress is now byte-based inside the long phases
+// (download bytes / manifest total, verified files, pacstrap
+// package count) and the ETA comes from a smoothed rate of
+// progress, never from elapsed/percent. Pure helpers so the
+// harness can simulate the live manifest end to end.
+inline double clamp01(double v) {
+    if (!(v > 0.0)) return 0.0; // also NaN
+    return v > 1.0 ? 1.0 : v;
+}
+
+// Weighted overall progress with an intra-step fraction:
+// steps before `current` count in full, the current step
+// counts weight*fraction, later steps not at all.
+inline double weightedProgress(const QList<double>& weights,
+                               int current, double fraction) {
+    double total = 0, done = 0;
+    for (int i = 0; i < weights.size(); ++i) {
+        total += weights[i];
+        if (i < current) done += weights[i];
+        else if (i == current) done += weights[i] * clamp01(fraction);
+    }
+    return total > 0 ? clamp01(done / total) : 0.0;
+}
+
+inline double byteFraction(qint64 doneBytes, qint64 totalBytes) {
+    if (totalBytes <= 0) return 0.0;
+    if (doneBytes <= 0) return 0.0;
+    return clamp01(double(doneBytes) / double(totalBytes));
+}
+
+// Exponentially smoothed rate. First positive sample seeds it;
+// later samples blend with alpha. Non-positive samples (a poll
+// with no movement) decay the rate toward zero instead of
+// freezing a stale optimistic value.
+inline double emaRate(double prev, double sample, double alpha) {
+    if (!(sample >= 0.0)) return prev;
+    if (!(prev > 0.0)) return sample;
+    const double a = alpha < 0.0 ? 0.0 : (alpha > 1.0 ? 1.0 : alpha);
+    return prev + a * (sample - prev);
+}
+
+// Seconds remaining from progress + smoothed progress rate.
+// -1 = not estimable yet (caller shows "Estimating...").
+// Capped at 3 hours so a near-zero rate never prints a
+// three-digit minute count that climbs every minute.
+inline double etaSeconds(double progress, double ratePerSec) {
+    if (!(ratePerSec > 0.0) || progress >= 1.0)
+        return progress >= 1.0 ? 0.0 : -1.0;
+    const double eta = (1.0 - clamp01(progress)) / ratePerSec;
+    return eta > 10800.0 ? 10800.0 : eta;
+}
+
+inline QString humanBytes(qint64 bytes) {
+    if (bytes < 0) bytes = 0;
+    if (bytes < 1024) return QStringLiteral("%1 B").arg(bytes);
+    if (bytes < 1024 * 1024)
+        return QStringLiteral("%1 KB").arg(bytes / 1024.0, 0, 'f', 0);
+    if (bytes < qint64(1024) * 1024 * 1024)
+        return QStringLiteral("%1 MB")
+            .arg(bytes / (1024.0 * 1024.0), 0, 'f', 0);
+    return QStringLiteral("%1 GB")
+        .arg(bytes / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
+}
+
+// One row per phase for the checklist: global de-duplication
+// preserving first-seen order. Consecutive-only de-dup left
+// "Preparing installation files" and "Configuring the system"
+// on screen twice (inserted manifest steps + later config
+// steps share labels non-consecutively).
+inline QStringList phaseLabels(const QStringList& stepLabels) {
+    QStringList out;
+    for (const QString& l : stepLabels)
+        if (!out.contains(l)) out << l;
+    return out;
+}
+
+// Checklist row for a raw step: index of its label in the
+// de-duplicated phase list. The QML used to compare the label
+// row index against the RAW step index, so checkmarks ran
+// ahead of reality (Verifying showed active while the status
+// line still said Downloading).
+inline int phaseIndexFor(const QStringList& stepLabels, int step) {
+    if (step < 0 || step >= stepLabels.size()) return -1;
+    return phaseLabels(stepLabels).indexOf(stepLabels[step]);
+}
+
+// curl's progress meter (the spam in Pratik's log photo:
+// "1425M ... 8089k ... 00:02:49"). Downloads now run -sS so
+// it should never appear; filter defensively so it can never
+// flood the user log again. Real curl errors ("curl: (22)
+// ...") do not match and stay visible.
+inline bool isCurlProgressLine(const QString& line) {
+    static const QRegularExpression meter(
+        R"(^\s*\d+\s+\d+(\.\d+)?[kMG]?\s+\d+\s+\d+(\.\d+)?[kMG]?\s+.*\d+:\d+:\d+\s+\d+:\d+:\d+)");
+    static const QRegularExpression header(
+        R"(^\s*%\s+Total\s+%\s+Received)");
+    static const QRegularExpression columns(
+        R"(^\s*Dload\s+Upload\s+Total\s+Spent\s+Left\s+Speed\s*$)");
+    return meter.match(line).hasMatch()
+        || header.match(line).hasMatch()
+        || columns.match(line).hasMatch();
+}
+
+// sha256sum -c per-file success line ("<path>: OK"): counted
+// for verify progress, kept out of the log (788 lines).
+// FAILED lines do not match and stay visible.
+inline bool isChecksumOkLine(const QString& line) {
+    return line.trimmed().endsWith(QStringLiteral(": OK"));
+}
+
+// pacman/pacstrap install counter "(123/788) installing x":
+// parsed for pacstrap progress, kept out of the log.
+inline bool parseInstallCount(const QString& line, int& done,
+                              int& total) {
+    static const QRegularExpression re(
+        R"(^\s*\((\d+)/(\d+)\)\s)");
+    const auto m = re.match(line);
+    if (!m.hasMatch()) return false;
+    done = m.captured(1).toInt();
+    total = m.captured(2).toInt();
+    return total > 0 && done >= 0 && done <= total;
+}
+
 } // namespace installer_safety

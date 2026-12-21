@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QProcess>
+#include <QTimer>
 #include "safety.h"
 
 // Vision Installer engine. Custom (NOT Calamares/archinstall).
@@ -54,6 +55,12 @@ class InstallerBackend : public QObject {
     Q_PROPERTY(int stepIndex READ stepIndex NOTIFY stateChanged)
     Q_PROPERTY(int totalSteps READ totalSteps NOTIFY stateChanged)
     Q_PROPERTY(QStringList stepLabels READ stepLabels NOTIFY stateChanged)
+    // Checklist row of the current phase (index into stepLabels),
+    // NOT the raw step index: many steps share one label, and
+    // comparing label rows to the raw index put checkmarks ahead
+    // of reality (Pratik, Dec 21: Verifying active while the
+    // status line said Downloading).
+    Q_PROPERTY(int phaseIndex READ phaseIndex NOTIFY stateChanged)
     Q_PROPERTY(QString restartError READ restartError NOTIFY stateChanged)
 public:
     explicit InstallerBackend(QObject* parent = nullptr);
@@ -64,7 +71,11 @@ public:
     bool finished() const { return m_finished; }
     bool failed() const { return m_failed; }
     double progress() const { return m_progress; }
-    QString statusText() const { return m_status; }
+    QString statusText() const {
+        return m_statusDetail.isEmpty()
+            ? m_status
+            : m_status + QStringLiteral(" · ") + m_statusDetail;
+    }
     QString logText() const { return m_log; }
     QStringList timezones() const;
     QStringList languages() const;
@@ -78,6 +89,7 @@ public:
     int stepIndex() const { return m_stepIndex; }
     int totalSteps() const { return m_steps.size(); }
     QStringList stepLabels() const;
+    int phaseIndex() const { return m_phaseIndex; }
     QString restartError() const { return m_restartError; }
     Q_INVOKABLE void refreshDisks();
     // Human-readable plan for the summary screen.
@@ -125,7 +137,8 @@ private:
                   // verify -> pacstrap targets, re-fetching on
                   // a generation flip (safety.h).
                   int kind = 0; // 0 normal, 1 fetch manifest,
-                                // 2 download, 3 verify checksums
+                                // 2 download, 3 verify checksums,
+                                // 4 pacstrap (package-count progress)
                   double weight = 1;
                   bool destructive = false; // informational only
                   QStringList fallbackArgv; };
@@ -148,6 +161,16 @@ private:
     // install is running or after it finished.
     void checkForUpdatedBinary();
     void runNextStep();
+    // Byte/count-based intra-step progress + smoothed ETA
+    // (Dec 21 frozen-2% fix): a 500 ms poll sums downloaded
+    // bytes against the manifest total; verify/pacstrap
+    // fractions come from parsed output lines. Progress is
+    // monotonic within a run; ETA derives from the smoothed
+    // progress rate, never elapsed/percent.
+    void resetProgress();
+    void recomputeProgress();
+    void pollProgress();
+    void noteOutputLines(const QString& chunk, bool flush);
     void finish(bool ok, const QString& message);
     // Detach the target disk before any destructive step:
     // /mnt tree, stale VISION automounts, ESP at /efi, other
@@ -180,7 +203,18 @@ private:
     bool m_targetMounted = false;
     bool m_running = false, m_finished = false, m_failed = false;
     double m_progress = 0;
-    QString m_status, m_log, m_restartError;
+    double m_stepFraction = 0; // intra-step, 0..1
+    int m_phaseIndex = -1;     // monotonic checklist row
+    qint64 m_dlBytes = 0, m_dlTotalBytes = 0;
+    double m_byteRate = 0;     // EMA bytes/sec (download)
+    double m_progressRate = 0; // EMA progress/sec (ETA)
+    int m_rateSamples = 0;
+    qint64 m_lastPollMs = 0, m_lastDlBytes = 0;
+    double m_lastPollProgress = 0;
+    int m_verifiedFiles = 0;
+    QString m_lineBuffer;      // partial output line
+    QTimer* m_pollTimer = nullptr;
+    QString m_status, m_statusDetail, m_log, m_restartError;
     // Tail of the current step's output, for surfacing the
     // real error line when a step fails.
     QString m_stepOutput;
