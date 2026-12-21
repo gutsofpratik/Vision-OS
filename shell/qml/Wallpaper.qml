@@ -910,6 +910,20 @@ Window {
     // Free-floating non-modal panel, title + close dot, popup
     // fields / sliders / stepper / radios / checkboxes, all
     // live on the desktop icons and persisted.
+    // Batch59: this panel is FIXED top-right on glassStrong
+    // (dark 0.42 Clear), so on the study wallpaper it always
+    // sits over the pale lavender band + pale diagonal stripe
+    // crossing the lower rows -- full-panel labels sat
+    // unhaloed Theme.text at ~3.9-4.3:1 in Dark (measured
+    // same-wallpaper harness; batch58 scouted close-dot/
+    // chevrons legible and left it, full ink was the gap).
+    // Same recipe as the desktop menus above (batch49) /
+    // Dock context batch57: Dark Text.Outline black 0.65
+    // halo, Light Raised white halo, muted glyph ink white
+    // 0.88 Dark (IC/Light keep Theme.muted). No scrim/slab/
+    // invented options, Clear/Tinted veil untouched,
+    // close dot + radio/checkbox borders scouted legible,
+    // unchanged.
     component DeskSlider: Item {
         id: deskSlider
         property string label: ""
@@ -919,6 +933,8 @@ Window {
         signal moved(int v)
         width: parent ? parent.width : 220; height: 34
         Text { text: deskSlider.label; color: Theme.text
+               style: win.deskMenuTextStyle
+               styleColor: win.deskMenuHalo
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { id: track; anchors.bottom: parent.bottom
             width: parent.width; height: 4; radius: 2
@@ -959,10 +975,14 @@ Window {
                     MouseArea { anchors.fill: parent; anchors.margins: -6
                         onClicked: win.viewOptionsOpen = false } }
                 Text { anchors.centerIn: parent; text: "Desktop"
-                       color: Theme.text; font.family: Theme.font
+                       color: Theme.text
+                       style: win.deskMenuTextStyle
+                       styleColor: win.deskMenuHalo; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; font.bold: true } }
             Row { width: parent.width; spacing: 8
                 Text { text: "Stack By"; width: 76; color: Theme.text
+                       style: win.deskMenuTextStyle
+                       styleColor: win.deskMenuHalo
                        anchors.verticalCenter: parent.verticalCenter
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
@@ -977,13 +997,16 @@ Window {
                            anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.deskStacks ? "Kind" : "None"
-                           color: Theme.text; font.family: Theme.font
+                           color: Theme.text
+                           style: win.deskMenuTextStyle
+                           styleColor: win.deskMenuHalo; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     GlassUI.GlassIcon { anchors.right: parent.right
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         name: "chevron-down"; width: 11; height: 11
-                        color: Theme.muted }
+                        color: win.deskMenuMuted
+                        haloColor: win.deskMenuHalo }
                     MouseArea { id: stackArea; anchors.fill: parent
                         function activate() {
                             win.deskStacks = !win.deskStacks
@@ -991,6 +1014,8 @@ Window {
                         onClicked: activate() } } }
             Row { width: parent.width; spacing: 8
                 Text { text: "Sort By"; width: 76; color: Theme.text
+                       style: win.deskMenuTextStyle
+                       styleColor: win.deskMenuHalo
                        anchors.verticalCenter: parent.verticalCenter
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
@@ -1004,13 +1029,16 @@ Window {
                            anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.deskSort; color: Theme.text
+                           style: win.deskMenuTextStyle
+                           styleColor: win.deskMenuHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     GlassUI.GlassIcon { anchors.right: parent.right
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         name: "chevron-down"; width: 11; height: 11
-                        color: Theme.muted }
+                        color: win.deskMenuMuted
+                        haloColor: win.deskMenuHalo }
                     MouseArea { id: sortArea; anchors.fill: parent
                         function activate() {
                             var opts = ["None", "Name", "Kind",
@@ -1028,6 +1056,8 @@ Window {
                                 win.saveDeskPref("grid-spacing", v) } }
             Row { width: parent.width; spacing: 8
                 Text { text: "Text size"; width: 76; color: Theme.text
+                       style: win.deskMenuTextStyle
+                       styleColor: win.deskMenuHalo
                        anchors.verticalCenter: parent.verticalCenter
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
@@ -1036,6 +1066,8 @@ Window {
                     border.width: 1
                     Text { anchors.centerIn: parent
                            text: win.deskTextSize; color: Theme.text
+                           style: win.deskMenuTextStyle
+                           styleColor: win.deskMenuHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.callout } }
                 Rectangle { width: 26; height: 26; radius: 8
@@ -1045,7 +1077,9 @@ Window {
                     Accessible.name: "Smaller text"
                     Accessible.onPressAction: win.setDeskTextSize(-1)
                     Text { anchors.centerIn: parent; text: "\u2212"
-                           color: Theme.text; font.family: Theme.font }
+                           color: Theme.text
+                    style: win.deskMenuTextStyle
+                    styleColor: win.deskMenuHalo; font.family: Theme.font }
                     MouseArea { anchors.fill: parent
                         onClicked: win.setDeskTextSize(-1) } }
                 Rectangle { width: 26; height: 26; radius: 8
@@ -1055,10 +1089,14 @@ Window {
                     Accessible.name: "Larger text"
                     Accessible.onPressAction: win.setDeskTextSize(1)
                     Text { anchors.centerIn: parent; text: "+"
-                           color: Theme.text; font.family: Theme.font }
+                           color: Theme.text
+                    style: win.deskMenuTextStyle
+                    styleColor: win.deskMenuHalo; font.family: Theme.font }
                     MouseArea { anchors.fill: parent
                         onClicked: win.setDeskTextSize(1) } } }
             Text { text: "Label position"; color: Theme.text
+                   style: win.deskMenuTextStyle
+                   styleColor: win.deskMenuHalo
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { spacing: 16
                 Repeater { model: ["Bottom", "Right"]
@@ -1077,6 +1115,8 @@ Window {
                                          === win.deskLabelRight } }
                         Text { text: radioItem.modelData
                                color: Theme.text
+                               style: win.deskMenuTextStyle
+                               styleColor: win.deskMenuHalo
                                anchors.verticalCenter: parent.verticalCenter
                                font.family: Theme.font
                                font.pixelSize: Theme.callout } }
@@ -1115,6 +1155,8 @@ Window {
                             color: "white" } }
                     Text { text: checkItem.modelData.label
                            color: Theme.text
+                           style: win.deskMenuTextStyle
+                           styleColor: win.deskMenuHalo
                            anchors.verticalCenter: parent.verticalCenter
                            font.family: Theme.font
                            font.pixelSize: Theme.callout } }
