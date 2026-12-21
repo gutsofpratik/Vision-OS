@@ -1600,5 +1600,21 @@ check("D80 desktop new folder native, no mkdir shadow",
       and "mkdir PATH shadow never ran" in read(
           "shell/tests/consumer-test.cpp"))
 
+# --- D81 backend batch68: translate stop command confirmed ---
+# Killing the spd-say -w client does not cancel speech queued
+# in speech-dispatcher; the detached unchecked spd-say -S
+# failed silently (nonzero/unstartable/vanished/hang) while
+# the UI claimed stopped. Owned + awaited now, scrubbed env,
+# trusted re-resolution only, unconfirmed stop = honest
+# "may continue" error; espeak kill needs no stop command.
+check("D81 translate spd-say stop owned, awaited, honest",
+      "stopProc.waitForFinished(2000)" in tr_be
+      and "stopProc.startDetached()" not in tr_be
+      and "queued speech may" in tr_be
+      and "stop-fail: nonzero stop exit is honest" in read(
+          "apps/glass-translate/tests/translate-test.cpp")
+      and "stop-hang: timed-out stop is honest" in read(
+          "apps/glass-translate/tests/translate-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

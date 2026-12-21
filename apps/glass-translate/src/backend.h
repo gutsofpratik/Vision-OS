@@ -381,9 +381,11 @@ signals:
 private:
     void save() const;
     // Kill the current speech process, if any. `tellTool` also
-    // sends the tool its own stop command (spd-say -S); skipped
-    // when a replacement utterance is about to start, so the stop
-    // cannot land on the new message.
+    // sends spd-say its own stop command (-S), owned and
+    // awaited: an unconfirmed stop lands in error (queued
+    // speech may continue) instead of reading as stopped.
+    // Skipped when a replacement utterance is about to start,
+    // so the stop cannot land on the new message.
     void endSpeech(bool tellTool);
     // Start candidate `index` of `tools` (trusted speech tools in
     // preference order) for one utterance; on FailedToStart the

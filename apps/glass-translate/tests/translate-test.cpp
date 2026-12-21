@@ -253,7 +253,10 @@ int main(int argc, char** argv) {
         check(script.open(QIODevice::WriteOnly), "fake spd-say written");
         script.write("#!/bin/sh\n"
                      "if [ \"$1\" = \"-S\" ]; then echo STOP >> "
-                     "\"$GLASS_SPEECH_LOG\"; exit 0; fi\n"
+                     "\"$GLASS_SPEECH_LOG\"; "
+                     "if [ -n \"$GLASS_SPEECH_STOP_SLEEP\" ]; then "
+                     "exec /bin/sleep 5; fi; "
+                     "exit \"${GLASS_SPEECH_STOP_EXIT:-0}\"; fi\n"
                      "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
                      "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
                      "exec /bin/sleep 30; fi\n"
@@ -327,6 +330,118 @@ int main(int argc, char** argv) {
     b.stopSpeaking();
     check(waitFor(app, [&] { return !b.speaking(); }),
           "replace: stop after replace works");
+
+    // Stop-command failure (backend batch68): killing our
+    // spd-say -w client does not cancel a message already queued
+    // in speech-dispatcher; only spd-say -S does. A detached,
+    // unchecked stop command failed silently (nonzero exit,
+    // unstartable, vanished tool, hang) while the UI claimed
+    // speech had stopped. Every failure must surface honestly.
+    qputenv("GLASS_SPEECH_STOP_EXIT", "5");
+    check(b.speak(QStringLiteral("hello friend"),
+                  QStringLiteral("en"), QStringLiteral("source"))
+              && waitFor(app, [&] { return b.speaking(); }),
+          "stop-fail: utterance speaking");
+    b.stopSpeaking();
+    check(!b.speaking() && b.speakingSide().isEmpty()
+              && b.error().contains(QStringLiteral("may continue"))
+              && b.error().contains(QStringLiteral("code 5")),
+          "stop-fail: nonzero stop exit is honest, may continue");
+    qputenv("GLASS_SPEECH_STOP_EXIT", "0");
+
+    // Tool replaced by an unstartable one mid-utterance.
+    check(b.speak(QStringLiteral("hello friend"),
+                  QStringLiteral("en"), QStringLiteral("source"))
+              && waitFor(app, [&] { return b.speaking(); }),
+          "stop-unstartable: utterance speaking");
+    {
+        QFile bad(fakeDir.path() + QStringLiteral("/spd-say"));
+        check(bad.open(QIODevice::WriteOnly | QIODevice::Truncate),
+              "stop-unstartable: broken spd-say written");
+        bad.write("#!/nonexistent/glass-speech-interp\nexit 0\n");
+        bad.close();
+        bad.setPermissions(QFileDevice::ReadOwner
+                           | QFileDevice::WriteOwner
+                           | QFileDevice::ExeOwner);
+    }
+    b.stopSpeaking();
+    check(!b.speaking()
+              && b.error().contains(QStringLiteral("may continue")),
+          "stop-unstartable: failed stop launch is honest");
+
+    // Tool vanished mid-utterance: nothing trusted to tell.
+    {
+        QFile good(fakeDir.path() + QStringLiteral("/spd-say"));
+        check(good.open(QIODevice::WriteOnly | QIODevice::Truncate),
+              "stop-vanished: working spd-say restored");
+        good.write("#!/bin/sh\n"
+                   "if [ \"$1\" = \"-S\" ]; then echo STOP >> "
+                   "\"$GLASS_SPEECH_LOG\"; "
+                   "if [ -n \"$GLASS_SPEECH_STOP_SLEEP\" ]; then "
+                   "exec /bin/sleep 5; fi; exit 0; fi\n"
+                   "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
+                   "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
+                   "exec /bin/sleep 30; fi\n"
+                   "exit \"${GLASS_SPEECH_EXIT:-0}\"\n");
+        good.close();
+        good.setPermissions(QFileDevice::ReadOwner
+                            | QFileDevice::WriteOwner
+                            | QFileDevice::ExeOwner);
+    }
+    check(b.speak(QStringLiteral("hello friend"),
+                  QStringLiteral("en"), QStringLiteral("source"))
+              && waitFor(app, [&] { return b.speaking(); }),
+          "stop-vanished: utterance speaking");
+    QFile::remove(fakeDir.path() + QStringLiteral("/spd-say"));
+    b.stopSpeaking();
+    // A real trusted spd-say (if installed) legitimately takes
+    // over the stop and succeeds; only assert honesty where no
+    // trusted tool remains to tell.
+    const bool realStopTool =
+        QFile::exists(QStringLiteral("/usr/bin/spd-say"))
+        || QFile::exists(QStringLiteral("/usr/local/bin/spd-say"))
+        || QFile::exists(QStringLiteral("/bin/spd-say"));
+    check(!b.speaking()
+              && (realStopTool
+                  || b.error().contains(
+                         QStringLiteral("may continue"))),
+          "stop-vanished: no trusted stop tool is honest");
+
+    // Hung stop command: bounded wait, then honest error.
+    {
+        QFile good(fakeDir.path() + QStringLiteral("/spd-say"));
+        check(good.open(QIODevice::WriteOnly | QIODevice::Truncate),
+              "stop-hang: working spd-say restored");
+        good.write("#!/bin/sh\n"
+                   "if [ \"$1\" = \"-S\" ]; then echo STOP >> "
+                   "\"$GLASS_SPEECH_LOG\"; "
+                   "if [ -n \"$GLASS_SPEECH_STOP_SLEEP\" ]; then "
+                   "exec /bin/sleep 5; fi; exit 0; fi\n"
+                   "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
+                   "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
+                   "exec /bin/sleep 30; fi\n"
+                   "exit \"${GLASS_SPEECH_EXIT:-0}\"\n");
+        good.close();
+        good.setPermissions(QFileDevice::ReadOwner
+                            | QFileDevice::WriteOwner
+                            | QFileDevice::ExeOwner);
+    }
+    qputenv("GLASS_SPEECH_STOP_SLEEP", "1");
+    check(b.speak(QStringLiteral("hello friend"),
+                  QStringLiteral("en"), QStringLiteral("source"))
+              && waitFor(app, [&] { return b.speaking(); }),
+          "stop-hang: utterance speaking");
+    {
+        QElapsedTimer stopTimer;
+        stopTimer.start();
+        b.stopSpeaking();
+        check(stopTimer.elapsed() < 4000,
+              "stop-hang: stop wait is bounded");
+    }
+    check(!b.speaking()
+              && b.error().contains(QStringLiteral("may continue")),
+          "stop-hang: timed-out stop is honest, may continue");
+    qputenv("GLASS_SPEECH_STOP_SLEEP", "");
 
     // Tool failure surfaces, speaking does not stick.
     qputenv("GLASS_SPEECH_SLEEP", "");

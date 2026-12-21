@@ -4774,22 +4774,54 @@ void TranslateBackend::endSpeech(bool tellTool) {
     m_speech = nullptr;
     m_speechStopping = true;
     if (proc->state() != QProcess::NotRunning) proc->kill();
-    if (tellTool) {
-        // Re-resolve the stop tool like speak does: the stored
-        // path is never re-run on trust, and the stop command
-        // gets the same scrubbed environment. If the tool no
-        // longer resolves from a trusted dir, the kill above
-        // already stopped our process; nothing else runs.
-        const QString exe = trustedTranslateTool(
-            QFileInfo(m_speechTool).fileName());
+    if (tellTool
+        && QFileInfo(m_speechTool).fileName()
+               == QStringLiteral("spd-say")) {
+        // Killing our spd-say -w client does not cancel a
+        // message already queued in speech-dispatcher; only
+        // spd-say -S does (espeak needs no stop command: the
+        // kill above ends the blocking process itself). The
+        // stop command is owned and awaited, never detached
+        // unchecked: a stop that cannot be confirmed must not
+        // read as stopped while queued speech may continue.
+        // Re-resolve like speak does: the stored path is never
+        // re-run on trust, same scrubbed environment, and no
+        // env-inheriting fallback runs in its place.
+        const QString exe =
+            trustedTranslateTool(QStringLiteral("spd-say"));
         const GlassSpeech::Command stop =
             GlassSpeech::stopCommandFor(exe);
-        if (stop.isValid()) {
+        if (!stop.isValid()) {
+            m_error = tr("spd-say is no longer available to tell "
+                         "to stop, so queued speech may "
+                         "continue.");
+            emit changed();
+        } else {
             QProcess stopProc;
             stopProc.setProgram(stop.program);
             stopProc.setArguments(stop.arguments);
             stopProc.setProcessEnvironment(scrubbedEnvironment());
-            stopProc.startDetached();
+            stopProc.start();
+            if (!stopProc.waitForStarted(2000)) {
+                m_error = tr("spd-say could not be started to "
+                             "stop speech, so queued speech may "
+                             "continue.");
+                emit changed();
+            } else if (!stopProc.waitForFinished(2000)) {
+                stopProc.kill();
+                stopProc.waitForFinished(500);
+                m_error = tr("spd-say did not confirm stopping, "
+                             "so queued speech may continue.");
+                emit changed();
+            } else if (stopProc.exitStatus()
+                           != QProcess::NormalExit
+                       || stopProc.exitCode() != 0) {
+                m_error = tr("spd-say could not be told to stop "
+                             "(code %1), so queued speech may "
+                             "continue.")
+                              .arg(stopProc.exitCode());
+                emit changed();
+            }
         }
     }
     m_speechTool.clear();
