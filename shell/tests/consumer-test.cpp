@@ -976,6 +976,130 @@ int main(int argc, char** argv) {
                "dictation missing pieces are named");
     sharedSet("customize/keyboard-dictation", false);
 
+    // Dictation helper-exit honesty (backend batch56): a
+    // recorder that exits nonzero/crashes on its own must not
+    // transcribe a stale wav as if it were new speech; a
+    // whisper-cli that exits nonzero/crashes or cannot start
+    // must say so, never "Nothing was transcribed" or a stuck
+    // Transcribing state. User stop (terminate) and the clean
+    // path stay silent-success.
+    {
+        auto fakeTool = [&](const QString& name,
+                            const QByteArray& body) {
+            writeFile(fakeBin + "/" + name, body);
+            QFile::setPermissions(fakeBin + "/" + name,
+                                  QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        };
+        auto settleDictation = [&]() {
+            for (int i = 0; i < 300; ++i) {
+                QCoreApplication::processEvents();
+                if (sys.dictationState() != "recording"
+                        && sys.dictationState() != "transcribing")
+                    break;
+                QThread::msleep(10);
+            }
+            QCoreApplication::processEvents();
+        };
+        const QString whisperLog = conf + "/whisper-calls.log";
+        const QString staleWav = QStandardPaths::writableLocation(
+                                     QStandardPaths::TempLocation)
+                                 + "/glass-dictation.wav";
+        writeFile(conf + "/ggml-test.bin", "model");
+        qputenv("GLASS_DICTATION_MODEL",
+                (conf + "/ggml-test.bin").toUtf8());
+        sharedSet("customize/keyboard-dictation", true);
+        fakeTool("wtype", "#!/bin/sh\nexit 0\n");
+        fakeTool("whisper-cli",
+                 ("#!/bin/sh\necho call >> " + whisperLog
+                  + "\necho stale words\nexit 0\n").toUtf8());
+        // Recorder dies nonzero at once, stale wav present:
+        // honest failure, whisper never runs on old audio.
+        QFile::remove(whisperLog);
+        writeFile(staleWav, "old audio");
+        fakeTool("pw-record", "#!/bin/sh\nexit 3\n");
+        expect(sys.dictationToggle(),
+               "dictation failing recorder: starts");
+        settleDictation();
+        expect(sys.dictationState() == "unavailable"
+                   && sys.dictationStatus().contains("pw-record")
+                   && sys.dictationStatus().contains("exited")
+                   && !sys.dictationStatus().contains("stale"),
+               "dictation recorder nonzero: honest, no stale typed");
+        expect(!QFile::exists(whisperLog),
+               "dictation recorder nonzero: whisper not run");
+        // Recorder crashes on its own: same honesty.
+        writeFile(staleWav, "old audio");
+        fakeTool("pw-record", "#!/bin/sh\nkill -SEGV $$\n");
+        expect(sys.dictationToggle(),
+               "dictation crashing recorder: starts");
+        settleDictation();
+        expect(sys.dictationState() == "unavailable"
+                   && sys.dictationStatus().contains("crashed")
+                   && !QFile::exists(whisperLog),
+               "dictation recorder crash: honest, whisper not run");
+        // Clean recording, whisper exits nonzero with partial
+        // stdout: failure named, partial never typed.
+        fakeTool("pw-record",
+                 "#!/bin/sh\nprintf wav > \"$5\"\nexit 0\n");
+        fakeTool("whisper-cli",
+                 "#!/bin/sh\necho partial words\nexit 2\n");
+        expect(sys.dictationToggle(),
+               "dictation clean record: starts");
+        settleDictation();
+        expect(sys.dictationStatus().contains("Transcription failed")
+                   && sys.dictationStatus().contains("exited")
+                   && !sys.dictationStatus().contains("partial"),
+               "dictation whisper nonzero: honest, partial dropped");
+        // Whisper crashes: crashed, not nothing-transcribed.
+        fakeTool("whisper-cli",
+                 "#!/bin/sh\necho partial words\nkill -SEGV $$\n");
+        expect(sys.dictationToggle(),
+               "dictation whisper crash: record starts");
+        settleDictation();
+        expect(sys.dictationStatus().contains("Transcription failed")
+                   && sys.dictationStatus().contains("crashed")
+                   && !sys.dictationStatus().contains("partial"),
+               "dictation whisper crash: honest, partial dropped");
+        // Whisper cannot start (bad interpreter): not stuck.
+        fakeTool("whisper-cli", "#!/nonexistent/interpreter\n");
+        expect(sys.dictationToggle(),
+               "dictation whisper unstartable: record starts");
+        settleDictation();
+        expect(sys.dictationState() != "transcribing"
+                   && sys.dictationStatus().contains(
+                          "Could not start whisper-cli"),
+               "dictation whisper FailedToStart: honest, not stuck");
+        // Whisper clean but empty: nothing-transcribed stays.
+        fakeTool("whisper-cli", "#!/bin/sh\nexit 0\n");
+        expect(sys.dictationToggle(),
+               "dictation whisper empty: record starts");
+        settleDictation();
+        expect(sys.dictationStatus() == "Nothing was transcribed",
+               "dictation whisper empty: unchanged wording");
+        // User stop: terminate is not a failure; transcript
+        // still typed.
+        fakeTool("pw-record",
+                 "#!/bin/sh\nprintf wav > \"$5\"\nexec sleep 5\n");
+        fakeTool("whisper-cli",
+                 "#!/bin/sh\necho hello world\nexit 0\n");
+        expect(sys.dictationToggle()
+                   && sys.dictationState() == "recording",
+               "dictation user stop: recording");
+        spin(300); // fake recorder writes its wav first
+        expect(sys.dictationToggle(), "dictation user stop: stops");
+        settleDictation();
+        expect(sys.dictationStatus().contains("hello world"),
+               "dictation user stop: transcript delivered");
+        QFile::remove(fakeBin + "/pw-record");
+        QFile::remove(fakeBin + "/whisper-cli");
+        QFile::remove(fakeBin + "/wtype");
+        QFile::remove(staleWav);
+        qunsetenv("GLASS_DICTATION_MODEL");
+        sharedSet("customize/keyboard-dictation", false);
+    }
+
     // Voice control: parser, off gate, unknown command, and a
     // real mute through a stub wpctl on PATH.
     expect(sys.voiceCommandFor("Lock the screen.") == "lock",

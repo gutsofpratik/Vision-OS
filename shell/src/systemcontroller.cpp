@@ -2849,6 +2849,9 @@ bool SystemController::voiceControlToggle(){
 // transcript handling in finishDictation branches on m_voiceMode.
 bool SystemController::startRecording(bool voice){
     if(m_dictState==QLatin1String("recording")){
+        // User stop: terminate() may end pw-record by signal;
+        // that is the requested stop, not a recorder failure.
+        m_dictStopRequested=true;
         if(m_dictProc) m_dictProc->terminate(); // finishDictation
         return true;
     }
@@ -2893,9 +2896,34 @@ bool SystemController::startRecording(bool voice){
     m_dictWav=QStandardPaths::writableLocation(
                   QStandardPaths::TempLocation)
               +QStringLiteral("/glass-dictation.wav");
+    // Never transcribe a previous session's wav as new speech.
+    QFile::remove(m_dictWav);
+    m_dictStopRequested=false;
     m_dictProc=new QProcess(this);
-    connect(m_dictProc,&QProcess::finished,this,
-            [this](int,QProcess::ExitStatus){ finishDictation(); });
+    QProcess* rec=m_dictProc;
+    connect(rec,&QProcess::finished,this,
+            [this,rec](int code,QProcess::ExitStatus status){
+        if(m_dictProc!=rec) return;
+        if(!m_dictStopRequested
+                && (status!=QProcess::NormalExit || code!=0)){
+            // Recorder died on its own (mic gone, server down):
+            // say so and transcribe nothing, stale or partial.
+            m_dictProc->deleteLater(); m_dictProc=nullptr;
+            QFile::remove(m_dictWav);
+            m_voiceMode=false;
+            setDictation(QStringLiteral("unavailable"),
+                status!=QProcess::NormalExit
+                    ? QStringLiteral("Recording failed: pw-record "
+                                     "crashed -- nothing was "
+                                     "transcribed")
+                    : QStringLiteral("Recording failed: pw-record "
+                                     "exited with code %1 -- "
+                                     "nothing was transcribed")
+                          .arg(code));
+            return;
+        }
+        finishDictation();
+    });
     m_dictProc->start(recorder,
         {QStringLiteral("--rate"),QStringLiteral("16000"),
          QStringLiteral("--channels"),QStringLiteral("1"),
@@ -2920,6 +2948,8 @@ void SystemController::finishDictation(){
     const QString model=dictationModel();
     if(whisper.isEmpty() || model.isEmpty()
             || !QFile::exists(m_dictWav)){
+        QFile::remove(m_dictWav);
+        m_voiceMode=false;
         setDictation(QStringLiteral("unavailable"),
             QStringLiteral("Dictation recording was lost"));
         return;
@@ -2935,16 +2965,48 @@ void SystemController::finishDictation(){
     setDictation(QStringLiteral("transcribing"),
                  QStringLiteral("Transcribing…"));
     m_dictProc=new QProcess(this);
-    connect(m_dictProc,&QProcess::finished,this,
-        [this](int code,QProcess::ExitStatus){
+    QProcess* wh=m_dictProc;
+    // A whisper-cli that vanishes / becomes unexecutable
+    // between findExecutable and start emits FailedToStart
+    // and no finished(): never sit in Transcribing forever.
+    connect(wh,&QProcess::errorOccurred,this,
+        [this,wh](QProcess::ProcessError err){
+            if(err!=QProcess::FailedToStart || m_dictProc!=wh)
+                return;
+            m_dictProc->deleteLater(); m_dictProc=nullptr;
+            QFile::remove(m_dictWav);
+            m_voiceMode=false;
+            setDictation(QStringLiteral("unavailable"),
+                QStringLiteral("Could not start whisper-cli -- "
+                               "nothing was typed"));
+        });
+    connect(wh,&QProcess::finished,this,
+        [this,wh](int code,QProcess::ExitStatus status){
             QString text;
-            if(m_dictProc){
+            if(m_dictProc==wh){
                 text=QString::fromUtf8(
-                    m_dictProc->readAllStandardOutput()).trimmed();
-                m_dictProc->deleteLater(); m_dictProc=nullptr;
+                    wh->readAllStandardOutput()).trimmed();
+                wh->deleteLater(); m_dictProc=nullptr;
             }
             QFile::remove(m_dictWav);
-            if(code!=0 || text.isEmpty()){
+            if(status!=QProcess::NormalExit || code!=0){
+                // Failed transcription is not empty speech:
+                // name it, drop any partial stdout untyped.
+                m_voiceMode=false;
+                setDictation(QStringLiteral("unavailable"),
+                    status!=QProcess::NormalExit
+                        ? QStringLiteral("Transcription failed: "
+                                         "whisper-cli crashed -- "
+                                         "nothing was typed")
+                        : QStringLiteral("Transcription failed: "
+                                         "whisper-cli exited "
+                                         "with code %1 -- "
+                                         "nothing was typed")
+                              .arg(code));
+                return;
+            }
+            if(text.isEmpty()){
+                m_voiceMode=false;
                 setDictation(QStringLiteral("idle"),
                     QStringLiteral("Nothing was transcribed"));
                 return;

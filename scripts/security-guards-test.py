@@ -1096,6 +1096,13 @@ check("D53 files glass-terminal/xdg-terminal-exec/$TERMINAL never PATH-resolved"
       and files_be.count("trustedLaunchEnv(") >= 3
       and '"LD_"' in files_be and '"BASH_ENV"' in files_be
       and "GLASS_FILES_TEST_HARNESS" in files_be)
+# --- D54 backend batch56: shell dictation helper exit honesty ---
+check("D54 dictation recorder/whisper nonzero/crash/FailedToStart honest",
+      "Recording failed: pw-record " in system
+      and "Transcription failed: " in system
+      and "Could not start whisper-cli" in system
+      and "m_dictStopRequested" in system
+      and system.count("status!=QProcess::NormalExit || code!=0") == 2)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

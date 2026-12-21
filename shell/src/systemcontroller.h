@@ -602,6 +602,7 @@ private:
     QString m_dictWav;
     QProcess* m_dictProc = nullptr; // pw-record, then whisper-cli
     bool m_voiceMode = false;  // recording is a voice command
+    bool m_dictStopRequested = false; // user stop, not a crash
     QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
     int m_capsPolls=0;
     // fn/Control watcher: own fds (keyboards with fn or Control
