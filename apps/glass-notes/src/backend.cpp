@@ -12,6 +12,7 @@
 #include <QPageSize>
 #include <QPdfWriter>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -2354,6 +2355,49 @@ bool writePdf(const QString& path, const QString& title,
     doc.print(&writer);
     return QFileInfo(path).size() > 0;
 }
+// xdg-email is never PATH-resolved (backend batch53): it is
+// handed the note PDF path + subject, so a ~/.local/bin shadow
+// first on PATH could run instead, keep the PDF and fake a
+// successful share. Trusted system dirs only; a temp-dir fake
+// is accepted ONLY under explicit GLASS_NOTES_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); a home shadow never is.
+// Absent from trusted dirs = honest unavailable, PDF path kept.
+QString trustedXdgEmail() {
+    if (qEnvironmentVariable("GLASS_NOTES_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(QStringLiteral("xdg-email"));
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QStringLiteral("/xdg-email");
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedMailEnv() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
 } // namespace
 
 QString NotesBackend::suggestedExportName(const QString& id,
@@ -2472,9 +2516,21 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
         return errResult(QStringLiteral("Could not create the PDF."));
     // xdg-email is the freedesktop route to the default mail client
     // with an attachment; there is no system share sheet to call.
-    if (!QProcess::startDetached(QStringLiteral("xdg-email"),
-            {QStringLiteral("--attach"), path,
-             QStringLiteral("--subject"), noteTitle(n)}))
+    // Trusted dirs + scrubbed env only (see trustedXdgEmail): the
+    // child receives the note PDF, so a PATH shadow must never be
+    // the thing that runs. Session env (display/bus) is kept so
+    // the mail client opens in this session.
+    const QString exe = trustedXdgEmail();
+    if (exe.isEmpty())
+        return errResult(QStringLiteral(
+            "xdg-email is not installed, so no mail app could be "
+            "started. The PDF is at %1.").arg(path));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({QStringLiteral("--attach"), path,
+                       QStringLiteral("--subject"), noteTitle(n)});
+    proc.setProcessEnvironment(scrubbedMailEnv());
+    if (!proc.startDetached())
         return errResult(QStringLiteral(
             "xdg-email could not start a mail app. The PDF is at %1.").arg(path));
     QVariantMap r = okResult();

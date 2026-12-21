@@ -1029,5 +1029,14 @@ check("D47 archive probe medium fixture under ratio floor",
       "32LL * 1024 * 1024" in probe_t
       and "160LL * 1024 * 1024" not in probe_t)
 
+# --- D48 backend batch53: notes xdg-email trusted + scrubbed --
+notes_be = read("apps/glass-notes/src/backend.cpp")
+check("D48 notes xdg-email never PATH-resolved, scrubbed env",
+      "QString trustedXdgEmail()" in notes_be
+      and "GLASS_NOTES_TEST_HARNESS" in notes_be
+      and "proc.setProcessEnvironment(scrubbedMailEnv());" in notes_be
+      and 'startDetached(QStringLiteral("xdg-email")' not in notes_be
+      and "xdg-email is not installed" in notes_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
