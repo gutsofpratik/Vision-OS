@@ -60,6 +60,15 @@ Window {
     // small lines; Light keeps dark muted ink + Raised
     // white halo + regular weight. No scrim/slab, Clear/
     // Tinted untouched.
+    // Batch51: the in-card small lines are the same class --
+    // card is Theme.card (white 0.07 Dark) + one Theme.glass
+    // veil (dark 0.30 Clear), so clock date, weekday letters,
+    // weather condition/hi-lo/empty, battery-empty and the
+    // editing card title sat muted white 0.72 no halo washed
+    // over the pale lavender band in Dark (batch42 fixed only
+    // the floating editing layer). Same float recipe below;
+    // calendar day numerals keep their ink, halo only (today
+    // white-on-danger unchanged).
     readonly property int floatTextStyle: Theme.light
         ? Text.Raised : Text.Outline
     readonly property color floatHalo: Theme.light
@@ -660,7 +669,9 @@ Window {
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
                                     Text { visible: win.editing
-                                           text: card.modelData.title; color: Theme.muted
+                                           text: card.modelData.title; color: win.floatMuted
+                                           style: win.floatTextStyle
+                                           styleColor: win.floatHalo
                                            Accessible.ignored: true
                                            font.family: Theme.font; font.pixelSize: Theme.subhead
                                            font.bold: true }
@@ -674,7 +685,10 @@ Window {
                                     Text { visible: card.modelData.id === "clock"
                                            text: win.dateText;
                                            Accessible.ignored: true
-                                           color: Theme.muted
+                                           color: win.floatMuted
+                                           style: win.floatTextStyle
+                                           styleColor: win.floatHalo
+                                           font.weight: win.floatWeight
                                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                     // Calendar
                                     Text { visible: card.modelData.id === "calendar"
@@ -691,7 +705,10 @@ Window {
                                                    width: 30;
                                            Accessible.ignored: true
                                                    horizontalAlignment: Text.AlignHCenter
-                                                   text: modelData; color: Theme.muted
+                                                   text: modelData; color: win.floatMuted
+                                                   style: win.floatTextStyle
+                                                   styleColor: win.floatHalo
+                                                   font.weight: win.floatWeight
                                                    font.family: Theme.font; font.pixelSize: Theme.subhead } }
                                            Repeater { model: win.calendarCells
                                                Rectangle { id: cell
@@ -706,6 +723,9 @@ Window {
                                                        color: cell.modelData.today ? "white"
                                                             : cell.modelData.weekend ? Theme.danger
                                                             : Theme.text
+                                                       style: cell.modelData.today
+                                                           ? Text.Normal : win.floatTextStyle
+                                                       styleColor: win.floatHalo
                                                        font.family: Theme.font; font.pixelSize: Theme.callout
                                                        font.bold: cell.modelData.today } } } }
                                     // Weather: glass-weather's saved
@@ -739,7 +759,10 @@ Window {
                                                    width: 180 }
                                             Text { Accessible.ignored: true
                                                    text: win.weather.condition || ""
-                                                   color: Theme.muted
+                                                   color: win.floatMuted
+                                                   style: win.floatTextStyle
+                                                   styleColor: win.floatHalo
+                                                   font.weight: win.floatWeight
                                                    font.family: Theme.font
                                                    font.pixelSize: Theme.callout
                                                    elide: Text.ElideRight
@@ -756,13 +779,17 @@ Window {
                                                   ? "  ·  as of "
                                                     + win.weather.updated
                                                   : "")
-                                           color: Theme.muted
+                                           color: win.floatMuted
+                                           style: win.floatTextStyle
+                                           styleColor: win.floatHalo
+                                           font.weight: win.floatWeight
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead }
                                     GlassUI.GlassIcon { visible: card.modelData.id === "weather"
                                                    && !!!win.weather.available
                                            name: "cloud"; width: 30; height: 30
-                                           color: Theme.muted }
+                                           haloColor: win.floatHalo
+                                           color: win.floatMuted }
                                     Text { visible: card.modelData.id === "weather"
                                                    && !!!win.weather.available
                                            Accessible.ignored: true
@@ -770,7 +797,10 @@ Window {
                                            text: win.weather.hasPlace
                                                ? "No forecast saved yet — open Weather to fetch one."
                                                : "Open Weather to add a place."
-                                           color: Theme.muted; font.family: Theme.font
+                                           color: win.floatMuted; font.family: Theme.font
+                                           style: win.floatTextStyle
+                                           styleColor: win.floatHalo
+                                           font.weight: win.floatWeight
                                            font.pixelSize: Theme.callout }
                                     // Battery: only real readings; battery < 0 means no
                                     // Battery supply was found/readable, never a
@@ -804,7 +834,10 @@ Window {
                                            Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: "No battery found."
-                                           color: Theme.muted; font.family: Theme.font
+                                           color: win.floatMuted; font.family: Theme.font
+                                           style: win.floatTextStyle
+                                           styleColor: win.floatHalo
+                                           font.weight: win.floatWeight
                                            font.pixelSize: Theme.callout }
                                 }
                                 // Remove badge (edit mode): removes the
@@ -906,7 +939,7 @@ Window {
                                         Repeater { model: 3
                                             Rectangle { width: 16; height: 2
                                                 radius: 1
-                                                color: Theme.muted } } }
+                                                color: win.floatMuted } } }
                                     MouseArea { id: gripArea
                                         anchors.fill: parent
                                         anchors.margins: -6
