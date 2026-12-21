@@ -87,6 +87,18 @@ Rectangle {
         toggle._knobW.jumpTo(Theme.toggleKnob)
     }
 
+    // Batch77: same hairline-only white knob as GlassSlider;
+    // on the pale off-track in Light it sat flat with no lift
+    // (mac switch knobs cast a small underside shadow). Same
+    // knobShadow recipe, sized to the knob so the press
+    // stretch carries it. Disabled: no shadow (ghost capsule).
+    Rectangle {
+        width: knob.width; height: knob.height; radius: height / 2
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: 2
+        x: knob.x; color: Theme.knobShadow
+        opacity: toggle.enabled ? Theme.knobShadowOpacity : 0
+    }
     Rectangle {
         id: knob
         width: toggle._knobW.value

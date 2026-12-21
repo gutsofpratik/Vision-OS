@@ -188,6 +188,13 @@ QtObject {
     readonly property color toolbarShadow: dark
         ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0, 0, 0, 0.16)
     readonly property color toolbarGlass: "transparent"
+    // Knob underside shadow, shell Theme mirror (batch72/76):
+    // the white slider/toggle knob carried only its hairline
+    // border, so on the pale grouped card in Light its edge
+    // washed out (card 243 vs knob 255, same study wallpaper).
+    readonly property color knobShadow: dark
+        ? Qt.rgba(0, 0, 0, 0.50) : Qt.rgba(0, 0, 0, 0.26)
+    readonly property real knobShadowOpacity: 0.55
     // Sidebar sits DARKER than content in both appearances
     // (round2 7:41 dark Finder: sidebar ~#1e201f, content
     // ~#272924; round1 2:50 Settings: pale-grey sidebar, white

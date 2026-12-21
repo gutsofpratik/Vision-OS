@@ -212,6 +212,22 @@ Item {
             }
         }
     }
+    // Batch77: white thumb carried only its hairline border
+    // (Light black 0.15) on the pale grouped card (243 vs knob
+    // 255, same study wallpaper), top/bottom edge washed out.
+    // Same knobShadow underside recipe SliderLike/DeskSlider
+    // got in batch72/76, sized to the thumb, scaling with it.
+    // Disabled thumb is a near-transparent capsule: no shadow,
+    // or the ghost knob would read as a dark blob.
+    Rectangle {
+        width: thumb.width; height: thumb.height; radius: height / 2
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: 2
+        x: thumb.x; color: Theme.knobShadow
+        opacity: slider.enabled ? Theme.knobShadowOpacity : 0
+        scale: slider._thumbScale.value
+        transformOrigin: Item.Center
+    }
     Rectangle {
         id: thumb
         width: 20
