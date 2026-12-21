@@ -2873,9 +2873,12 @@ bool SystemController::startRecording(bool voice){
                            "Keyboard"));
         return false;
     }
-    const QString recorder=QStandardPaths::findExecutable(
+    // Trusted dirs only, re-resolved per call (batch57): a
+    // ~/.local/bin pw-record/whisper-cli shadow would capture
+    // the mic / receive the speech. Absent = named below.
+    const QString recorder=GlassTrusted::trustedExe(
         QStringLiteral("pw-record"));
-    const QString whisper=QStandardPaths::findExecutable(
+    const QString whisper=GlassTrusted::trustedExe(
         QStringLiteral("whisper-cli"));
     const QString model=dictationModel();
     if(recorder.isEmpty() || whisper.isEmpty() || model.isEmpty()){
@@ -2924,6 +2927,8 @@ bool SystemController::startRecording(bool voice){
         }
         finishDictation();
     });
+    m_dictProc->setProcessEnvironment(
+        GlassTrusted::trustedToolEnv(recorder));
     m_dictProc->start(recorder,
         {QStringLiteral("--rate"),QStringLiteral("16000"),
          QStringLiteral("--channels"),QStringLiteral("1"),
@@ -2943,7 +2948,8 @@ bool SystemController::startRecording(bool voice){
 }
 void SystemController::finishDictation(){
     if(m_dictProc){ m_dictProc->deleteLater(); m_dictProc=nullptr; }
-    const QString whisper=QStandardPaths::findExecutable(
+    // Re-resolved trusted, never the PATH shadow (batch57).
+    const QString whisper=GlassTrusted::trustedExe(
         QStringLiteral("whisper-cli"));
     const QString model=dictationModel();
     if(whisper.isEmpty() || model.isEmpty()
@@ -2967,7 +2973,7 @@ void SystemController::finishDictation(){
     m_dictProc=new QProcess(this);
     QProcess* wh=m_dictProc;
     // A whisper-cli that vanishes / becomes unexecutable
-    // between findExecutable and start emits FailedToStart
+    // between trusted resolution and start emits FailedToStart
     // and no finished(): never sit in Transcribing forever.
     connect(wh,&QProcess::errorOccurred,this,
         [this,wh](QProcess::ProcessError err){
@@ -3016,10 +3022,13 @@ void SystemController::finishDictation(){
                 runVoiceCommand(text);
                 return;
             }
-            const QString wtype=QStandardPaths::findExecutable(
-                QStringLiteral("wtype"));
-            if(!wtype.isEmpty()
-                    && run(wtype,{text},nullptr,4000)){
+            // wtype injects keystrokes: trusted only, and run()
+            // re-resolves + scrubs its env (batch57). Absent
+            // trusted wtype = clipboard fallback below.
+            if(!GlassTrusted::trustedExe(
+                    QStringLiteral("wtype")).isEmpty()
+                    && run(QStringLiteral("wtype"),{text},
+                           nullptr,4000)){
                 setDictation(QStringLiteral("idle"),
                     QStringLiteral("Typed: %1").arg(text));
             } else if(copyText(text)){
@@ -3031,6 +3040,8 @@ void SystemController::finishDictation(){
                     QStringLiteral("Transcribed: %1").arg(text));
             }
         });
+    m_dictProc->setProcessEnvironment(
+        GlassTrusted::trustedToolEnv(whisper));
     m_dictProc->start(whisper,
         {QStringLiteral("-m"),model,
          QStringLiteral("-f"),m_dictWav,

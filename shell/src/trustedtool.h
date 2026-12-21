@@ -24,7 +24,11 @@
 // (harnesses cannot write /usr/bin); mere absence of a trusted
 // binary never enables it, and a home-directory shadow is never
 // accepted either way. User-app launches (orca, spd-say,
-// paplay, xdg-open) stay PATH-resolved on purpose.
+// paplay, xdg-open) stay PATH-resolved on purpose. Dictation
+// tools joined the trusted set in security batch57: pw-record
+// captures the mic, whisper-cli receives the speech and wtype
+// injects keystrokes, so a shadow of any of them is a
+// microphone/keystroke hijack, not a user-app launch.
 namespace GlassTrusted {
 
 inline const QString& trustedPath() {
@@ -44,7 +48,10 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("loginctl"), QStringLiteral("passwd"),
         QStringLiteral("systemd-inhibit"),
         QStringLiteral("pw-dump"), QStringLiteral("pkill"),
-        QStringLiteral("kdeconnect-cli")};
+        QStringLiteral("kdeconnect-cli"),
+        QStringLiteral("pw-record"),
+        QStringLiteral("whisper-cli"),
+        QStringLiteral("wtype")};
     return tools.contains(program);
 }
 

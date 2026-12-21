@@ -1092,6 +1092,82 @@ int main(int argc, char** argv) {
         settleDictation();
         expect(sys.dictationStatus().contains("hello world"),
                "dictation user stop: transcript delivered");
+        // Trusted dictation tools (security batch57): pw-record
+        // captures the mic, whisper-cli receives the speech and
+        // wtype injects keystrokes, so none may be PATH-resolved
+        // (~/.local/bin shadow) or inherit loader/shell hooks.
+        // Temp fakes run only under GLASS_SHELL_TEST_HARNESS=1
+        // (already set above), with a scrubbed env.
+        expect(GlassTrusted::isTrustedTool(
+                   QStringLiteral("pw-record"))
+               && GlassTrusted::isTrustedTool(
+                      QStringLiteral("whisper-cli"))
+               && GlassTrusted::isTrustedTool(
+                      QStringLiteral("wtype")),
+               "dictation tools are trusted-only");
+        const QString envPw = conf + "/dict-env-pw.log";
+        const QString envWh = conf + "/dict-env-whisper.log";
+        const QString envWt = conf + "/dict-env-wtype.log";
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        fakeTool("pw-record",
+                 ("#!/bin/sh\nenv > " + envPw
+                  + "\nprintf wav > \"$5\"\nexit 0\n").toUtf8());
+        fakeTool("whisper-cli",
+                 ("#!/bin/sh\nenv > " + envWh
+                  + "\necho hello env\nexit 0\n").toUtf8());
+        fakeTool("wtype",
+                 ("#!/bin/sh\nenv > " + envWt
+                  + "\nexit 0\n").toUtf8());
+        expect(sys.dictationToggle(),
+               "dictation trusted env: record starts");
+        settleDictation();
+        expect(sys.dictationStatus().contains("hello env"),
+               "dictation trusted env: transcript delivered");
+        for (const QString& envLog : {envPw, envWh, envWt}) {
+            QFile ef(envLog);
+            const QString body = ef.open(QIODevice::ReadOnly)
+                ? QString::fromUtf8(ef.readAll()) : QString();
+            expect(!body.contains("LD_PRELOAD=")
+                   && !body.contains("BASH_ENV=")
+                   && body.contains(
+                       "PATH=/usr/local/sbin:/usr/local/bin:"
+                       "/usr/sbin:/usr/bin:/sbin:/bin"),
+                   "dictation tool env scrubbed, trusted PATH");
+        }
+        qunsetenv("LD_PRELOAD");
+        qunsetenv("BASH_ENV");
+        // Without the harness opt-in the PATH shadows in fakeBin
+        // must never run: absent from trusted dirs is the honest
+        // "Dictation needs ..." refusal. (Skipped only where a
+        // real trusted pw-record/whisper-cli is installed.)
+        const QString shadowLog = conf + "/dict-shadow.log";
+        QFile::remove(shadowLog);
+        fakeTool("pw-record",
+                 ("#!/bin/sh\necho pw >> " + shadowLog
+                  + "\nprintf wav > \"$5\"\nexit 0\n").toUtf8());
+        fakeTool("whisper-cli",
+                 ("#!/bin/sh\necho whisper >> " + shadowLog
+                  + "\necho shadow words\nexit 0\n").toUtf8());
+        fakeTool("wtype",
+                 ("#!/bin/sh\necho wtype >> " + shadowLog
+                  + "\nexit 0\n").toUtf8());
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        if (GlassTrusted::trustedExe(QStringLiteral("pw-record"))
+                .isEmpty()
+            && GlassTrusted::trustedExe(
+                   QStringLiteral("whisper-cli")).isEmpty()) {
+            expect(!sys.dictationToggle()
+                   && sys.dictationState() == "unavailable"
+                   && sys.dictationStatus().contains(
+                          "Dictation needs")
+                   && sys.dictationStatus().contains("pw-record"),
+                   "dictation PATH shadow refused, needs named");
+            settleDictation();
+            expect(!QFile::exists(shadowLog),
+                   "dictation PATH shadow never ran");
+        }
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
         QFile::remove(fakeBin + "/pw-record");
         QFile::remove(fakeBin + "/whisper-cli");
         QFile::remove(fakeBin + "/wtype");

@@ -1103,6 +1103,15 @@ check("D54 dictation recorder/whisper nonzero/crash/FailedToStart honest",
       and "Could not start whisper-cli" in system
       and "m_dictStopRequested" in system
       and system.count("status!=QProcess::NormalExit || code!=0") == 2)
+# --- D56 security batch57 (renumbered over backend57 D55): shell dictation tools trusted ---
+check("D56 dictation pw-record/whisper-cli/wtype never PATH-resolved",
+      system.count("findExecutable") == 4
+      and all(f'QStringLiteral("{t}")' in shell_trusted
+              for t in ("pw-record", "whisper-cli", "wtype"))
+      and system.count("GlassTrusted::trustedExe(") >= 5
+      and system.count("GlassTrusted::trustedToolEnv(") == 2
+      and 'run(QStringLiteral("wtype")' in system
+      and "GLASS_SHELL_TEST_HARNESS" in shell_trusted)
 
 # --- D55 backend batch57: recorder helper exit honesty -------
 check("D55 recorder spontaneous nonzero/clean/crash exit honest, stop escalates",
