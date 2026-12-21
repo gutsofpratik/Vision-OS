@@ -1746,5 +1746,33 @@ check("D86 family-location stop owned, awaited, verified, honest",
           in read("apps/glass-settings/tests/"
                   "pending-wired-test.cpp"))
 
+# --- D87 security batch71: installer autostart env/PATH scrub ---
+# Batch70 scouted remainder: glass-installer-autostart (the
+# user unit AND the xdg-autostart fallback both exec the same
+# wrapper) inherited the full user-manager/session env, and
+# the wrapper resolves bare grep/mkdir/date/stat/flock/pkexec
+# through the inherited PATH -- a user-writable dir early in
+# PATH (environment.d) shadowed pkexec itself, so the live
+# installer launch exec'd a planted fake instead of the real
+# pkexec -> root wrapper chain, and LD_PRELOAD/BASH_ENV rode
+# into every child. Unit gets batch70's UnsetEnvironment;
+# the wrapper pins the trusted PATH + scrubs loader/shell/Qt
+# hooks itself (covers the xdg fallback, which no unit
+# UnsetEnvironment can reach), harness opt-in only.
+# GLIBC_TUNABLES (loader var outside the LD_ prefix family)
+# joins the unset list on all four units.
+_unset71 = _unset + " GLIBC_TUNABLES"
+_auto = read("profile/airootfs/usr/local/bin/glass-installer-autostart")
+check("D87 installer autostart trusted PATH, env scrubbed",
+      _unset71 in read("profile/airootfs/usr/lib/systemd/user/"
+                       "glass-installer-autostart.service")
+      and all(_unset71 in read(f) for f in _daemon_units)
+      and 'export PATH="/usr/local/sbin:/usr/local/bin:'
+          '/usr/sbin:/usr/bin:/sbin:/bin"' in _auto
+      and "GLASS_INSTALLER_TEST_HARNESS" in _auto
+      and "unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES" in _auto
+      and "shadow pkexec never runs" in read(
+          "apps/glass-installer/tests/launch-test.sh"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -16,6 +16,13 @@ StartLimitBurst=3
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/glass-installer-autostart
+# Scrub loader/shell/Qt-plugin hooks inherited from the
+# user-manager env (environment.d is user-writable; batch70
+# did the daemon units, this unit leads to the pkexec/root
+# installer chain). The wrapper also pins its PATH + scrubs
+# itself, which covers the xdg-autostart fallback. Mirrors
+# trustedtool.h's scrub list; QT_QPA_PLATFORM stays.
+UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV SHELLOPTS BASHOPTS IFS CDPATH QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH GLIBC_TUNABLES
 # pkexec/polkit may not be ready the instant the session target
 # starts; retry a few times instead of failing silently forever.
 # The wrapper's flock + live guard keep retries harmless, and a

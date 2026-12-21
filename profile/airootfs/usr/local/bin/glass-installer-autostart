@@ -12,6 +12,27 @@
 #   49-vision-live-installer.rules (YES only for live user `glass`)
 #   glass-installer-root           (restores Wayland env pkexec strips)
 set -u
+# Trusted PATH + env scrub (security batch71, batch62/70
+# class): this wrapper resolves bare grep/mkdir/date/stat/
+# flock/pkexec, and both entry points (systemd user unit,
+# xdg-autostart fallback) inherit the user-manager/session
+# env -- a user-writable dir early in PATH (environment.d)
+# shadowed pkexec itself, so the installer launch exec'd a
+# planted fake instead of the real pkexec -> root wrapper
+# chain, and LD_PRELOAD/BASH_ENV rode into every child.
+# The unit's UnsetEnvironment covers the primary path; this
+# covers the xdg fallback too. Harness opt-in only (the
+# launch test's fake pkexec). GLASS_INSTALLER_CMDLINE stays:
+# it only skips the user-side guard below, the root wrapper
+# re-checks the real /proc/cmdline, so it grants nothing.
+if [[ "${GLASS_INSTALLER_TEST_HARNESS:-}" != "1" ]]; then
+  export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  for _v in ${!LD_@} ${!DYLD_@}; do unset "$_v"; done
+  unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES
+  unset QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
+  # Readonly in bash: unexport so child shells never see them.
+  export -n SHELLOPTS BASHOPTS 2>/dev/null || true
+fi
 # Live-only guard: installed systems must never pop the installer.
 # (Cmdline override is for the launch test harness; the root
 # wrapper re-checks the real /proc/cmdline, pkexec strips env.)

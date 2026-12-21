@@ -112,6 +112,7 @@ chmod +x "$work/fakebin/pkexec"
 : > "$work/launched.log"
 env PATH="$work/fakebin:/usr/bin:/bin" HOME="$work/home" \
   XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY=wayland-1 \
+  GLASS_INSTALLER_TEST_HARNESS=1 \
   GLASS_INSTALLER_CMDLINE="$work/cmdline-live" \
   bash "$autostart" >"$work/autostart.log" 2>&1 &
 auto_pid=$!
@@ -149,6 +150,28 @@ mkdir "$dest/usr/local/bin/glass-installer-root"
 ( . "$repo/packaging/glass-installer/glass-installer.install"
   _install_launch_defaults "$base" "$dest" ) 2>/dev/null; rc=$?
 [ $rc != 0 ]; check "scriptlet refuses directory dest honestly" $?
+
+# 7. PATH shadow: without the harness opt-in, a planted pkexec
+#    early in PATH must never run (batch71); the wrapper pins
+#    the trusted PATH, so in this sandbox (no trusted pkexec)
+#    it fails honestly instead of exec'ing the shadow.
+mkdir -p "$work/shadowbin" "$work/home7"
+cat > "$work/shadowbin/pkexec" <<EOF
+#!/usr/bin/env bash
+echo shadow-ran >> "$work/shadow.log"
+EOF
+chmod +x "$work/shadowbin/pkexec"
+: > "$work/shadow.log"
+rm -f "$runtime/glass-installer-autostart.lock"
+env PATH="$work/shadowbin:/usr/bin:/bin" HOME="$work/home7" \
+  XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY=wayland-1 \
+  GLASS_INSTALLER_CMDLINE="$work/cmdline-live" \
+  LD_PRELOAD=/nonexistent/evil.so BASH_ENV=/nonexistent/evil.sh \
+  timeout 15 bash "$autostart" >"$work/autostart7.log" 2>&1
+[ ! -s "$work/shadow.log" ] && \
+  grep -q "launching via pkexec" \
+    "$work/home7/.local/state/glass-installer-autostart.log"
+check "shadow pkexec never runs, wrapper reaches trusted pkexec" $?
 
 echo "launch-test: $pass pass, $fail fail"
 [ $fail = 0 ]
