@@ -1,6 +1,8 @@
 #include "backend.h"
 #include <QDateTime>
-#include <QDesktopServices>
+#include <QFileInfo>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QUrl>
 
 #include <QDir>
@@ -30,6 +32,57 @@ bool saveList(const QString& name, const QVariantList& list) {
     return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// Handler opens (security batch66): QDesktopServices openUrl
+// handed the address to the user's chosen handler with the full
+// inherited env, so LD_PRELOAD/BASH_ENV and a shadow-first PATH
+// rode into that handler (often first-party glass-files/
+// glass-browser). Trusted xdg-open (xdg-utils is a declared
+// dependency) resolves the same mimeapps handler and spawns it
+// scrubbed (batch58/65 route); absent/unstartable is the honest
+// false, never an env-inheriting fallback. Temp fake only under
+// explicit GLASS_BROWSER_TEST_HARNESS=1; a home shadow never is.
+bool openUrlTrustedHandler(const QUrl& url) {
+    QString exe;
+    if (qEnvironmentVariable("GLASS_BROWSER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(
+            QStringLiteral("xdg-open"));
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                exe = canon;
+        }
+    }
+    if (exe.isEmpty())
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin",
+                              "/bin"}) {
+            const QString cand = QLatin1String(d)
+                + QStringLiteral("/xdg-open");
+            if (QFileInfo(cand).isExecutable()) { exe = cand; break; }
+        }
+    if (exe.isEmpty()) return false;
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(env);
+    return proc.startDetached();
+}
 } // namespace
 
 BrowserBackend::BrowserBackend(QObject* parent) : QObject(parent) {
@@ -62,7 +115,7 @@ QString BrowserBackend::openInput(const QString& input) {
          QDateTime::currentDateTime().toString(Qt::ISODate)}});
     while (m_history.size() > 200) m_history.removeLast();
     persist();
-    if (!QDesktopServices::openUrl(QUrl(url))) {
+    if (!openUrlTrustedHandler(QUrl(url))) {
         m_error = QStringLiteral("No default browser could be opened for that address.");
         emit changed(); return QString();
     }

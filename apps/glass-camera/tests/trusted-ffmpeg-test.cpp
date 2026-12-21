@@ -126,6 +126,41 @@ int main(int argc, char* argv[]) {
               "LD_PRELOAD stripped from child env");
         check(!env.contains(fakeBin),
               "shadow dir nowhere in child env PATH");
+        // Handler opens (security batch66): openPhoto/openPictures
+        // used QDesktopServices::openUrl, handing the photo/folder
+        // to the user's chosen handler with the full env. Trusted
+        // xdg-open + scrubbed env instead (xdg-utils declared).
+        const QString record = fakeBin + "/xdg-record.txt";
+        writeFile(fakeBin + "/xdg-open",
+                  "#!/bin/sh\n"
+                  "{ printf 'args:%s\\n' \"$*\"; "
+                  "printf 'PATH=%s\\n' \"$PATH\"; "
+                  "printf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"; "
+                  "printf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"; "
+                  "} > \"" + record + "\"\n");
+        ::chmod(QFile::encodeName(fakeBin + "/xdg-open").constData(), 0755);
+        qputenv("BASH_ENV", "/tmp/evil.sh");
+        check(cam.openPhoto(video), "camera handler openPhoto ok");
+        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
+            QCoreApplication::processEvents(); QThread::msleep(10);
+        }
+        const QString rec = readFile(record);
+        check(rec.contains("clip.mp4"),
+              "camera handler xdg-open received photo");
+        check(rec.contains(QStringLiteral(
+                  "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+                  "/usr/bin:/sbin:/bin\n")),
+              "camera handler PATH is the fixed trusted PATH");
+        check(rec.contains("LD_PRELOAD=\n")
+                  && rec.contains("BASH_ENV=\n"),
+              "camera handler LD_PRELOAD/BASH_ENV stripped");
+        QFile::remove(record);
+        check(cam.openPictures(), "camera handler openPictures ok");
+        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
+            QCoreApplication::processEvents(); QThread::msleep(10);
+        }
+        check(readFile(record).contains("file://"),
+              "camera handler xdg-open received pictures folder");
     }
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

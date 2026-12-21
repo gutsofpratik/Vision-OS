@@ -161,6 +161,59 @@ int main(int argc, char* argv[]) {
         }
     }
 
+    // Handler open (security batch66): revealVolume used
+    // QDesktopServices::openUrl, handing the mount point to the
+    // user's file manager with the full env. Trusted xdg-open
+    // (harness fake here) + scrubbed env instead.
+    QString revealDevice, revealMount;
+    for (const QVariant& v : disks.mounts()) {
+        QVariantMap m = v.toMap();
+        if (m.value("mounted").toBool()
+                && !m.value("mountPoint").toString().isEmpty()) {
+            revealDevice = m.value("device").toString();
+            revealMount = m.value("mountPoint").toString();
+            break;
+        }
+    }
+    if (!revealDevice.isEmpty()) {
+        const QString record = tmp.path() + "/xdg-record.txt";
+        QFile xo(fakeBin + "/xdg-open");
+        if (xo.open(QIODevice::WriteOnly)) {
+            xo.write(("#!/bin/sh\n{ printf 'args:%s\\n' \"$*\"; "
+                      "printf 'PATH=%s\\n' \"$PATH\"; "
+                      "printf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"; "
+                      "printf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"; "
+                      "} > \"" + record + "\"\n").toUtf8());
+            xo.close();
+            QFile::setPermissions(fakeBin + "/xdg-open",
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+        }
+        qputenv("GLASS_DISKS_TEST_HARNESS", "1");
+        qputenv("LD_PRELOAD", "/tmp/evil.so");
+        qputenv("BASH_ENV", "/tmp/evil.sh");
+        disks.revealVolume(revealDevice, revealMount);
+        for (int i = 0; i < 300 && !QFile::exists(record); ++i) {
+            QCoreApplication::processEvents(); QThread::msleep(10);
+        }
+        QFile rf(record);
+        const QString rec = rf.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(rf.readAll()) : QString();
+        check(!disks.isError()
+                  && disks.status().contains(
+                         "Opened " + revealMount + " in Files"),
+              "disks handler reveal reports opened (" + disks.status() + ")");
+        check(rec.contains("args:file://"),
+              "disks handler xdg-open received mount point");
+        check(rec.contains("PATH=/usr/local/sbin:/usr/local/bin:"
+                           "/usr/sbin:/usr/bin:/sbin:/bin"),
+              "disks handler PATH starts trusted");
+        check(rec.contains("LD_PRELOAD=\n")
+                  && rec.contains("BASH_ENV=\n"),
+              "disks handler LD_PRELOAD/BASH_ENV stripped");
+    }
+
     std::printf("%s (%d failure(s))\n",
                 failures == 0 ? "ALL PASS" : "FAILURES", failures);
     return failures == 0 ? 0 : 1;

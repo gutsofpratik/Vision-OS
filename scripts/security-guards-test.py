@@ -1533,6 +1533,40 @@ check("D77 QML handler opens scrub env via trusted xdg-open",
       and "link handler PATH" in read(
           "apps/glass-text/tests/openlink-test.cpp")
       and "'xdg-utils'" in read("packaging/glass-text/PKGBUILD"))
+# --- D78 security batch66 (renumbered over backend66 D77): remaining C++ handler opens scrub env ---
+# Browser/Camera/Disks/Maps/Music/Podcasts/Screenshot still used
+# QDesktopServices::openUrl (reveal/open-externally/address/link),
+# so the user's chosen handler inherited LD_PRELOAD/BASH_ENV +
+# shadow-first PATH. All declare xdg-utils, so all route through
+# trusted xdg-open detached + scrubbed env, honest error, never
+# an env-inheriting fallback (batch58/65 route). QML
+# openUrlExternally (Notes/Text) is backend66 D77 above;
+# Files genuine-user-default + Photos no-glass-files fallback keep
+# their batch64-judged routes.
+_d78_apps = ["browser", "camera", "disks", "maps", "music",
+             "podcasts", "screenshot"]
+check("D78 remaining C++ handler opens scrub env via trusted xdg-open",
+      all("QDesktopServices::openUrl" not in read(
+              f"apps/glass-{a}/src/backend.cpp")
+          and "openUrlTrustedHandler" in read(
+              f"apps/glass-{a}/src/backend.cpp")
+          and 'QStringLiteral("xdg-open")' in read(
+              f"apps/glass-{a}/src/backend.cpp")
+          for a in _d78_apps)
+      and "browser handler" in read(
+          "apps/glass-browser/tests/openhandler-test.cpp")
+      and "camera handler PATH" in read(
+          "apps/glass-camera/tests/trusted-ffmpeg-test.cpp")
+      and "disks handler PATH" in read(
+          "apps/glass-disks/tests/backend-test.cpp")
+      and "maps handler" in read(
+          "apps/glass-maps/tests/openhandler-test.cpp")
+      and "music handler" in read(
+          "apps/glass-music/tests/openhandler-test.cpp")
+      and "podcasts handler" in read(
+          "apps/glass-podcasts/tests/openhandler-test.cpp")
+      and "screenshot handler PATH" in read(
+          "apps/glass-screenshot/tests/trusted-spectacle-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

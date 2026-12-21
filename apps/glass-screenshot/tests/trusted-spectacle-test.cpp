@@ -114,6 +114,42 @@ int main(int argc, char* argv[]) {
               "LD_PRELOAD stripped from child env");
         check(!env.contains(fakeBin),
               "shadow dir nowhere in child env PATH");
+        // Handler opens (security batch66): revealInFolder/
+        // openSaveFolder used QDesktopServices::openUrl with the
+        // full env. Trusted xdg-open + scrubbed env instead.
+        const QString record = fakeBin + "/xdg-record.txt";
+        writeFile(fakeBin + "/xdg-open",
+                  "#!/bin/sh\n"
+                  "{ printf 'args:%s\\n' \"$*\"; "
+                  "printf 'PATH=%s\\n' \"$PATH\"; "
+                  "printf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"; "
+                  "printf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"; "
+                  "} > \"" + record + "\"\n");
+        ::chmod(QFile::encodeName(fakeBin + "/xdg-open").constData(), 0755);
+        qputenv("BASH_ENV", "/tmp/evil.sh");
+        check(shot.revealInFolder(shot.lastFile()),
+              "screenshot handler revealInFolder ok");
+        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
+            QCoreApplication::processEvents(); QThread::msleep(10);
+        }
+        const QString rec = readFile(record);
+        check(rec.contains("file://"),
+              "screenshot handler xdg-open received folder");
+        check(rec.contains(QStringLiteral(
+                  "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+                  "/usr/bin:/sbin:/bin\n")),
+              "screenshot handler PATH is the fixed trusted PATH");
+        check(rec.contains("LD_PRELOAD=\n")
+                  && rec.contains("BASH_ENV=\n"),
+              "screenshot handler LD_PRELOAD/BASH_ENV stripped");
+        QFile::remove(record);
+        shot.openSaveFolder();
+        for (int i = 0; i < 300 && !QFileInfo::exists(record); ++i) {
+            QCoreApplication::processEvents(); QThread::msleep(10);
+        }
+        check(readFile(record).contains("file://")
+                  && !shot.isError(),
+              "screenshot handler openSaveFolder via xdg-open");
     }
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

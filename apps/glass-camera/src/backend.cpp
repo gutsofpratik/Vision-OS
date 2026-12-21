@@ -20,7 +20,6 @@
 #include <QVideoFrame>
 #include <QVideoSink>
 #include <QDateTime>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -108,6 +107,40 @@ QProcessEnvironment scrubbedEnvironment() {
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
         "/sbin:/bin"));
     return env;
+}
+// Handler opens (security batch66): openPictures/openPhoto used
+// QDesktopServices openUrl, handing the folder/photo to the
+// user's chosen handler with the full inherited env
+// (LD_PRELOAD/BASH_ENV, shadow-first PATH). Trusted xdg-open
+// (xdg-utils declared) resolves the same mimeapps handler and
+// spawns it with scrubbedEnvironment(); absent/unstartable is
+// the honest false, never an env-inheriting fallback.
+bool openUrlTrustedHandler(const QUrl& url) {
+    QString exe;
+    if (qEnvironmentVariable("GLASS_CAMERA_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(
+            QStringLiteral("xdg-open"));
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) exe = canon;
+        }
+    }
+    if (exe.isEmpty())
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin",
+                              "/bin"}) {
+            const QString cand = QLatin1String(d)
+                + QStringLiteral("/xdg-open");
+            if (QFileInfo(cand).isExecutable()) { exe = cand; break; }
+        }
+    if (exe.isEmpty()) return false;
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(scrubbedEnvironment());
+    return proc.startDetached();
 }
 QVariantMap probeDevice(const QString& path) {
     QVariantMap out{{QStringLiteral("path"), path},
@@ -623,10 +656,10 @@ void CameraBackend::refresh() {
     emit changed();
 }
 bool CameraBackend::openPictures() {
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(picturesDir()));
+    return openUrlTrustedHandler(QUrl::fromLocalFile(picturesDir()));
 }
 bool CameraBackend::openPhoto(const QString& path) {
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    return openUrlTrustedHandler(QUrl::fromLocalFile(path));
 }
 bool CameraBackend::moveToTrash(const QString& path) {
     // The cached poster/marker belong to these exact bytes;

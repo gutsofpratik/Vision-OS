@@ -1,6 +1,6 @@
 #include "backend.h"
 #include <QDateTime>
-#include <QDesktopServices>
+#include <QProcess>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -74,6 +74,40 @@ QProcessEnvironment scrubbedEnvironment() {
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
         "/sbin:/bin"));
     return env;
+}
+// Handler opens (security batch66): revealInFolder/openSaveFolder used
+// QDesktopServices openUrl, handing the folder to the
+// user's chosen handler with the full inherited env
+// (LD_PRELOAD/BASH_ENV, shadow-first PATH). Trusted xdg-open
+// (xdg-utils declared) resolves the same mimeapps handler and
+// spawns it with scrubbedEnvironment(); absent/unstartable is
+// the honest false, never an env-inheriting fallback.
+bool openUrlTrustedHandler(const QUrl& url) {
+    QString exe;
+    if (qEnvironmentVariable("GLASS_SCREENSHOT_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(
+            QStringLiteral("xdg-open"));
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) exe = canon;
+        }
+    }
+    if (exe.isEmpty())
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin",
+                              "/bin"}) {
+            const QString cand = QLatin1String(d)
+                + QStringLiteral("/xdg-open");
+            if (QFileInfo(cand).isExecutable()) { exe = cand; break; }
+        }
+    if (exe.isEmpty()) return false;
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(scrubbedEnvironment());
+    return proc.startDetached();
 }
 } // namespace
 
@@ -316,7 +350,7 @@ bool ShotBackend::copyToClipboard(const QString& path) {
     return ok;
 }
 bool ShotBackend::revealInFolder(const QString& path) {
-    return QDesktopServices::openUrl(
+    return openUrlTrustedHandler(
         QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 bool ShotBackend::moveToTrash(const QString& path) {
@@ -477,7 +511,7 @@ void ShotBackend::openPictures() { openSaveFolder(); }
 void ShotBackend::openSaveFolder() {
     const QString dir = saveDir();
     QDir().mkpath(dir);
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir))) {
+    if (!openUrlTrustedHandler(QUrl::fromLocalFile(dir))) {
         setStatus(QStringLiteral("The %1 folder could not be opened.").arg(saveLocationLabel()), true);
         emit changed();
     }

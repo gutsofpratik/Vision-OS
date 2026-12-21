@@ -1,6 +1,5 @@
 #include "backend.h"
 #include <QClipboard>
-#include <QDesktopServices>
 #include <QFile>
 #include <QGuiApplication>
 #include <QUrl>
@@ -108,6 +107,22 @@ QProcessEnvironment trustedToolEnv(const QString& exe) {
                          + qEnvironmentVariable("PATH")
                    : trustedPath);
     return env;
+}
+// Handler open (security batch66): revealVolume used
+// QDesktopServices openUrl, handing the mount point to the
+// user's file manager with the full inherited env
+// (LD_PRELOAD/BASH_ENV, shadow-first PATH). Trusted xdg-open
+// (xdg-utils declared) resolves the same mimeapps handler and
+// spawns it with trustedToolEnv(); absent/unstartable is the
+// honest false, never an env-inheriting fallback.
+bool openUrlTrustedHandler(const QUrl& url) {
+    const QString exe = trustedExe(QStringLiteral("xdg-open"));
+    if (exe.isEmpty()) return false;
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(trustedToolEnv(exe));
+    return proc.startDetached();
 }
 } // namespace
 
@@ -738,7 +753,7 @@ void DisksBackend::revealVolume(const QString& device,
                       .arg(mountPoint), true);
         emit changed(); return;
     }
-    if (QDesktopServices::openUrl(QUrl::fromLocalFile(mountPoint)))
+    if (openUrlTrustedHandler(QUrl::fromLocalFile(mountPoint)))
         setStatus(QStringLiteral("Opened %1 in Files.").arg(mountPoint),
                   false);
     else
