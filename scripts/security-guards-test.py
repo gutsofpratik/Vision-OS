@@ -1087,5 +1087,15 @@ check("D52 clock timer/preview player nonzero/crash exit honest",
       and "status != QProcess::NormalExit || code != 0" in clock_be
       and "m_timerRingUntilMs = 0;\n                    m_error" in clock_be)
 
+# --- D53 security batch56: files terminal launches trusted --
+check("D53 files glass-terminal/xdg-terminal-exec/$TERMINAL never PATH-resolved",
+      files_be.count("findExecutable") == 1
+      and 'trustedToolExe(QStringLiteral("glass-terminal"))' in files_be
+      and 'trustedToolExe(QStringLiteral("xdg-terminal-exec"))' in files_be
+      and "trustedToolExe(envTerm)" in files_be
+      and files_be.count("trustedLaunchEnv(") >= 3
+      and '"LD_"' in files_be and '"BASH_ENV"' in files_be
+      and "GLASS_FILES_TEST_HARNESS" in files_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

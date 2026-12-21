@@ -48,6 +48,80 @@
 #include <pwd.h>
 #include <unistd.h>
 
+// Trusted tools only (security batch41 udisksctl, batch42
+// archive tools, batch56 terminal launches): a PATH shadow
+// (~/.local/bin) exiting 0 would fake "Ejected" while the
+// volume stays mounted, fake an archive listing/extraction,
+// or run as the terminal itself ("Open Terminal Here" and
+// Terminal=true wrapping via xdg-terminal-exec/$TERMINAL).
+// Trusted system dirs only, absent = honest refusal; temp-dir
+// fake only under explicit GLASS_FILES_TEST_HARNESS=1. An
+// absolute path ($TERMINAL) is honoured under the same rule:
+// trusted dir, or canonical temp fake under the opt-in; a
+// home-directory path is never honoured.
+static QString trustedToolExe(const QString& name) {
+    const auto harnessTemp = [](const QString& path) {
+        if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
+            != QStringLiteral("1"))
+            return QString();
+        const QString canon = QFileInfo(path).canonicalFilePath();
+        if (canon.startsWith(QStringLiteral("/tmp/"))
+            || canon.startsWith(QStringLiteral("/var/tmp/"))
+            || canon.startsWith(QStringLiteral("/dev/shm/")))
+            return canon;
+        return QString();
+    };
+    if (name.contains(QLatin1Char('/'))) {
+        const QFileInfo fi(name);
+        if (!fi.isAbsolute() || !fi.isExecutable()) return QString();
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin",
+                              "/bin"})
+            if (fi.absolutePath() == QLatin1String(d)) return name;
+        return harnessTemp(name);
+    }
+    if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = harnessTemp(found);
+            if (!canon.isEmpty()) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+// Scrubbed env for trusted launches: fixed trusted PATH for
+// children, loader/shell hooks gone, session env kept. A
+// harness temp fake keeps the inherited PATH appended (its
+// own children may live beside it); a real trusted binary
+// never sees a user-writable PATH entry.
+static QProcessEnvironment trustedLaunchEnv(const QString& exe) {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    const QString trustedPath = QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin");
+    const bool harnessFake = exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+    env.insert(QStringLiteral("PATH"),
+               harnessFake ? trustedPath + QLatin1Char(':')
+                                 + qEnvironmentVariable("PATH")
+                           : trustedPath);
+    return env;
+}
+
 static const char* kTagXattr = TagScan::kTagXattr;
 
 // Run a tool to completion draining stdout and stderr
@@ -86,31 +160,14 @@ static DrainedRun runToolDrained(
     // $UNZIP could carry -K (keep setuid bits) and
     // $TAR_OPTIONS --xattrs/--absolute-names: the argument
     // list is the whole extraction policy.
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    // Verdict/extraction must come from the real tool
+    // (udisksctl eject, archive list/extract): trusted env
+    // (fixed PATH, loader/shell hooks gone) when trustedTool.
+    QProcessEnvironment env = trustedTool
+        ? trustedLaunchEnv(program)
+        : QProcessEnvironment::systemEnvironment();
     env.remove(QStringLiteral("UNZIP"));
     env.remove(QStringLiteral("TAR_OPTIONS"));
-    if (trustedTool) {
-        // Verdict/extraction must come from the real tool
-        // (udisksctl eject, archive list/extract): fixed trusted
-        // PATH for its children, loader/shell hooks gone.
-        for (const QString& key : env.keys())
-            if (key.startsWith(QStringLiteral("LD_"))
-                || key.startsWith(QStringLiteral("DYLD_")))
-                env.remove(key);
-        for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
-                                "BASHOPTS", "IFS", "CDPATH"})
-            env.remove(QLatin1String(key));
-        const QString trustedPath = QStringLiteral(
-            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
-            "/sbin:/bin");
-        const bool harnessFake = program.startsWith(QStringLiteral("/tmp/"))
-            || program.startsWith(QStringLiteral("/var/tmp/"))
-            || program.startsWith(QStringLiteral("/dev/shm/"));
-        env.insert(QStringLiteral("PATH"),
-                   harnessFake ? trustedPath + QLatin1Char(':')
-                                     + qEnvironmentVariable("PATH")
-                               : trustedPath);
-    }
     proc.setProcessEnvironment(env);
     proc.setStandardInputFile(QProcess::nullDevice());
     proc.start();
@@ -1276,14 +1333,17 @@ bool FilesModel::launchApp(const OpenWith::App& app,
     // Terminal apps need a real terminal to run in. Prefer the
     // freedesktop launcher, then $TERMINAL -e; refuse exactly
     // rather than starting an invisible process that hangs.
+    // Both resolve trusted-only (batch56): a ~/.local/bin
+    // xdg-terminal-exec/$TERMINAL shadow must not run as the
+    // terminal, and the wrapped launch gets the scrubbed env.
     QStringList terminalPrefix;
     if (app.terminal) {
         const QString xdgTerm =
-            QStandardPaths::findExecutable(QStringLiteral("xdg-terminal-exec"));
+            trustedToolExe(QStringLiteral("xdg-terminal-exec"));
         const QString envTerm = qEnvironmentVariable("TERMINAL");
         if (!xdgTerm.isEmpty()) terminalPrefix = {xdgTerm, QStringLiteral("--")};
         else if (!envTerm.isEmpty()) {
-            const QString exe = QStandardPaths::findExecutable(envTerm);
+            const QString exe = trustedToolExe(envTerm);
             if (!exe.isEmpty()) terminalPrefix = {exe, QStringLiteral("-e")};
         }
         if (terminalPrefix.isEmpty()) {
@@ -1315,6 +1375,9 @@ bool FilesModel::launchApp(const OpenWith::App& app,
         QProcess proc;
         proc.setProgram(argv.takeFirst());
         proc.setArguments(argv);
+        if (!terminalPrefix.isEmpty())
+            proc.setProcessEnvironment(
+                trustedLaunchEnv(terminalPrefix.first()));
         if (!app.workingDir.isEmpty() && QFileInfo(app.workingDir).isDir())
             proc.setWorkingDirectory(app.workingDir);
         if (!proc.startDetached()) {
@@ -3700,33 +3763,7 @@ QVariantList FilesModel::volumes() const {
     }
     return out;
 }
-// Trusted tools only (security batch41 udisksctl, batch42
-// archive tools): a PATH shadow (~/.local/bin) exiting 0 would
-// fake "Ejected" while the volume stays mounted, or fake an
-// archive listing/extraction and bypass the pinned extraction
-// policy (no-same-permissions/owner, sweep, bomb limits judge
-// what the real tool wrote). Trusted system dirs only, absent
-// = honest refusal; temp-dir fake only under explicit
-// GLASS_FILES_TEST_HARNESS=1.
-static QString trustedToolExe(const QString& name) {
-    if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
-        == QStringLiteral("1")) {
-        const QString found = QStandardPaths::findExecutable(name);
-        if (!found.isEmpty()) {
-            const QString canon = QFileInfo(found).canonicalFilePath();
-            if (canon.startsWith(QStringLiteral("/tmp/"))
-                || canon.startsWith(QStringLiteral("/var/tmp/"))
-                || canon.startsWith(QStringLiteral("/dev/shm/")))
-                return canon;
-        }
-    }
-    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
-                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
-        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
-        if (QFileInfo(cand).isExecutable()) return cand;
-    }
-    return QString();
-}
+// trustedToolExe/trustedLaunchEnv: top of file (batch56).
 static QString trustedUdisksctl() {
     return trustedToolExe(QStringLiteral("udisksctl"));
 }
@@ -4375,14 +4412,16 @@ bool FilesModel::makeAlias(const QStringList& paths) {
     reload(); return failed.isEmpty() && !made.isEmpty();
 }
 bool FilesModel::openTerminalHere() {
-    const QString exe = QStandardPaths::findExecutable(QStringLiteral("glass-terminal"));
+    // Trusted-only (batch56): a ~/.local/bin glass-terminal
+    // shadow must not run as Glass Terminal.
+    const QString exe = trustedToolExe(QStringLiteral("glass-terminal"));
     if (exe.isEmpty()) {
         emit error(tr("Glass Terminal (glass-terminal) is not installed.")); return false;
     }
     if (inArchive())
         emit notice(tr("Opening a terminal in the folder that "
                        "contains %1.").arg(archiveName()));
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = trustedLaunchEnv(exe);
     env.insert(QStringLiteral("GLASS_TERMINAL_CWD"), m_dir.absolutePath());
     QProcess proc; proc.setProgram(exe); proc.setProcessEnvironment(env);
     if (!proc.startDetached()) {
