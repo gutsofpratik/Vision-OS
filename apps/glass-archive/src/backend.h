@@ -300,6 +300,10 @@ private:
                      qint64& totalBytes) const;
     QString unsafeReason(const QVariantList& rows) const; // "" when safe
     void setStatus(const QString& text, bool error);
+    // Drop the on-screen listing whole (rows, name, info): a
+    // failed list must never leave the previous archive's
+    // contents up with Extract still enabled against them.
+    void clearListing();
     // stdinData (the archive password + newline) is written to the
     // tool's stdin pipe; empty means stdin is /dev/null as before.
     void runJob(Job job, const QString& exe, const QStringList& args,

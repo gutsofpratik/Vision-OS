@@ -1006,6 +1006,14 @@ check("D45 translate pw-record/whisper-cli never PATH-resolved",
       and "findExecutable(\n                GlassDictation" not in tr_be
       and "findExecutable(\n        GlassDictation" not in tr_be
       and tr_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 5)
+# --- D46 backend batch51 (renumbered over security51 D45): archive FailedToStart clears state --
+arc_be = read("apps/glass-archive/src/backend.cpp")
+check("D46 archive FailedToStart mirrors finished-failure cleanup",
+      "void ArchiveBackend::clearListing()" in arc_be
+      and arc_be.count("clearListing();") >= 4
+      and "job == Job::Create" in arc_be
+      and "m_passwords.remove(m_partialPath)" in arc_be
+      and "Could not start archive tool: " in arc_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

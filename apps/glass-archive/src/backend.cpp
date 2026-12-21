@@ -723,9 +723,7 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                     stripExtractedSpecialBits();
                 }
                 m_passwords.remove(m_jobArchivePath);
-                if (job == Job::List) {
-                    m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
-                }
+                if (job == Job::List) clearListing();
                 askPassword(action, m_jobArchivePath,
                             m_jobIntoNewFolder, wrong,
                             m_jobSelection);
@@ -743,7 +741,7 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                 detail += cleanupPartialExtract();
                 detail += stripExtractedSpecialBits();
             }
-            if (job == Job::List) { m_rows.clear(); m_entries.clear(); m_unsafeCount = 0; }
+            if (job == Job::List) clearListing();
             setStatus(QStringLiteral("%1 failed (exit %2)%3")
                           .arg(m_job).arg(code).arg(detail), true);
         } else if (job == Job::List) {
@@ -804,15 +802,35 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
     connect(&m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) {
+            // No finished signal follows, so apply the same
+            // cleanup the finished-failure path does: a failed
+            // List drops the previous listing whole, a failed
+            // Create forgets its password and partial target.
+            // Extract/Verify keep the listing -- the archive on
+            // screen is still the listed one.
             m_busy = false;
             m_extractMonitor.stop();
-            if (m_jobKind == Job::Extract) {
+            const Job job = m_jobKind;
+            m_jobKind = Job::None;
+            m_cancelled = false;
+            m_limitTripped = false;
+            m_limitWhy.clear();
+            QString detail;
+            if (job == Job::Extract) {
                 cleanupPartialExtract();
                 stripExtractedSpecialBits();
+            } else if (job == Job::List) {
+                clearListing();
+            } else if (job == Job::Create
+                       && !m_partialPath.isEmpty()) {
+                m_passwords.remove(m_partialPath);
+                if (QFile::remove(m_partialPath))
+                    detail = QStringLiteral(
+                        " The partial archive was removed.");
             }
-            m_jobKind = Job::None;
+            m_partialPath.clear();
             setStatus(QStringLiteral("Could not start archive tool: ")
-                      + m_proc.errorString(), true);
+                      + m_proc.errorString() + detail, true);
             emit changed();
         }
     });
@@ -860,6 +878,11 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
 }
 void ArchiveBackend::setStatus(const QString& text, bool error) {
     m_status = text; m_isError = error;
+}
+void ArchiveBackend::clearListing() {
+    m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
+    m_archiveName.clear(); m_archiveInfo.clear();
+    m_totalText.clear(); m_archiveEncrypted = false;
 }
 QString ArchiveBackend::expand(const QString& p) const {
     QString t = p.trimmed();
@@ -2133,13 +2156,12 @@ void ArchiveBackend::list(const QString& path) {
     QString full = expand(path);
     QString exe; QStringList la, ea;
     if (!QFileInfo(full).isFile()) {
-        m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
-        m_archiveName.clear(); m_archiveInfo.clear();
+        clearListing();
         setStatus(QStringLiteral("No such file: ") + full, true);
         emit changed(); return;
     }
     if (!toolFor(full, exe, la, ea, QString())) {
-        m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
+        clearListing();
         setStatus(QStringLiteral("No archive tool installed for this format (need unzip, tar or 7z). Nothing listed."), true);
         emit changed(); return;
     }
