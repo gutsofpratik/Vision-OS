@@ -1914,6 +1914,31 @@ check("D93 settings/store/files trusted env scrubs qt plugin env",
           "apps/glass-files/src/archivebrowse.cpp"))
       and "per-app trusted env scrubs qt plugin env" in read(
           "apps/glass-store/tests/trustedexe_test.cpp"))
+# --- D94 backend batch74 (renumbered over security74 D93): wired user-unit switches verify is-active ---
+# Prevent-sleep / auto-empty-trash / auto-update-check checked
+# enable/disable --now exits and re-read is-enabled only: a
+# unit dying at once (no inhibitor held, timer never fires)
+# read clean on, a unit still running after disable read clean
+# off. All three route through switchWiredUnitVerified
+# (reload + switch exit 0, is-active agrees); unconfirmed =
+# honest "did not stay running" / "is still running ... until
+# you sign out", persisted choice kept.
+_sb74 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt74 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D94 wired unit switches owned, awaited, verified, honest",
+      _sb74.count("switchWiredUnitVerified(") >= 4
+      and "inhibitor did not stay running" in _sb74
+      and "may keep preventing" in _sb74
+      and "sleep until you sign out" in _sb74
+      and "may still erase Trash"
+          in _sb74
+      and "may still check for"
+          in _sb74
+      and all(n in _tt74 for n in (
+          "prevent-sleep", "auto-empty-trash",
+          "auto-update-check"))
+      and " on not-active: honest" in _tt74
+      and " off still-active: honest" in _tt74)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

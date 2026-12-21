@@ -49,7 +49,8 @@ else
         -lQt6Core -lQt6Gui -lQt6Qml -lQt6Quick \
         -o "$work/trusted-tools-test"
 fi
-mkdir -p "$work/bin" "$work/home" "$work/etc" "$work/markers"
+mkdir -p "$work/bin" "$work/home" "$work/etc" "$work/markers" \
+    "$work/markers/enabled" "$work/markers/active"
 cat > "$work/bin/nmcli" <<EOF
 #!/bin/sh
 touch "$work/markers/nmcli-ran"
@@ -81,9 +82,47 @@ exit 0
 EOF
 cat > "$work/bin/systemctl" <<EOF
 #!/bin/sh
+# Stateful per-unit stub (batch74): enable/disable track
+# is-enabled; unit-start-dies leaves an enabled unit inactive,
+# unit-stop-ignored leaves a disabled unit active.
 touch "$work/markers/systemctl-ran"
+verb=""; unit=""
+for a in "\$@"; do case "\$a" in --user|--now) ;; *)
+  if [ -z "\$verb" ]; then verb=\$a; else unit=\$a; fi ;;
+esac; done
+case "\$verb" in
+  is-enabled)
+    if [ -f "$work/markers/enabled/\$unit" ]; then
+      echo enabled; exit 0
+    else echo disabled; exit 1; fi ;;
+  is-active)
+    if [ -f "$work/markers/active/\$unit" ]; then
+      echo active; exit 0
+    else echo inactive; exit 3; fi ;;
+  enable)
+    touch "$work/markers/enabled/\$unit"
+    [ -e "$work/markers/unit-start-dies" ] || \
+      touch "$work/markers/active/\$unit" ;;
+  disable)
+    rm -f "$work/markers/enabled/\$unit"
+    [ -e "$work/markers/unit-stop-ignored" ] || \
+      rm -f "$work/markers/active/\$unit" ;;
+esac
 exit 0
 EOF
+# readWired chain stubs (batch74): without these the real
+# timedatectl waits on a missing system bus for seconds per
+# setter and the wired-busy waits time out.
+cat > "$work/bin/timedatectl" <<'EOF'
+#!/bin/sh
+case "$1" in
+  show) printf 'NTP=yes\nNTPSynchronized=yes\nTimezone=UTC\n' ;;
+  timesync-status) echo 'Server: stub' ;;
+esac
+exit 0
+EOF
+printf '#!/bin/sh\necho stub-sink\nexit 0\n' > "$work/bin/pactl"
+printf '#!/bin/sh\necho media=A4\nexit 0\n' > "$work/bin/lpoptions"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/fakeroot"
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \

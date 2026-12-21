@@ -159,6 +159,76 @@ int main(int argc, char* argv[]) {
     check(backend.systemUpdates().isEmpty(),
           "errored update check lists no invented updates");
 
+    // Phase 5 (backend batch74): prevent-sleep / auto-empty-trash
+    // / auto-update-check checked enable/disable --now exits and
+    // re-read is-enabled only. A unit that died at once (no
+    // inhibitor held, timer never fires) read clean on; a unit
+    // still running after disable read clean off (sleep still
+    // inhibited, Trash still erased, updates still checked).
+    // The stub systemctl is stateful: unit-start-dies makes
+    // enable leave the unit inactive, unit-stop-ignored makes
+    // disable leave it active, both with exit 0 + is-enabled
+    // agreeing with the switch.
+    QFile::remove(markers + "/update-tools-error");
+    auto marker = [&markers](const QString& name, bool on) {
+        if (on) { QFile f(markers + "/" + name);
+                  f.open(QIODevice::WriteOnly); }
+        else QFile::remove(markers + "/" + name);
+    };
+    struct UnitCase {
+        const char* name;
+        void (SettingsBackend::*set)(bool);
+        const char* onFail;
+        const char* offFail;
+    };
+    const UnitCase unitCases[] = {
+        {"prevent-sleep", &SettingsBackend::setPreventSleep,
+         "inhibitor did not stay running",
+         "inhibitor is still running"},
+        {"auto-empty-trash", &SettingsBackend::setAutoEmptyTrash,
+         "timer did not stay running",
+         "timer is still running"},
+        {"auto-update-check", &SettingsBackend::setAutoUpdateCheck,
+         "timer did not stay running",
+         "timer is still running"},
+    };
+    for (const UnitCase& c : unitCases) {
+        // Start from off (prevent-sleep is on from phase 2):
+        // on-not-active means off -> on -> died at once.
+        (backend.*c.set)(false);
+        waitFor([&] { return !backend.wiredBusy(); });
+        marker(QStringLiteral("unit-start-dies"), true);
+        (backend.*c.set)(true);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().contains(
+                         QString::fromLatin1(c.onFail)),
+              QString::fromLatin1(c.name)
+                  + " on not-active: honest ("
+                  + backend.wiredError() + ")");
+        marker(QStringLiteral("unit-start-dies"), false);
+        (backend.*c.set)(true);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().isEmpty(),
+              QString::fromLatin1(c.name)
+                  + " on active: clean ("
+                  + backend.wiredError() + ")");
+        marker(QStringLiteral("unit-stop-ignored"), true);
+        (backend.*c.set)(false);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().contains(
+                         QString::fromLatin1(c.offFail)),
+              QString::fromLatin1(c.name)
+                  + " off still-active: honest ("
+                  + backend.wiredError() + ")");
+        marker(QStringLiteral("unit-stop-ignored"), false);
+        (backend.*c.set)(false);
+        check(waitFor([&] { return !backend.wiredBusy(); })
+                  && backend.wiredError().isEmpty(),
+              QString::fromLatin1(c.name)
+                  + " off inactive: clean ("
+                  + backend.wiredError() + ")");
+    }
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

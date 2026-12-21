@@ -1646,6 +1646,15 @@ private:
     void listPrinters(std::function<void()> done);
     void readNetwork(std::function<void()> done);
     void readWired(std::function<void()> done);
+    // Wired user-unit switch (prevent-sleep / auto-empty-trash /
+    // auto-update-check): daemon-reload + enable/disable --now,
+    // then is-active must agree and readWired's is-enabled must
+    // match -- exit codes alone read clean on for a unit that
+    // died at once and clean off for one still running.
+    void switchWiredUnitVerified(bool on, const QString& unit,
+        bool SettingsBackend::*state, const QString& label,
+        const QString& noun, const QString& onFail,
+        const QString& offFail);
     void wiredFail(const QString& error);
     void nmModify(const QString& uuid, const QString& field,
                   const QString& value,

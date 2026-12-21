@@ -8075,6 +8075,89 @@ static QString exeOr(const QString& name) {
     const QString exe = trustedExe(name);
     return exe.isEmpty() ? QStringLiteral("/usr/bin/") + name : exe;
 }
+void SettingsBackend::switchWiredUnitVerified(
+        bool on, const QString& unit,
+        bool SettingsBackend::*state, const QString& label,
+        const QString& noun, const QString& onFail,
+        const QString& offFail) {
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
+        15000, kSystemdHint,
+        [this, on, unit, state, label, noun, onFail, offFail](
+            const CmdResult& r) {
+        if (!r.ok) {
+            readWired([this, r] {
+                m_wiredBusy = false; m_wiredError = r.error;
+                emit wiredChanged();
+            });
+            return;
+        }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable")
+                : QStringLiteral("disable"),
+             QStringLiteral("--now"), unit},
+            20000, kSystemdHint,
+            [this, on, unit, state, label, noun, onFail, offFail](
+                const CmdResult& r2) {
+            const QString setError = r2.ok ? QString() : r2.error;
+            // is-active exits non-zero for inactive: the word on
+            // stdout is the state either way. On is clean only
+            // when actually active; off only when inactive or
+            // failed -- activating/deactivating is neither.
+            run(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("is-active"), unit},
+                8000, kSystemdHint,
+                [this, on, state, label, noun, onFail, offFail,
+                 setError](const CmdResult& r3) {
+                const QString word = r3.out.trimmed();
+                const bool known =
+                    word == QStringLiteral("active")
+                    || word == QStringLiteral("inactive")
+                    || word == QStringLiteral("failed")
+                    || word == QStringLiteral("activating")
+                    || word == QStringLiteral("deactivating");
+                QString activeError;
+                if (setError.isEmpty()) {
+                    if (!known)
+                        activeError = tr(
+                            "%1 was turned %2, but whether its "
+                            "unit is running could not be "
+                            "confirmed.")
+                            .arg(label,
+                                 on ? tr("on") : tr("off"));
+                    else if (on
+                             && word != QStringLiteral("active"))
+                        activeError = onFail;
+                    else if (!on
+                             && word != QStringLiteral("inactive")
+                             && word != QStringLiteral("failed"))
+                        activeError = offFail;
+                }
+                readWired([this, on, state, label, noun,
+                           setError, activeError] {
+                    m_wiredBusy = false;
+                    if (!setError.isEmpty())
+                        m_wiredError = setError;
+                    else if (!activeError.isEmpty())
+                        m_wiredError = activeError;
+                    else if (this->*state != on)
+                        m_wiredError = tr(
+                            "%1 was turned %2, but the %3 still "
+                            "reports %4.")
+                            .arg(label, on ? tr("on") : tr("off"),
+                                 noun,
+                                 this->*state ? tr("enabled")
+                                              : tr("disabled"));
+                    emit wiredChanged();
+                });
+            });
+        });
+    });
+}
 // kind: preventSleep | autoTrash | autoUpdate
 void SettingsBackend::setPreventSleep(bool on) {
     const QString unitDir =
@@ -8095,39 +8178,16 @@ void SettingsBackend::setPreventSleep(bool on) {
                        service, error)) {
         wiredFail(error); return;
     }
-    if (m_wiredBusy) return;
-    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
-    run(QStringLiteral("systemctl"),
-        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
-        15000, kSystemdHint, [this, on](const CmdResult& r) {
-        if (!r.ok) {
-            readWired([this, r] {
-                m_wiredBusy = false; m_wiredError = r.error;
-                emit wiredChanged();
-            });
-            return;
-        }
-        run(QStringLiteral("systemctl"),
-            {QStringLiteral("--user"),
-             on ? QStringLiteral("enable") : QStringLiteral("disable"),
-             QStringLiteral("--now"),
-             QStringLiteral("glass-inhibit-sleep.service")},
-            20000, kSystemdHint, [this, on](const CmdResult& r2) {
-            const QString setError = r2.ok ? QString() : r2.error;
-            readWired([this, on, setError] {
-                m_wiredBusy = false;
-                if (!setError.isEmpty()) m_wiredError = setError;
-                else if (m_preventSleep != on)
-                    m_wiredError = tr(
-                        "Prevent automatic sleeping was turned %1, "
-                        "but the user unit still reports %2.")
-                        .arg(on ? tr("on") : tr("off"),
-                             m_preventSleep ? tr("enabled")
-                                            : tr("disabled"));
-                emit wiredChanged();
-            });
-        });
-    });
+    switchWiredUnitVerified(
+        on, QStringLiteral("glass-inhibit-sleep.service"),
+        &SettingsBackend::m_preventSleep,
+        tr("Prevent automatic sleeping"), tr("user unit"),
+        tr("Prevent automatic sleeping was turned on, but the "
+           "inhibitor did not stay running, so this computer "
+           "may still sleep automatically."),
+        tr("Prevent automatic sleeping was turned off, but the "
+           "inhibitor is still running and may keep preventing "
+           "sleep until you sign out."));
 }
 void SettingsBackend::setAutoEmptyTrash(bool on) {
     const QString unitDir =
@@ -8159,39 +8219,16 @@ void SettingsBackend::setAutoEmptyTrash(bool on) {
                           timer, error)) {
         wiredFail(error); return;
     }
-    if (m_wiredBusy) return;
-    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
-    run(QStringLiteral("systemctl"),
-        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
-        15000, kSystemdHint, [this, on](const CmdResult& r) {
-        if (!r.ok) {
-            readWired([this, r] {
-                m_wiredBusy = false; m_wiredError = r.error;
-                emit wiredChanged();
-            });
-            return;
-        }
-        run(QStringLiteral("systemctl"),
-            {QStringLiteral("--user"),
-             on ? QStringLiteral("enable") : QStringLiteral("disable"),
-             QStringLiteral("--now"),
-             QStringLiteral("glass-empty-trash.timer")},
-            20000, kSystemdHint, [this, on](const CmdResult& r2) {
-            const QString setError = r2.ok ? QString() : r2.error;
-            readWired([this, on, setError] {
-                m_wiredBusy = false;
-                if (!setError.isEmpty()) m_wiredError = setError;
-                else if (m_autoTrash != on)
-                    m_wiredError = tr(
-                        "Automatic Trash emptying was turned %1, but "
-                        "the timer still reports %2.")
-                        .arg(on ? tr("on") : tr("off"),
-                             m_autoTrash ? tr("enabled")
-                                         : tr("disabled"));
-                emit wiredChanged();
-            });
-        });
-    });
+    switchWiredUnitVerified(
+        on, QStringLiteral("glass-empty-trash.timer"),
+        &SettingsBackend::m_autoTrash,
+        tr("Automatic Trash emptying"), tr("timer"),
+        tr("Automatic Trash emptying was turned on, but its "
+           "timer did not stay running, so old Trash items may "
+           "not be erased automatically."),
+        tr("Automatic Trash emptying was turned off, but its "
+           "timer is still running and may still erase Trash "
+           "items older than 30 days until you sign out."));
 }
 void SettingsBackend::setAutoUpdateCheck(bool on) {
     const QString unitDir =
@@ -8226,39 +8263,16 @@ void SettingsBackend::setAutoUpdateCheck(bool on) {
                           timer, error)) {
         wiredFail(error); return;
     }
-    if (m_wiredBusy) return;
-    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
-    run(QStringLiteral("systemctl"),
-        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
-        15000, kSystemdHint, [this, on](const CmdResult& r) {
-        if (!r.ok) {
-            readWired([this, r] {
-                m_wiredBusy = false; m_wiredError = r.error;
-                emit wiredChanged();
-            });
-            return;
-        }
-        run(QStringLiteral("systemctl"),
-            {QStringLiteral("--user"),
-             on ? QStringLiteral("enable") : QStringLiteral("disable"),
-             QStringLiteral("--now"),
-             QStringLiteral("glass-update-check.timer")},
-            20000, kSystemdHint, [this, on](const CmdResult& r2) {
-            const QString setError = r2.ok ? QString() : r2.error;
-            readWired([this, on, setError] {
-                m_wiredBusy = false;
-                if (!setError.isEmpty()) m_wiredError = setError;
-                else if (m_autoUpdate != on)
-                    m_wiredError = tr(
-                        "Automatic update checks were turned %1, but "
-                        "the timer still reports %2.")
-                        .arg(on ? tr("on") : tr("off"),
-                             m_autoUpdate ? tr("enabled")
-                                          : tr("disabled"));
-                emit wiredChanged();
-            });
-        });
-    });
+    switchWiredUnitVerified(
+        on, QStringLiteral("glass-update-check.timer"),
+        &SettingsBackend::m_autoUpdate,
+        tr("Automatic update checks"), tr("timer"),
+        tr("Automatic update checks were turned on, but its "
+           "timer did not stay running, so updates may not be "
+           "checked automatically."),
+        tr("Automatic update checks were turned off, but its "
+           "timer is still running and may still check for "
+           "updates until you sign out."));
 }
 void SettingsBackend::emptyTrash() {
     const QString trash = trashDirPath();
