@@ -1658,7 +1658,20 @@ Window {
                            width: parent.width; elide: Text.ElideRight
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead }
+                    // Floating pill (batch54): this detail
+                    // footer sits directly on the wallpaper
+                    // under the CC whisper veil, not in a card
+                    // -- the in-card Theme.off wash + unhaloed
+                    // white label read white-on-pale in Dark
+                    // over the lavender band (same class as
+                    // batch37 Edit Widgets; batch43 haloed CC
+                    // Text sites but not this PillButton label).
+                    // Compact floating = ccGlass veil over its
+                    // own blurred backdrop + ccInk DemiBold at
+                    // the same 24h size. No scrim/slab.
                     PillButton { opacity: win.detailStages[5]
+                        floating: true; compact: true
+                        backdropSurface: "controlcentre"
                         label: (win.view === "wifi" ? "Wi-Fi"
                             : win.view === "bluetooth" ? "Bluetooth"
                             : win.view === "hotspot" ? "Network"
