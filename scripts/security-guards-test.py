@@ -962,6 +962,13 @@ check("D39 text hunspell/aspell never PATH-resolved",
       and "GLASS_TEXT_TEST_HARNESS" in text_be
       and text_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 2
       and '"LD_"' in text_be)
+# --- D40 backend batch48: clock player FailedToStart ---------
+clock_be = read("apps/glass-clock/src/backend.cpp")
+check("D40 clock timer/preview FailedToStart clears state + error",
+      clock_be.count("&QProcess::errorOccurred") >= 2
+      and clock_be.count("QProcess::FailedToStart") >= 2
+      and "m_timerRingUntilMs = 0;" in clock_be
+      and clock_be.count("Sound player could not start") >= 2)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

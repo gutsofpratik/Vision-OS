@@ -890,6 +890,21 @@ void ClockBackend::startTimerTone(bool repeat) {
     m_timerRingUntilMs = ringUntil;
     m_timerProc = new QProcess(this);
     QProcess* proc = m_timerProc;
+    // A player that vanishes between resolve and start emits
+    // FailedToStart and no finished(): clear the proc and the ring
+    // deadline and say so, never leak it and pretend to ring.
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError e) {
+                if (e != QProcess::FailedToStart || m_timerProc != proc)
+                    return;
+                m_timerProc = nullptr;
+                m_timerRingUntilMs = 0;
+                proc->deleteLater();
+                m_error = QStringLiteral(
+                    "Sound player could not start "
+                    "(paplay/pw-play/ffplay/aplay).");
+                emit changed();
+            });
     connect(proc, &QProcess::finished, this,
             [this, proc](int, QProcess::ExitStatus) {
                 if (m_timerProc != proc) return;
@@ -963,6 +978,20 @@ void ClockBackend::previewAlarmSound() {
     m_error.clear();
     m_previewProc = new QProcess(this);
     QProcess* proc = m_previewProc;
+    // Same FailedToStart race as the timer tone: no finished()
+    // follows, so clear the proc and report it instead of leaking
+    // the QProcess behind a cleared error.
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError e) {
+                if (e != QProcess::FailedToStart || m_previewProc != proc)
+                    return;
+                m_previewProc = nullptr;
+                proc->deleteLater();
+                m_error = QStringLiteral(
+                    "Sound player could not start "
+                    "(paplay/pw-play/ffplay/aplay).");
+                emit changed();
+            });
     connect(proc, &QProcess::finished, this,
             [this, proc](int, QProcess::ExitStatus) {
                 if (m_previewProc == proc) m_previewProc = nullptr;
