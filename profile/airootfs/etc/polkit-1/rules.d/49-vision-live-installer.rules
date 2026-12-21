@@ -3,14 +3,20 @@
 // installer without a password prompt -- there is no password to
 // type, so auth_admin could never succeed and the installer never
 // appeared (Dec 19 VM evidence). Scope is exactly one action for
-// exactly the live user; installed systems do not inherit profile
-// files and their account is created by the installer, so this
-// grants nothing post-install. Every other action falls through
-// to the stock defaults.
+// exactly the live user on a local seat. subject.active is NOT
+// required: after a logout-login the logind session can lag
+// inactive while the desktop is already up, and the fallback
+// auth_admin prompt then never visibly appears -- the installer
+// simply does not open (Pratik Dec 21 13:22 IST). subject.local
+// still excludes remote/ssh sessions. This rule also ships in
+// the glass-installer package (staged defaults) so launch fixes
+// reach the live system by update; post-install it grants
+// nothing because glass-installer-root itself refuses to run
+// without the live boot parameter (archisolabel).
 polkit.addRule(function(action, subject) {
     if (action.id == "org.glassos.Installer.run" &&
         subject.user == "glass" &&
-        subject.active == true) {
+        subject.local == true) {
         return polkit.Result.YES;
     }
 });

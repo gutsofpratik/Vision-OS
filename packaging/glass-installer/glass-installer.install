@@ -1,0 +1,54 @@
+# Launch-chain files are staged in the package under
+# /usr/share/glassos/defaults/<real-path> because pacman checks
+# file conflicts BEFORE running scriptlets: shipping them at
+# their real paths makes Syu fail on live systems whose airootfs
+# copies are unowned (glass-shell precedent, Pratik Dec 20).
+# Copying post-transaction overwrites unowned copies safely.
+# Atomic rename, NEVER cp -f onto the live path: the autostart
+# script may be the bash currently executing (update inside the
+# live session), and cp truncates that inode in place so bash
+# resumes at its old byte offset inside the NEW script. Copy to
+# a temp in the same directory and mv; a failed copy leaves the
+# previous working file untouched. install(1) into the temp,
+# not cp: the temp name is predictable and cp onto a planted
+# symlink would redirect the root write; install unlinks first
+# and sets mode + root ownership. Failures fail the scriptlet
+# honestly instead of a green transaction over stale files.
+# Args are for the launch test harness only; pacman calls
+# post_install/post_upgrade below, which pass none.
+_install_launch_defaults() {
+  base="${1:-/usr/share/glassos/defaults}"
+  destroot="${2:-}"
+  [ -d "$base" ] || return 0
+  rc=0
+  for f in usr/local/bin/glass-installer-root \
+           usr/local/bin/glass-installer-autostart \
+           usr/share/polkit-1/actions/org.glassos.Installer.policy \
+           etc/polkit-1/rules.d/49-vision-live-installer.rules; do
+    if [ -f "$base/$f" ]; then
+      dir="$destroot/$(dirname "$f")"
+      dest="$destroot/$f"
+      mkdir -p "$dir" || { rc=1; continue; }
+      # mv -f tmp DEST where DEST is a directory moves tmp INTO
+      # it and returns success; refuse honestly instead.
+      if [ -d "$dest" ]; then
+        echo "glass-installer: $dest is a directory; refusing to stage launch file over it" >&2
+        rc=1
+        continue
+      fi
+      tmp="$dir/.glass-new-$$-$(basename "$f")"
+      case "$f" in usr/local/bin/*) mode=755 ;; *) mode=644 ;; esac
+      if install -m"$mode" -o root -g root "$base/$f" "$tmp"; then
+        sync "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$dest" || { rm -f "$tmp"; rc=1; }
+      else
+        rm -f "$tmp"
+        echo "glass-installer: failed to stage $dest; previous copy kept" >&2
+        rc=1
+      fi
+    fi
+  done
+  return $rc
+}
+post_install() { _install_launch_defaults; }
+post_upgrade() { _install_launch_defaults; }

@@ -13,7 +13,9 @@
 #   glass-installer-root           (restores Wayland env pkexec strips)
 set -u
 # Live-only guard: installed systems must never pop the installer.
-grep -q archisolabel /proc/cmdline || exit 0
+# (Cmdline override is for the launch test harness; the root
+# wrapper re-checks the real /proc/cmdline, pkexec strips env.)
+grep -q archisolabel "${GLASS_INSTALLER_CMDLINE:-/proc/cmdline}" || exit 0
 mkdir -p "$HOME/.local/state" 2>/dev/null || true
 exec >>"$HOME/.local/state/glass-installer-autostart.log" 2>&1
 echo "glass-installer-autostart $(date -Is) uid=$(id -u) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
@@ -29,12 +31,19 @@ stamp_file="${XDG_RUNTIME_DIR:-/tmp}/glass-installer.stamp"
 bin_stamp=$(stat -c '%d:%i:%Y:%s' /usr/bin/glass-installer 2>/dev/null || echo unknown)
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/glass-installer-autostart.lock"
 if ! flock -n 9; then
+  # Do NOT just exit: the flock holder may be a windowless root
+  # installer that survived logout/update (root processes are not
+  # killed with the user session), which is exactly how the
+  # installer stopped opening at all (Pratik Dec 21 13:22 IST).
+  # The root wrapper decides: healthy instance (live socket) =
+  # already open, exit 0; stale instance (dead socket) = kill it
+  # and open a fresh window.
   if [ -f "$stamp_file" ] && [ "$(cat "$stamp_file" 2>/dev/null)" != "$bin_stamp" ]; then
-    echo "glass-installer-autostart: binary updated since launch; running installer will restart itself"
+    echo "glass-installer-autostart: binary updated since launch; asking root wrapper to restart it"
   else
-    echo "glass-installer-autostart: already running, exiting"
+    echo "glass-installer-autostart: flock held; asking root wrapper (stale instance gets replaced)"
   fi
-  exit 0
+  exec pkexec /usr/local/bin/glass-installer-root
 fi
 printf '%s' "$bin_stamp" > "$stamp_file" 2>/dev/null || true
 # Wait for the compositor socket (service can start before KWin

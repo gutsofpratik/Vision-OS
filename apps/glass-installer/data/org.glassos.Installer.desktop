@@ -2,10 +2,14 @@
 Type=Application
 Name=Install Vision
 Comment=Install Vision OS on this computer
-# Via the polkit-authorised root wrapper: bare pkexec strips
+# One launch path for autostart AND manual click: the autostart
+# script logs, waits for the compositor socket and goes through
+# the polkit-authorised root wrapper (bare pkexec strips
 # WAYLAND_DISPLAY/XDG_RUNTIME_DIR and the live user has no
-# password for auth_admin, so the window never appeared.
-Exec=pkexec /usr/local/bin/glass-installer-root
+# password for auth_admin, so the window never appeared). The
+# wrapper replaces a stale windowless instance instead of the
+# click silently doing nothing (Pratik Dec 21 13:22 IST).
+Exec=/usr/local/bin/glass-installer-autostart
 Icon=org.glassos.Installer
 Terminal=false
 Categories=System;

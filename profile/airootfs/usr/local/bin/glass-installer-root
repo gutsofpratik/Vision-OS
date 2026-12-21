@@ -5,18 +5,42 @@
 # with allow_gui, which only keeps DISPLAY/XAUTHORITY), so a root Qt
 # Wayland app started by bare pkexec cannot find the compositor and
 # dies before painting. Restore the live user's session env here.
+#
+# Self-healing launch (Pratik Dec 21 13:22 IST: after updating to
+# gen575.1 and logout-login, "installer not even opening"):
+#  - The previous installer runs as ROOT, so logout does not kill
+#    it: its window dies with the compositor but the process (and
+#    the autostart flock it inherited) survives, windowless. The
+#    next login's autostart then exits "already running" and no
+#    window ever appears. A stale instance whose Wayland socket
+#    is gone is terminated here before launching a fresh one; a
+#    healthy instance (live socket, e.g. an install in progress)
+#    is never touched.
+#  - The runtime dir can hold several wayland-* sockets across a
+#    logout-login (stale + current). Picking the first glob match
+#    can hand Qt a dead socket and it exits invisibly. Candidates
+#    are tried newest-first; an instance that dies immediately
+#    falls through to the next socket instead of failing silent.
+#  - This file ships in the glass-installer package (staged
+#    defaults + scriptlet, glass-shell precedent) as well as the
+#    ISO profile, so a launch fix reaches the live system via
+#    package update. It used to be airootfs-only: ISO-frozen.
 set -u
+# Live-only guard: the polkit rule that lets the live user launch
+# this passwordlessly also ships in the package, so on an
+# installed system this wrapper must grant nothing. pkexec strips
+# the environment, so the cmdline override below is reachable
+# only by the direct-run test harness, never via pkexec.
+if ! grep -q archisolabel "${GLASS_INSTALLER_CMDLINE:-/proc/cmdline}" 2>/dev/null; then
+  echo "glass-installer-root: not a live session; refusing" >&2
+  exit 0
+fi
 # No dry-run/preview exists (Pratik, Dec 20): root launch is
 # always the real installer.
 live_uid=$(id -u glass 2>/dev/null || echo 1000)
-runtime="/run/user/$live_uid"
+runtime="${GLASS_INSTALLER_RUNTIME:-/run/user/$live_uid}"
+installer_bin="${GLASS_INSTALLER_BIN:-/usr/bin/glass-installer}"
 export XDG_RUNTIME_DIR="$runtime"
-if [ -z "${WAYLAND_DISPLAY:-}" ]; then
-  for sock in "$runtime"/wayland-*; do
-    [ -S "$sock" ] && WAYLAND_DISPLAY=$(basename "$sock") && break
-  done
-fi
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
 export QT_QPA_PLATFORM=wayland
 export XDG_CURRENT_DESKTOP=Glass:KDE
 # Root has no session bus of its own; point at the live user's so
@@ -31,4 +55,67 @@ unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT QT_PLUGIN_PATH \
   QT_QPA_PLATFORM_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH \
   QTWEBENGINEPROCESS_PATH PYTHONPATH PERL5LIB RUBYLIB
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-exec /usr/bin/glass-installer
+
+log() { echo "glass-installer-root: $*" >&2; }
+
+# Terminate stale instances (dead Wayland socket = windowless
+# survivor of logout/update); report a healthy one instead.
+healthy=0
+for pid in $(pgrep -x glass-installer 2>/dev/null); do
+  [ "$pid" = "$$" ] && continue
+  env_file="/proc/$pid/environ"
+  [ -r "$env_file" ] || continue
+  p_display=$(tr '\0' '\n' < "$env_file" 2>/dev/null \
+    | sed -n 's/^WAYLAND_DISPLAY=//p' | head -n1)
+  p_runtime=$(tr '\0' '\n' < "$env_file" 2>/dev/null \
+    | sed -n 's/^XDG_RUNTIME_DIR=//p' | head -n1)
+  p_sock="${p_runtime:-$runtime}/${p_display:-wayland-0}"
+  case "$p_display" in /*) p_sock="$p_display" ;; esac
+  if [ -S "$p_sock" ]; then
+    healthy=1
+    log "installer already open (pid $pid, $p_sock)"
+  else
+    log "terminating stale installer pid $pid (socket $p_sock gone)"
+    kill "$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -9 "$pid" 2>/dev/null || true
+  fi
+done
+[ "$healthy" = 1 ] && exit 0
+
+# Socket candidates, newest first; inherited WAYLAND_DISPLAY
+# (allow_gui does not retain it, harness may set it) goes first.
+candidates=""
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  case "$WAYLAND_DISPLAY" in
+    /*) [ -S "$WAYLAND_DISPLAY" ] && candidates="$WAYLAND_DISPLAY" ;;
+    *) [ -S "$runtime/$WAYLAND_DISPLAY" ] && \
+         candidates="$runtime/$WAYLAND_DISPLAY" ;;
+  esac
+fi
+for sock in $(ls -t "$runtime"/wayland-* 2>/dev/null); do
+  [ -S "$sock" ] || continue
+  case " $candidates " in *" $sock "*) ;; *) candidates="$candidates $sock" ;; esac
+done
+[ -n "$candidates" ] || candidates="$runtime/wayland-0"
+
+for sock in $candidates; do
+  export WAYLAND_DISPLAY="$(basename "$sock")"
+  log "launching installer on $sock"
+  "$installer_bin" &
+  child=$!
+  # A dead socket makes Qt exit within moments; a real window
+  # stays up. Only fall through on an immediate death.
+  sleep "${GLASS_INSTALLER_LAUNCH_GRACE:-2}"
+  if kill -0 "$child" 2>/dev/null; then
+    wait "$child"
+    exit $?
+  fi
+  wait "$child" 2>/dev/null
+  log "installer exited immediately on $sock; trying next socket"
+done
+log "installer failed to open on every Wayland socket"
+exit 1

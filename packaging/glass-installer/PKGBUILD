@@ -1,7 +1,7 @@
 # Vision OS glass-installer package. Monorepo PKGBUILD.
 pkgname=glass-installer
 pkgver=0.1.0
-pkgrel=37
+pkgrel=38
 pkgdesc="Vision OS custom macOS-style GUI installer (not Calamares)"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -10,6 +10,7 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'util-linux'
          'dosfstools' 'btrfs-progs' 'parted' 'e2fsprogs' 'xfsprogs' 'arch-install-scripts' 'polkit'
          'noto-fonts' 'noto-fonts-cjk' 'noto-fonts-emoji')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
+install=glass-installer.install
 source=()
 sha256sums=()
 options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
@@ -21,4 +22,30 @@ build() {
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
   rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
+  # Launch chain. These lived ONLY in the ISO profile
+  # (profile/airootfs), so a launch bug could never be fixed by
+  # package update -- the live system kept the ISO-frozen wrapper
+  # forever (Pratik Dec 21 13:22 IST: installer not opening after
+  # update+logout-login). Ship them in the package; profile copies
+  # stay byte-identical for the live ISO. Staged under
+  # usr/share/glassos/defaults: pacman conflict-checks BEFORE
+  # scriptlets, so shipping at real paths fails Syu on live
+  # systems with unowned airootfs copies (glass-shell precedent,
+  # Pratik Dec 20). glass-installer.install copies them into
+  # place post-transaction, atomically.
+  install -Dm755 "$startdir/../../profile/airootfs/usr/local/bin/glass-installer-root" \
+    "$pkgdir/usr/share/glassos/defaults/usr/local/bin/glass-installer-root"
+  install -Dm755 "$startdir/../../profile/airootfs/usr/local/bin/glass-installer-autostart" \
+    "$pkgdir/usr/share/glassos/defaults/usr/local/bin/glass-installer-autostart"
+  install -Dm644 "$startdir/../../profile/airootfs/usr/share/polkit-1/actions/org.glassos.Installer.policy" \
+    "$pkgdir/usr/share/glassos/defaults/usr/share/polkit-1/actions/org.glassos.Installer.policy"
+  install -Dm644 "$startdir/../../profile/airootfs/etc/polkit-1/rules.d/49-vision-live-installer.rules" \
+    "$pkgdir/usr/share/glassos/defaults/etc/polkit-1/rules.d/49-vision-live-installer.rules"
+  for f in usr/share/glassos/defaults/usr/local/bin/glass-installer-root \
+           usr/share/glassos/defaults/usr/local/bin/glass-installer-autostart \
+           usr/share/glassos/defaults/usr/share/polkit-1/actions/org.glassos.Installer.policy \
+           usr/share/glassos/defaults/etc/polkit-1/rules.d/49-vision-live-installer.rules; do
+    test -f "$pkgdir/$f" \
+      || { echo "glass-installer launch file $f missing"; return 1; }
+  done
 }

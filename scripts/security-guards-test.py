@@ -143,7 +143,12 @@ check("C1 sign job isolated (no checkout in sign job)",
 installer_root = read("profile/airootfs/usr/local/bin/glass-installer-root")
 check("C1 installer-root forwards no caller args to root Qt",
       '"$@"' not in installer_root and "$@" not in installer_root
-      and "exec /usr/bin/glass-installer\n" in installer_root + "\n")
+      # Fixed argv launch (D70 socket-retry loop): binary path is
+      # pinned, launched with zero arguments. The GLASS_INSTALLER_*
+      # overrides are harness-only -- pkexec strips the env.
+      and 'installer_bin="${GLASS_INSTALLER_BIN:-/usr/bin/glass-installer}"'
+          in installer_root
+      and '"$installer_bin" &' in installer_root)
 check("C1 installer-root strips plugin/env code-exec hooks",
       all(k in installer_root for k in
           ("LD_PRELOAD", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH")))
@@ -1343,6 +1348,43 @@ check("D69 orca/xdg-open launch failure surfaced, not success",
       and "xdg-open failed to start" in system
       and "The Orca screen reader failed to start" in pers_be
       and "startTrustedDetached(orca, {})" in pers_be)
+
+# --- D70 backend Dec 21 (renumbered over backend62 D69): installer launch chain self-healing ---
+# Pratik gen575.1 + logout-login: "installer not even opening".
+# Root installer survives logout windowless holding the autostart
+# flock; autostart exited "already running"; wrapper picked the
+# first wayland-* glob (possibly dead socket) and Qt exited
+# invisibly; polkit rule required subject.active, whose lag after
+# relogin demanded an auth prompt that never showed; and the
+# whole launch chain was airootfs-only, so no package update
+# could ever fix it. Now: wrapper kills stale (dead-socket)
+# instances, never touches healthy ones, tries sockets
+# newest-first with fallthrough, refuses non-live; autostart
+# flock-held still asks the wrapper; rule keys on local seat;
+# desktop click uses the same autostart path; package stages
+# the chain via scriptlet (glass-shell precedent).
+_inst_root = read("profile/airootfs/usr/local/bin/glass-installer-root")
+_inst_auto = read("profile/airootfs/usr/local/bin/glass-installer-autostart")
+_inst_rule = read("profile/airootfs/etc/polkit-1/rules.d/"
+                  "49-vision-live-installer.rules")
+_inst_pkg = read("packaging/glass-installer/PKGBUILD")
+check("D70 installer launch chain self-healing + update-deliverable",
+      "terminating stale installer" in _inst_root
+      and "installer already open" in _inst_root
+      and "trying next socket" in _inst_root
+      and "not a live session; refusing" in _inst_root
+      and "flock held; asking root wrapper" in _inst_auto
+      and "already running, exiting" not in _inst_auto
+      and "subject.local == true" in _inst_rule
+      and "subject.active == true" not in _inst_rule
+      and "Exec=/usr/local/bin/glass-installer-autostart" in read(
+          "apps/glass-installer/data/org.glassos.Installer.desktop")
+      and "install=glass-installer.install" in _inst_pkg
+      and _inst_pkg.count("usr/share/glassos/defaults/") >= 4
+      and "_install_launch_defaults" in read(
+          "packaging/glass-installer/glass-installer.install")
+      and "click after update" in read(
+          "apps/glass-installer/tests/launch-test.sh"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
