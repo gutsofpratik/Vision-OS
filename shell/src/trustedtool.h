@@ -40,6 +40,16 @@
 // Show-in-Files, so a shadow runs as Files itself and receives
 // the location -- impersonation, not a user-app launch. (Photos
 // speech was already trusted-only since batch46.)
+// Every first-party glass-* app joined in security batch60:
+// voice control "open <app>" hardcodes glass-settings/files/
+// terminal/calendar/music/photos/notes/reminders/contacts/
+// mail/messages/store/weather/clock/calculator/passwords, and
+// launcher .desktop Exec=glass-* lines (38 names, incl. the
+// QML launchExec hardcodes) reach AppsModel::launchProgram --
+// a ~/.local/bin shadow of any of them ran as that app itself
+// (Settings/Passwords/Store/Terminal impersonation) with the
+// full inherited env. Genuine user-app launches (any other
+// .desktop Exec, paplay/pw-play/aplay) stay PATH-resolved.
 namespace GlassTrusted {
 
 inline const QString& trustedPath() {
@@ -68,7 +78,19 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("espeak-ng"),
         QStringLiteral("espeak"),
         QStringLiteral("xdg-open"),
-        QStringLiteral("glass-files")};
+        QStringLiteral("glass-about"), QStringLiteral("glass-archive"), QStringLiteral("glass-books"),
+        QStringLiteral("glass-browser"), QStringLiteral("glass-calculator"), QStringLiteral("glass-calendar"),
+        QStringLiteral("glass-camera"), QStringLiteral("glass-clock"), QStringLiteral("glass-code"),
+        QStringLiteral("glass-contacts"), QStringLiteral("glass-dictionary"), QStringLiteral("glass-disks"),
+        QStringLiteral("glass-files"), QStringLiteral("glass-fonts"), QStringLiteral("glass-help"),
+        QStringLiteral("glass-mail"), QStringLiteral("glass-maps"), QStringLiteral("glass-messages"),
+        QStringLiteral("glass-monitor"), QStringLiteral("glass-music"), QStringLiteral("glass-notes"),
+        QStringLiteral("glass-passwords"), QStringLiteral("glass-photos"), QStringLiteral("glass-podcasts"),
+        QStringLiteral("glass-presentation"), QStringLiteral("glass-recorder"), QStringLiteral("glass-reminders"),
+        QStringLiteral("glass-screenshot"), QStringLiteral("glass-settings"), QStringLiteral("glass-shell"),
+        QStringLiteral("glass-spreadsheet"), QStringLiteral("glass-stickies"), QStringLiteral("glass-store"),
+        QStringLiteral("glass-terminal"), QStringLiteral("glass-text"), QStringLiteral("glass-translate"),
+        QStringLiteral("glass-weather"), QStringLiteral("glass-writer")};
     return tools.contains(program);
 }
 

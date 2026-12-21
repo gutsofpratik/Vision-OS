@@ -1152,7 +1152,7 @@ check("D58 orca/spd-say/espeak/xdg-open never PATH-resolved",
       and all(f'QStringLiteral("{t}")' in shell_trusted
               for t in ("orca", "spd-say", "espeak-ng",
                         "espeak", "xdg-open"))
-      and system.count("startDetachedTrusted") == 4
+      and system.count("startDetachedTrusted") == 5
       and shell_notif.count("startDetachedTrusted") == 2
       and "startDetachedTrusted" in shell_trusted
       and "trustedToolEnv(exe)" in shell_trusted)
@@ -1229,6 +1229,20 @@ check("D62 daemon ring crash/nonzero honest, stale proc ignored",
       "sound: player crashed, not repeating" in alarmd
       and "status != QProcess::NormalExit || code != 0" in alarmd
       and "if (m_ringProc != proc)" in alarmd)
+# --- D63 security batch60 (renumbered over backend60 D62): first-party glass-* apps trusted ---
+# Voice "open <app>" hardcoded glass-* map + launcher .desktop
+# Exec=glass-* via launchProgram were PATH-resolved with full
+# env; a ~/.local/bin shadow impersonated Settings/Passwords/
+# Store/Terminal/etc. All 38 first-party names trusted-only;
+# genuine user apps (paplay etc.) stay PATH launches.
+check("D63 voice+launcher glass-* apps never PATH-resolved",
+      all(f'QStringLiteral("{t}")' in shell_trusted
+          for t in ("glass-about", "glass-archive", "glass-books", "glass-browser", "glass-calculator", "glass-calendar", "glass-camera", "glass-clock", "glass-code", "glass-contacts", "glass-dictionary", "glass-disks", "glass-files", "glass-fonts", "glass-help", "glass-mail", "glass-maps", "glass-messages", "glass-monitor", "glass-music", "glass-notes", "glass-passwords", "glass-photos", "glass-podcasts", "glass-presentation", "glass-recorder", "glass-reminders", "glass-screenshot", "glass-settings", "glass-shell", "glass-spreadsheet", "glass-stickies", "glass-store", "glass-terminal", "glass-text", "glass-translate", "glass-weather", "glass-writer"))
+      and "startDetachedTrusted(cmd.mid(5),{})" in system
+      and 'QProcess::startDetached(cmd.mid(5)' not in system
+      and "GlassTrusted::isTrustedTool(program)" in apps
+      and "GlassTrusted::startDetachedTrusted(program,args)" in apps
+      and 'QProcess::startDetached(QStringLiteral("paplay")' in system)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

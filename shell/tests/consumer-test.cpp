@@ -2211,6 +2211,142 @@ int main(int argc, char** argv) {
         qputenv("GLASS_SHELL_TEST_HARNESS", "1");
     }
 
+
+    // Trusted first-party apps (security batch60): voice
+    // "open <app>" hardcodes glass-* names and launcher
+    // .desktop Exec=glass-* lines reach launchProgram, so a
+    // ~/.local/bin shadow must never run as Settings/
+    // Calculator/etc. Temp fakes only under
+    // GLASS_SHELL_TEST_HARNESS=1 (fakeBin first on PATH).
+    // Genuine user apps stay PATH launches (documented).
+    {
+        const QStringList firstParty = {
+            QStringLiteral("glass-about"),
+            QStringLiteral("glass-archive"),
+            QStringLiteral("glass-books"),
+            QStringLiteral("glass-browser"),
+            QStringLiteral("glass-calculator"),
+            QStringLiteral("glass-calendar"),
+            QStringLiteral("glass-camera"),
+            QStringLiteral("glass-clock"),
+            QStringLiteral("glass-code"),
+            QStringLiteral("glass-contacts"),
+            QStringLiteral("glass-dictionary"),
+            QStringLiteral("glass-disks"),
+            QStringLiteral("glass-files"),
+            QStringLiteral("glass-fonts"),
+            QStringLiteral("glass-help"),
+            QStringLiteral("glass-mail"),
+            QStringLiteral("glass-maps"),
+            QStringLiteral("glass-messages"),
+            QStringLiteral("glass-monitor"),
+            QStringLiteral("glass-music"),
+            QStringLiteral("glass-notes"),
+            QStringLiteral("glass-passwords"),
+            QStringLiteral("glass-photos"),
+            QStringLiteral("glass-podcasts"),
+            QStringLiteral("glass-presentation"),
+            QStringLiteral("glass-recorder"),
+            QStringLiteral("glass-reminders"),
+            QStringLiteral("glass-screenshot"),
+            QStringLiteral("glass-settings"),
+            QStringLiteral("glass-shell"),
+            QStringLiteral("glass-spreadsheet"),
+            QStringLiteral("glass-stickies"),
+            QStringLiteral("glass-store"),
+            QStringLiteral("glass-terminal"),
+            QStringLiteral("glass-text"),
+            QStringLiteral("glass-translate"),
+            QStringLiteral("glass-weather"),
+            QStringLiteral("glass-writer")};
+        bool allTrusted = true;
+        for (const QString& n : firstParty)
+            allTrusted = allTrusted
+                && GlassTrusted::isTrustedTool(n);
+        expect(allTrusted,
+               "all first-party glass-* apps trusted-only");
+        expect(!GlassTrusted::isTrustedTool(
+                   QStringLiteral("myuserapp")),
+               "user app not in trusted set");
+        const QString appLog = conf + "/glass-apps.log";
+        const QString appEnv = conf + "/glass-apps-env.log";
+        QFile::remove(appLog); QFile::remove(appEnv);
+        for (const QString& n : {QStringLiteral("glass-settings"),
+                                 QStringLiteral("glass-calculator"),
+                                 QStringLiteral("myuserapp")}) {
+            writeFile(fakeBin + "/" + n,
+                      ("#!/bin/sh\nenv > " + appEnv
+                       + "\necho \"" + n + " $@\" >> " + appLog
+                       + "\n").toUtf8());
+            QFile::setPermissions(fakeBin + "/" + n,
+                                  QFileDevice::ReadOwner
+                                      | QFileDevice::WriteOwner
+                                      | QFileDevice::ExeOwner);
+        }
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        sharedSet("a11y/accessibility-voice-control", true);
+        expect(sys.runVoiceCommand("open settings"),
+               "voice open settings launches trusted app");
+        AppsModel apps60;
+        expect(apps60.launchExec(
+                   QStringLiteral("glass-calculator")),
+               "launcher Exec glass-calculator trusted");
+        expect(apps60.launchExec(
+                   QStringLiteral("myuserapp hello")),
+               "user-app launch still PATH-resolved");
+        spin(600);
+        QFile al(appLog);
+        const QString abody = al.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(al.readAll()) : QString();
+        expect(abody.contains("glass-settings")
+                   && abody.contains("glass-calculator")
+                   && abody.contains("myuserapp hello"),
+               "trusted + user apps all ran (harness fake)");
+        QFile ae(appEnv);
+        const QString aebody = ae.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(ae.readAll()) : QString();
+        // Last writer is the user app (full env, documented);
+        // check trusted env separately below via settings.
+        QFile::remove(appEnv); QFile::remove(appLog);
+        expect(sys.runVoiceCommand("open settings"),
+               "voice open settings reruns trusted");
+        spin(500);
+        QFile ae2(appEnv);
+        const QString ae2body = ae2.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(ae2.readAll()) : QString();
+        expect(!ae2body.isEmpty()
+                   && !ae2body.contains("LD_PRELOAD=")
+                   && !ae2body.contains("BASH_ENV=")
+                   && ae2body.contains(
+                       "PATH=/usr/local/sbin:/usr/local/bin:"
+                       "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "voice app env scrubbed, trusted PATH");
+        qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
+        // Without harness opt-in the PATH shadows never run:
+        // absent from trusted dirs = honest refusal.
+        QFile::remove(appLog);
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        if (GlassTrusted::trustedExe(
+                QStringLiteral("glass-settings")).isEmpty()) {
+            expect(!sys.runVoiceCommand("open settings"),
+                   "voice glass-settings shadow refused");
+            expect(sys.dictationStatus().contains(
+                       "could not run"),
+                   "voice refusal honest in status");
+        }
+        if (GlassTrusted::trustedExe(
+                QStringLiteral("glass-calculator")).isEmpty())
+            expect(!apps60.launchExec(
+                       QStringLiteral("glass-calculator")),
+                   "launcher glass-calculator shadow refused");
+        spin(500);
+        expect(!QFile::exists(appLog),
+               "glass-* PATH shadows never ran");
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+        sharedSet("a11y/accessibility-voice-control", false);
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -3182,7 +3182,10 @@ bool SystemController::runVoiceCommand(const QString& transcript){
     else if(cmd==QLatin1String("bluetooth-off"))
         ok=setBluetooth(false);
     else if(cmd.startsWith(QStringLiteral("open:")))
-        ok=QProcess::startDetached(cmd.mid(5),{});
+        // Trusted-only (batch60): cmd names a hardcoded
+        // first-party glass-* app; a PATH shadow must never
+        // run as it. Absent = honest "could not run" below.
+        ok=GlassTrusted::startDetachedTrusted(cmd.mid(5),{});
     setDictation(QStringLiteral("idle"),
         ok ? QStringLiteral("Voice: %1").arg(cmd)
            : QStringLiteral("Voice: %1 could not run").arg(cmd));
