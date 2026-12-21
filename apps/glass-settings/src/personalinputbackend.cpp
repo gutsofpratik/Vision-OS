@@ -6415,7 +6415,20 @@ void PersonalInputBackend::setHeadPointer(bool on) {
                        error)) {
             fail(error); return;
         }
-        startTrustedDetached(eviacam, {});
+        if (!startTrustedDetached(eviacam, {})) {
+            // Launch failure is not success (batch65, same as
+            // Orca above): this was the one detached caller
+            // still ignoring the result, so a trusted eviacam
+            // that cannot exec read as on with nothing
+            // tracking. Roll the autostart back so the toggle
+            // re-reads off, and say so.
+            QFile::remove(headPointerAutostart());
+            readAll();
+            fail(tr("Head pointer (eviacam) failed to start, "
+                    "so it was turned back off. Check the "
+                    "eviacam install, then turn this on again."));
+            return;
+        }
     } else {
         QFile::remove(headPointerAutostart());
         QString ignored;

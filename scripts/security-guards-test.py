@@ -1473,5 +1473,16 @@ check("D74 translate/announce speech fallback on launch failure",
       and "announce unit chains" in read(
           "apps/glass-settings/tests/trusted-a11y-test.cpp"))
 
+# --- D75 backend batch65: head-pointer launch failure honest ---
+# setHeadPointer was the one startTrustedDetached caller still
+# ignoring the result (audit: every other caller in Settings +
+# shell checks it): a trusted eviacam that cannot exec read as
+# on with autostart written and nothing tracking. It now rolls
+# the autostart back and fails honestly, like Orca (batch62).
+check("D75 head-pointer launch failure honest, rolled back",
+      "Head pointer (eviacam) failed to start" in settings_pi
+      and "eviacam launch failure honest" in read(
+          "apps/glass-settings/tests/trusted-a11y-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

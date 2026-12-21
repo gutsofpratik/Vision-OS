@@ -235,6 +235,53 @@ int main(int argc, char* argv[]) {
           "harness temp: eviacam env scrubbed");
     b.setHeadPointer(false);
 
+    // Head-pointer launch-failure honesty (backend batch65):
+    // setHeadPointer ignored startTrustedDetached's result, so a
+    // trusted eviacam that exists but cannot exec still read as
+    // on ("tracks your head") with autostart written and nothing
+    // tracking -- the one unchecked detached caller left outside
+    // speech (Orca, same file, was fixed in batch62). Failure
+    // must surface an error and roll the autostart back.
+    {
+        QFile bad(tempBin + "/eviacam");
+        bad.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        bad.write("#!/nonexistent/glass-eviacam-interp\n"
+                  "exec sleep 5\n");
+        bad.close();
+        QFile::setPermissions(tempBin + "/eviacam",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        clearMarkers();
+        b.setHeadPointer(true);
+        check(!b.headPointer()
+                  && b.error().contains(
+                         QStringLiteral("failed to start"))
+                  && !QFile::exists(
+                         cfg + "/autostart/"
+                               "org.glassos.head-pointer"
+                               ".desktop"),
+              "harness temp: eviacam launch failure honest, "
+              "rolled back (" + b.error() + ")");
+        QFile good(tempBin + "/eviacam");
+        good.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        good.write(("#!/bin/sh\ntouch " + markers
+                    + "/eviacam.ran\n").toUtf8());
+        good.close();
+        QFile::setPermissions(tempBin + "/eviacam",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        // Recovery: the restored eviacam turns on cleanly.
+        clearMarkers();
+        b.setHeadPointer(true);
+        check(b.headPointer() && b.error().isEmpty()
+                  && waitMarker(markers + "/eviacam.ran"),
+              "harness temp: eviacam recovery reads on ("
+                  + b.error() + ")");
+        b.setHeadPointer(false);
+    }
+
     clearMarkers();
     s.openHelp();
     check(s.helpError().isEmpty()
