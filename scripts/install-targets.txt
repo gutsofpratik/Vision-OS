@@ -51,3 +51,5 @@ open-vm-tools
 noto-fonts
 noto-fonts-cjk
 noto-fonts-emoji
+grub
+efibootmgr

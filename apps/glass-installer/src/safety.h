@@ -1093,4 +1093,122 @@ inline bool parseInstallCount(const QString& line, int& done,
     return total > 0 && done >= 0 && done <= total;
 }
 
+// --- Firmware-aware bootloader (Pratik VM, Dec 21 19:58 IST) ---
+// His VM was BIOS firmware: the installer wrote a GPT with only
+// an ESP and ran UEFI-only bootctl, so after removing the ISO
+// the firmware found nothing ("Operating System not found" PXE
+// screen). Root fix: ONE universal layout that boots under
+// BOTH firmwares -- 1MiB bios_grub (ef02) for GRUB i386-pc,
+// 1GiB ESP (ef00) for systemd-boot, root -- and BOTH
+// bootloaders installed on every install, so switching VM
+// firmware either way still boots the installed disk.
+enum class Firmware { Uefi, Bios };
+
+// /sys/firmware/efi exists only when booted via UEFI.
+inline Firmware firmwareFromFacts(bool efiDirExists) {
+    return efiDirExists ? Firmware::Uefi : Firmware::Bios;
+}
+
+// SecureBoot efivar payload: 4 attribute bytes + 1 value byte.
+inline bool secureBootEnabled(const QByteArray& efivar) {
+    return efivar.size() >= 5 && efivar.at(4) != 0;
+}
+
+// Unsupported firmware posture, checked BEFORE any destructive
+// step: returns "" when installable, else a reason key.
+// Secure Boot with an unsigned systemd-boot/GRUB would install
+// "successfully" and then refuse to boot -- refuse up front
+// with a clear message instead. Non-x86_64 cannot run the
+// x86_64 closure at all.
+inline QString firmwareRefusal(const QString& machineArch,
+                               bool secureBoot) {
+    if (machineArch != QStringLiteral("x86_64"))
+        return QStringLiteral("arch");
+    if (secureBoot)
+        return QStringLiteral("secureboot");
+    return {};
+}
+
+// Universal GPT layout argv for sgdisk (see header comment).
+// Partition numbers are part of the contract: 1 bios_grub,
+// 2 ESP, 3 root, on every firmware.
+inline QStringList sgdiskLayoutArgs(const QString& disk) {
+    return {QStringLiteral("sgdisk"), QStringLiteral("--zap-all"),
+            QStringLiteral("-n"), QStringLiteral("1:0:+1MiB"),
+            QStringLiteral("-t"), QStringLiteral("1:ef02"),
+            QStringLiteral("-c"), QStringLiteral("1:VISION_BIOS"),
+            QStringLiteral("-n"), QStringLiteral("2:0:+1GiB"),
+            QStringLiteral("-t"), QStringLiteral("2:ef00"),
+            QStringLiteral("-c"), QStringLiteral("2:VISION_EFI"),
+            QStringLiteral("-n"), QStringLiteral("3:0:0"),
+            QStringLiteral("-t"), QStringLiteral("3:8304"),
+            QStringLiteral("-c"), QStringLiteral("3:VISION_ROOT"),
+            disk};
+}
+inline constexpr int kBiosGrubPart = 1;
+inline constexpr int kEspPart = 2;
+inline constexpr int kRootPart = 3;
+
+// Kernel command line shared by systemd-boot and GRUB entries
+// so both firmwares boot the identical system. NO "quiet":
+// Pratik's first UEFI boot was a silent black screen (Dec 21
+// 20:00 IST) -- a failing first boot must show its log, never
+// hide behind quiet forever. loglevel=3 keeps it readable
+// (errors + systemd status, not debug spam).
+inline QString kernelCmdline(bool recovery) {
+    QString cmd = QStringLiteral(
+        "root=PARTLABEL=VISION_ROOT rootflags=subvol=@ rw "
+        "loglevel=3 systemd.show_status=true");
+    if (recovery)
+        cmd += QStringLiteral(" nomodeset");
+    return cmd;
+}
+
+inline QString systemdBootEntry(bool recovery) {
+    return QStringLiteral("title Vision%1\n"
+                          "linux /vmlinuz-linux\n"
+                          "initrd /initramfs-linux%2.img\n"
+                          "options %3\n")
+        .arg(recovery ? QStringLiteral(" Recovery") : QString(),
+             recovery ? QStringLiteral("-fallback") : QString(),
+             kernelCmdline(recovery));
+}
+
+// GRUB config on the ESP (/boot/grub/grub.cfg; /boot IS the
+// ESP mount). Kernel/initramfs live at the ESP root, same
+// files systemd-boot loads. insmod part_gpt/fat: core.img
+// embeds them via grub-install --modules, listed again here
+// so a hand-repaired core still finds the config's fs.
+inline QString grubCfg() {
+    return QStringLiteral(
+               "set timeout=3\n"
+               "set default=0\n"
+               "insmod part_gpt\n"
+               "insmod fat\n"
+               "menuentry \"Vision\" {\n"
+               "    linux /vmlinuz-linux %1\n"
+               "    initrd /initramfs-linux.img\n"
+               "}\n"
+               "menuentry \"Vision Recovery\" {\n"
+               "    linux /vmlinuz-linux %2\n"
+               "    initrd /initramfs-linux-fallback.img\n"
+               "}\n")
+        .arg(kernelCmdline(false), kernelCmdline(true));
+}
+
+// MBR boot signature check (bytes 510-511 = 0x55 0xAA) plus
+// non-zero boot code: a GPT protective MBR written by sgdisk
+// alone has the signature but no GRUB boot.img code, which is
+// exactly the unbootable state Pratik hit. GRUB boot.img
+// carries "GRUB" at offset 0x200-ish in the first sector's
+// data area; the reliable in-sector marker is the string
+// "GRUB" within the first 512 bytes.
+inline bool mbrHasGrubBootCode(const QByteArray& sector) {
+    if (sector.size() < 512) return false;
+    if (static_cast<unsigned char>(sector.at(510)) != 0x55
+        || static_cast<unsigned char>(sector.at(511)) != 0xAA)
+        return false;
+    return sector.left(512).contains(QByteArrayLiteral("GRUB"));
+}
+
 } // namespace installer_safety

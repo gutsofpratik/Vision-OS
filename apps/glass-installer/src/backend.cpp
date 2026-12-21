@@ -9,6 +9,7 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTimer>
 #include <QDateTime>
 #include <QLocale>
@@ -1209,7 +1210,10 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     const QString& password, const QString& timezone,
     const QString& language, const QString& hint,
     const QString& avatarColor, const QString& keyboard) const {
-    const QString esp = partPath(disk, 1), root = partPath(disk, 2);
+    // Universal layout (safety.h): 1 bios_grub, 2 ESP, 3 root,
+    // bootable under BIOS and UEFI alike (Pratik, Dec 21).
+    const QString esp = partPath(disk, installer_safety::kEspPart),
+                  root = partPath(disk, installer_safety::kRootPart);
     // Language arrives as a locale code (hi_IN) from the picker;
     // regex-validated before it ever reaches a command. Legacy
     // display names still map for safety.
@@ -1274,10 +1278,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     }
     add(tr("Erasing disk"), {"wipefs", "-a", disk}, {}, 1, true);
     add(tr("Preparing the disk"),
-        {"sgdisk", "--zap-all",
-         "-n", "1:0:+1GiB", "-t", "1:ef00", "-c", "1:VISION_EFI",
-         "-n", "2:0:0", "-t", "2:8304", "-c", "2:VISION_ROOT", disk},
-        {}, 1, true);
+        installer_safety::sgdiskLayoutArgs(disk), {}, 1, true);
     add(tr("Preparing the disk"),
         {"mkfs.fat", "-F", "32", "-n", "VISION_EFI", esp}, {}, 4, true);
     add(tr("Preparing the disk"),
@@ -1426,8 +1427,15 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              QStringLiteral("[zram0]\n"
                             "zram-size = min(ram / 2, 8192)\n"
                             "compression-algorithm = zstd\n"));
+    // NO autodetect: it bakes in only the hardware visible from
+    // the live session, so a VM storage/GPU controller change
+    // (or installing from a different machine than the target)
+    // can leave the installed initramfs without the driver it
+    // needs to find root or light the display -- silent black
+    // first boot (Pratik, Dec 21 20:00 IST). Generic image,
+    // ESP is 1GiB, size is not a constraint.
     fileStep(sysLabel, "644", "/mnt/etc/mkinitcpio.conf.d/vision.conf",
-             QStringLiteral("HOOKS=(base systemd autodetect microcode "
+             QStringLiteral("HOOKS=(base systemd microcode "
                             "modconf kms keyboard sd-vconsole block "
                             "filesystems fsck)\n"));
     add(sysLabel, {"arch-chroot", "/mnt", "mkinitcpio", "-P"}, {}, 6);
@@ -1554,12 +1562,17 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         {"arch-chroot", "/mnt", "chpasswd"},
         username + ":" + password + "\n");
     const QString bootLabel = tr("Making the disk startable");
+    // BOTH bootloaders, every install (safety.h universal
+    // layout): systemd-boot on the ESP for UEFI, GRUB i386-pc
+    // in the MBR + bios_grub for BIOS. Pratik's BIOS VM got
+    // only the UEFI half and booted to PXE "Operating System
+    // not found" (Dec 21 19:58 IST). Firmware the user boots
+    // the ISO with must not decide whether the disk boots.
     {
-        // bootctl install writes EFI variables; in a VM booted
-        // without writable efivars that fails and used to fail
-        // the WHOLE install after everything else succeeded.
-        // --no-variables still installs systemd-boot to the ESP
-        // (firmware fallback path), so retry with it.
+        // bootctl install writes EFI variables; booted via BIOS
+        // or without writable efivars that fails. --no-variables
+        // still installs systemd-boot to the ESP fallback path
+        // (EFI/BOOT/BOOTX64.EFI), so retry with it.
         Step st; st.label = bootLabel;
         st.argv = {"arch-chroot", "/mnt", "bootctl", "install"};
         st.fallbackArgv = {"arch-chroot", "/mnt", "bootctl",
@@ -1567,25 +1580,35 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         st.weight = 3;
         s << st;
     }
-    add(bootLabel, {"mkdir", "-p", "/mnt/boot/loader/entries"});
+    add(bootLabel, {"mkdir", "-p", "/mnt/boot/loader/entries",
+                    "/mnt/boot/grub"});
+    // console-mode keep, NOT max: forcing the firmware GOP to
+    // its max mode can leave VMware on a black screen with no
+    // text at all (Pratik, Dec 21 20:00 IST).
     fileStep(bootLabel, "644", "/mnt/boot/loader/loader.conf",
              QStringLiteral("default vision.conf\ntimeout 3\n"
-                            "console-mode max\n"));
+                            "console-mode keep\n"));
     // root=PARTLABEL (the sgdisk name above) instead of a blkid
     // UUID lookup: no shell command substitution, and the entry
     // stays correct if the filesystem is ever recreated.
+    // Entries + grub.cfg share safety.h kernelCmdline (no
+    // quiet: first boot must never be silent black).
     fileStep(bootLabel, "644", "/mnt/boot/loader/entries/vision.conf",
-             QStringLiteral("title Vision\nlinux /vmlinuz-linux\n"
-                            "initrd /initramfs-linux.img\n"
-                            "options root=PARTLABEL=VISION_ROOT "
-                            "rootflags=subvol=@ rw quiet\n"));
+             installer_safety::systemdBootEntry(false));
     fileStep(bootLabel, "644",
              "/mnt/boot/loader/entries/vision-recovery.conf",
-             QStringLiteral("title Vision Recovery\n"
-                            "linux /vmlinuz-linux\n"
-                            "initrd /initramfs-linux-fallback.img\n"
-                            "options root=PARTLABEL=VISION_ROOT "
-                            "rootflags=subvol=@ rw\n"));
+             installer_safety::systemdBootEntry(true));
+    fileStep(bootLabel, "644", "/mnt/boot/grub/grub.cfg",
+             installer_safety::grubCfg());
+    // GRUB BIOS: boot.img into the MBR, core.img into the
+    // bios_grub partition, modules+config on the ESP (/boot).
+    // --modules embeds part_gpt/fat so core.img can read the
+    // ESP before loading the rest from /boot/grub/i386-pc.
+    add(bootLabel,
+        {"arch-chroot", "/mnt", "grub-install",
+         "--target=i386-pc", "--boot-directory=/boot",
+         "--modules=part_gpt fat normal linux echo", disk},
+        {}, 3);
     // Firmware must prefer the installed disk over the still-
     // attached install media (Pratik, Dec 21 19:54 IST:
     // restart booted the ISO again, "same old installer").
@@ -1596,7 +1619,8 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     {
         Step st; st.label = bootLabel;
         st.argv = {"efibootmgr", "--create", "--disk", disk,
-                   "--part", "1", "--label", "Vision",
+                   "--part",
+                   QString::number(installer_safety::kEspPart), "--label", "Vision",
                    "--loader", "\\EFI\\BOOT\\BOOTX64.EFI"};
         st.fallbackArgv = {"true"};
         s << st;
@@ -1663,8 +1687,59 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     add(verifyLabel, {"test", "-f", "/mnt/boot/vmlinuz-linux"});
     add(verifyLabel,
         {"test", "-f", "/mnt/boot/initramfs-linux.img"});
+    add(verifyLabel,
+        {"test", "-f", "/mnt/boot/initramfs-linux-fallback.img"});
     add(verifyLabel, {"grep", "-q", "root=PARTLABEL=VISION_ROOT",
                       "/mnt/boot/loader/entries/vision.conf"});
+    add(verifyLabel, {"grep", "-q", "root=PARTLABEL=VISION_ROOT",
+                      "/mnt/boot/loader/entries/vision-recovery.conf"});
+    // BIOS half, verified as loudly as the UEFI half: GRUB
+    // config wired to the same root, bios_grub + ESP partition
+    // types on disk, and real GRUB boot code in the MBR (a
+    // protective MBR alone is the unbootable state Pratik hit).
+    add(verifyLabel, {"grep", "-q", "root=PARTLABEL=VISION_ROOT",
+                      "/mnt/boot/grub/grub.cfg"});
+    add(verifyLabel, {"grep", "-q", "initramfs-linux-fallback",
+                      "/mnt/boot/grub/grub.cfg"});
+    add(verifyLabel, {"test", "-f",
+                      "/mnt/boot/grub/i386-pc/core.img"});
+    // Partition-type proof, argv-only: lsblk stdout to a file
+    // (Step::stdoutPath), grep the file. No shell anywhere.
+    {
+        Step st; st.label = verifyLabel;
+        st.argv = {"lsblk", "-no", "PARTTYPE",
+                   partPath(disk, installer_safety::kBiosGrubPart)};
+        st.stdoutPath =
+            QStringLiteral("/run/glass-installer/bios-parttype");
+        s << st;
+        Step st2; st2.label = verifyLabel;
+        st2.argv = {"lsblk", "-no", "PARTTYPE", esp};
+        st2.stdoutPath =
+            QStringLiteral("/run/glass-installer/esp-parttype");
+        s << st2;
+        Step st3; st3.label = verifyLabel;
+        st3.argv = {"dd", "if=" + disk, "bs=512", "count=1",
+                    "status=none"};
+        st3.stdoutPath =
+            QStringLiteral("/run/glass-installer/mbr.bin");
+        s << st3;
+        Step st4; st4.label = verifyLabel;
+        st4.argv = {"od", "-An", "-tx1", "-j510", "-N2",
+                    "/run/glass-installer/mbr.bin"};
+        st4.stdoutPath =
+            QStringLiteral("/run/glass-installer/mbr-sig");
+        s << st4;
+    }
+    add(verifyLabel,
+        {"grep", "-qi", "21686148-6449-6e6f-744e-656564454649",
+         "/run/glass-installer/bios-parttype"}); // bios_grub GUID
+    add(verifyLabel,
+        {"grep", "-qi", "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+         "/run/glass-installer/esp-parttype"}); // ESP GUID
+    add(verifyLabel, {"grep", "-aq", "GRUB",
+                      "/run/glass-installer/mbr.bin"});
+    add(verifyLabel, {"grep", "-q", "55 aa",
+                      "/run/glass-installer/mbr-sig"});
     add(verifyLabel,
         {"awk",
          "/^\\[visionos\\]/{f=1} "
@@ -1725,6 +1800,35 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
+    // Firmware posture BEFORE any destructive step: both BIOS
+    // and UEFI install bootable (universal layout), but Secure
+    // Boot would reject the unsigned bootloaders after a
+    // "successful" install, and non-x86_64 cannot run the
+    // closure. Refuse clearly, disk untouched.
+    {
+        QByteArray sb;
+        QFile f(QStringLiteral(
+            "/sys/firmware/efi/efivars/"
+            "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"));
+        if (f.open(QIODevice::ReadOnly)) sb = f.readAll();
+        const QString fw = installer_safety::firmwareRefusal(
+            QSysInfo::currentCpuArchitecture(),
+            installer_safety::secureBootEnabled(sb));
+        if (fw == QStringLiteral("secureboot")) {
+            finish(false, tr("Secure Boot is on. Vision cannot start with Secure Boot yet — turn it off in your firmware settings, then install again. Your disk was not touched."));
+            return false;
+        }
+        if (!fw.isEmpty()) {
+            finish(false, tr("Vision needs a 64-bit x86 computer. Your disk was not touched."));
+            return false;
+        }
+        appendLog(installer_safety::firmwareFromFacts(
+                      QFileInfo::exists(
+                          QStringLiteral("/sys/firmware/efi")))
+                      == installer_safety::Firmware::Uefi
+                  ? tr("Firmware: UEFI (disk will also boot via BIOS)")
+                  : tr("Firmware: BIOS (disk will also boot via UEFI)"));
+    }
     m_installSource = resolveInstallSource();
     m_steps = buildSteps(diskPath, fullName, username, password, timezone, language);
     prependMntUnmount(diskPath); // detach target before wipefs

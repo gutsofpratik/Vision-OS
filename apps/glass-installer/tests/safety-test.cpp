@@ -918,6 +918,66 @@ int main(int argc, char** argv) {
         CHECK(parseBootOrder("").isEmpty());
     }
 
+    // Firmware-aware bootloader (Pratik BIOS VM, Dec 21):
+    // universal layout boots BIOS + UEFI, Secure Boot refused
+    // pre-erase, no quiet black first boot.
+    {
+        CHECK(firmwareFromFacts(true) == Firmware::Uefi);
+        CHECK(firmwareFromFacts(false) == Firmware::Bios);
+        CHECK(!secureBootEnabled(QByteArray()));
+        CHECK(!secureBootEnabled(QByteArray("\x07\x00\x00\x00\x00", 5)));
+        CHECK(secureBootEnabled(QByteArray("\x07\x00\x00\x00\x01", 5)));
+        CHECK(firmwareRefusal("x86_64", false).isEmpty());
+        CHECK(firmwareRefusal("x86_64", true) == "secureboot");
+        CHECK(firmwareRefusal("arm64", false) == "arch");
+        CHECK(firmwareRefusal("arm64", true) == "arch");
+        const QStringList sg = sgdiskLayoutArgs("/dev/sda");
+        CHECK(sg.first() == "sgdisk" && sg.last() == "/dev/sda");
+        CHECK(sg.contains("1:ef02"));   // bios_grub
+        CHECK(sg.contains("1:0:+1MiB"));
+        CHECK(sg.contains("2:ef00"));   // ESP retained
+        CHECK(sg.contains("2:0:+1GiB"));
+        CHECK(sg.contains("3:8304"));   // root
+        CHECK(sg.contains("1:VISION_BIOS"));
+        CHECK(sg.contains("2:VISION_EFI"));
+        CHECK(sg.contains("3:VISION_ROOT"));
+        CHECK(kBiosGrubPart == 1 && kEspPart == 2 && kRootPart == 3);
+        const QString cmd = kernelCmdline(false);
+        CHECK(cmd.contains("root=PARTLABEL=VISION_ROOT"));
+        CHECK(cmd.contains("rootflags=subvol=@"));
+        CHECK(!cmd.contains("quiet"));
+        CHECK(kernelCmdline(true).contains("nomodeset"));
+        CHECK(!kernelCmdline(true).contains("quiet"));
+        const QString e = systemdBootEntry(false);
+        CHECK(e.contains("linux /vmlinuz-linux"));
+        CHECK(e.contains("initrd /initramfs-linux.img"));
+        CHECK(e.contains("options " + cmd));
+        const QString r = systemdBootEntry(true);
+        CHECK(r.contains("Vision Recovery"));
+        CHECK(r.contains("initramfs-linux-fallback.img"));
+        const QString g = grubCfg();
+        CHECK(g.contains("menuentry \"Vision\""));
+        CHECK(g.contains("menuentry \"Vision Recovery\""));
+        CHECK(g.contains("linux /vmlinuz-linux " + cmd));
+        CHECK(g.contains("initrd /initramfs-linux.img"));
+        CHECK(g.contains("initrd /initramfs-linux-fallback.img"));
+        CHECK(g.contains("insmod part_gpt"));
+        CHECK(g.contains("insmod fat"));
+        CHECK(!g.contains("quiet"));
+        // MBR: protective-only (signature, no GRUB) must fail;
+        // GRUB boot.img sector must pass.
+        QByteArray prot(512, '\0');
+        prot[510] = '\x55'; prot[511] = '\xaa';
+        CHECK(!mbrHasGrubBootCode(prot));
+        QByteArray grub = prot;
+        grub.replace(0x180, 4, "GRUB");
+        CHECK(mbrHasGrubBootCode(grub));
+        QByteArray nosig = grub; nosig[511] = '\0';
+        CHECK(!mbrHasGrubBootCode(nosig));
+        CHECK(!mbrHasGrubBootCode(QByteArray(100, '\0')));
+        CHECK(!mbrHasGrubBootCode(QByteArray()));
+    }
+
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

@@ -223,7 +223,8 @@ _targets = [ln.strip() for ln in read("scripts/install-targets.txt").splitlines(
 # list; packaging/install-targets.txt is the single source the
 # manifest builder reads.
 check("install targets single source (file, installer list-free)",
-      len(_targets) == 45 and "systemd-boot" not in _targets
+      len(_targets) == 47 and "systemd-boot" not in _targets
+      and "grub" in _targets and "efibootmgr" in _targets
       and '"pacstrap", "-C"' in _backend
       and '"/mnt", "base"' not in _backend
       and "pacstrap_targets" in read("scripts/build-dependency-manifest.py"))
@@ -2027,6 +2028,32 @@ check("D97 installer self-update, auto-update default, EFI preference",
           "scripts/build-dependency-manifest.py")
       and "installer_self_update" in read(
           "scripts/validate-install-manifest.py"))
+
+# --- D98 bootloader BIOS+UEFI (Pratik VM Dec 21 19:58/20:00 IST) ---
+# BIOS VM got GPT+ESP+bootctl only -> PXE "Operating System not
+# found"; first UEFI boot silent black (quiet + console-mode
+# max + autodetect initramfs). Universal layout (bios_grub +
+# ESP + root), both bootloaders every install, Secure Boot
+# refused pre-erase, no quiet, console-mode keep, generic
+# initramfs, MBR/partition-type verification before Done.
+_inst97 = read("apps/glass-installer/src/backend.cpp")
+_safe97 = read("apps/glass-installer/src/safety.h")
+check("D98 installer boots BIOS and UEFI, no silent black boot",
+      "1:ef02" in _safe97 and "2:ef00" in _safe97
+      and "sgdiskLayoutArgs" in _inst97
+      and '"grub-install"' in _inst97
+      and '"--target=i386-pc"' in _inst97
+      and '"efibootmgr"' in _inst97
+      and "firmwareRefusal" in _inst97
+      and "Secure Boot is on" in _inst97
+      and "console-mode keep" in _inst97
+      and "console-mode max" not in _inst97
+      and "rw quiet" not in _inst97 and "rw quiet" not in _safe97
+      and "autodetect" not in _inst97.split("mkinitcpio.conf.d")[1].split("mkinitcpio")[0]
+      and "21686148-6449-6e6f-744e-656564454649" in _inst97
+      and '"grep", "-aq", "GRUB"' in _inst97
+      and "grubCfg()" in _inst97)
+
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
