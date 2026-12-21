@@ -55,8 +55,33 @@ Rectangle {
         Theme.captionStyle === "Large text"
     readonly property color ink: root.captionClassic
         ? Theme.accentInk : Theme.text
+    // Batch56: card sits on glassStrong (double veil with the
+    // inner rect) floating in the transparent NC column /
+    // banner stack over arbitrary wallpaper, but time/body
+    // muted lines sat unhaloed at white 0.72 -- washed
+    // grey-on-pale over the lavender band at the card's right
+    // edge in Dark beside the haloed NC date/group lines and
+    // mini-card labels (batch38/41/55, same study wallpaper;
+    // Light clean; Dock-context header/disabled and View
+    // Options panel scouted legible at their fixed positions,
+    // not duplicated). Same float recipe: muted ink white
+    // 0.88 (Increase Contrast / Light keep Theme.muted,
+    // Classic caption plate keeps its 0.75) + Text.Outline
+    // black 0.8 halo + DemiBold muted lines in Dark only;
+    // summary halo only (ink/bold kept); Light dark ink +
+    // Raised white halo + regular. No scrim/slab/invented
+    // options, Clear/Tinted veil untouched.
     readonly property color inkMuted: root.captionClassic
-        ? Qt.rgba(1, 1, 1, 0.75) : Theme.muted
+        ? Qt.rgba(1, 1, 1, 0.75)
+        : Theme.increaseContrast || Theme.light
+          ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int inkTextStyle: Theme.light
+        && !root.captionClassic ? Text.Raised : Text.Outline
+    readonly property color inkHalo: Theme.light
+        && !root.captionClassic ? Theme.menuTextHalo
+                                : Qt.rgba(0, 0, 0, 0.8)
+    readonly property int inkMutedWeight: Theme.light
+        || root.captionClassic ? Font.Normal : Font.DemiBold
     radius: 18 // mac NC card corner, Clear glass (22 read stadium)
     // Banners float over arbitrary wallpaper: own glass backing
     // (Classic/Transparent caption styles override it above).
@@ -261,9 +286,14 @@ Rectangle {
                        font.pixelSize: Theme.caption; font.bold: true }
                 Text { id: timeText; text: root.item.time || ""; color: root.inkMuted
                        Accessible.ignored: true
-                       font.family: Theme.font; font.pixelSize: Theme.subhead } }
+                       style: root.inkTextStyle
+                       styleColor: root.inkHalo
+                       font.family: Theme.font; font.pixelSize: Theme.subhead
+                       font.weight: root.inkMutedWeight } }
             Text { text: root.item.summary || ""; color: root.ink; width: parent.width
                    Accessible.ignored: true
+                   style: root.inkTextStyle
+                   styleColor: root.inkHalo
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    elide: Text.ElideRight
                    font.family: Theme.font
@@ -272,10 +302,13 @@ Rectangle {
                    font.bold: true }
             Text { text: root.item.body || ""; color: root.inkMuted; width: parent.width
                    Accessible.ignored: true
+                   style: root.inkTextStyle
+                   styleColor: root.inkHalo
                    wrapMode: Text.Wrap; visible: text !== ""
                    maximumLineCount: root.bannerMode ? 2 : 6
                    elide: Text.ElideRight
                    font.family: Theme.font
+                   font.weight: root.inkMutedWeight
                    font.pixelSize: root.captionLarge
                        ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
