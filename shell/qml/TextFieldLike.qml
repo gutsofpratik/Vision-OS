@@ -40,6 +40,10 @@ Rectangle {
     // (video 03:39 Search / 03:27 Launcher): glyph + text,
     // no capsule chrome; the panel behind is the glass.
     property bool bare: false
+    // Bare field on a weak panel veil (Launcher header):
+    // placeholder takes the panel halo recipe (batch66);
+    // capsule/in-plate fields keep plain muted placeholder.
+    property bool placeholderHalo: false
     // In-scene glass backdrop for floating capsules (Search):
     // blurred+refracted wallpaper under the fill veil, same
     // GlassBackdrop recipe as every shell surface; stands
@@ -379,7 +383,17 @@ Rectangle {
     Text { anchors.left: input.left; anchors.right: parent.right
         anchors.rightMargin: 16; elide: Text.ElideRight
         anchors.verticalCenter: parent.verticalCenter
-        text: root.placeholder; color: Theme.muted
+        text: root.placeholder
+        color: root.placeholderHalo && !Theme.light
+               && !Theme.increaseContrast
+               ? Qt.rgba(1, 1, 1, 0.88) : Theme.muted
+        style: root.placeholderHalo
+               ? (Theme.light ? Text.Raised : Text.Outline)
+               : Text.Normal
+        styleColor: Theme.light ? Theme.menuTextHalo
+                                : Qt.rgba(0, 0, 0, 0.65)
+        font.weight: root.placeholderHalo && !Theme.light
+                     ? Font.DemiBold : Font.Normal
         font.family: Theme.font; font.pixelSize: root.fontSize
         visible: input.text === "" }
     // Behind the input: clicks on the glyph/padding focus the field,

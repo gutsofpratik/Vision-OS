@@ -37,6 +37,12 @@ Window {
     // status lines + DemiBold muted lines in Dark only.
     // Light keeps dark ink + Raised white halo + regular.
     // No scrim/slab, Clear/Tinted and veil untouched.
+    // Batch66: header row was the remaining unhaloed text
+    // on this veil -- store glyph, bare-field placeholder
+    // (muted, washed grey Dark beside haloed chips) and
+    // the circled ellipsis dots (faint on green) now take
+    // the same panelHalo; sort menu is near-opaque and
+    // fallback letters large/bold, both untouched.
     readonly property color panelMuted: Theme.increaseContrast
         || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
     readonly property int panelTextStyle: Theme.light
@@ -368,7 +374,8 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     GlassUI.GlassIcon { anchors.centerIn: parent
                         name: "store"; width: 20; height: 20
-                        color: Theme.text } }
+                        color: Theme.text
+                        haloColor: win.panelHalo } }
                 // Category token inside the header field area.
                 Rectangle { visible: win.category !== ""
                     anchors.verticalCenter: parent.verticalCenter
@@ -392,7 +399,7 @@ Window {
                     MouseArea { anchors.fill: parent
                         onClicked: win.category = "" } }
             TextFieldLike { id: field; height: 44; bare: true
-                showIcon: false
+                showIcon: false; placeholderHalo: true
                 width: parent.width - 72
                        - (win.category !== ""
                           ? tokenText.implicitWidth + 44 : 0)
@@ -436,6 +443,8 @@ Window {
                         win.sortMenuOpen = !win.sortMenuOpen
                     Text { anchors.centerIn: parent; text: "…"
                         color: Theme.text; font.family: Theme.font
+                        style: win.panelTextStyle
+                        styleColor: win.panelHalo
                         font.pixelSize: 15; font.bold: true }
                     HoverHandler { id: sortHover }
                     MouseArea { anchors.fill: parent
