@@ -943,7 +943,22 @@ Window {
                 color: Theme.accent
                 width: parent.width * (deskSlider.value - deskSlider.minValue)
                        / Math.max(1, deskSlider.maxValue - deskSlider.minValue) }
+            // Batch76: the white knob carried only its
+            // hairline border (Light black 0.15) on the pale
+            // glassStrong panel + Theme.off track, so its
+            // right edge washed out over the study
+            // wallpaper's pale band in Light (same class
+            // SliderLike fixed in batch72; this custom
+            // DeskSlider never got the recipe). Same
+            // knobShadow underside, sized to the knob.
+            // Track/fill/drag untouched.
             Rectangle { width: 16; height: 16; radius: 8
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: 2
+                x: deskKnob.x; color: Theme.knobShadow
+                opacity: Theme.knobShadowOpacity }
+            Rectangle { id: deskKnob
+                width: 16; height: 16; radius: 8
                 color: "white"; border.color: Theme.hairline
                 border.width: 1; anchors.verticalCenter: parent.verticalCenter
                 x: parent.width * (deskSlider.value - deskSlider.minValue)
