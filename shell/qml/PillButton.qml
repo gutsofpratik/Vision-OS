@@ -115,6 +115,19 @@ Rectangle {
             radius: root.radius; color: Theme.pressedShade } }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            Accessible.ignored: true // name lives on the pill
+           // Batch65: floating pill sits on wallpaper under a
+           // translucent ccGlass veil -- its white label washed
+           // pale Dark over lavender (CC detail Settings pill,
+           // same-wallpaper harness) while the haloed Edit
+           // Controls label beside it stayed crisp. Batch43
+           // recipe, floating only: Dark Outline black 0.65,
+           // Light Raised white halo. Primary (accent fill) and
+           // in-card pills carry their own contrast: no halo.
+           style: root.floating && !root.primary
+                  ? (Theme.light ? Text.Raised : Text.Outline)
+                  : Text.Normal
+           styleColor: Theme.light ? Theme.menuTextHalo
+                                   : Qt.rgba(0, 0, 0, 0.65)
            color: root.primary ? "white"
                   : root.floating ? Theme.ccInk : Theme.text
            font.family: Theme.font

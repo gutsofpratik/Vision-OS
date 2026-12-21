@@ -1898,12 +1898,23 @@ Window {
                                                     width: 28; height: 28
                                                     haloColor: win.ccHalo
                                                     color: Theme.text }
+                                                // Batch65: picker MacGlyph
+                                                // (Mirror/Stage/Dark Mode)
+                                                // was the one unhaloed
+                                                // glyph here -- present
+                                                // tiles dim 0.62, so the
+                                                // white slabs washed pale
+                                                // Dark over lavender
+                                                // beside haloed GlassIcon
+                                                // tiles (same-wallpaper
+                                                // harness). Same ccHalo.
                                                 MacGlyph {
                                                     visible: !!tilePick.modelData.macGlyph
                                                     anchors.horizontalCenter:
                                                         parent.horizontalCenter
                                                     kind: tilePick.modelData.macGlyph || "airdrop"
                                                     width: 28; height: 28
+                                                    haloColor: win.ccHalo
                                                     tint: Theme.text }
                                                 Text {
                                                     anchors.horizontalCenter:
