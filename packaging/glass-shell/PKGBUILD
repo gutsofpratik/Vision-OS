@@ -2,8 +2,9 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=208
-backup=('etc/sddm.conf.d/vision-theme.conf' 'etc/xdg/kwinrc'
+pkgrel=209
+backup=('etc/sddm.conf.d/vision-theme.conf'
+        'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
         'etc/xdg/kscreenlockerrc' 'etc/xdg/mimeapps.list'
         'etc/xdg/gtk-3.0/settings.ini' 'etc/xdg/gtk-4.0/settings.ini'
@@ -21,7 +22,7 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
          'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole'
-         'plasma-integration' 'breeze')
+         'plasma-integration' 'breeze' 'sddm' 'xorg-server')
 optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'alsa-utils: aplay fallback sound player'
             'glass-about: menu About entry' 'glass-settings: menu Settings entry'

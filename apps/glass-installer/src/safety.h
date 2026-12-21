@@ -1306,6 +1306,9 @@ inline bool sddmGlassConfOk(const QString& conf) {
     return conf.contains(QStringLiteral("DisplayServer=wayland"))
         && conf.contains(QStringLiteral(
                "CompositorCommand=/usr/bin/kwin_wayland"))
+        && conf.contains(QStringLiteral("--drm"))
+        && conf.contains(QStringLiteral(
+               "QT_WAYLAND_SHELL_INTEGRATION=layer-shell"))
         && conf.contains(QStringLiteral("--locale1"))
         && conf.contains(QStringLiteral("Relogin=false"));
 }

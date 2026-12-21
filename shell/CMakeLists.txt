@@ -94,6 +94,19 @@ install(FILES data/sddm/themes/vision/Main.qml
 # makepkg still lands it at $pkgdir/etc/sddm.conf.d.
 install(FILES data/sddm/conf.d/vision-theme.conf
     DESTINATION /etc/sddm.conf.d)
+# Complete Wayland-greeter recipe (--drm + layer-shell env;
+# without them the greeter exits instantly, blank VT --
+# Pratik VM Dec 21 20:20 IST) + greeter watchdog units so an
+# update fixes already-installed systems, no reinstall.
+install(FILES data/sddm/conf.d/zz-vision-greeter.conf
+    DESTINATION /etc/sddm.conf.d)
+install(PROGRAMS data/systemd/glass-greeter-watchdog
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/glassos)
+install(FILES data/systemd/glass-greeter-watchdog.service
+              data/systemd/glass-greeter-watchdog.timer
+    DESTINATION /usr/lib/systemd/system)
+install(FILES data/systemd/90-vision.preset
+    DESTINATION /usr/lib/systemd/system-preset)
 # Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):
 # Settings ▸ Wallpaper and the shell wallpaper/lock layers resolve
 # glass-<id>-<dark|light>.jpg from share/backgrounds/glassos

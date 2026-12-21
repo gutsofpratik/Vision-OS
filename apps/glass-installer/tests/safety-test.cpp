@@ -1050,11 +1050,16 @@ int main(int argc, char** argv) {
 
         const QString conf =
             "[Autologin]\nRelogin=false\n\n[General]\n"
-            "DisplayServer=wayland\n\n[Wayland]\n"
+            "DisplayServer=wayland\n"
+            "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell\n\n"
+            "[Wayland]\n"
             "CompositorCommand=/usr/bin/kwin_wayland "
-            "--no-lockscreen --no-global-shortcuts --locale1\n";
+            "--drm --no-lockscreen --no-global-shortcuts --locale1\n";
         CHECK(sddmGlassConfOk(conf));
         CHECK(!sddmGlassConfOk(QString(conf).remove("--locale1")));
+        CHECK(!sddmGlassConfOk(QString(conf).remove("--drm")));
+        CHECK(!sddmGlassConfOk(QString(conf).remove(
+            "QT_WAYLAND_SHELL_INTEGRATION=layer-shell")));
         CHECK(!sddmGlassConfOk(
             QString(conf).replace("/usr/bin/kwin_wayland",
                                   "kwin_wayland")));

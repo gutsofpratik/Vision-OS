@@ -1,0 +1,76 @@
+#!/bin/sh
+# Vision greeter watchdog: SDDM can stay "active (running)"
+# while its greeter exits instantly (HELPER_SUCCESS), leaving
+# a blank VT and no login screen -- OnFailure never fires
+# because the daemon itself never fails (Pratik VM, Dec 21
+# 20:20 IST). This timer-driven check proves a greeter (or a
+# user session) is really on screen; if not, it recovers in
+# stages: restart SDDM once, then fall back to the X11
+# greeter, then a visible tty1 login. Never silent blank.
+set -u
+state=/run/glass-greeter-watchdog
+mkdir -p "$state" 2>/dev/null || exit 0
+
+# Only guard a running display manager.
+systemctl is-active --quiet sddm.service 2>/dev/null || exit 0
+
+# Greeter alive? sddm-greeter-qt6 under the sddm user, or its
+# kwin_wayland compositor.
+if pgrep -u sddm -f 'sddm-greeter|kwin_wayland' >/dev/null 2>&1; then
+    rm -f "$state/misses"
+    exit 0
+fi
+# A logged-in user session is also a healthy screen: any
+# session leader for uid >= 1000 that is not a tty login.
+if loginctl list-sessions --no-legend 2>/dev/null \
+    | awk '$2 >= 1000 {found=1} END {exit !found}'; then
+    # Distinguish graphical from his rescue TTY: only stand
+    # down when a Wayland compositor runs for that user.
+    if pgrep -f 'kwin_wayland|glass-shell' >/dev/null 2>&1 \
+        && ! pgrep -u sddm -f kwin_wayland >/dev/null 2>&1; then
+        rm -f "$state/misses"
+        exit 0
+    fi
+fi
+
+# Two consecutive misses (~40s) before acting: greeter
+# startup and logout handoff both pass through here briefly.
+misses=0
+[ -f "$state/misses" ] && misses=$(cat "$state/misses" 2>/dev/null || echo 0)
+case "$misses" in ''|*[!0-9]*) misses=0 ;; esac
+misses=$((misses + 1))
+printf '%s\n' "$misses" > "$state/misses"
+[ "$misses" -lt 2 ] && exit 0
+
+if [ ! -f "$state/restarted" ]; then
+    : > "$state/restarted"
+    rm -f "$state/misses"
+    logger -t glass-greeter-watchdog \
+        "greeter missing while sddm active; restarting sddm"
+    systemctl restart sddm.service
+    exit 0
+fi
+
+if [ ! -f "$state/x11-fallback" ]; then
+    : > "$state/x11-fallback"
+    rm -f "$state/misses"
+    logger -t glass-greeter-watchdog \
+        "Wayland greeter still missing; falling back to X11 greeter"
+    mkdir -p /etc/sddm.conf.d
+    printf '[General]\nDisplayServer=x11\n' \
+        > /etc/sddm.conf.d/zzzz-vision-x11-fallback.conf
+    systemctl restart sddm.service
+    exit 0
+fi
+
+# Last resort: visible text login, never a blank screen.
+if [ ! -f "$state/tty-fallback" ]; then
+    : > "$state/tty-fallback"
+    logger -t glass-greeter-watchdog \
+        "greeter unrecoverable; offering tty1 login"
+    printf '\nVision login screen could not start.\nSign in below, then run: journalctl -u sddm -b\n\n' \
+        > /dev/tty1 2>/dev/null || true
+    systemctl start getty@tty1.service 2>/dev/null || true
+    chvt 1 2>/dev/null || true
+fi
+exit 0

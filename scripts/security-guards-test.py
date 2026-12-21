@@ -2129,6 +2129,27 @@ check("D101 system timers verified is-active, honest",
       and " on not-active: honest" in _tt76
       and " off still-active: honest" in _tt76)
 
+# --- D102 greeter instant-exit (Pratik VM Dec 21 20:20 IST:
+# sddm active, greeter started+stopped same second
+# HELPER_SUCCESS, blank VT): complete Wayland recipe
+# (--drm + layer-shell env) shipped in glass-shell so an
+# update fixes installed systems; watchdog recovers
+# restart -> X11 greeter -> tty1, never silent blank.
+check("D102 greeter recipe + watchdog fallback",
+      "--drm" in read("shell/data/sddm/conf.d/zz-vision-greeter.conf")
+      and "QT_WAYLAND_SHELL_INTEGRATION=layer-shell" in read(
+          "shell/data/sddm/conf.d/zz-vision-greeter.conf")
+      and "glass-greeter-watchdog" in read("shell/CMakeLists.txt")
+      and "x11-fallback" in read(
+          "shell/data/systemd/glass-greeter-watchdog")
+      and "getty@tty1" in read(
+          "shell/data/systemd/glass-greeter-watchdog")
+      and "_enable_greeter_watchdog" in read(
+          "packaging/glass-shell/glass-shell.install")
+      and "'xorg-server'" in read("packaging/glass-shell/PKGBUILD")
+      and "--drm" in read("apps/glass-installer/src/backend.cpp")
+      and "--drm" in read(
+          "profile/airootfs/etc/sddm.conf.d/glass.conf"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

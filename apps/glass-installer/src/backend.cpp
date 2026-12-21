@@ -1512,9 +1512,10 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              // daemon must never PATH-resolve the greeter
              // compositor (batch70, mirrors live profile).
              QStringLiteral("[Autologin]\nRelogin=false\n\n"
-                            "[General]\nDisplayServer=wayland\n\n"
+                            "[General]\nDisplayServer=wayland\n"
+                            "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell\n\n"
                             "[Wayland]\nCompositorCommand=/usr/bin/kwin_wayland "
-                            "--no-lockscreen --no-global-shortcuts --locale1\n"));
+                            "--drm --no-lockscreen --no-global-shortcuts --locale1\n"));
     // Greeter failure must never be a silent blank screen
     // (Pratik, Dec 21 20:01 IST: installed system booted,
     // lock screen never appeared, only Ctrl+Alt+F3 worked).

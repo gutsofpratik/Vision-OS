@@ -182,5 +182,16 @@ _drop_input_group() {
   [ "$had_f" -eq 0 ] && set +f
   return 0
 }
-post_install() { _install_session_defaults; rc=$?; _drop_input_group; return $rc; }
-post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; return $rc; }
+# Greeter watchdog must be armed by the update itself on
+# already-installed systems (blank login screen, Pratik VM
+# Dec 21 20:20 IST): enable creates the symlink offline;
+# --now only when systemd is actually running.
+_enable_greeter_watchdog() {
+  systemctl enable glass-greeter-watchdog.timer >/dev/null 2>&1 || true
+  if [ -d /run/systemd/system ]; then
+    systemctl start glass-greeter-watchdog.timer >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+post_install() { _install_session_defaults; rc=$?; _drop_input_group; _enable_greeter_watchdog; return $rc; }
+post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _enable_greeter_watchdog; return $rc; }

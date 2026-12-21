@@ -1,0 +1,7 @@
+[Unit]
+Description=Vision: login screen watchdog (never blank)
+After=sddm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glassos/glass-greeter-watchdog
