@@ -2128,8 +2128,11 @@ GlassWindow {
                                     Keys.onReturnPressed: chip.open()
                                     Keys.onEnterPressed: chip.open()
                                     function open() {
-                                        Qt.openUrlExternally(
-                                            "file://" + chip.modelData.path) }
+                                        var r = Notes.openAttachment(
+                                            chip.modelData.path)
+                                        if (!r.ok) win.showToast(
+                                            r.error || qsTr(
+                                                "That attachment did not open.")) }
                                     Accessible.role: Accessible.Button
                                     Accessible.focusable: true
                                     Accessible.name: qsTr("Open attachment %1")

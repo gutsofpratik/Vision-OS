@@ -2553,6 +2553,30 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
     return r;
 }
 
+QVariantMap NotesBackend::openAttachment(const QString& path) {
+    if (path.trimmed().isEmpty())
+        return errResult(QStringLiteral("That attachment has no file to open."));
+    // Batch66: the chip used Qt.openUrlExternally("file://" +
+    // path), so the user's chosen handler inherited
+    // LD_PRELOAD/BASH_ENV and a shadow-first PATH (and spaces/#
+    // in the name broke the hand-built URL). Trusted xdg-open
+    // resolves the same mimeapps handler and spawns it
+    // scrubbed, like mailNote above; absent/unstartable
+    // (xdg-utils is a declared dependency) is the honest
+    // error, never an env-inheriting fallback.
+    const QString exe =
+        trustedXdgTool(QStringLiteral("xdg-open"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({QUrl::fromLocalFile(path)
+                           .toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(scrubbedMailEnv());
+    if (exe.isEmpty() || !proc.startDetached())
+        return errResult(QStringLiteral(
+            "No app answered for that attachment."));
+    return okResult();
+}
+
 // ---- folder sync --------------------------------------------------------
 //
 // Layout in the user-chosen folder:

@@ -1505,5 +1505,34 @@ check("D76 handler opens scrub env via trusted xdg-open",
       and "proc.setProcessEnvironment(sanitizedToolEnv());"
           in read("apps/glass-store/src/backend.cpp"))
 
+# --- D77 backend batch66: QML openUrlExternally env scrub ---
+# The last two Qt.openUrlExternally sites (Notes attachment
+# chip file://, Text markdown-preview linkActivated) handed
+# the user's chosen handler the full inherited env
+# (LD_PRELOAD/BASH_ENV, shadow-first PATH), same gap batch65
+# closed for shell/Notes C++. Both now route through backend
+# invokables -> trusted xdg-open detached + scrubbed env
+# (same mimeapps handler choice), honest error, no
+# env-inheriting fallback. Text gains the xdg-utils dep
+# Notes already declared.
+_notes_qml = read("apps/glass-notes/qml/Main.qml")
+_text_qml = read("apps/glass-text/qml/Main.qml")
+_text_be = read("apps/glass-text/src/backend.cpp")
+check("D77 QML handler opens scrub env via trusted xdg-open",
+      "openUrlExternally" not in _notes_qml
+      and "openUrlExternally" not in _text_qml
+      and "Notes.openAttachment(" in _notes_qml
+      and "Doc.openLink(" in _text_qml
+      and "NotesBackend::openAttachment" in notes_be
+      and "TextBackend::openLink" in _text_be
+      and "trustedXdgTool" in _text_be
+      and "scrubbedLinkEnv" in _text_be
+      and 'QStringLiteral("xdg-open")' in _text_be
+      and "attachment handler PATH" in read(
+          "apps/glass-notes/tests/mailshare-test.cpp")
+      and "link handler PATH" in read(
+          "apps/glass-text/tests/openlink-test.cpp")
+      and "'xdg-utils'" in read("packaging/glass-text/PKGBUILD"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -1821,7 +1821,11 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: win.fontSize
                                onLinkActivated: function(link) {
-                                   Qt.openUrlExternally(link) } } } } }
+                                   var r = Doc.openLink(link)
+                                   if (!r.ok && win.current >= 0)
+                                       win.setStatus(win.current,
+                                           qsTr("could not open link: %1")
+                                               .arg(r.error)) } } } } }
                 Row { x: 12; width: parent.width - 24; height: 20; spacing: 16
                     Text { id: selText
                            visible: editor.selectionEnd

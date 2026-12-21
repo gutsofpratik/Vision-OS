@@ -46,6 +46,10 @@ public:
     Q_INVOKABLE QString load(const QString& path);
     Q_INVOKABLE bool save(const QString& path, const QString& text);
     Q_INVOKABLE QString defaultPath() const;
+    // Markdown-preview link: trusted xdg-open detached +
+    // scrubbed env (batch66), {ok, error}; fragment-only is
+    // a silent no-op, schemeless/empty refused unlaunched.
+    Q_INVOKABLE QVariant openLink(const QString& link);
     // Attach/re-tint the highlighter; returns the language label shown in UI.
     Q_INVOKABLE QString attachHighlighter(QObject* quickDocument,
                                           const QString& path, bool dark);

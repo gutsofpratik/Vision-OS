@@ -249,6 +249,9 @@ public:
     // PDF in a temp file handed to xdg-email --attach (the freedesktop
     // route to the user's mail client; there is no system share sheet).
     Q_INVOKABLE QVariantMap emailNotePdf(const QString& id);
+    // Attachment chip: percent-encoded file:// via trusted
+    // xdg-open + scrubbed env (batch66), {ok, error}.
+    Q_INVOKABLE QVariantMap openAttachment(const QString& path);
 
     // ---- note lock --------------------------------------------------------
     // All return {ok, error}. lockNote leaves the note unlocked for this

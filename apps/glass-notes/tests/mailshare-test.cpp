@@ -156,6 +156,41 @@ int main(int argc, char* argv[]) {
               && rec2.contains("BASH_ENV=\n"),
           "LD_PRELOAD/BASH_ENV stripped from mail handler env");
 
+    // 5. Attachment chip (backend batch66): the chip used
+    // Qt.openUrlExternally("file://" + path), so the user's
+    // chosen handler inherited LD_PRELOAD/BASH_ENV and a
+    // shadow-first PATH (and a path with spaces/# broke the
+    // hand-built URL). Notes.openAttachment now routes the
+    // percent-encoded file:// URL through trusted xdg-open
+    // with the scrubbed env, same mimeapps handler choice.
+    const QString attachPath = fakeDir + "/my file #1.pdf";
+    QFile::remove(record2);
+    r = b.openAttachment(attachPath);
+    check(r.value("ok").toBool(), "openAttachment harness launch ok");
+    check(waitForFile(record2), "attachment xdg-open actually ran");
+    const QString rec3 = readAll(record2);
+    check(rec3.contains("args:file://" + fakeDir
+                        + "/my%20file%20%231.pdf"),
+          "xdg-open received percent-encoded file:// attachment");
+    check(!rec3.contains("PATH=" + fakeDir)
+              && rec3.contains("PATH=/usr/local/sbin:/usr/local/bin:"
+                               "/usr/sbin:/usr/bin:/sbin:/bin"),
+          "attachment handler PATH is the fixed trusted PATH");
+    check(rec3.contains("LD_PRELOAD=\n")
+              && rec3.contains("BASH_ENV=\n"),
+          "LD_PRELOAD/BASH_ENV stripped from attachment handler env");
+    r = b.openAttachment("");
+    check(!r.value("ok").toBool()
+              && !r.value("error").toString().isEmpty(),
+          "empty attachment path refused honestly");
+    check(writeExe(fakeDir + "/xdg-open",
+                   "#!/nonexistent/interp\nexit 0\n"),
+          "bad-interpreter xdg-open written");
+    r = b.openAttachment(attachPath);
+    check(!r.value("ok").toBool()
+              && !r.value("error").toString().isEmpty(),
+          "unstartable xdg-open -> honest attachment error");
+
     std::printf(failures ? "\n%d failure(s)\n" : "\nALL PASS\n", failures);
     return failures ? 1 : 0;
 }

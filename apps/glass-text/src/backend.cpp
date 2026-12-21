@@ -3,6 +3,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QStandardPaths>
+#include <QUrl>
 #include <QSaveFile>
 #include <QStringConverter>
 #include <QStringDecoder>
@@ -13,6 +17,82 @@ QString TextBackend::expand(const QString& p) const {
     return p.startsWith(QStringLiteral("~/")) ? QDir::homePath() + p.mid(1) : p;
 }
 QString TextBackend::defaultPath() const { return QStringLiteral("~/Documents/untitled.txt"); }
+namespace {
+// Batch66 (batch65 pattern): the markdown preview's
+// onLinkActivated used Qt.openUrlExternally(link), so the
+// user's chosen handler (browser/mail/files) inherited
+// LD_PRELOAD/BASH_ENV and a shadow-first PATH from Text.
+// Trusted xdg-open resolves the same mimeapps handler and
+// spawns it scrubbed; never PATH-resolved (a ~/.local/bin
+// shadow could run instead and fake success). A temp-dir
+// fake is accepted ONLY under GLASS_TEXT_TEST_HARNESS=1
+// (harnesses cannot write /usr/bin); a home shadow never is.
+QString trustedXdgTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_TEXT_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedLinkEnv() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
+QVariant TextBackend::openLink(const QString& link) {
+    auto result = [](bool ok, const QString& error) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), ok},
+            {QStringLiteral("error"), error}});
+    };
+    const QString trimmed = link.trimmed();
+    // In-document anchor: silent no-op, as openUrlExternally
+    // treated fragment-only links.
+    if (trimmed.startsWith(QLatin1Char('#')))
+        return result(true, QString());
+    const QUrl url(trimmed);
+    // Schemeless/empty/dash links never reach xdg-open as argv
+    // (a leading dash would read as its own option).
+    if (trimmed.isEmpty() || url.scheme().isEmpty()
+        || !url.isValid())
+        return result(false, QStringLiteral(
+            "That link has no address to open."));
+    const QString exe =
+        trustedXdgTool(QStringLiteral("xdg-open"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(scrubbedLinkEnv());
+    if (exe.isEmpty() || !proc.startDetached())
+        return result(false, QStringLiteral(
+            "No app answered for that link."));
+    return result(true, QString());
+}
 QString TextBackend::formatKey(const QString& full) const {
     return QDir::cleanPath(QFileInfo(full).absoluteFilePath());
 }
