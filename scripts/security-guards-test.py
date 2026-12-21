@@ -979,10 +979,17 @@ check("D42 alarmd ring FailedToStart clears proc + ring deadline",
 
 # --- D41 security batch49: translate OCR tool trusted only --
 check("D41 translate tesseract never PATH-resolved",
-      "trustedOcrTool(tool)" in tr_be
+      "trustedTranslateTool(tool)" in tr_be
       and "GLASS_TRANSLATE_TEST_HARNESS" in tr_be
       and tr_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 1
       and '"LD_"' in tr_be)
+
+# --- D43 security batch50: translate speech tools trusted only -
+check("D43 translate spd-say/espeak never PATH-resolved",
+      tr_be.count("trustedTranslateTool(") >= 4
+      and "findExecutable(tool)" not in tr_be
+      and "stopProc.setProcessEnvironment(scrubbedEnvironment())" in tr_be
+      and tr_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 3)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -241,6 +241,9 @@ int main(int argc, char** argv) {
     }
 
     // --- Listen backend, fake spd-say ---------------------------
+    // Speech tool is trusted-dirs only (security batch50): the
+    // temp fake runs only under the explicit harness opt-in.
+    qputenv("GLASS_TRANSLATE_TEST_HARNESS", "1");
     QTemporaryDir fakeDir;
     check(fakeDir.isValid(), "fake tool dir");
     const QString logPath = fakeDir.path() + QStringLiteral("/speech.log");
@@ -334,6 +337,8 @@ int main(int argc, char** argv) {
     check(waitFor(app, [&] { return !b.speaking(); })
               && b.error().contains(QStringLiteral("code 3")),
           "nonzero exit reported with its code");
+
+    qunsetenv("GLASS_TRANSLATE_TEST_HARNESS");
 
     // --- Image OCR pure core ------------------------------------
     check(GlassOcr::languageCode(QStringLiteral("en"))

@@ -4695,6 +4695,56 @@ QString TranslateBackend::exportFlashcards() const {
                                   : QStringLiteral("\n"));
 }
 
+namespace {
+// Translate helper tools are never PATH-resolved (security
+// batches 49-50): a ~/.local/bin shadow first on PATH could run
+// arbitrary code in the user session, read everything handed to
+// the tool (spoken text, OCR images), and fake the result.
+// Trusted system dirs only, re-resolved at each call; a
+// temp-dir fake is accepted ONLY under explicit
+// GLASS_TRANSLATE_TEST_HARNESS=1 (harnesses cannot write
+// /usr/bin); a home shadow never is. Absent from trusted dirs
+// = honest not-installed error, never a fake result.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedTranslateTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_TRANSLATE_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand =
+            QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
+
 // --- Listen (spoken output) -------------------------------------
 // The speech process is owned, not detached: its lifetime is the
 // utterance (spd-say -w, espeak blocks), so `speaking` is real
@@ -4703,7 +4753,7 @@ QString TranslateBackend::exportFlashcards() const {
 namespace {
 QString findSpeechTool() {
     for (const QString& tool : GlassSpeech::toolCandidates()) {
-        const QString exe = QStandardPaths::findExecutable(tool);
+        const QString exe = trustedTranslateTool(tool);
         if (!exe.isEmpty()) return exe;
     }
     return QString();
@@ -4722,10 +4772,22 @@ void TranslateBackend::endSpeech(bool tellTool) {
     m_speechStopping = true;
     if (proc->state() != QProcess::NotRunning) proc->kill();
     if (tellTool) {
+        // Re-resolve the stop tool like speak does: the stored
+        // path is never re-run on trust, and the stop command
+        // gets the same scrubbed environment. If the tool no
+        // longer resolves from a trusted dir, the kill above
+        // already stopped our process; nothing else runs.
+        const QString exe = trustedTranslateTool(
+            QFileInfo(m_speechTool).fileName());
         const GlassSpeech::Command stop =
-            GlassSpeech::stopCommandFor(m_speechTool);
-        if (stop.isValid())
-            QProcess::startDetached(stop.program, stop.arguments);
+            GlassSpeech::stopCommandFor(exe);
+        if (stop.isValid()) {
+            QProcess stopProc;
+            stopProc.setProgram(stop.program);
+            stopProc.setArguments(stop.arguments);
+            stopProc.setProcessEnvironment(scrubbedEnvironment());
+            stopProc.startDetached();
+        }
     }
     m_speechTool.clear();
     if (!m_speakingSide.isEmpty()) {
@@ -4789,6 +4851,7 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
                 emit changed();
                 emit speechChanged();
             });
+    proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(cmd.program, cmd.arguments);
     emit speechChanged();
     return true;
@@ -4814,56 +4877,9 @@ int ocrTimeoutMs() {
         "GLASS_TRANSLATE_OCR_TIMEOUT_MS", &ok);
     return ok && v > 0 ? v : 60000;
 }
-// OCR tool is never PATH-resolved (security batch49): a
-// ~/.local/bin tesseract shadow first on PATH could run
-// arbitrary code in the user session, read every image handed
-// to OCR, and fake the recognised text. Trusted system dirs
-// only, re-resolved at each ocrAvailable/recognizeImage; a
-// temp-dir fake is accepted ONLY under explicit
-// GLASS_TRANSLATE_TEST_HARNESS=1 (harnesses cannot write
-// /usr/bin); a home shadow never is. Absent from trusted dirs
-// = honest not-installed error, never fake OCR text.
-bool exeIsHarnessFake(const QString& exe) {
-    return exe.startsWith(QStringLiteral("/tmp/"))
-        || exe.startsWith(QStringLiteral("/var/tmp/"))
-        || exe.startsWith(QStringLiteral("/dev/shm/"));
-}
-QString trustedOcrTool(const QString& name) {
-    if (qEnvironmentVariable("GLASS_TRANSLATE_TEST_HARNESS")
-        == QStringLiteral("1")) {
-        const QString found = QStandardPaths::findExecutable(name);
-        if (!found.isEmpty()) {
-            const QString canon =
-                QFileInfo(found).canonicalFilePath();
-            if (exeIsHarnessFake(canon)) return canon;
-        }
-    }
-    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
-                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
-        const QString cand =
-            QLatin1String(d) + QLatin1Char('/') + name;
-        if (QFileInfo(cand).isExecutable()) return cand;
-    }
-    return QString();
-}
-QProcessEnvironment scrubbedEnvironment() {
-    QProcessEnvironment env =
-        QProcessEnvironment::systemEnvironment();
-    for (const QString& key : env.keys())
-        if (key.startsWith(QStringLiteral("LD_"))
-            || key.startsWith(QStringLiteral("DYLD_")))
-            env.remove(key);
-    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
-                            "BASHOPTS", "IFS", "CDPATH"})
-        env.remove(QLatin1String(key));
-    env.insert(QStringLiteral("PATH"), QStringLiteral(
-        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
-        "/sbin:/bin"));
-    return env;
-}
 QString findOcrTool() {
     for (const QString& tool : GlassOcr::toolCandidates()) {
-        const QString exe = trustedOcrTool(tool);
+        const QString exe = trustedTranslateTool(tool);
         if (!exe.isEmpty()) return exe;
     }
     return QString();
