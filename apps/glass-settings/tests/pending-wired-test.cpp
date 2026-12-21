@@ -589,6 +589,37 @@ int main(int argc, char* argv[]) {
     check(b.fnKeyAction() == "Function"
               && !QFile::exists(fnConf),
           "fn Function: managed config removed");
+    // Backend batch73: the fn remove path ran
+    // `rm -f conf; systemctl is-active --quiet keyd &&
+    // systemctl restart keyd || true`, so a failed rm or a
+    // failed keyd restart (old mapping still live in the
+    // running daemon) read as clean Function.
+    b.setFnKeyAction("No Action");
+    installSystemctl(
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  restart) echo boom >&2; exit 1 ;;\n"
+        "esac\nexit 0\n");
+    b.setFnKeyAction("Function");
+    check(!QFile::exists(fnConf)
+              && b.error().contains(
+                     "Removing the fn remap failed")
+              && !b.status().contains("remap was removed"),
+          "fn remove restart-fail: honest (" + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setFnKeyAction("No Action");
+    check(b.fnKeyAction() == "No Action" && b.error().isEmpty(),
+          "fn No Action again: clean after failure (" + b.error() + ")");
+    QFile::remove(fnConf);
+    writeFile(fnConf + "/child", "x");
+    b.setFnKeyAction("Function");
+    const bool fnConfStayed = QFile::exists(fnConf);
+    QDir(fnConf).removeRecursively();
+    check(fnConfStayed
+              && b.error().contains(
+                     "Removing the fn remap failed")
+              && !b.status().contains("remap was removed"),
+          "fn remove rm-fail: honest (" + b.error() + ")");
     QFile::remove(bin + "/keyd");
     b.setFnKeyAction("Control");
     check(b.fnKeyAction() == "Function"

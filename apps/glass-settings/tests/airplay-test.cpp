@@ -34,6 +34,15 @@ int main(int argc, char* argv[]) {
         qEnvironmentVariable("AIRPLAY_TEST_SYSTEMCTL_LOG");
     const QString uxplayStub =
         qEnvironmentVariable("AIRPLAY_TEST_UXPLAY_STUB");
+    const QString work =
+        qEnvironmentVariable("AIRPLAY_TEST_WORK");
+    auto plant = [&](const QString& name) {
+        QFile f(work + QLatin1Char('/') + name);
+        f.open(QIODevice::WriteOnly);
+    };
+    auto unplant = [&](const QString& name) {
+        QFile::remove(work + QLatin1Char('/') + name);
+    };
 
     PersonalInputBackend b;
 
@@ -102,6 +111,60 @@ int main(int argc, char* argv[]) {
     check(!b.airplayReceiver(), "disable: reads off");
     check(QFile::exists(unit), "disable: unit kept");
     check(b.airplayRequirePin(), "disable: PIN choice kept");
+
+    // Backend batch73: allow/PIN restart results were
+    // discarded and receiver on/off never verified is-active,
+    // so a failed restart claimed the new PIN/access while
+    // the old unrestricted receiver kept running, and a
+    // disable that left the receiver up read clean off.
+    b.setAirplayReceiver(true);
+    check(b.airplayReceiver() && b.error().isEmpty(),
+          "batch73 enable again: clean on");
+    plant(QStringLiteral("fail-restart"));
+    b.setAirplayRequirePin(false);
+    check(b.error().contains(
+              QStringLiteral("still uses the previous")),
+          "airplay pin restart-fail: honest (" + b.error()
+              + ")");
+    check(!readFile(unit).contains(QStringLiteral(" -pin")),
+          "airplay pin restart-fail: unit persisted");
+    unplant(QStringLiteral("fail-restart"));
+    b.setAirplayRequirePin(true);
+    check(b.airplayRequirePin() && b.error().isEmpty(),
+          "airplay pin again: clean after failure");
+    plant(QStringLiteral("fail-reload"));
+    b.setAirplayAllow(QStringLiteral("Only allowed devices"));
+    check(b.error().contains(
+              QStringLiteral("still uses the previous")),
+          "airplay allow reload-fail: honest (" + b.error()
+              + ")");
+    unplant(QStringLiteral("fail-reload"));
+    b.setAirplayAllow(
+        QStringLiteral("Anyone on the Same Network"));
+    check(b.error().isEmpty(),
+          "airplay allow again: clean after failure");
+    plant(QStringLiteral("keep-active"));
+    b.setAirplayReceiver(false);
+    check(!b.airplayReceiver()
+              && b.error().contains(
+                     QStringLiteral("may still be receiving"))
+              && !b.status().contains(
+                     QStringLiteral("receiver off")),
+          "airplay off still-active: honest (" + b.error()
+              + ")");
+    unplant(QStringLiteral("keep-active"));
+    b.setAirplayReceiver(false);
+    check(!b.airplayReceiver() && b.error().isEmpty(),
+          "airplay off again: clean after failure");
+    plant(QStringLiteral("no-active"));
+    b.setAirplayReceiver(true);
+    check(b.error().contains(
+              QStringLiteral("did not stay running")),
+          "airplay on not-active: honest (" + b.error() + ")");
+    unplant(QStringLiteral("no-active"));
+    b.setAirplayReceiver(false);
+    check(!b.airplayReceiver() && b.error().isEmpty(),
+          "airplay final off: clean");
 
     // A fresh backend over the same config reads the choices.
     PersonalInputBackend b2;

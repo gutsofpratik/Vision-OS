@@ -29,13 +29,27 @@ cat > "$work/bin/systemctl" <<EOF
 #!/bin/sh
 echo "\$@" >> "$work/systemctl.log"
 # args: --user <verb> [--now] [unit]
+# Stateful enabled/active flags; failure flags the harness
+# plants: fail-restart, fail-reload, keep-active (disable
+# succeeds but the receiver keeps running), no-active
+# (enable succeeds but the receiver never stays up).
 verb=\$2
 case "\$verb" in
   is-enabled)
     if [ -f "$work/airplay-enabled" ]; then echo enabled; exit 0
     else echo disabled; exit 1; fi ;;
-  enable) touch "$work/airplay-enabled" ;;
-  disable) rm -f "$work/airplay-enabled" ;;
+  is-active)
+    if [ -f "$work/airplay-active" ]; then echo active; exit 0
+    else echo inactive; exit 3; fi ;;
+  enable) touch "$work/airplay-enabled"
+    [ -f "$work/no-active" ] || touch "$work/airplay-active" ;;
+  disable) rm -f "$work/airplay-enabled"
+    [ -f "$work/keep-active" ] || rm -f "$work/airplay-active" ;;
+  restart)
+    if [ -f "$work/fail-restart" ]; then echo boom >&2; exit 1; fi
+    touch "$work/airplay-active" ;;
+  daemon-reload)
+    if [ -f "$work/fail-reload" ]; then echo boom >&2; exit 1; fi ;;
 esac
 exit 0
 EOF
@@ -48,4 +62,5 @@ GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     AIRPLAY_TEST_SYSTEMCTL_LOG="$work/systemctl.log" \
     AIRPLAY_TEST_UXPLAY_STUB="$work/bin/uxplay" \
+    AIRPLAY_TEST_WORK="$work" \
     QT_QPA_PLATFORM=offscreen "$work/airplay-test"

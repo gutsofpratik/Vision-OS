@@ -1849,5 +1849,32 @@ check("D90 system-timer stops owned, awaited, verified, honest",
           in read("apps/glass-settings/tests/"
                   "pending-wired-test.cpp"))
 
+# --- D91 backend batch73: AirPlay + fn-keyd stops/restarts verified ---
+# AirPlay allow/PIN discarded daemon-reload + restart results
+# (old unrestricted UxPlay kept running under a claimed new
+# PIN/access) and receiver on/off never verified is-active
+# (disable leaving UxPlay up read clean off; enable dying at
+# once read clean on). fn remove masked rm/restart failures
+# behind `|| true`. All owned/awaited/verified now, honest
+# "still uses the previous" / "may still be receiving" /
+# "did not stay running", persisted choices kept.
+check("D91 airplay + fn stops/restarts owned, awaited, verified, honest",
+      "receiving AirPlay until you sign out" in _pi
+      and "stay running, so this computer is not " in _pi
+      and "still uses the previous " in _pi
+      and "restart keyd || true" not in _pi
+      and "airplay pin restart-fail: honest"
+          in read("apps/glass-settings/tests/airplay-test.cpp")
+      and "airplay off still-active: honest"
+          in read("apps/glass-settings/tests/airplay-test.cpp")
+      and "airplay on not-active: honest"
+          in read("apps/glass-settings/tests/airplay-test.cpp")
+      and "fn remove restart-fail: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "fn remove rm-fail: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

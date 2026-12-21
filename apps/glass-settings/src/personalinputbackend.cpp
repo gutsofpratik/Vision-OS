@@ -6155,23 +6155,47 @@ void PersonalInputBackend::setAirplayReceiver(bool on) {
     }
     QString error;
     if (!writeAirplayUnit(error)) { fail(error); return; }
+    // Backend batch73: enable/disable --now exits were checked
+    // but the running state never was -- readAll only re-reads
+    // is-enabled, so a disable that left UxPlay up read clean
+    // off while the computer kept receiving AirPlay, and an
+    // enable whose service died at once read clean on. Owned,
+    // awaited, verified like the batch71 user-unit stops:
+    // reload + switch exit 0 and is-active must agree.
     QString out;
-    const bool ok = runTool(QStringLiteral("systemctl"),
+    const bool switched = systemctlUserExit(
         {QStringLiteral("--user"),
-         QStringLiteral("daemon-reload")}, out)
-        && runTool(QStringLiteral("systemctl"),
+         QStringLiteral("daemon-reload")}, out) == 0
+        && systemctlUserExit(
             {QStringLiteral("--user"),
              on ? QStringLiteral("enable")
                 : QStringLiteral("disable"),
              QStringLiteral("--now"),
-             QStringLiteral("glass-airplay.service")}, out);
-    if (!ok) {
+             QStringLiteral("glass-airplay.service")}, out) == 0;
+    QString state;
+    const int activeExit = systemctlUserExit(
+        {QStringLiteral("--user"), QStringLiteral("is-active"),
+         QStringLiteral("glass-airplay.service")}, state);
+    const bool active = activeExit == 0
+        && state == QStringLiteral("active");
+    const bool inactive = activeExit > 0
+        && (state == QStringLiteral("inactive")
+            || state == QStringLiteral("failed"));
+    readAll();
+    if (!switched)
         fail(tr("systemd could not %1 the AirPlay receiver: %2")
                  .arg(on ? tr("start") : tr("stop"), out));
-        return;
-    }
-    readAll();
-    if (m_airplayReceiver != on)
+    else if (on && !active)
+        fail(tr("The AirPlay receiver was enabled but did not "
+                "stay running, so this computer is not "
+                "receiving AirPlay. Turn it off and on again "
+                "to retry."));
+    else if (!on && !inactive)
+        fail(tr("Stopping the AirPlay receiver could not be "
+                "confirmed, so this computer may still be "
+                "receiving AirPlay until you sign out. Turn "
+                "it off again to retry."));
+    else if (m_airplayReceiver != on)
         fail(tr("The AirPlay receiver did not re-read as %1.")
                  .arg(on ? tr("on") : tr("off")));
     else {
@@ -6181,6 +6205,36 @@ void PersonalInputBackend::setAirplayReceiver(bool on) {
             : tr("AirPlay receiver off.");
         emit changed();
     }
+}
+
+// Apply a rewritten glass-airplay unit to the running
+// receiver (backend batch73): the allow/PIN setters discarded
+// the daemon-reload + restart results and re-read only the
+// unit file, so a failed restart claimed the new access/PIN
+// while the old unrestricted UxPlay kept running. Only
+// reload + restart exit 0 with the service active again
+// confirm the running receiver picked the change up; when
+// the receiver is off the written unit applies at next start
+// (setAirplayReceiver reloads then), so nothing to confirm.
+static bool restartAirplayIfRunning(bool running) {
+    if (!running) return true;
+    QString out;
+    if (systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("daemon-reload")}, out) != 0)
+        return false;
+    if (systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("restart"),
+             QStringLiteral("glass-airplay.service")}, out) != 0)
+        return false;
+    QString state;
+    return systemctlUserExit(
+               {QStringLiteral("--user"),
+                QStringLiteral("is-active"),
+                QStringLiteral("glass-airplay.service")},
+               state) == 0
+        && state == QStringLiteral("active");
 }
 
 void PersonalInputBackend::setAirplayAllow(const QString& label) {
@@ -6193,15 +6247,14 @@ void PersonalInputBackend::setAirplayAllow(const QString& label) {
     if (!writeAirplayUnit(error)) {
         m_airplayAllow = before; fail(error); return;
     }
-    QString out;
-    runTool(QStringLiteral("systemctl"),
-            {QStringLiteral("--user"),
-             QStringLiteral("daemon-reload")}, out);
-    if (m_airplayReceiver)
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("restart"),
-                 QStringLiteral("glass-airplay.service")}, out);
+    if (!restartAirplayIfRunning(m_airplayReceiver)) {
+        readAll();
+        fail(tr("The new AirPlay access setting was written, "
+                "but the running receiver could not be "
+                "restarted, so it still uses the previous "
+                "access setting until it restarts."));
+        return;
+    }
     readAll();
     if (m_airplayAllow != label)
         fail(tr("AirPlay access was set to %1, but the unit "
@@ -6217,15 +6270,14 @@ void PersonalInputBackend::setAirplayRequirePin(bool on) {
     if (!writeAirplayUnit(error)) {
         m_airplayRequirePin = before; fail(error); return;
     }
-    QString out;
-    runTool(QStringLiteral("systemctl"),
-            {QStringLiteral("--user"),
-             QStringLiteral("daemon-reload")}, out);
-    if (m_airplayReceiver)
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("restart"),
-                 QStringLiteral("glass-airplay.service")}, out);
+    if (!restartAirplayIfRunning(m_airplayReceiver)) {
+        readAll();
+        fail(tr("The new AirPlay PIN setting was written, but "
+                "the running receiver could not be restarted, "
+                "so it still uses the previous PIN setting "
+                "until it restarts."));
+        return;
+    }
     readAll();
     if (m_airplayRequirePin != on)
         fail(tr("The AirPlay PIN setting did not re-read as "
@@ -7321,15 +7373,39 @@ void PersonalInputBackend::setFnKeyAction(const QString& label) {
                         "to remove the fn remap."));
                 return;
             }
+            const QString systemctl =
+                trustedExe(QStringLiteral("systemctl"));
+            if (systemctl.isEmpty()) {
+                fail(tr("systemctl is not installed, so "
+                        "removing the fn remap cannot be "
+                        "confirmed."));
+                return;
+            }
+            // Backend batch73: the old `rm -f conf; systemctl
+            // is-active --quiet keyd && systemctl restart keyd
+            // || true` masked every failure behind the last
+            // command -- a failed rm, or a failed keyd restart
+            // leaving the old mapping live in the running
+            // daemon, read as clean Function. Verify in the
+            // root shell: rm ok, conf gone, and keyd either
+            // not running or restarted clean. systemctl
+            // travels as a trusted absolute path ($2), never
+            // a bare name the root shell resolves.
             QString out, err;
             if (!runCapture(
                     QStringLiteral("pkexec"),
                     {QStringLiteral("sh"), QStringLiteral("-c"),
                      QStringLiteral(
-                         "rm -f \"$1\"; systemctl is-active "
-                         "--quiet keyd && systemctl restart "
-                         "keyd || true"),
-                     QStringLiteral("sh"), conf},
+                         "rm -f \"$1\"; r=$?; "
+                         "state=$(\"$2\" is-active keyd "
+                         "2>/dev/null); k=0; "
+                         "if [ \"$state\" = active ]; then "
+                         "\"$2\" restart keyd; k=$?; "
+                         "elif [ \"$state\" != inactive ] && "
+                         "[ \"$state\" != failed ]; then k=1; "
+                         "fi; [ \"$r\" -eq 0 ] && "
+                         "[ ! -e \"$1\" ] && [ \"$k\" -eq 0 ]"),
+                     QStringLiteral("sh"), conf, systemctl},
                     out, err, 120000)) {
                 fail(tr("Removing the fn remap failed: %1")
                          .arg(err.isEmpty() ? out : err));
@@ -7355,15 +7431,23 @@ void PersonalInputBackend::setFnKeyAction(const QString& label) {
         const QString confContent = QStringLiteral(
             "# Vision OS fn modifier (Settings).\n"
             "[ids]\n*\n\n[main]\nfn = %1\n").arg(action);
+        const QString systemctl =
+            trustedExe(QStringLiteral("systemctl"));
+        if (systemctl.isEmpty()) {
+            fail(tr("systemctl is not installed, so the fn "
+                    "key cannot be remapped on this computer."));
+            return;
+        }
         QString out, err;
         if (!runCapture(
                 QStringLiteral("pkexec"),
                 {QStringLiteral("sh"), QStringLiteral("-c"),
                  kRootInstallFn + QStringLiteral(
                      "vi \"$2\" 0644 \"$1\" && "
-                     "systemctl enable keyd && "
-                     "systemctl restart keyd"),
-                 QStringLiteral("sh"), confContent, conf},
+                     "\"$3\" enable keyd && "
+                     "\"$3\" restart keyd"),
+                 QStringLiteral("sh"), confContent, conf,
+                 systemctl},
                 out, err, 120000)) {
             fail(tr("Setting the fn key failed: %1")
                      .arg(err.isEmpty() ? out : err));
