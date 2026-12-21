@@ -113,6 +113,12 @@ int main() {
     qputenv("GIT_CONFIG_KEY_0", "core.sshCommand");
     qputenv("SUDO_ASKPASS", "/tmp/evil");
     qputenv("SSH_ASKPASS", "/tmp/evil");
+    // per-app trusted env scrubs qt plugin env (batch74)
+    qputenv("QT_PLUGIN_PATH", "/tmp/evil74/plugins");
+    qputenv("QML_IMPORT_PATH", "/tmp/evil74/qml");
+    qputenv("QML2_IMPORT_PATH", "/tmp/evil74/qml2");
+    qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", "/tmp/evil74/qpa");
+    qputenv("GLIBC_TUNABLES", "glibc.malloc.check=3");
     const QProcessEnvironment toolEnv = sanitizedToolEnv();
     CHECK(toolEnv.value(QStringLiteral("PATH"))
               .startsWith(trustedPath() + QLatin1Char(':')));
@@ -131,6 +137,12 @@ int main() {
     CHECK(!toolEnv.contains(QStringLiteral("GIT_CONFIG_KEY_0")));
     CHECK(!toolEnv.contains(QStringLiteral("SUDO_ASKPASS")));
     CHECK(!toolEnv.contains(QStringLiteral("SSH_ASKPASS")));
+    CHECK(!toolEnv.contains(QStringLiteral("QT_PLUGIN_PATH")));
+    CHECK(!toolEnv.contains(QStringLiteral("QML_IMPORT_PATH")));
+    CHECK(!toolEnv.contains(QStringLiteral("QML2_IMPORT_PATH")));
+    CHECK(!toolEnv.contains(
+        QStringLiteral("QT_QPA_PLATFORM_PLUGIN_PATH")));
+    CHECK(!toolEnv.contains(QStringLiteral("GLIBC_TUNABLES")));
     CHECK(toolEnv.contains(QStringLiteral("HOME")));
 
     // Caller env additions (run()): WINEPREFIX passes, hooks and

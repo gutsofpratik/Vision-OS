@@ -1894,5 +1894,26 @@ check("D92 shell trusted tool env scrubs qt plugin env",
       and "trusted tool env scrubs qt plugin env" in read(
           "shell/tests/consumer-test.cpp"))
 
+# --- D93 security batch74: per-app trusted env scrubs Qt hooks ---
+# Batch73 scrubbed the shell copy; the per-app copies in
+# Settings (x2), Store (isHookEnvKey) and Files (x2) still
+# passed QT_PLUGIN_PATH/QML_IMPORT_PATH/QML2_IMPORT_PATH/
+# QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES into trusted
+# launches (glass-help/orca/xdg-open, kscreen-doctor, Store
+# tools/compat, first-party Open-With apps, archive tools).
+_qt74 = ('"QT_PLUGIN_PATH"', '"QML_IMPORT_PATH"',
+         '"QML2_IMPORT_PATH"',
+         '"QT_QPA_PLATFORM_PLUGIN_PATH"',
+         '"GLIBC_TUNABLES"')
+check("D93 settings/store/files trusted env scrubs qt plugin env",
+      all(all(k in read(f) for k in _qt74) for f in (
+          "apps/glass-settings/src/settingsbackend.cpp",
+          "apps/glass-settings/src/personalinputbackend.cpp",
+          "apps/glass-store/src/trustedexe.h",
+          "apps/glass-files/src/filesmodel.cpp",
+          "apps/glass-files/src/archivebrowse.cpp"))
+      and "per-app trusted env scrubs qt plugin env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

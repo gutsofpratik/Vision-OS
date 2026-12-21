@@ -885,9 +885,22 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
         if (key.startsWith(QStringLiteral("LD_"))
             || key.startsWith(QStringLiteral("DYLD_")))
             env.remove(key);
+    // Security batch74: Qt plugin/QML import paths and
+    // GLIBC_TUNABLES join the scrub list (batch73 shell
+    // list). Session scripts unset them at login, but a
+    // value reaching this app's env afterwards (user
+    // manager environment.d import, dbus activation) must
+    // not ride into trusted launches -- a user-writable
+    // QT_PLUGIN_PATH/QML2_IMPORT_PATH shadows packaged Qt
+    // plugins/QML imports inside the launched app.
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
                             "BASHOPTS", "IFS", "CDPATH",
-                            "CHECKUPDATES_DB", "CHECKUPDATES_DIFF"})
+                            "CHECKUPDATES_DB", "CHECKUPDATES_DIFF",
+                            "GLIBC_TUNABLES",
+                            "QT_PLUGIN_PATH",
+                            "QML_IMPORT_PATH",
+                            "QML2_IMPORT_PATH",
+                            "QT_QPA_PLATFORM_PLUGIN_PATH"})
         env.remove(QLatin1String(key));
     env.insert(QStringLiteral("PATH"),
                exeIsHarnessFake(exe)

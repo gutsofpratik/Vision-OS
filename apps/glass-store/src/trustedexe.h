@@ -89,7 +89,11 @@ inline QProcessEnvironment sanitizedPkexecEnv() {
 // additions: LD_*/DYLD_* (dynamic loader), BASH_ENV/ENV (makepkg
 // is bash, reached via a real AUR helper), PERL5OPT/RUBYOPT and
 // friends, GIT_SSH_COMMAND/GIT_CONFIG_* (yay fetches PKGBUILDs
-// via git), SUDO_ASKPASS/SSH_ASKPASS (fake password prompts).
+// via git), SUDO_ASKPASS/SSH_ASKPASS (fake password prompts),
+// and QT_PLUGIN_PATH/QML_IMPORT_PATH/QML2_IMPORT_PATH/
+// QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES (batch74:
+// user-writable Qt plugin/QML paths shadow packaged
+// plugins/imports inside Store-launched apps/tools).
 inline bool isHookEnvKey(const QString& key) {
     if (key.startsWith(QLatin1String("LD_"))
         || key.startsWith(QLatin1String("DYLD_"))
@@ -100,7 +104,10 @@ inline bool isHookEnvKey(const QString& key) {
                              "PERL5OPT", "RUBYLIB", "RUBYOPT",
                              "NODE_OPTIONS", "GIT_SSH",
                              "GIT_SSH_COMMAND", "SUDO_ASKPASS",
-                             "SSH_ASKPASS"})
+                             "SSH_ASKPASS", "GLIBC_TUNABLES",
+                             "QT_PLUGIN_PATH", "QML_IMPORT_PATH",
+                             "QML2_IMPORT_PATH",
+                             "QT_QPA_PLATFORM_PLUGIN_PATH"})
         if (key == QLatin1String(hook)) return true;
     return false;
 }
