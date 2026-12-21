@@ -573,6 +573,23 @@ Window {
             : circArea.containsMouse && !win.editing
               ? win.ccOnInk
               : win.ccInk
+        // Batch63: off/hover/white-disc glyphs sit on the
+        // translucent ccGlass/ccOnDisc disc, not a saturated
+        // fill -- white Stage/Mirror/AirPlay/Screenshot glyphs
+        // washed pale Dark over lavender/white stripe in the
+        // same-wallpaper harness while haloed labels beside
+        // them stayed crisp. Batch43 ccHalo, except where the
+        // disc itself carries contrast: blue ON disc, and
+        // Light white glyph on the dark ccOnDisc (white-disc
+        // ON / hover inversion). Disabled dim unchanged.
+        readonly property color glyphHalo:
+            circ.on && circ.available && !circ.whiteDisc
+            ? "transparent"
+            : Theme.light
+              && ((circ.on && circ.available && circ.whiteDisc)
+                  || (circArea.containsMouse && !win.editing
+                      && !(circ.on && circ.available)))
+              ? "transparent" : win.ccHalo
         // Glass finish over the veil / blue disc; the white
         // hover + white-disc fills are already lit, skip them.
         CcGlass { anchors.fill: parent; radius: circ.radius
@@ -591,15 +608,16 @@ Window {
                 weight: circ.on && circ.available ? "fill" : "bold"
                 anchors.centerIn: parent
                 width: circ.width * 0.52; height: circ.height * 0.52
-                color: circ.glyphColor }
+                color: circ.glyphColor; haloColor: circ.glyphHalo }
             Glyph { visible: circ.glyph !== ""; kind: circ.glyph
                 anchors.centerIn: parent
                 width: circ.width * 0.50; height: circ.height * 0.50
-                tint: circ.glyphColor }
+                tint: circ.glyphColor; haloColor: circ.glyphHalo }
             MacGlyph { visible: circ.macGlyph !== ""; kind: circ.macGlyph
                 anchors.centerIn: parent
                 width: circ.width * 0.58; height: circ.height * 0.58
-                tint: circ.glyphColor; fill: circ.color } }
+                tint: circ.glyphColor; fill: circ.color
+                haloColor: circ.glyphHalo } }
         // Hold-progress ring: fills over the 550ms hold so the
         // hold-for-details grammar is discoverable, never a surprise.
         // Loader-built while holding only: every circle carried
@@ -755,16 +773,30 @@ Window {
             Rectangle { visible: !tile.on && !tile.bareDisc && tile.slash
                 anchors.centerIn: parent; width: 24; height: 2
                 radius: 1; rotation: -45; color: win.ccInk; z: 2 }
+            // Batch63: bareDisc glyphs (Focus moon) float on
+            // the pill glass with no disc at all, and whiteDisc
+            // ON in Dark is translucent white -- same wash as
+            // CircleBtn above, same ccHalo. Blue ON, dark
+            // ccOffDisc, and Light white-on-dark-disc carry
+            // their own contrast: no halo.
+            readonly property color glyphHalo:
+                tile.bareDisc
+                ? (Theme.light && tile.on && tile.available
+                   ? "transparent" : win.ccHalo)
+                : tile.on && tile.available && tile.whiteDisc
+                  && !Theme.light ? win.ccHalo : "transparent"
             GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
                    visible: tile.macGlyph === ""
                    weight: tile.on && tile.available ? "fill" : "bold"
                    width: 24; height: 24
+                   haloColor: circle.glyphHalo
                    color: tile.on && tile.available
                           ? (tile.whiteDisc ? win.ccOnInk : "white")
                           : win.ccInk }
             MacGlyph { anchors.centerIn: parent; kind: tile.macGlyph
                    visible: tile.macGlyph !== ""
                    width: 27; height: 27
+                   haloColor: circle.glyphHalo
                    tint: tile.on && tile.available
                          ? (tile.whiteDisc ? win.ccOnInk : "white")
                          : win.ccInk
