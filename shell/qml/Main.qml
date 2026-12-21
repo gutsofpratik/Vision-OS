@@ -65,9 +65,12 @@ Item {
         property int step: 0
         onTriggered: {
             if (ShellState.locked) return
-            var loaders = [searchLoader, controlCentreLoader,
-                launcherLoader, notificationsLoader,
-                widgetsLoader, accessibilityLoader]
+            // Only Search + CC prewarm (Pratik VMware Dec 21
+            // 23:20 lag/crash): prewarming all six panels held
+            // ~6k lines QML + backdrop canvases in RAM and
+            // spiked CPU after every login on VM-class GPUs.
+            // The rest load async on first open.
+            var loaders = [searchLoader, controlCentreLoader]
             if (step >= loaders.length) { stop(); return }
             interval = 2000
             loaders[step++].prewarm = true

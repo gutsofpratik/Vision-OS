@@ -784,6 +784,32 @@ bool GlassEffect::ensureShaders()
         || !KWin::ShaderManager::instance()) {
         return false; // no context yet; retry next paint, don't latch
     }
+    // Software-GL auto-degrade (Pratik VMware Dec 21 23:20 IST
+    // heavy lag + crashing): llvmpipe/softpipe run the full
+    // Kawase+displacement chain on CPU every damaged frame.
+    // Tier A (lowPower: blur only, no displacement) keeps the
+    // Clear glass look at a fraction of the cost; vmwgfx caps
+    // capture size + displaced surfaces instead.
+    if (const GLubyte *r = glGetString(GL_RENDERER)) {
+        const QString renderer = QString::fromLatin1(
+            reinterpret_cast<const char *>(r)).toLower();
+        if (renderer.contains(QStringLiteral("llvmpipe"))
+            || renderer.contains(QStringLiteral("softpipe"))
+            || renderer.contains(QStringLiteral("swrast"))
+            || renderer.contains(QStringLiteral("swiftshader"))) {
+            if (!m_overrides.lowPower) {
+                m_overrides.lowPower = true;
+                qCInfo(lcGlass) << "software renderer" << renderer
+                                << "- glass Tier A (blur only)";
+            }
+        } else if (renderer.contains(QStringLiteral("vmwgfx"))
+                   || renderer.contains(QStringLiteral("svga"))) {
+            m_maxCapturePixels = std::min(m_maxCapturePixels, 900000);
+            m_maxDisplaced = std::min(m_maxDisplaced, 2);
+            qCInfo(lcGlass) << "VMware renderer" << renderer
+                            << "- capture/displaced caps applied";
+        }
+    }
     const QByteArray vert = shaderSource(QStringLiteral("glass.vert"));
     auto *sm = KWin::ShaderManager::instance();
     auto down = sm->loadShaderFromCode(

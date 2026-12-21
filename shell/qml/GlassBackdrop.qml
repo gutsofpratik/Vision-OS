@@ -93,7 +93,7 @@ Item {
     // old-position backdrop sample (dark patch) for up to
     // 400ms behind it -- the black trail (Pratik Dec 20).
     // mapToItem per tick is cheap; repaint only on >1px move.
-    Timer { interval: 50; repeat: true
+    Timer { interval: 100; repeat: true
             running: root.surface !== "" && root.visible && root.winVisible
             onTriggered: {
                 root.refreshPlate()
