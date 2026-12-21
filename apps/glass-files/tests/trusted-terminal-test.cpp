@@ -8,6 +8,12 @@
 // honest absent error; temp-dir fake only under explicit
 // GLASS_FILES_TEST_HARNESS=1. Fakes: non-temp shadow dir + temp
 // harness bin (runner script).
+// Batch64: non-terminal first-party desktop launches too --
+// Open-With / .desktop / default-handler Exec=/usr/bin/glass-*
+// (or bare glass-*) inherited the full env, so LD_PRELOAD rode
+// into Photos/Text/etc, and a bare name PATH-resolved to a
+// ~/.local/bin shadow. Trusted re-resolve + scrubbed env;
+// genuine user apps (explicit home Exec) unchanged.
 #include "filesmodel.h"
 #include <QDir>
 #include <QFile>
@@ -43,7 +49,11 @@ static QString markerText(const QString& marker) {
 }
 static bool waitMarker(const QString& marker, const QString& needle) {
     for (int i = 0; i < 100; ++i) {
-        if (markerText(marker).contains(needle)) return true;
+        // SESSION= is the fake's last line: waiting for it
+        // avoids reading a half-written marker.
+        const QString t = markerText(marker);
+        if (t.contains(needle) && t.contains("SESSION="))
+            return true;
         QThread::msleep(20);
     }
     return false;
@@ -75,7 +85,9 @@ int main(int argc, char** argv) {
         for (const QString& name :
              {QStringLiteral("glass-terminal"),
               QStringLiteral("xdg-terminal-exec"),
-              QStringLiteral("myterm")})
+              QStringLiteral("glass-text"),
+              QStringLiteral("myterm"),
+              QStringLiteral("myapp")})
             check(writeFake(dir + QLatin1Char('/') + name),
                   "fake written " + dir + "/" + name);
     // Temp symlink whose canonical target is the home shadow.
@@ -92,6 +104,38 @@ int main(int argc, char** argv) {
         d.write("[Desktop Entry]\nType=Application\n"
                 "Name=Term Test\nExec=/bin/true %f\n"
                 "Terminal=true\nMimeType=text/plain;\n");
+    }
+    const auto writeDesktop = [&](const QString& id,
+                                  const QString& body) {
+        QFile d(dataHome + QStringLiteral("/applications/") + id);
+        check(d.open(QIODevice::WriteOnly | QIODevice::Text),
+              "desktop fixture written " + id);
+        d.write(body.toUtf8());
+    };
+    writeDesktop(QStringLiteral("texttest.desktop"),
+                 "[Desktop Entry]\nType=Application\n"
+                 "Name=Text Test\nExec=/usr/bin/glass-text %f\n"
+                 "MimeType=text/plain;\n");
+    writeDesktop(QStringLiteral("baretext.desktop"),
+                 "[Desktop Entry]\nType=Application\n"
+                 "Name=Bare Text\nExec=glass-text %f\n"
+                 "MimeType=text/plain;\n");
+    writeDesktop(QStringLiteral("userapp.desktop"),
+                 "[Desktop Entry]\nType=Application\n"
+                 "Name=User App\nExec=" + shadow
+                     + "/myapp %f\nMimeType=text/plain;\n");
+    writeDesktop(QStringLiteral("homeapp.desktop"),
+                 "[Desktop Entry]\nType=Application\n"
+                 "Name=Home Glass\nExec=" + shadow
+                     + "/glass-text %f\nMimeType=text/plain;\n");
+    {   // Default handler for text/plain = first-party absolute.
+        const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+        QDir().mkpath(cfg);
+        QFile m(cfg + QStringLiteral("/mimeapps.list"));
+        check(m.open(QIODevice::WriteOnly | QIODevice::Text),
+              "mimeapps fixture written");
+        m.write("[Default Applications]\n"
+                "text/plain=texttest.desktop;\n");
     }
     const QString file = work + QStringLiteral("/note.txt");
     { QFile f(file); f.open(QIODevice::WriteOnly); f.write("hi\n"); }
@@ -247,6 +291,103 @@ int main(int argc, char** argv) {
         check(markerText(marker)
                   .contains("args:-e /bin/true " + file),
               "$TERMINAL temp absolute: -e argv passed");
+    }
+    // 9. Batch64 bare first-party Exec, no opt-in, shadow first
+    //    on PATH: shadow must not run, honest refusal.
+    if (!trustedExists(QStringLiteral("glass-text"))) {
+        reset();
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
+        qputenv("PATH", (shadow + ":/usr/bin:/bin").toUtf8());
+        check(!model.openWithPaths({file},
+                                   QStringLiteral("baretext.desktop"),
+                                   false),
+              "bare glass-text no opt-in: shadow refused");
+        QThread::msleep(200);
+        check(!markerText(marker).contains("ran:"),
+              "bare glass-text no opt-in: shadow never ran ("
+                  + markerText(marker) + ")");
+        check(lastError.contains("Could not start"),
+              "bare glass-text no opt-in: honest error ("
+                  + lastError + ")");
+    }
+    // 10. Batch64 absolute first-party Exec, opt-in temp fake
+    //     (shadow also on PATH, first): temp runs, env scrubbed,
+    //     session kept.
+    {
+        reset();
+        qputenv("GLASS_FILES_TEST_HARNESS", "1");
+        qputenv("PATH", (shadow + ":" + temp + ":/usr/bin:/bin")
+                             .toUtf8());
+        check(model.openWithPaths({file},
+                                  QStringLiteral("texttest.desktop"),
+                                  false),
+              "absolute glass-text opt-in: temp fake runs");
+        check(waitMarker(marker, "glass-text"),
+              "absolute glass-text opt-in: marker");
+        const QString m = markerText(marker);
+        check(m.contains("ran:" + temp + "/glass-text"),
+              "absolute glass-text opt-in: temp not shadow (" + m
+                  + ")");
+        check(m.contains("LD_PRELOAD=unset")
+                  && m.contains("BASH_ENV=unset"),
+              "absolute glass-text opt-in: hooks scrubbed");
+        check(m.contains("PATH=/usr/local/sbin:/usr/local/bin:"),
+              "absolute glass-text opt-in: trusted PATH pinned");
+        check(m.contains("SESSION=kept"),
+              "absolute glass-text opt-in: session env kept");
+        check(m.contains("args:" + file),
+              "absolute glass-text opt-in: file arg passed");
+    }
+    // 11. Batch64 default-handler openPath (double-click): the
+    //     mimeapps default is first-party absolute, so it must
+    //     take the same trusted scrubbed launch, not openUrl
+    //     with the full inherited env.
+    {
+        reset();
+        qputenv("GLASS_FILES_TEST_HARNESS", "1");
+        qputenv("PATH", (shadow + ":" + temp + ":/usr/bin:/bin")
+                             .toUtf8());
+        model.openPath(file);
+        check(waitMarker(marker, "glass-text"),
+              "default handler opt-in: marker");
+        const QString m = markerText(marker);
+        check(m.contains("ran:" + temp + "/glass-text")
+                  && m.contains("LD_PRELOAD=unset")
+                  && m.contains("BASH_ENV=unset"),
+              "default handler opt-in: temp, hooks scrubbed (" + m
+                  + ")");
+    }
+    // 12. Genuine user app (explicit home Exec): unchanged --
+    //     runs as chosen, inherited env kept.
+    {
+        reset();
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
+        qputenv("PATH", "/usr/bin:/bin");
+        check(model.openWithPaths({file},
+                                  QStringLiteral("userapp.desktop"),
+                                  false),
+              "user app: explicit home Exec runs");
+        check(waitMarker(marker, "myapp"), "user app: marker");
+        check(markerText(marker)
+                  .contains("LD_PRELOAD=/nonexistent/evil.so"),
+              "user app: inherited env unchanged");
+    }
+    // 13. Explicit home path with a first-party name stays a
+    //     plain user launch (shell batch63 boundary): not
+    //     re-resolved, not refused.
+    {
+        reset();
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
+        qputenv("PATH", "/usr/bin:/bin");
+        check(model.openWithPaths({file},
+                                  QStringLiteral("homeapp.desktop"),
+                                  false),
+              "home glass-text path: plain user launch runs");
+        check(waitMarker(marker, "glass-text"),
+              "home glass-text path: marker");
+        check(markerText(marker)
+                  .contains("ran:" + shadow + "/glass-text"),
+              "home glass-text path: chosen binary ran");
     }
     std::printf("%d checks, %d failure(s)\n", checks, failures);
     if (!failures) std::printf("ALL PASS\n");

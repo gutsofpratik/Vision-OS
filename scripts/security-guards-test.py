@@ -1127,7 +1127,7 @@ check("D52 clock timer/preview player nonzero/crash exit honest",
 
 # --- D53 security batch56: files terminal launches trusted --
 check("D53 files glass-terminal/xdg-terminal-exec/$TERMINAL never PATH-resolved",
-      files_be.count("findExecutable") == 1
+      files_be.count("findExecutable") == 0  # batch64: PATH scan for harness fake
       and 'trustedToolExe(QStringLiteral("glass-terminal"))' in files_be
       and 'trustedToolExe(QStringLiteral("xdg-terminal-exec"))' in files_be
       and "trustedToolExe(envTerm)" in files_be
@@ -1430,6 +1430,30 @@ check("D72 speech launch failure falls through to next tool",
       and "failed to start, trying next speech tool" in shell_notif
       and "failed to start, trying next speech tool" in photos_be
       and "Speech fallback" in read("shell/tests/consumer-test.cpp"))
+
+# --- D73 security batch64: Files/Photos first-party launch env ---
+# Files non-terminal desktop launches (Open-With, .desktop,
+# default handler) inherited the full env: LD_PRELOAD rode into
+# first-party apps and a bare Exec=glass-* PATH-resolved to a
+# shadow. First-party form (bare name or absolute trusted dir,
+# shell batch60/63 boundary) now re-resolves trusted-only with
+# scrubbed env; genuine user apps / explicit home paths plain.
+# Photos reveal launched glass-files via openUrl with full env;
+# now trusted detached + scrubbed, handler fallback. Notes
+# xdg-email and Photos speech detached were already trusted +
+# scrubbed (judged, unchanged); installer autostart excluded.
+_files_be = read("apps/glass-files/src/filesmodel.cpp")
+check("D73 Files/Photos first-party launches scrub env, no shadow",
+      "isFirstPartyGlassProgram" in _files_be
+      and "launchDefaultFirstParty" in _files_be
+      and "trustedLaunchEnv(exe)" in _files_be
+      and "glass-installer-autostart is" in _files_be
+      and 'trustedPhotosTool({QStringLiteral("glass-files")})'
+          in photos_be
+      and "scrubbedEnvironment()" in photos_be
+      and "scrubbedMailEnv()" in read("apps/glass-notes/src/backend.cpp")
+      and "default handler opt-in" in read(
+          "apps/glass-files/tests/trusted-terminal-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

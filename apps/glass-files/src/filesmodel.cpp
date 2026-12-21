@@ -82,9 +82,15 @@ static QString trustedToolExe(const QString& name) {
     }
     if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
         == QStringLiteral("1")) {
-        const QString found = QStandardPaths::findExecutable(name);
-        if (!found.isEmpty()) {
-            const QString canon = harnessTemp(found);
+        // Scan every PATH entry: a shadow earlier on PATH must
+        // not hide the temp fake (batch64 absolute-Exec case
+        // puts the shadow first on purpose).
+        for (const QString& dir :
+             qEnvironmentVariable("PATH")
+                 .split(QLatin1Char(':'), Qt::SkipEmptyParts)) {
+            const QString cand = dir + QLatin1Char('/') + name;
+            if (!QFileInfo(cand).isExecutable()) continue;
+            const QString canon = harnessTemp(cand);
             if (!canon.isEmpty()) return canon;
         }
     }
@@ -120,6 +126,52 @@ static QProcessEnvironment trustedLaunchEnv(const QString& exe) {
                                  + qEnvironmentVariable("PATH")
                            : trustedPath);
     return env;
+}
+
+// First-party glass-* desktop launches (security batch64):
+// non-terminal Open-With / .desktop / default-handler launches
+// inherited the full env, so LD_PRELOAD/BASH_ENV rode into
+// Photos/Text/Archive/... and a bare Exec=glass-* PATH-resolved
+// to a ~/.local/bin shadow. Same boundary as the shell
+// (batch60/63): a bare first-party name, or the absolute form
+// in a trusted dir, re-resolves trusted-only with the scrubbed
+// env and honest refusal when absent; an explicit user-dir
+// path with a first-party name and every genuine user app stay
+// plain launches, unchanged. glass-installer-autostart is
+// deliberately absent (installer launch chain untouched).
+static bool isFirstPartyGlassProgram(const QString& program) {
+    static const QStringList apps = {
+        QStringLiteral("glass-about"), QStringLiteral("glass-archive"),
+        QStringLiteral("glass-books"), QStringLiteral("glass-browser"),
+        QStringLiteral("glass-calculator"),
+        QStringLiteral("glass-calendar"), QStringLiteral("glass-camera"),
+        QStringLiteral("glass-clock"), QStringLiteral("glass-code"),
+        QStringLiteral("glass-contacts"),
+        QStringLiteral("glass-dictionary"), QStringLiteral("glass-disks"),
+        QStringLiteral("glass-files"), QStringLiteral("glass-fonts"),
+        QStringLiteral("glass-help"), QStringLiteral("glass-mail"),
+        QStringLiteral("glass-maps"), QStringLiteral("glass-messages"),
+        QStringLiteral("glass-monitor"), QStringLiteral("glass-music"),
+        QStringLiteral("glass-notes"), QStringLiteral("glass-passwords"),
+        QStringLiteral("glass-photos"), QStringLiteral("glass-podcasts"),
+        QStringLiteral("glass-presentation"),
+        QStringLiteral("glass-recorder"),
+        QStringLiteral("glass-reminders"),
+        QStringLiteral("glass-screenshot"),
+        QStringLiteral("glass-settings"), QStringLiteral("glass-shell"),
+        QStringLiteral("glass-spreadsheet"),
+        QStringLiteral("glass-stickies"), QStringLiteral("glass-store"),
+        QStringLiteral("glass-terminal"), QStringLiteral("glass-text"),
+        QStringLiteral("glass-translate"), QStringLiteral("glass-weather"),
+        QStringLiteral("glass-writer")};
+    if (apps.contains(program)) return true;
+    const QFileInfo fi(program);
+    if (!fi.isAbsolute() || !apps.contains(fi.fileName()))
+        return false;
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"})
+        if (fi.absolutePath() == QLatin1String(d)) return true;
+    return false;
 }
 
 static const char* kTagXattr = TagScan::kTagXattr;
@@ -1113,7 +1165,8 @@ void FilesModel::openPath(const QString& path) {
             }
             return;
         }
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(temp)))
+        if (!launchDefaultFirstParty(temp)
+            && !QDesktopServices::openUrl(QUrl::fromLocalFile(temp)))
             emit error(tr("No default app could open %1.")
                            .arg(QFileInfo(inner).fileName()));
         else
@@ -1146,7 +1199,11 @@ void FilesModel::openPath(const QString& path) {
             return;
         }
         recordRecent(fi.absoluteFilePath());
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath())))
+        // Default handler is first-party: trusted scrubbed
+        // launch (batch64), not openUrl with the full env.
+        // Any other default keeps the exact openUrl route.
+        if (!launchDefaultFirstParty(fi.absoluteFilePath())
+            && !QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath())))
             emit error(tr("No default app could open %1.").arg(fi.fileName()));
     }
 }
@@ -1273,6 +1330,25 @@ QString FilesModel::defaultAppName(const QString& path) const {
         if (app.isDefault) return app.name;
     return {};
 }
+bool FilesModel::launchDefaultFirstParty(const QString& path) {
+    const QFileInfo fi(path);
+    const QString mime = mimeOf(fi);
+    for (const OpenWith::App& app :
+         OpenWith::appsFor(mime, mimeChain(mime))) {
+        if (!app.isDefault) continue;
+        const QStringList argv =
+            OpenWith::expandExec(app, {fi.absoluteFilePath()});
+        if (argv.isEmpty()
+            || !isFirstPartyGlassProgram(argv.first()))
+            return false; // genuine user default: openUrl route
+        // Handled even on failure: launchApp emitted the honest
+        // error; falling through to openUrl would reintroduce
+        // the inherited env / PATH shadow this route removes.
+        launchApp(app, {fi.absoluteFilePath()});
+        return true;
+    }
+    return false;
+}
 bool FilesModel::openWithPaths(const QStringList& paths,
                                const QString& appId, bool always) {
     QStringList abs;
@@ -1371,13 +1447,37 @@ bool FilesModel::launchApp(const OpenWith::App& app,
             emit error(tr("%1 has no command to run.").arg(app.name));
             return false;
         }
-        if (!terminalPrefix.isEmpty()) argv = terminalPrefix + argv;
         QProcess proc;
-        proc.setProgram(argv.takeFirst());
-        proc.setArguments(argv);
-        if (!terminalPrefix.isEmpty())
+        if (!terminalPrefix.isEmpty()) {
+            argv = terminalPrefix + argv;
+            proc.setProgram(argv.takeFirst());
+            proc.setArguments(argv);
             proc.setProcessEnvironment(
                 trustedLaunchEnv(terminalPrefix.first()));
+        } else if (isFirstPartyGlassProgram(argv.first())) {
+            // Batch64: re-resolve trusted-only (bare name never
+            // PATH-resolved; absolute form keeps its trusted
+            // dir, harness temp fake via the bare lookup) and
+            // scrub loader/shell hooks + pin trusted PATH.
+            QString exe = trustedToolExe(argv.first());
+            if (exe.isEmpty())
+                exe = trustedToolExe(
+                    QFileInfo(argv.first()).fileName());
+            if (exe.isEmpty()) {
+                emit error(tr("Could not start %1: %2 is not "
+                              "installed.")
+                               .arg(app.name,
+                                    QFileInfo(argv.first())
+                                        .fileName()));
+                return false;
+            }
+            proc.setProgram(exe);
+            proc.setArguments(argv.mid(1));
+            proc.setProcessEnvironment(trustedLaunchEnv(exe));
+        } else {
+            proc.setProgram(argv.takeFirst());
+            proc.setArguments(argv);
+        }
         if (!app.workingDir.isEmpty() && QFileInfo(app.workingDir).isDir())
             proc.setWorkingDirectory(app.workingDir);
         if (!proc.startDetached()) {

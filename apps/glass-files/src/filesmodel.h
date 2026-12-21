@@ -478,6 +478,12 @@ private:
     // invocation splitting, recents). Shared by Open With and by
     // opening a .desktop entry itself (files empty).
     bool launchApp(const OpenWith::App& app, const QStringList& abs);
+    // Default-handler launch when (and only when) the mimeapps
+    // default is a first-party glass-* app: trusted scrubbed
+    // launchApp instead of QDesktopServices::openUrl with the
+    // full inherited env (security batch64). False = caller
+    // keeps the openUrl route for genuine user defaults.
+    bool launchDefaultFirstParty(const QString& path);
     // Bounded (512-byte head) content identification, cached;
     // unknown for folders, empty/unreadable files, and anything
     // without a recognised signature.

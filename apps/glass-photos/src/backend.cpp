@@ -1053,8 +1053,27 @@ QVariantList PhotosBackend::peopleForPhoto(const QString& path) const {
     return GlassPeople::peopleForPath(m_people, path);
 }
 bool PhotosBackend::revealInFolder(const QString& path) {
-    return QDesktopServices::openUrl(
-        QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+    // Batch64: reveal targets first-party Files (the shell's
+    // Show-in-Files hardcodes glass-files too, batch59), so it
+    // launches trusted-only with the scrubbed env instead of
+    // openUrl -> gio/xdg-open inheriting LD_PRELOAD/BASH_ENV
+    // into glass-files. Absent/start failure falls back to the
+    // registered handler, never a PATH shadow. (Detached
+    // speech here and Notes' xdg-email were already trusted +
+    // scrubbed; Notes mailto stays the user's chosen handler.)
+    const QString folder = QFileInfo(path).absolutePath();
+    const QString exe =
+        trustedPhotosTool({QStringLiteral("glass-files")});
+    if (!exe.isEmpty()) {
+        QProcess proc;
+        proc.setProgram(exe);
+        proc.setArguments({folder});
+        proc.setProcessEnvironment(scrubbedEnvironment());
+        if (proc.startDetached()) return true;
+        qWarning() << "glass-photos: glass-files failed to "
+                      "start, falling back to default handler";
+    }
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
 }
 
 // --- Live Text -------------------------------------------------------
