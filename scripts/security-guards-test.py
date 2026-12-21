@@ -1693,5 +1693,40 @@ check("D84 a11y pkill stop owned, awaited, honest",
           "shell/tests/consumer-test.cpp")
       and "may keep speaking" in _sc)
 
+# --- D85 security batch70: SDDM compositor absolute, daemon env ---
+# SDDM's greeter CompositorCommand was the bare name
+# kwin_wayland in the live profile glass.conf and in the
+# installer-generated glass.conf: the root SDDM daemon
+# PATH-resolved the greeter compositor (systemd default PATH
+# today, but a PATH change/drop-in silently re-points the
+# login-screen compositor). Absolute /usr/bin/kwin_wayland,
+# flags unchanged. The three daemon units (alarm/calendar/
+# reminders) inherited the full user-manager env: LD_PRELOAD/
+# LD_AUDIT/LD_LIBRARY_PATH, BASH_ENV/ENV and Qt plugin/QML
+# import paths planted via environment.d rode into the
+# long-lived daemons (batch68 scrubbed the wake-ping respawn
+# for the same reason; the unit start was the remaining door).
+# UnsetEnvironment mirrors trustedtool.h's scrub list plus
+# the Qt plugin paths; QT_QPA_PLATFORM stays (session imports
+# it deliberately). Same-user boundary, defence in depth.
+_daemon_units = [
+    "apps/glass-clock/daemon/glass-alarmd.service",
+    "apps/glass-calendar/daemon/glass-calendard.service",
+    "apps/glass-reminders/daemon/glass-remindd.service",
+]
+_unset = ("UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT "
+          "BASH_ENV ENV SHELLOPTS BASHOPTS IFS CDPATH "
+          "QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH")
+check("D85 sddm compositor absolute, daemon units scrub env",
+      "CompositorCommand=/usr/bin/kwin_wayland "
+          in read("profile/airootfs/etc/sddm.conf.d/glass.conf")
+      and "\nCompositorCommand=kwin_wayland"
+          not in read("profile/airootfs/etc/sddm.conf.d/glass.conf")
+      and "CompositorCommand=/usr/bin/kwin_wayland "
+          in read("apps/glass-installer/src/backend.cpp")
+      and "CompositorCommand=kwin_wayland"
+          not in read("apps/glass-installer/src/backend.cpp")
+      and all(_unset in read(f) for f in _daemon_units))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

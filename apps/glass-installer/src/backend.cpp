@@ -938,9 +938,12 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              // Relogin=false pinned anyway so a later
              // autologin drop-in cannot make logout bounce
              // back to the desktop instead of the greeter.
+             // CompositorCommand absolute: the root SDDM
+             // daemon must never PATH-resolve the greeter
+             // compositor (batch70, mirrors live profile).
              QStringLiteral("[Autologin]\nRelogin=false\n\n"
                             "[General]\nDisplayServer=wayland\n\n"
-                            "[Wayland]\nCompositorCommand=kwin_wayland "
+                            "[Wayland]\nCompositorCommand=/usr/bin/kwin_wayland "
                             "--no-lockscreen --no-global-shortcuts\n"));
     add(confLabel, {"mkdir", "-p", "/mnt/.snapshots"});
     add(confLabel, {"chmod", "750", "/mnt/.snapshots"});

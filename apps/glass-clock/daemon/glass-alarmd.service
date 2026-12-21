@@ -17,6 +17,12 @@ RestartSec=5
 # Exit 75 = bus name already owned by another instance: not a
 # failure to retry every 5s (Type=dbus would otherwise loop).
 RestartPreventExitStatus=75
+# Scrub loader/shell/Qt-plugin hooks inherited from the
+# user-manager env (environment.d is user-writable; batch68
+# scrubbed the wake-ping respawn, this closes the unit-start
+# door). QT_QPA_PLATFORM stays: the session imports it on
+# purpose. Mirrors trustedtool.h's scrub list.
+UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV SHELLOPTS BASHOPTS IFS CDPATH QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH
 NoNewPrivileges=true
 PrivateTmp=true
 
