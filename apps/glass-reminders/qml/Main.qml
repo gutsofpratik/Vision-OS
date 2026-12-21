@@ -911,8 +911,9 @@ GlassWindow {
                                                 color: listRow.modelData.color }
                                     Text { anchors.left: parent.left
                                            anchors.leftMargin: 32
+                                           anchors.right: listRowCount.left
+                                           anchors.rightMargin: 6
                                            anchors.verticalCenter: parent.verticalCenter
-                                           width: parent.width - 96
                                            text: listRow.modelData.name
                                            color: Theme.text
                                            font.family: Theme.font
@@ -921,7 +922,8 @@ GlassWindow {
                                                && win.selectedListId === listRow.modelData.id
                                                ? Font.DemiBold : Font.Normal
                                            elide: Text.ElideRight }
-                                    Text { anchors.right: parent.right
+                                    Text { id: listRowCount
+                                           anchors.right: parent.right
                                            anchors.rightMargin: 34
                                            anchors.verticalCenter: parent.verticalCenter
                                            text: listRow.modelData.openCount
@@ -1114,8 +1116,9 @@ GlassWindow {
                                                         : 1.45) } }
                                     Text { anchors.left: parent.left
                                            anchors.leftMargin: 32
+                                           anchors.right: smartRowCount.left
+                                           anchors.rightMargin: 6
                                            anchors.verticalCenter: parent.verticalCenter
-                                           width: parent.width - 96
                                            text: smartRow.modelData.name
                                            color: Theme.text
                                            font.family: Theme.font
@@ -1124,7 +1127,8 @@ GlassWindow {
                                                && win.selectedSmartId === smartRow.modelData.id
                                                ? Font.DemiBold : Font.Normal
                                            elide: Text.ElideRight }
-                                    Text { anchors.right: parent.right
+                                    Text { id: smartRowCount
+                                           anchors.right: parent.right
                                            anchors.rightMargin: 34
                                            anchors.verticalCenter: parent.verticalCenter
                                            text: smartRow.modelData.count

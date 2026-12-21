@@ -32,6 +32,18 @@ QtObject {
             keyboardNavigation = true
     }
     function noteKeyboard() { keyboardNavigation = true }
+    // Local path -> file:// URL with each segment percent-encoded.
+    // Raw "file://" + path breaks on '#', '?', '%' and spaces in
+    // real filenames (photo/wallpaper/icon paths): '#' starts a
+    // fragment, so the Image silently loads the wrong file or
+    // nothing. Already-formed file:// URLs pass through (builtin
+    // wallpaper URLs arrive encoded from the backend).
+    function fileUrl(path) {
+        if (!path) return ""
+        var p = String(path)
+        if (p.indexOf("file://") === 0) return p
+        return "file://" + p.split("/").map(encodeURIComponent).join("/")
+    }
     // Accent AS TEXT (labels/links) on windowBody: the raw accent is
     // a fill colour -- pale yellow vanishes on the light body, navy
     // on the dark body. Keep hue+saturation, walk HSL lightness

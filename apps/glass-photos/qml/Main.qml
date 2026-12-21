@@ -813,7 +813,8 @@ GlassWindow {
             color: sideRow.cover ? Theme.capsule : "transparent"
             Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    source: sideRow.cover ? "file://" + sideRow.cover : "" }
+                    sourceSize.width: 64
+                    source: Theme.fileUrl(sideRow.cover) }
             Icon { anchors.centerIn: parent; kind: sideRow.iconKind
                    visible: !sideRow.cover
                    stroke: sideRow.active ? Theme.accentText : Theme.text }
@@ -1498,8 +1499,8 @@ GlassWindow {
                                     Image { anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
-                                        source: collCard.modelData.cover
-                                            ? "file://" + collCard.modelData.cover : "" }
+                                        sourceSize.width: 640
+                                        source: Theme.fileUrl(collCard.modelData.cover) }
                                     Icon { anchors.centerIn: parent; kind: "folder"
                                         visible: !collCard.modelData.cover
                                         width: 34; height: 34; stroke: Theme.muted }
@@ -1683,8 +1684,7 @@ GlassWindow {
                                                 Image.PreserveAspectCrop
                                             asynchronous: true
                                             sourceSize.width: 320
-                                            source: "file://"
-                                                + dupCard.modelData.keeper } }
+                                            source: Theme.fileUrl(dupCard.modelData.keeper) } }
                                     Column { spacing: 4
                                         width: dupCard.width - 76
                                                - 14 - 24
@@ -2036,8 +2036,8 @@ GlassWindow {
                                         Image { anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
-                                            source: personCard.modelData.cover
-                                                ? "file://" + personCard.modelData.cover : "" }
+                                            sourceSize.width: 640
+                                            source: Theme.fileUrl(personCard.modelData.cover) }
                                         Icon { anchors.centerIn: parent
                                                kind: "people"
                                                visible: !personCard.modelData.cover
@@ -2193,7 +2193,7 @@ GlassWindow {
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             sourceSize.width: 640
-                                            source: "file://" + tile.modelData.item.path
+                                            source: Theme.fileUrl(tile.modelData.item.path)
                                         }
                                         // A file that vanished or
                                         // won't decode reads as a
@@ -2367,7 +2367,8 @@ GlassWindow {
                                 y: Math.max(0, (stage.height - height) / 2)
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
-                                source: win.current ? "file://" + win.current : ""
+                                sourceSize.width: win.zoomScale > 0 ? 4096 : 2560
+                                source: Theme.fileUrl(win.current)
                                 width: win.zoomScale > 0 && win.meta.width
                                     ? win.meta.width * win.zoomScale
                                     : stage.width - 48
@@ -2480,7 +2481,7 @@ GlassWindow {
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             sourceSize.width: 192
-                                            source: "file://" + thumb.modelData.path
+                                            source: Theme.fileUrl(thumb.modelData.path)
                                         }
                                         // Ring above the image (the
                                         // thumb rect border is under
@@ -2581,8 +2582,8 @@ GlassWindow {
                                     anchors.fill: parent; anchors.margins: 6
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
-                                    source: win.current ? "file://" + win.current
-                                            : (win.selected ? "file://" + win.selected : "")
+                                    sourceSize.width: 640
+                                    source: Theme.fileUrl(win.current || win.selected)
                                 }
                                 Text {
                                     anchors.centerIn: parent; width: parent.width - 32

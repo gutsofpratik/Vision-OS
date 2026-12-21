@@ -81,8 +81,15 @@ Rectangle {
         if (seg._index < 0)
             return
         var cellItem = segRepeater.itemAt(seg._index)
-        if (!cellItem)
+        if (!cellItem || cellItem.width <= 0) {
+            // Value arrived before delegates laid out (parent
+            // onCompleted sets the bound value): pill geometry is
+            // meaningless until the Row positions cells. Defer one
+            // frame instead of stranding the pill on segment 0 --
+            // callers used to paper over this with segSync timers.
+            if (seg.visible && seg.width > 8) seg._queueSync()
             return
+        }
         var gx = 4 + cellItem.x
         var gw = cellItem.width
         if (jump || seg.reduceMotion) {
@@ -96,6 +103,7 @@ Rectangle {
     // Width/options/itemAdded fire in bursts (window resize, one
     // onItemAdded per delegate): coalesce to one sync per frame.
     property bool _syncQueued: false
+    property bool _queuedJump: true // geometry syncs jump; value syncs spring
     // Reentrancy guard: a sync writes cell widths/labels, which can
     // synchronously change seg.width (implicitWidth-sized parents)
     // or seg.value (caller bindings/handlers) and re-enter sync
@@ -106,13 +114,17 @@ Rectangle {
     property bool _syncing: false
     function _runSync() {
         seg._syncQueued = false
+        var jump = seg._queuedJump
+        seg._queuedJump = true
         if (seg._syncing) {
-            seg._queueSync()
+            seg._queueSync(jump)
             return
         }
-        seg._syncCells(); seg._retargetPill(true)
+        seg._syncCells(); seg._retargetPill(jump)
     }
-    function _queueSync() {
+    function _queueSync(jump) {
+        if (jump !== false) seg._queuedJump = true
+        else if (!seg._syncQueued) seg._queuedJump = false
         if (seg._syncQueued) return
         seg._syncQueued = true
         Qt.callLater(seg._runSync) // named: no closure per burst
@@ -274,7 +286,13 @@ Rectangle {
         }
         return -1
     }
-    onValueChanged: { seg._syncSelection(); seg._retargetPill(false) }
+    // Immediate sync for the common laid-out case, plus a deferred
+    // one: a value set before layout (parent onCompleted, sheet
+    // opening) retargets against unpositioned cells and no later
+    // width change may ever fire to correct the pill.
+    onValueChanged: { seg._syncSelection(); seg._retargetPill(false)
+                      seg._queueSync(false) }
+    onVisibleChanged: if (seg.visible) seg._queueSync()
     // Resize / option-set / mode changes are geometry swaps, not
     // selection moves: the pill stays glued (jump), never trails
     // behind the cells on its spring.
@@ -282,7 +300,8 @@ Rectangle {
     onOptionsChanged: seg._queueSync()
     onEqualWidthsChanged: seg._queueSync()
     onEnabledChanged: seg._syncCells()
-    Component.onCompleted: { seg._syncCells(); seg._retargetPill(true) }
+    Component.onCompleted: { seg._syncCells(); seg._retargetPill(true)
+                             seg._queueSync() }
     // Disabled-label alphas differ per appearance; resync on flip
     // only when disabled (enabled alphas are appearance-invariant,
     // so a theme flip used to restyle every segmented for nothing).

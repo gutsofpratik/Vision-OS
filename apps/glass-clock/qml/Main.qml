@@ -111,19 +111,22 @@ GlassWindow {
             win.timerEndAt = Date.now() + win.timerRemainingMs
             win.timerRunning = true; win.timerFinished = false
         }
-        segSync.restart()
     }
 
-    Timer { id: segSync; interval: 0
-            onTriggered: { modeSeg._syncCells(); modeSeg._retargetPill(true) } }
-    Timer { id: repeatSegSync; interval: 0
-            onTriggered: { repeatSeg._syncCells(); repeatSeg._retargetPill(true) } }
     property string mode: "world"
     property int tick: 0
-    readonly property int secTick: Math.floor(tick / 10)
+    // Wall-clock values, tick is only the re-evaluation trigger:
+    // the timer below slows/stops when hidden or inactive, and a
+    // tick-count-derived minute would go stale across that gap.
+    readonly property int secTick: (win.tick, Math.floor(Date.now() / 1000))
     // World-clock rows/map only change per minute: rebuilding the
     // delegate model every second flickers hover state for nothing.
-    readonly property int minTick: Math.floor(tick / 600)
+    readonly property int minTick: (win.tick, Math.floor(Date.now() / 60000))
+    // 100ms only where centiseconds / the timer ring are on screen.
+    readonly property bool tickFast: (win.swRunning && win.mode === "stopwatch")
+                                  || (win.timerRunning && win.mode === "timer")
+    onActiveChanged: if (win.active) win.tick++
+    onVisibilityChanged: if (win.visibility !== Window.Minimized) win.tick++
     property string banner: ""
     property bool bannerIsAlarm: false
     property int pendingAlarmVolume: 80
@@ -448,7 +451,6 @@ GlassWindow {
         win.editDays = days
         win.editorOpen = true
         alarmTimeField.forceActiveFocus()
-        repeatSegSync.restart()
     }
     function saveEditor() {
         if (win.editingId.length > 0)
@@ -469,7 +471,14 @@ GlassWindow {
         return best.n
     }
 
-    Timer { interval: 100; repeat: true; running: true
+    // Gated on visibility/activity: a hidden/minimised/inactive
+    // Clock must not wake 10x/s forever. A running stopwatch/timer
+    // keeps it alive while inactive (finish banner + ring); alarms
+    // ring via glass-alarmd in the background, the banner lands on
+    // return via the tick bump in onActiveChanged above.
+    Timer { interval: win.tickFast ? 100 : 1000; repeat: true
+        running: win.visible && win.visibility !== Window.Minimized
+                 && (win.active || win.swRunning || win.timerRunning)
         onTriggered: {
             win.tick++
             var due = Clock.dueAlarm()

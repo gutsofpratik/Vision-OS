@@ -44,7 +44,7 @@ Flickable {
         var id = String(root.wpGet(which + "Id", "first-light"))
         if (id === "custom") {
             var path = String(root.wpGet(which + "Custom", ""))
-            return path !== "" ? "file://" + path : ""
+            return Theme.fileUrl(path)
         }
         var list = Backend.wallpaperBuiltins()
         for (var i = 0; i < list.length; ++i)
@@ -1639,8 +1639,8 @@ Flickable {
                 Accessible.onPressAction: customTileRect.pick()
                 Image { anchors.fill: parent; asynchronous: true
                     cache: false; fillMode: Image.PreserveAspectCrop
-                    source: "file://"
-                            + String(root.wpGet(wpk.which + "Custom", "")) }
+                    sourceSize.width: 640
+                    source: Theme.fileUrl(String(root.wpGet(wpk.which + "Custom", ""))) }
                 Rectangle { anchors.fill: parent; radius: 12
                     color: "transparent"
                     border.width: customTileRect.activeFocus ? 3

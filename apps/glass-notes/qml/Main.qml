@@ -303,6 +303,30 @@ GlassWindow {
         win.openNote(Notes.noteById(id))
         noteTitle.forceActiveFocus()
     }
+    // No note selected + bare typing = create one seeded with the
+    // typed character, instead of keystrokes vanishing into the
+    // empty state. Only when focus is NOT in a text field (search,
+    // rename, password keep their keys: they accept printable
+    // keys before this root handler ever sees them, and the role
+    // check is the belt to that braces) and no menu is open.
+    function typeToCreate(event) {
+        if (win.selectedId.length > 0 || win.menuOpen.length > 0
+                || (event.modifiers & (Qt.ControlModifier
+                                       | Qt.MetaModifier | Qt.AltModifier))
+                || !event.text || event.text.length !== 1
+                || event.text <= " ")
+            return
+        var item = win.activeFocusItem
+        var role = item ? item.Accessible.role : Accessible.NoRole
+        if (role !== Accessible.NoRole && role !== Accessible.ListItem
+                && role !== Accessible.Button
+                && role !== Accessible.RadioButton)
+            return
+        win.newNote()
+        noteTitle.text = event.text
+        noteTitle.cursorPosition = 1
+        event.accepted = true
+    }
     // New Folder must DO something on the click itself (mac
     // grammar, clicktest batch3 P1): the old pill/+/icon only
     // focused the name field at the sidebar's foot -- often
@@ -939,6 +963,7 @@ GlassWindow {
         Behavior on anchors.leftMargin { NumberAnimation {
             duration: Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 60
+        Keys.onPressed: event => win.typeToCreate(event)
         TrafficLights { visible: !win.sidebarOpen
             anchors.left: parent.left; anchors.leftMargin: -68
             anchors.verticalCenter: parent.verticalCenter
@@ -1279,6 +1304,9 @@ GlassWindow {
     // ---- body ---------------------------------------------------------
     Row {
         anchors.fill: parent
+        // Ancestor of sidebar/list/editor: unaccepted printable
+        // keys bubble here (text fields accept theirs first).
+        Keys.onPressed: event => win.typeToCreate(event)
 
         // Floating folders sidebar (animated collapse, interruptible)
         Item {
@@ -2045,6 +2073,9 @@ GlassWindow {
             // Same empty-state grammar as the list column and
             // the other apps (icon disc + title + detail), not a
             // lone muted line floating in the editor pane.
+            MouseArea { anchors.fill: parent
+                visible: win.selectedId.length === 0
+                onClicked: win.newNote() }
             EmptyState { anchors.centerIn: parent
                 width: Math.min(340, editorPane.width - 40)
                 visible: win.selectedId.length === 0
@@ -2052,8 +2083,13 @@ GlassWindow {
                 title: win.listFor(win.rev).length > 0
                       ? qsTr("No note selected") : qsTr("No notes")
                 detail: win.listFor(win.rev).length > 0
-                      ? qsTr("Pick a note from the list to read or edit it here.")
-                      : qsTr("Compose a note and it appears in the list.") }
+                      ? qsTr("Pick a note from the list, or just start typing to create a new one.")
+                      : qsTr("Just start typing, or press Ctrl+N, to create your first note.") }
+            GlassButton { anchors.horizontalCenter: editorPane.horizontalCenter
+                anchors.top: parent.verticalCenter; anchors.topMargin: 96
+                visible: win.selectedId.length === 0
+                label: qsTr("New Note"); primary: true
+                onClicked: win.newNote() }
             // Locked-and-shut editor: title + lock only, no body anywhere.
             Column { anchors.centerIn: parent; spacing: 12
                      visible: win.selectedId.length > 0 && win.selectedShut()

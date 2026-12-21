@@ -318,7 +318,7 @@ GlassWindow {
                         border.color: Theme.separator }
             Image { id: shotImg; anchors.fill: parent; anchors.margins: 1
                     fillMode: Image.PreserveAspectFit; asynchronous: true
-                    source: Shot.lastFile ? "file://" + Shot.lastFile : ""
+                    source: Theme.fileUrl(Shot.lastFile)
                     Accessible.role: Accessible.Graphic
                     Accessible.name: Shot.lastName
                     onSourceChanged: { win.strokes = []; win.redoStack = []
@@ -980,7 +980,8 @@ GlassWindow {
                                 anchors.fill: parent; anchors.margins: 1
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
-                                source: "file://" + recent.modelData.path }
+                                sourceSize.width: 640
+                                source: Theme.fileUrl(recent.modelData.path) }
                         GlassIcon { anchors.centerIn: parent
                                 visible: recentImg.status === Image.Error
                                 name: "image"; width: 22; height: 22

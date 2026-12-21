@@ -1027,8 +1027,7 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter }
                         Image { visible: cell.modelData.key === "name"
                                          && !!row.modelData.iconPath
-                                source: row.modelData.iconPath
-                                    ? "file://" + row.modelData.iconPath : ""
+                                source: Theme.fileUrl(row.modelData.iconPath)
                                 width: 16; height: 16
                                 sourceSize.width: 32; sourceSize.height: 32
                                 fillMode: Image.PreserveAspectFit

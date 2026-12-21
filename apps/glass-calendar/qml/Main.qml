@@ -38,13 +38,9 @@ GlassWindow {
                 win.openNew(win.selected, "12:30")
             }
         }
-        // Segmented pill does not track a value set before it laid out.
-        segSync.restart()
     }
 
     // ---- state -------------------------------------------------------
-    Timer { id: segSync; interval: 0
-            onTriggered: { viewSeg._syncCells(); viewSeg._retargetPill(true) } }
     property string viewMode: "day"          // day | week | month | year
     property string sidebarMode: "calendars"      // hidden | calendars | invitations
     property string inviteTab: "new"
