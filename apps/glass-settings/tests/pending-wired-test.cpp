@@ -223,8 +223,10 @@ int main(int argc, char* argv[]) {
                 | QFileDevice::ExeOwner);
     };
     const QByteArray goodSystemctl =
-        "#!/bin/sh\nverb=$2\nunit=\"\"\n"
-        "for a in \"$@\"; do unit=$a; done\n"
+        "#!/bin/sh\nverb=\"\"; unit=\"\"\n"
+        "for a in \"$@\"; do case \"$a\" in --user|--now) ;; *) "
+        "if [ -z \"$verb\" ]; then verb=$a; else unit=$a; fi ;; "
+        "esac; done\n"
         "case \"$verb\" in\n"
         "  is-enabled) if [ -f \"" + bin.toUtf8()
         + "/../enabled/$unit\" ]; then echo enabled; exit 0;"
@@ -463,6 +465,107 @@ int main(int argc, char* argv[]) {
               && b.error().isEmpty()
               && !QFile::exists(purchasesFile),
           "batch71 off again: clean after failures");
+
+    // pkexec system-timer OFF honesty (backend batch72): the
+    // glass-backup "Manually" and glass-autotz off paths ran
+    // `disable 2>/dev/null; rm; daemon-reload` as root, so
+    // only the reload exit was checked -- a failed disable
+    // (timer still loaded/active) or a failed rm read as
+    // clean off once the timer file was gone. Persisted off
+    // (files removed) must stay; the stop must be verified.
+    const QString etc =
+        qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
+    const QString backupTimer =
+        etc + "/systemd/system/glass-backup.timer";
+    const QString autotzTimer =
+        etc + "/systemd/system/glass-autotz.timer";
+    const QString autotzService =
+        etc + "/systemd/system/glass-autotz.service";
+    const QString autotzScript = etc + "/vision/glass-autotz.sh";
+    auto plantSystemTimers = [&] {
+        writeFile(backupTimer,
+                  "[Timer]\nOnCalendar=daily\n");
+        writeFile(autotzTimer, "[Timer]\nOnBootSec=2min\n");
+        writeFile(autotzService, "[Service]\nType=oneshot\n");
+        writeFile(autotzScript, "#!/bin/sh\nexit 0\n");
+        writeFile(bin + "/../enabled/glass-backup.timer", "");
+        writeFile(bin + "/../enabled/glass-autotz.timer", "");
+    };
+    // Backup disable fails, timer still enabled/active.
+    plantSystemTimers();
+    installSystemctl(
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  disable) echo boom >&2; exit 1 ;;\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setBackupAuto("Manually");
+    check(b.backupAuto() == "Manually"
+              && !QFile::exists(backupTimer)
+              && b.error().contains("could not be confirmed")
+              && b.error().contains("may still be taken")
+              && !b.status().contains("snapshots are off"),
+          "backup off stop-fail: nonzero disable is honest ("
+              + b.error() + ")");
+    // Autotz disable+reload succeed but timer still active.
+    plantSystemTimers();
+    installSystemctl(
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo disabled; exit 1 ;;\n"
+        "esac\nexit 0\n");
+    b.setAutoTimeZone(false);
+    check(!b.autoTimeZone()
+              && !QFile::exists(autotzTimer)
+              && b.error().contains("could not be confirmed")
+              && b.error().contains("may keep changing")
+              && !b.status().contains("time zone is off"),
+          "autotz off still-active: honest (" + b.error() + ")");
+    // Backup rm fails (timer path is a non-empty directory,
+    // which rm -f cannot remove even as root): the path
+    // stays, so persisted off is not real -- never clean.
+    plantSystemTimers();
+    installSystemctl(
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo disabled; exit 1 ;;\n"
+        "esac\nexit 0\n");
+    QFile::remove(backupTimer);
+    writeFile(backupTimer + "/child", "x");
+    b.setBackupAuto("Manually");
+    const bool timerPathStayed = QFile::exists(backupTimer);
+    QDir(backupTimer).removeRecursively();
+    check(timerPathStayed
+              && b.error().contains("could not be confirmed")
+              && !b.status().contains("snapshots are off"),
+          "backup off rm-fail: honest (" + b.error() + ")");
+    // Autotz daemon-reload fails after a clean disable.
+    plantSystemTimers();
+    installSystemctl(
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  daemon-reload) echo boom >&2; exit 1 ;;\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo disabled; exit 1 ;;\n"
+        "esac\nexit 0\n");
+    b.setAutoTimeZone(false);
+    check(b.error().contains("could not be confirmed")
+              && b.error().contains("may keep changing"),
+          "autotz off reload-fail: honest (" + b.error() + ")");
+    // Clean off still clean for both after the failures.
+    plantSystemTimers();
+    installSystemctl(goodSystemctl);
+    b.setBackupAuto("Manually");
+    check(b.backupAuto() == "Manually" && b.error().isEmpty()
+              && !QFile::exists(backupTimer),
+          "backup off again: clean after failures ("
+              + b.error() + ")");
+    b.setAutoTimeZone(false);
+    check(!b.autoTimeZone() && b.error().isEmpty()
+              && !QFile::exists(autotzTimer)
+              && !QFile::exists(autotzService)
+              && !QFile::exists(autotzScript),
+          "autotz off again: clean after failures ("
+              + b.error() + ")");
     QFile::remove(bin + "/flatpak");
     b.setFamilyPurchaseSharing(true);
     check(!b.familyPurchaseSharing()

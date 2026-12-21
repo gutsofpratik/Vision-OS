@@ -1821,6 +1821,33 @@ check("D89 session scripts scrub qt plugin env",
           for s in (_sess72, _sup72))
       and "qt plugin env scrubbed" in read(
           "shell/tests/run-lock-supervisor-test.sh"))
+# --- D90 backend batch72 (renumbered over security72 D89): pkexec system-timer OFF stops confirmed ---
+# The glass-backup "Manually" and glass-autotz off paths ran
+# root `disable 2>/dev/null; rm; daemon-reload`, checking only
+# the reload exit -- a failed disable (timer still loaded/
+# active) or failed rm read as clean off. Both now verify the
+# end state in the root shell (rm + reload ok, files gone,
+# not enabled, is-active inactive/failed); unconfirmed =
+# honest "could not be confirmed / may still be taken / may
+# keep changing ... until you restart", persisted off kept.
+check("D90 system-timer stops owned, awaited, verified, honest",
+      "glass-backup.timer 2>/dev/null; " not in _pi
+      and "glass-autotz.timer 2>/dev/null; " not in _pi
+      and "still be taken until you restart" in _pi
+      and "changing the time zone until you restart"
+          in _pi
+      and "backup off stop-fail: nonzero disable is honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "autotz off still-active: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "backup off rm-fail: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "autotz off reload-fail: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

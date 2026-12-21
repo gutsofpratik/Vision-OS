@@ -43,10 +43,11 @@ mkdir -p "$work/bin" "$work/home/Documents" "$work/enabled" \
     "$work/sys" "$work/etc" "$work/dev" "$work/proc" "$work/var"
 cat > "$work/bin/systemctl" <<EOF
 #!/bin/sh
-# args: --user <verb> [--now] [unit]
-verb=\$2
-unit=""
-for a in "\$@"; do unit=\$a; done
+# args: [--user] <verb> [--now] [unit]
+verb=""; unit=""
+for a in "\$@"; do case "\$a" in --user|--now) ;; *)
+  if [ -z "\$verb" ]; then verb=\$a; else unit=\$a; fi ;;
+esac; done
 case "\$verb" in
   is-enabled)
     if [ -f "$work/enabled/\$unit" ]; then echo enabled; exit 0

@@ -3929,14 +3929,42 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
     if (label == tr("Manually")) {
         // Timer only: glass-backup.service stays, carrying the
         // on-battery policy for when automatic backups return.
+        // Batch72: the old `disable 2>/dev/null; rm;
+        // daemon-reload` checked only the reload exit, so a
+        // failed disable (timer still loaded/active) or a
+        // failed rm read as clean off. Verify the end state
+        // in the same root shell: rm + reload succeeded, the
+        // timer file is gone, the unit is not enabled, and
+        // is-active reports inactive/failed. (Disable exit
+        // alone is not required: disabling an already-absent
+        // timer fails, but the verified end state is off.)
+        // systemctl travels as a trusted absolute path ($2),
+        // never a bare name the root shell resolves.
+        const QString systemctl =
+            trustedExe(QStringLiteral("systemctl"));
+        if (systemctl.isEmpty()) {
+            fail(tr("systemctl is not installed, so stopping "
+                    "the automatic snapshot timer cannot be "
+                    "confirmed."));
+            return;
+        }
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
-             QStringLiteral("systemctl disable --now "
-                            "glass-backup.timer 2>/dev/null; "
-                            "rm -f \"$1/glass-backup.timer\"; "
-                            "systemctl daemon-reload"),
-             QStringLiteral("sh"), destDir},
+             QStringLiteral(
+                 "\"$2\" disable --now glass-backup.timer; "
+                 "rm -f \"$1/glass-backup.timer\"; r=$?; "
+                 "\"$2\" daemon-reload; l=$?; "
+                 "state=$(\"$2\" is-active "
+                 "glass-backup.timer 2>/dev/null); "
+                 "en=$(\"$2\" is-enabled "
+                 "glass-backup.timer 2>/dev/null); "
+                 "[ \"$r\" -eq 0 ] && [ \"$l\" -eq 0 ] && "
+                 "[ ! -e \"$1/glass-backup.timer\" ] && "
+                 "[ \"$en\" != enabled ] && "
+                 "{ [ \"$state\" = inactive ] || "
+                 "[ \"$state\" = failed ]; }"),
+             QStringLiteral("sh"), destDir, systemctl},
             out, err, 120000);
     } else {
         const QString snapper =
@@ -3970,8 +3998,18 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
             out, err, 120000);
     }
     if (!ok) {
-        fail(tr("The backup timer change failed: %1")
-                 .arg(err.isEmpty() ? out : err));
+        // OFF unconfirmed (batch72): persisted off (timer file
+        // removed) stays for the next restart, but a loaded
+        // timer may still fire until then -- never clean off.
+        if (label == tr("Manually"))
+            fail(tr("Stopping the automatic snapshot timer "
+                    "could not be confirmed, so a snapshot may "
+                    "still be taken until you restart. Choose "
+                    "Manually again to retry. %1")
+                     .arg(err.isEmpty() ? out : err));
+        else
+            fail(tr("The backup timer change failed: %1")
+                     .arg(err.isEmpty() ? out : err));
         return;
     }
     readAll();
@@ -5193,15 +5231,41 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
     QString out, err;
     bool ok = false;
     if (!on) {
+        // Batch72: same verified end state as the backup
+        // timer off path -- rm + reload succeeded, timer /
+        // service / script files gone, unit not enabled,
+        // is-active inactive/failed. The old shell checked
+        // only the daemon-reload exit. systemctl travels as
+        // a trusted absolute path ($3).
+        const QString systemctl =
+            trustedExe(QStringLiteral("systemctl"));
+        if (systemctl.isEmpty()) {
+            fail(tr("systemctl is not installed, so stopping "
+                    "the automatic time zone timer cannot be "
+                    "confirmed."));
+            return;
+        }
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
-             QStringLiteral("systemctl disable --now "
-                            "glass-autotz.timer 2>/dev/null; "
-                            "rm -f \"$1/glass-autotz.timer\" "
-                            "\"$1/glass-autotz.service\" \"$2\"; "
-                            "systemctl daemon-reload"),
-             QStringLiteral("sh"), destDir, scriptDest},
+             QStringLiteral(
+                 "\"$3\" disable --now glass-autotz.timer; "
+                 "rm -f \"$1/glass-autotz.timer\" "
+                 "\"$1/glass-autotz.service\" \"$2\"; r=$?; "
+                 "\"$3\" daemon-reload; l=$?; "
+                 "state=$(\"$3\" is-active "
+                 "glass-autotz.timer 2>/dev/null); "
+                 "en=$(\"$3\" is-enabled "
+                 "glass-autotz.timer 2>/dev/null); "
+                 "[ \"$r\" -eq 0 ] && [ \"$l\" -eq 0 ] && "
+                 "[ ! -e \"$1/glass-autotz.timer\" ] && "
+                 "[ ! -e \"$1/glass-autotz.service\" ] && "
+                 "[ ! -e \"$2\" ] && "
+                 "[ \"$en\" != enabled ] && "
+                 "{ [ \"$state\" = inactive ] || "
+                 "[ \"$state\" = failed ]; }"),
+             QStringLiteral("sh"), destDir, scriptDest,
+             systemctl},
             out, err, 120000);
     } else {
         const QString curl =
@@ -5266,8 +5330,15 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
             out, err, 120000);
     }
     if (!ok) {
-        fail(tr("The automatic time zone change failed: %1")
-                 .arg(err.isEmpty() ? out : err));
+        if (!on)
+            fail(tr("Stopping the automatic time zone timer "
+                    "could not be confirmed, so it may keep "
+                    "changing the time zone until you restart. "
+                    "Turn it off again to retry. %1")
+                     .arg(err.isEmpty() ? out : err));
+        else
+            fail(tr("The automatic time zone change failed: %1")
+                     .arg(err.isEmpty() ? out : err));
         return;
     }
     readAll();
