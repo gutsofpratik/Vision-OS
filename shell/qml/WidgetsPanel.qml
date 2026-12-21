@@ -880,8 +880,13 @@ Window {
                                         removeBadge.activate()
                                     Keys.onEnterPressed:
                                         removeBadge.activate() // keypad
+                                    // Batch60: same floating badge
+                                    // class as CC minus/check --
+                                    // glyph half over raw wallpaper,
+                                    // halo per float recipe.
                                     GlassUI.GlassIcon { anchors.centerIn: parent
                                         name: "minus"; width: 12; height: 12
+                                        haloColor: win.floatHalo
                                         color: Theme.text }
                                     MouseArea { anchors.fill: parent
                                         anchors.margins: -6

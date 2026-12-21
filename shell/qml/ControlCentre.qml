@@ -453,8 +453,13 @@ Window {
         Keys.onReturnPressed: win.setShown(minusBadge.editKey, false)
         Keys.onEnterPressed: win.setShown(minusBadge.editKey, false)
         CcGlass { anchors.fill: parent; radius: 11; strength: 0.7 }
+        // Batch60: badge floats half off the pill over raw
+        // wallpaper; unhaloed white minus washed invisible
+        // Dark over mint/lavender (same-wallpaper harness,
+        // video f-1604 badges stay defined). Batch43 halo.
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "minus"
-            width: 12; height: 12; color: win.ccInk }
+            width: 12; height: 12; color: win.ccInk
+            haloColor: win.ccHalo }
         MouseArea { anchors.fill: parent; anchors.margins: -6
             onClicked: win.setShown(parent.editKey, false) }
     }
@@ -1845,6 +1850,15 @@ Window {
                                                     name: tilePick.present
                                                           ? "check" : "plus"
                                                     width: 12; height: 12
+                                                    // Batch60: present
+                                                    // tile dims 0.62, so
+                                                    // its check washed
+                                                    // pale; halo it.
+                                                    // Plus stays white-
+                                                    // on-accent, no halo.
+                                                    haloColor: tilePick.present
+                                                               ? win.ccHalo
+                                                               : "transparent"
                                                     color: tilePick.present
                                                            ? Theme.text
                                                            : "white" } }
