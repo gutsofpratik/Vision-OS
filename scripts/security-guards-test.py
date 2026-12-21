@@ -2259,6 +2259,30 @@ check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
       and "backdropPainted" in read("shell/qml/Dock.qml")
       and "effectPaintingDock || plate.backdropPainted" in read(
           "shell/qml/Dock.qml"))
+# --- D107 auto-update lock + installer live-only (Pratik VM
+# Dec 21 23:10/23:17 IST): raw-pacman Persistent-timer unit
+# held db.lck invisibly at boot, manual -Syu blocked; stale
+# lock would block forever. Script-backed units, yield to
+# manual, stale-only cleanup, hard timeout, status file,
+# /etc shadow migration, installer never in installed system.
+_au106 = read("shell/data/systemd/glass-auto-update")
+check("D107 auto-update lock safety + installer live-only",
+      "clean_stale_lock" in _au106
+      and "manual pacman is running; automatic update yields" in _au106
+      and "timeout --signal=TERM" in _au106
+      and "auto-update-status" in _au106
+      and "ExecStart=/usr/lib/glassos/glass-auto-update install" in read(
+          "shell/data/systemd/glass-update-install.service")
+      and "Persistent=true" not in read(
+          "shell/data/systemd/glass-update-install.timer")
+      and "_migrate_auto_update" in read(
+          "packaging/glass-shell/glass-shell.install")
+      and "glass-auto-update %2" in read(
+          "apps/glass-settings/src/settingsbackend.cpp")
+      and "glass-installer in install closure" in read(
+          "scripts/build-dependency-manifest.py")
+      and "ConditionPathExists=!/run/archiso/bootmnt" in read(
+          "shell/data/systemd/glass-remove-installer.service"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

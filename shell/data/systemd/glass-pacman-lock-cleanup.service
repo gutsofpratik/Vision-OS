@@ -1,0 +1,12 @@
+[Unit]
+Description=Vision: clear stale pacman database lock
+DefaultDependencies=no
+After=local-fs.target
+Before=glass-update-install.service glass-update-download.service multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glassos/glass-auto-update clean-stale-lock
+
+[Install]
+WantedBy=multi-user.target

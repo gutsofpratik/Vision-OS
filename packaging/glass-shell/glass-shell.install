@@ -216,5 +216,61 @@ _fix_sddm_home() {
   rm -rf "$destroot/run/glass-greeter-watchdog" 2>/dev/null || true
   return 0
 }
-post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; return $rc; }
-post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; return $rc; }
+# Auto-update lock fix (Pratik VM Dec 21 23:10 IST): the
+# installer/Settings wrote raw-pacman units into /etc, which
+# shadow the package units in /usr/lib forever. Remove those
+# Vision-generated /etc copies (matched by their Description)
+# so the package glass-auto-update units take over, preserve
+# the enabled state, arm boot stale-lock cleanup, and keep
+# the installer live-ISO-only (Pratik Dec 21 23:17 IST): on
+# a non-live system with glass-installer present, schedule
+# its removal after this transaction (nested pacman inside
+# the scriptlet would hit the transaction's own db lock).
+# Args are for the test harness only (destroot prefix); with
+# a destroot, no systemctl/pacman actions run.
+_migrate_auto_update() {
+  destroot="${1:-}"
+  etc_units="$destroot/etc/systemd/system"
+  was_enabled=0
+  [ -e "$etc_units/timers.target.wants/glass-update-install.timer" ] \
+    && was_enabled=1
+  for unit in glass-update-install.service \
+              glass-update-install.timer \
+              glass-update-download.service \
+              glass-update-download.timer; do
+    f="$etc_units/$unit"
+    if [ -f "$f" ] && grep -q 'Vision: .*system updates' "$f" \
+         2>/dev/null; then
+      rm -f "$f" 2>/dev/null || true
+    fi
+  done
+  # Installer leftovers must not autostart on installed
+  # systems even if the package removal below is pending.
+  if [ ! -e "$destroot/run/archiso/bootmnt" ]; then
+    rm -f "$destroot/etc/xdg/autostart/org.glassos.Installer.desktop" \
+      2>/dev/null || true
+  fi
+  [ -n "$destroot" ] && return 0
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable glass-pacman-lock-cleanup.service \
+    >/dev/null 2>&1 || true
+  if [ "$was_enabled" -eq 1 ]; then
+    systemctl enable glass-update-install.timer \
+      >/dev/null 2>&1 || true
+  fi
+  if [ ! -e /run/archiso/bootmnt ] \
+       && ls -d /var/lib/pacman/local/glass-installer-* \
+            >/dev/null 2>&1; then
+    systemctl enable glass-remove-installer.service \
+      >/dev/null 2>&1 || true
+    if [ -d /run/systemd/system ]; then
+      systemd-run --on-active=90s \
+        --unit=glass-remove-installer-once \
+        /bin/systemctl start glass-remove-installer.service \
+        >/dev/null 2>&1 || true
+    fi
+  fi
+  return 0
+}
+post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; return $rc; }
+post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; return $rc; }

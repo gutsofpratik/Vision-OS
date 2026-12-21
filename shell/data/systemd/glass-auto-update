@@ -1,0 +1,160 @@
+#!/bin/bash
+# Vision automatic system update (Pratik VM Dec 21 23:10 IST:
+# manual `pacman -Syu` died with "unable to lock database"
+# because the background auto-update held /var/lib/pacman/db.lck
+# with no visible status, and a killed run would leave that
+# lock stale forever, blocking every manual update).
+#
+# Rules:
+#  - A stale db.lck (no pacman process, nobody holding the
+#    file) is removed; a live lock is NEVER touched.
+#  - If a manual pacman is running, auto-update yields
+#    (skips this run) instead of fighting for the lock.
+#  - Hard timeout: a hung download cannot hold the lock
+#    forever; on failure/timeout our own stale lock is
+#    cleaned so the next manual update works.
+#  - Visible status: /var/lib/glassos/auto-update-status
+#    (state + timestamp + detail) and journal lines.
+#
+# Usage: glass-auto-update [install|download|clean-stale-lock]
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+MODE="${1:-install}"
+DB_LOCK="${GLASS_DB_LOCK:-/var/lib/pacman/db.lck}"
+STATUS_DIR="${GLASS_AUTO_UPDATE_STATUS_DIR:-/var/lib/glassos}"
+STATUS_FILE="$STATUS_DIR/auto-update-status"
+OWN_LOCK="${GLASS_AUTO_UPDATE_LOCK:-/run/glass-auto-update.lock}"
+TIMEOUT_SECS="${GLASS_AUTO_UPDATE_TIMEOUT:-3600}"
+PACMAN="${GLASS_PACMAN:-/usr/bin/pacman}"
+SNAPPER="${GLASS_SNAPPER:-/usr/bin/snapper}"
+
+log() { echo "glass-auto-update: $*"; }
+
+write_status() {
+  # state detail -- best-effort, never fails the update.
+  mkdir -p "$STATUS_DIR" 2>/dev/null || return 0
+  tmp="$STATUS_FILE.tmp.$$"
+  if printf 'state=%s\ntime=%s\ndetail=%s\n' "$1" \
+       "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" "$2" \
+       >"$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$STATUS_FILE" 2>/dev/null || rm -f "$tmp"
+  else
+    rm -f "$tmp" 2>/dev/null
+  fi
+  return 0
+}
+
+pacman_running() {
+  # Any live pacman (manual or ours) counts as a holder.
+  pgrep -x pacman >/dev/null 2>&1
+}
+
+lock_held() {
+  # True when some process has db.lck open. fuser prints the
+  # holder pids; absence of fuser falls back to pgrep only.
+  [ -e "$DB_LOCK" ] || return 1
+  if command -v fuser >/dev/null 2>&1; then
+    holders=$(fuser "$DB_LOCK" 2>/dev/null) || holders=""
+    [ -n "$(printf '%s' "$holders" | tr -d ' ')" ] && return 0
+  fi
+  pacman_running
+}
+
+# Remove db.lck only when it is provably stale: file exists,
+# no pacman process, nobody holding it. Returns 0 when the
+# lock is gone afterwards, 1 when a live holder keeps it.
+clean_stale_lock() {
+  [ -e "$DB_LOCK" ] || return 0
+  if lock_held; then
+    log "pacman database lock is held by a running process; leaving it alone"
+    return 1
+  fi
+  # Re-check right before removing: a pacman that started in
+  # between owns the lock now.
+  if pacman_running; then
+    log "pacman just started; leaving its database lock alone"
+    return 1
+  fi
+  if rm -f "$DB_LOCK" 2>/dev/null; then
+    log "removed stale pacman database lock ($DB_LOCK had no holder)"
+    return 0
+  fi
+  log "could not remove stale pacman database lock $DB_LOCK"
+  return 1
+}
+
+if [ "$MODE" = "clean-stale-lock" ]; then
+  # Boot cleanup: a lock left by a killed update must never
+  # block the first manual update after reboot.
+  if clean_stale_lock; then
+    write_status idle "stale lock check clean"
+    exit 0
+  fi
+  exit 0
+fi
+
+case "$MODE" in
+  install|download) ;;
+  *) log "unknown mode: $MODE"; exit 2 ;;
+esac
+
+# One auto-update at a time; a second trigger just skips.
+exec 9>"$OWN_LOCK" || exit 0
+if ! flock -n 9; then
+  log "another automatic update is already running; skipping"
+  exit 0
+fi
+
+# Yield to a manual pacman instead of queueing on its lock:
+# the user is updating right now, this run has nothing to add.
+if pacman_running; then
+  log "manual pacman is running; automatic update yields"
+  write_status skipped "manual pacman running"
+  exit 0
+fi
+
+if ! clean_stale_lock; then
+  log "database lock held; automatic update yields"
+  write_status skipped "database lock held"
+  exit 0
+fi
+
+write_status running "$MODE started"
+log "starting automatic $MODE update (timeout ${TIMEOUT_SECS}s)"
+
+if [ "$MODE" = "install" ] && [ -x "$SNAPPER" ]; then
+  # Best-effort snapshot, never a blocker (Pratik Dec 20).
+  timeout --signal=TERM --kill-after=10 120 \
+    "$SNAPPER" -c root create \
+    --description 'Vision automatic update' >/dev/null 2>&1 || true
+fi
+
+if [ "$MODE" = "download" ]; then
+  set -- -Syuw --noconfirm
+else
+  set -- -Syu --noconfirm
+fi
+
+timeout --signal=TERM --kill-after=60 "$TIMEOUT_SECS" \
+  "$PACMAN" "$@"
+rc=$?
+
+# Whatever happened, never leave our own dead lock behind:
+# if pacman is gone and db.lck remains, it is stale.
+clean_stale_lock || true
+
+if [ "$rc" -eq 0 ]; then
+  log "automatic $MODE update finished"
+  write_status success "$MODE finished"
+  exit 0
+fi
+if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+  log "automatic $MODE update timed out after ${TIMEOUT_SECS}s; lock cleaned"
+  write_status failed "$MODE timed out after ${TIMEOUT_SECS}s"
+else
+  log "automatic $MODE update failed (pacman exit $rc); lock cleaned"
+  write_status failed "$MODE pacman exit $rc"
+fi
+exit "$rc"

@@ -1,1 +1,2 @@
 enable glass-greeter-watchdog.timer
+enable glass-pacman-lock-cleanup.service

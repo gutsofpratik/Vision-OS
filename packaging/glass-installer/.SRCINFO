@@ -1,7 +1,7 @@
 pkgbase = glass-installer
 	pkgdesc = Vision OS custom macOS-style GUI installer (not Calamares)
 	pkgver = 0.1.0
-	pkgrel = 46
+	pkgrel = 47
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

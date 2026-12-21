@@ -1,0 +1,14 @@
+[Unit]
+Description=Vision: daily install system updates
+
+[Timer]
+# Not at boot: a Persistent calendar timer fires the missed
+# run immediately on first boot and its pacman lock blocks
+# the user's own update (Pratik VM Dec 21 23:10 IST).
+OnBootSec=20min
+OnUnitInactiveSec=24h
+RandomizedDelaySec=30min
+AccuracySec=1h
+
+[Install]
+WantedBy=timers.target

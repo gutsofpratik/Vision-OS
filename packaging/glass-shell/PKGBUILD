@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=214
+pkgrel=215
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
@@ -183,4 +183,20 @@ package() {
     || { echo "glass-shell GTK CSD button layout missing"; return 1; }
   grep -q 'browser.tabs.inTitlebar' "$pkgdir/etc/firefox/policies/policies.json" \
     || { echo "glass-shell Firefox title-bar policy missing"; return 1; }
+  # Auto-update lock fix (Pratik VM Dec 21 23:10 IST): the
+  # package units + script must be present and must never be
+  # raw pacman again.
+  test -x "$pkgdir/usr/lib/glassos/glass-auto-update" \
+    || { echo "glass-shell glass-auto-update missing"; return 1; }
+  grep -q '^ExecStart=/usr/lib/glassos/glass-auto-update install$' \
+    "$pkgdir/usr/lib/systemd/system/glass-update-install.service" \
+    || { echo "glass-shell auto-update service not script-backed"; return 1; }
+  grep -q 'clean_stale_lock' "$pkgdir/usr/lib/glassos/glass-auto-update" \
+    || { echo "glass-shell stale-lock cleanup missing"; return 1; }
+  for u in glass-update-install.timer glass-update-download.service \
+           glass-update-download.timer glass-pacman-lock-cleanup.service \
+           glass-remove-installer.service; do
+    test -f "$pkgdir/usr/lib/systemd/system/$u" \
+      || { echo "glass-shell unit $u missing"; return 1; }
+  done
 }

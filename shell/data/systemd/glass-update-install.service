@@ -1,0 +1,11 @@
+[Unit]
+Description=Vision: install system updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glassos/glass-auto-update install
+TimeoutStartSec=3900
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,11 @@
+[Unit]
+Description=Vision: download system updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glassos/glass-auto-update download
+TimeoutStartSec=3900
+Nice=10
+IOSchedulingClass=idle

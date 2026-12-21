@@ -1581,32 +1581,17 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // daal do taki khudse update hojaye"). The Settings
     // toggles only created these units when a user flipped
     // them, so a fresh install never updated itself. Same
-    // unit names/content Settings manages
+    // unit names Settings manages
     // (glass-update-install / glass-update-check), so the
     // toggles read the true state and can turn them off.
-    // Snapshot is best-effort, never a blocker (Dec 20);
-    // no Confirm step anywhere.
-    fileStep(sysLabel, "644",
-             "/mnt/etc/systemd/system/glass-update-install.service",
-             QStringLiteral(
-                 "[Unit]\n"
-                 "Description=Vision: install system updates\n"
-                 "After=network-online.target\n"
-                 "Wants=network-online.target\n\n"
-                 "[Service]\nType=oneshot\n"
-                 "ExecStart=/bin/sh -c \"/usr/bin/snapper -c "
-                 "root create --description 'Vision automatic "
-                 "update' || true; /usr/bin/pacman -Syu "
-                 "--noconfirm\"\n"));
-    fileStep(sysLabel, "644",
-             "/mnt/etc/systemd/system/glass-update-install.timer",
-             QStringLiteral(
-                 "[Unit]\n"
-                 "Description=Vision: daily install system "
-                 "updates\n\n"
-                 "[Timer]\nOnCalendar=daily\nPersistent=true\n"
-                 "RandomizedDelaySec=1h\n\n"
-                 "[Install]\nWantedBy=timers.target\n"));
+    // The install units ship in the glass-shell package
+    // (/usr/lib/systemd/system, script-backed
+    // glass-auto-update); writing raw-pacman /etc copies
+    // here shadowed them and held db.lck invisibly,
+    // blocking manual updates (Pratik VM Dec 21 23:10 IST).
+    // Only the enable symlink is created below. Snapshot is
+    // best-effort inside the script, never a blocker
+    // (Dec 20); no Confirm step anywhere.
     fileStep(sysLabel, "644",
              "/mnt/etc/systemd/user/glass-update-check.service",
              QStringLiteral(
@@ -1639,6 +1624,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "fwupd-refresh.timer", "reflector.timer", "paccache.timer",
          "snapper-timeline.timer", "snapper-cleanup.timer",
          "glass-update-install.timer",
+         "glass-pacman-lock-cleanup.service",
          "vmtoolsd"});
     // First boot must land on the login screen, not a text
     // console: graphical target is the default, explicitly.
@@ -1915,10 +1901,12 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     add(verifyLabel, {"test", "-f", "/mnt/etc/xdg/kwinrc"});
     add(verifyLabel, {"grep", "-q", "vision", "/mnt/etc/hosts"});
     // Automatic updates really enabled by default, not just
-    // written: unit files + enable symlinks must exist.
+    // written: package unit files + enable symlinks must
+    // exist, and the service must be script-backed (raw
+    // pacman held db.lck invisibly, Pratik Dec 21 23:10).
     add(verifyLabel,
         {"test", "-f",
-         "/mnt/etc/systemd/system/glass-update-install.timer"});
+         "/mnt/usr/lib/systemd/system/glass-update-install.timer"});
     add(verifyLabel,
         {"test", "-L",
          "/mnt/etc/systemd/system/timers.target.wants/"
@@ -1927,8 +1915,18 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         {"test", "-f",
          "/mnt/etc/systemd/user/glass-update-check.timer"});
     add(verifyLabel,
-        {"grep", "-q", "pacman -Syu",
-         "/mnt/etc/systemd/system/glass-update-install.service"});
+        {"grep", "-q", "glass-auto-update install",
+         "/mnt/usr/lib/systemd/system/glass-update-install.service"});
+    // The installer exists ONLY on the live ISO (Pratik
+    // Dec 21 23:17 IST): it must never be in the installed
+    // system, neither package nor autostart.
+    add(verifyLabel,
+        {"sh", "-c",
+         "! ls -d /mnt/var/lib/pacman/local/glass-installer-* "
+         ">/dev/null 2>&1"});
+    add(verifyLabel,
+        {"test", "!", "-e",
+         "/mnt/etc/xdg/autostart/org.glassos.Installer.desktop"});
     {
         // Prove sign-in will work (kind 6, in-process):
         // password set/unlocked/unexpired, home owned,

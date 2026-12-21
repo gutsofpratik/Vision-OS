@@ -1,0 +1,11 @@
+[Unit]
+Description=Vision: daily download system updates
+
+[Timer]
+OnBootSec=20min
+OnUnitInactiveSec=24h
+RandomizedDelaySec=30min
+AccuracySec=1h
+
+[Install]
+WantedBy=timers.target

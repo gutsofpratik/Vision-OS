@@ -105,6 +105,24 @@ install(PROGRAMS data/systemd/glass-greeter-watchdog
 install(FILES data/systemd/glass-greeter-watchdog.service
               data/systemd/glass-greeter-watchdog.timer
     DESTINATION /usr/lib/systemd/system)
+# Automatic updates ship in the package (not installer-written
+# /etc units): the old unit ran raw `pacman -Syu` from a
+# Persistent timer at boot, holding db.lck with no status and
+# blocking manual updates (Pratik VM Dec 21 23:10 IST).
+# glass-auto-update yields to manual pacman, cleans stale
+# locks, hard-times-out, and writes visible status. The
+# lock-cleanup boot unit clears a killed update's stale lock
+# before any manual update; glass-remove-installer keeps the
+# installer live-ISO-only (Pratik Dec 21 23:17 IST).
+install(PROGRAMS data/systemd/glass-auto-update
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/glassos)
+install(FILES data/systemd/glass-update-install.service
+              data/systemd/glass-update-install.timer
+              data/systemd/glass-update-download.service
+              data/systemd/glass-update-download.timer
+              data/systemd/glass-pacman-lock-cleanup.service
+              data/systemd/glass-remove-installer.service
+    DESTINATION /usr/lib/systemd/system)
 install(FILES data/systemd/90-vision.preset
     DESTINATION /usr/lib/systemd/system-preset)
 # Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):

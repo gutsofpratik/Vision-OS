@@ -13144,30 +13144,33 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
     // snapshot first, exactly like Background security updates
     // but daily. Both are full pacman runs -- Arch has no
     // partial/security-only channel, the rows say so.
-    const QString service = download
-        ? QStringLiteral(
-              "[Unit]\nDescription=Vision: download system "
-              "updates\nAfter=network-online.target\n"
-              "Wants=network-online.target\n\n"
-              "[Service]\nType=oneshot\n"
-              "ExecStart=%1 -Syuw --noconfirm\n")
-              .arg(exeOr(QStringLiteral("pacman")))
-        : QStringLiteral(
-              "[Unit]\nDescription=Vision: install system "
-              "updates\nAfter=network-online.target\n"
-              "Wants=network-online.target\n\n"
-              "[Service]\nType=oneshot\n"
-              "ExecStart=/bin/sh -c \"%1 -c root create "
-              "--description 'Vision automatic update' || true; "
-              "%2 -Syu --noconfirm\"\n")
-              .arg(exeOr(QStringLiteral("snapper")),
-                   exeOr(QStringLiteral("pacman")));
+    // Script-backed, never raw pacman (Pratik VM Dec 21
+    // 23:10 IST): glass-auto-update yields to a manual
+    // pacman, cleans stale db.lck, hard-times-out, and
+    // writes visible status. Raw -Syu here held the lock
+    // invisibly and blocked his own update.
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: %1 system "
+        "updates\nAfter=network-online.target\n"
+        "Wants=network-online.target\n\n"
+        "[Service]\nType=oneshot\n"
+        "ExecStart=/usr/lib/glassos/glass-auto-update %2\n"
+        "TimeoutStartSec=3900\nNice=10\n"
+        "IOSchedulingClass=idle\n")
+        .arg(download ? QStringLiteral("download")
+                      : QStringLiteral("install"),
+             download ? QStringLiteral("download")
+                      : QStringLiteral("install"));
+    // No Persistent calendar catch-up at boot (that fired
+    // pacman immediately on first boot); daily from boot+20m.
     const QString timer = QStringLiteral(
         "[Unit]\nDescription=Vision: daily %1 system "
-        "updates\n\n")
+        "updates\n\n[Timer]\nOnBootSec=20min\n"
+        "OnUnitInactiveSec=24h\nRandomizedDelaySec=30min\n"
+        "AccuracySec=1h\n\n[Install]\n"
+        "WantedBy=timers.target\n")
         .arg(download ? QStringLiteral("download")
-                      : QStringLiteral("install"))
-        + dailyTimer;
+                      : QStringLiteral("install"));
     m_wiredBusy = true;
     m_wiredError.clear();
     emit wiredChanged();

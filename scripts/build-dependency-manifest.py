@@ -151,6 +151,12 @@ Server = file://{glass_dir}
     absent = [t for t in targets if t not in names]
     if absent:
         sys.exit(f"error: install targets missing from closure: {absent}")
+    # The installer exists ONLY on the live ISO (Pratik
+    # Dec 21 23:17 IST): if it ever enters the pacstrap
+    # closure, fail the publish instead of installing it.
+    if "glass-installer" in names:
+        sys.exit("error: glass-installer in install closure; "
+                 "installer must stay live-ISO-only")
 
     # Installer self-update set (Pratik, Dec 21 19:52 IST):
     # additive schema-1 field so the live installer can update
