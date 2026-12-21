@@ -24,6 +24,27 @@ Window {
     // not the resting state -- no panel/chips invented at rest.
     readonly property bool expanded: win.results.length > 0
         || win.mode !== "" || field.text.trim() !== ""
+    // Batch50: expanded panel is double Theme.glass (dark
+    // 0.30 Clear x2) yet its muted lines -- section headers,
+    // row detail, kind tag, quick-key, empty text, fallback
+    // glyph -- sat at white 0.72 with no halo, ~3:1 over the
+    // mustard/green bands in Dark on the study wallpaper
+    // (batch48 scouted only the short "files" panel; a full
+    // results list reaches the bright bands). Same recipe as
+    // MenuBar batch48: Dark muted white 0.88 (Increase
+    // Contrast / Light keep Theme.muted) + Text.Outline black
+    // 0.65 halo + DemiBold muted Dark only; Light dark ink +
+    // Raised white halo + regular. Selection wash is neutral
+    // cardHover (no accent row), so halo stays on. No scrim/
+    // slab, Clear/Tinted veil untouched.
+    readonly property color searchMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int searchTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color searchHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int searchMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     height: Math.min(Screen.height - 16,
                 win.expanded
                 ? 236 + Math.min(340, Math.max(46,
@@ -1222,7 +1243,9 @@ Window {
                             anchors.left: parent.left
                             anchors.leftMargin: 12; y: 7
                             text: win.kindLabel(row.modelData.kind)
-                            color: Theme.muted
+                            color: win.searchMuted
+                            style: win.searchTextStyle
+                            styleColor: win.searchHalo
                             font.family: Theme.font
                             font.pixelSize: Theme.subhead
                             font.bold: true
@@ -1314,7 +1337,8 @@ Window {
                                             ? "star"
                                             : row.modelData.kind === "app"
                                               ? "app-window" : "search"
-                                color: Theme.muted
+                                color: win.searchMuted
+                                haloColor: win.searchHalo
                                 // Visible until the real icon is
                                 // Ready, not only on Error: while
                                 // Loading (or Null for a missing
@@ -1336,8 +1360,11 @@ Window {
                             Text { text: row.modelData.detail
                                 elide: Text.ElideRight; width: parent.width
                                 visible: text !== ""
-                                color: Theme.muted
-                                font.family: Theme.font; font.pixelSize: Theme.callout } }
+                                color: win.searchMuted
+                                style: win.searchTextStyle
+                                styleColor: win.searchHalo
+                                font.family: Theme.font; font.pixelSize: Theme.callout
+                                font.weight: win.searchMutedWeight } }
                         Row { id: tagRow; anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
@@ -1346,9 +1373,12 @@ Window {
                             Text { anchors.verticalCenter: parent.verticalCenter
                                 text: row.modelData.kind === "app" ? ""
                                       : win.kindLabel(row.modelData.kind)
-                                color: Theme.muted
+                                color: win.searchMuted
+                                style: win.searchTextStyle
+                                styleColor: win.searchHalo
                                 font.family: Theme.font
-                                font.pixelSize: Theme.subhead }
+                                font.pixelSize: Theme.subhead
+                                font.weight: win.searchMutedWeight }
                             // Quick-key pill (video 03:39): Cmd+1..9
                             // activates the row (field quickKey).
                             Rectangle { visible: row.index < 9
@@ -1366,9 +1396,12 @@ Window {
                                 Text { id: quickText
                                     anchors.centerIn: parent
                                     text: "\u2318" + (row.index + 1)
-                                    color: Theme.muted
+                                    color: win.searchMuted
+                                    style: win.searchTextStyle
+                                    styleColor: win.searchHalo
                                     font.family: Theme.font
-                                    font.pixelSize: Theme.subhead } } }
+                                    font.pixelSize: Theme.subhead
+                                    font.weight: win.searchMutedWeight } } }
                         // Dwell pause filling along the row foot
                         // (white on the accent selection pill, like
                         // the active chip).
@@ -1426,8 +1459,11 @@ Window {
                        visible: win.results.length === 0
                        width: parent.width - 48; elide: Text.ElideRight
                        horizontalAlignment: Text.AlignHCenter
-                       text: win.emptyText(); color: Theme.muted
+                       text: win.emptyText(); color: win.searchMuted
+                       style: win.searchTextStyle
+                       styleColor: win.searchHalo
                        font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       font.weight: win.searchMutedWeight
                        Accessible.role: Accessible.StaticText
                        Accessible.name: win.emptyText() }
             }
