@@ -100,16 +100,50 @@ void RecorderBackend::startRecording() {
                                  "nor arecord (ALSA) is installed, so nothing can record.");
         emit changed(); return;
     }
-    QDir().mkpath(folder());
-    m_currentPath = folder() + QStringLiteral("/Memo ")
-        + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"))
-        + QStringLiteral(".wav");
+    if (!QDir().mkpath(folder()) || !QFileInfo(folder()).isDir()) {
+        m_error = QStringLiteral("Could not create the recordings folder ")
+            + folder()
+            + QStringLiteral(", so nothing can record. Check that the "
+                             "path is not blocked by a file and is writable.");
+        emit changed(); return;
+    }
+    // Reserve the memo file before spawning: the name has only
+    // second resolution, so start/stop/start within one second
+    // would reuse it and pw-record/arecord would silently
+    // truncate the previous memo. NewOnly creation is the
+    // reservation (also across app instances); a taken name
+    // gets the Finder-style " (2)", " (3)", ... suffix. The
+    // tool truncates and writes the reserved empty file.
+    const QString base = folder() + QStringLiteral("/Memo ")
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
+    m_currentPath.clear();
+    for (int n = 1; n < 1000; ++n) {
+        const QString candidate = n == 1
+            ? base + QStringLiteral(".wav")
+            : base + QStringLiteral(" (%1).wav").arg(n);
+        QFile reserve(candidate);
+        if (reserve.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            reserve.close();
+            m_currentPath = candidate;
+            break;
+        }
+        if (!QFileInfo::exists(candidate)) {
+            m_error = QStringLiteral("Could not create a recording in ")
+                + folder() + QStringLiteral(": ") + reserve.errorString();
+            emit changed(); return;
+        }
+    }
+    if (m_currentPath.isEmpty()) {
+        m_error = QStringLiteral("Could not find a free memo name in ")
+            + folder() + QStringLiteral(", so nothing can record.");
+        emit changed(); return;
+    }
     m_stopRequested = false;
     QProcess* proc = new QProcess(this);
     m_proc = proc;
     const QString currentPath = m_currentPath;
     connect(proc, &QProcess::errorOccurred, this,
-            [this, proc](QProcess::ProcessError error) {
+            [this, proc, currentPath](QProcess::ProcessError error) {
         // Only FailedToStart is a start failure (and it never
         // emits finished()). Crashed also lands here, before
         // finished() -- reporting it here called every crash,
@@ -118,6 +152,11 @@ void RecorderBackend::startRecording() {
             return;
         m_error = QStringLiteral("Recorder failed to start: ")
             + proc->errorString();
+        // The tool never ran, so the reserved file is still
+        // empty -- do not list a memo that was never recorded.
+        if (QFileInfo(currentPath).size() == 0)
+            QFile::remove(currentPath);
+        refresh();
         m_recording = false;
         m_stopRequested = false;
         m_proc = nullptr;
@@ -196,8 +235,25 @@ void RecorderBackend::stopRecording() {
 }
 void RecorderBackend::removeRecording(const QString& path) {
     QString clean = QDir::cleanPath(path);
-    if (!clean.startsWith(QDir::cleanPath(folder()) + QLatin1Char('/'))) return;
-    if (!QFile::remove(clean))
+    if (!clean.startsWith(QDir::cleanPath(folder()) + QLatin1Char('/'))) {
+        m_error = QStringLiteral("Could not delete ")
+            + QFileInfo(clean).fileName()
+            + QStringLiteral(": it is not in ") + folder() + QLatin1Char('.');
+        refresh();
+        return;
+    }
+    // A refresh mid-recording lists the in-progress memo;
+    // deleting it under the recorder would lose the take and
+    // leave the tool writing to an unlinked file.
+    if (m_recording && clean == QDir::cleanPath(m_currentPath)) {
+        m_error = QStringLiteral("That recording is still in progress. "
+                                 "Stop it before deleting it.");
+        refresh();
+        return;
+    }
+    if (QFile::remove(clean))
+        m_error.clear(); // a stale error must not outlive success
+    else
         m_error = QStringLiteral("Could not delete ") + QFileInfo(clean).fileName();
     refresh();
 }

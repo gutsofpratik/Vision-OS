@@ -31,6 +31,12 @@ check("Recorder crashed" in src,
       "crash exit is named as a crash")
 check("proc->kill()" in src or "m_proc->kill()" in src,
       "SIGTERM-ignoring recorder is escalated to kill")
+check("QIODevice::NewOnly" in src and " (%1).wav" in src,
+      "same-second memo name reserved, never overwritten")
+check("Could not create the recordings folder" in src,
+      "recordings-folder creation failure is named")
+check("still in progress" in src,
+      "deleting the in-progress memo is refused")
 print(f"{failures} failure(s)")
 sys.exit(1 if failures else 0)
 PYEOF

@@ -1122,5 +1122,13 @@ check("D55 recorder spontaneous nonzero/clean/crash exit honest, stop escalates"
       and "Recorder stopped on its own" in rec_be
       and "proc->kill()" in rec_be)
 
+# --- D57 backend batch58: recorder memo-name/folder/delete honesty ---
+check("D57 recorder same-second memo never overwritten, mkpath + live-delete honest",
+      "QIODevice::NewOnly" in rec_be
+      and 'QStringLiteral(" (%1).wav")' in rec_be
+      and "Could not create the recordings folder" in rec_be
+      and "still in progress" in rec_be
+      and "m_error.clear(); // a stale error" in rec_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
