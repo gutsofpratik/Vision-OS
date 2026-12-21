@@ -724,8 +724,22 @@ void SystemController::checkDevices(){
             // Trusted only (batch58): this fires automatically
             // on mount, so a PATH xdg-open shadow would run
             // unprompted. Absent trusted xdg-open = no launch.
-            GlassTrusted::startDetachedTrusted(
-                QStringLiteral("xdg-open"),{path});
+            // A failed launch must not read as opened (batch62):
+            // fall back to the Ask notification so the user
+            // knows the volume mounted and can open it by hand.
+            // m_mountSeen still advances below, so this fires
+            // once per mount, never every 4 s tick.
+            if(!GlassTrusted::startDetachedTrusted(
+                   QStringLiteral("xdg-open"),{path})){
+                qWarning()<<"glass-shell: removable media:"
+                             " xdg-open failed to start for"
+                          <<path;
+                notifyShell(
+                    tr("Removable volume mounted"),
+                    tr("\u201C%1\u201D is mounted but could not "
+                       "be opened automatically. Open it from "
+                       "Files when you are ready.").arg(name));
+            }
         } else if(action!=QStringLiteral("Do nothing")){
             notifyShell(tr("Removable volume mounted"),
                         tr("\u201C%1\u201D is mounted. Open it from "
@@ -932,8 +946,22 @@ bool SystemController::setScreenReader(bool on){
                    QStringLiteral("ScreenReader"),
                    QStringLiteral("Enabled"),QStringLiteral("true")))
             return false;
-        GlassTrusted::startDetachedTrusted(
-            QStringLiteral("orca"),{});
+        if(!GlassTrusted::startDetachedTrusted(
+               QStringLiteral("orca"),{})){
+            // Launch failure is not success (batch62): the
+            // panel showed the reader on with nothing speaking
+            // until (maybe) next sign-in. Roll the persisted
+            // state back so the toggle re-reads off and the
+            // panel surfaces its couldn't-change status; the
+            // user can retry once orca actually runs.
+            qWarning()<<"glass-shell: screen reader: orca failed to start";
+            QFile::remove(screenReaderAutostart());
+            iniSet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),
+                   QStringLiteral("ScreenReader"),
+                   QStringLiteral("Enabled"),
+                   QStringLiteral("false"));
+            return false;
+        }
     }else{
         QFile::remove(screenReaderAutostart());
         if(!iniSet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),

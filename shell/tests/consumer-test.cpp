@@ -845,6 +845,29 @@ int main(int argc, char** argv) {
         expect(!QFile::exists(shadowLog),
                "a11y PATH shadows never ran");
         qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+        // Launch-failure honesty (backend batch62): a trusted
+        // orca that exists but cannot exec (bad interpreter)
+        // must not read as success -- setScreenReader(true)
+        // returned true with autostart+flag written even when
+        // startDetachedTrusted failed, so the panel showed the
+        // screen reader on with nothing speaking until (maybe)
+        // next sign-in. Failure returns false and rolls the
+        // persisted state back; a working orca then turns on
+        // cleanly (no stuck state).
+        writeFile(fakeBin + "/orca",
+                  "#!/nonexistent/glass-orca-interp\nexec sleep 5\n");
+        QFile::setPermissions(fakeBin + "/orca",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        expect(!sys.setScreenReader(true)
+                   && !sys.screenReaderEnabled()
+                   && !QFile::exists(
+                          a11yRoot
+                          + "/autostart/"
+                            "org.glassos.screen-reader"
+                            ".desktop"),
+               "orca launch failure honest, state rolled back");
         // Restore the recording/sleeping fakes for later blocks.
         writeFile(fakeBin + "/spd-say",
                   "#!/bin/sh\necho \"$@\" >> "
@@ -855,6 +878,12 @@ int main(int argc, char** argv) {
                                   QFileDevice::ReadOwner
                                       | QFileDevice::WriteOwner
                                       | QFileDevice::ExeOwner);
+        expect(sys.setScreenReader(true)
+                   && sys.screenReaderEnabled(),
+               "screen reader recovers after launch failure");
+        expect(sys.setScreenReader(false)
+                   && !sys.screenReaderEnabled(),
+               "screen reader off after recovery");
     }
     // Colour filters shortcut tile store (same kwinrc key the
     // Settings row writes).

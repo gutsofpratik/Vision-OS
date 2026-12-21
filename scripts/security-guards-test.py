@@ -1332,6 +1332,17 @@ check("D68 session scripts never PATH-resolve hardcoded names",
       and "--exit-with-session=konsole" not in session
       and "shadow: supervisor ran no PATH/override shadow"
           in read("shell/tests/run-lock-supervisor-test.sh"))
+# --- D69 backend (renumbered over security62 D68, tip moved mid-run) batch62: detached launch failure honesty ---
+# setScreenReader(true) ignored startDetachedTrusted(orca):
+# autostart+flag written and true returned even if orca failed
+# to start now. Removable-media "Open in Files" likewise
+# ignored the xdg-open result: mount silently never opened.
+check("D69 orca/xdg-open launch failure surfaced, not success",
+      "screen reader: orca failed to start" in system
+      and "be opened automatically" in system
+      and "xdg-open failed to start" in system
+      and "The Orca screen reader failed to start" in pers_be
+      and "startTrustedDetached(orca, {})" in pers_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

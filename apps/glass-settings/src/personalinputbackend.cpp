@@ -3170,7 +3170,21 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                            QStringLiteral("true"), error)) {
                 fail(error); return;
             }
-            startTrustedDetached(orca, {});
+            if (!startTrustedDetached(orca, {})) {
+                // Launch failure is not success (batch62, same
+                // as the shell panel): roll autostart+flag back
+                // so the toggle re-reads off, and say so.
+                QFile::remove(screenReaderAutostart());
+                QString ignored;
+                iniSet(kaccessPath(), QStringLiteral("ScreenReader"),
+                       QStringLiteral("Enabled"),
+                       QStringLiteral("false"), ignored);
+                readAll();
+                fail(tr("The Orca screen reader failed to start, "
+                        "so it was turned back off. Check the "
+                        "Orca install, then turn this on again."));
+                return;
+            }
         } else {
             QFile::remove(screenReaderAutostart());
             if (!iniSet(kaccessPath(), QStringLiteral("ScreenReader"),

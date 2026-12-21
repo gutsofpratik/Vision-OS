@@ -140,6 +140,43 @@ int main(int argc, char* argv[]) {
           "harness temp: autostart names resolved orca");
     b.setA11yToggle(QStringLiteral("screenReader"), false);
 
+    // Launch-failure honesty (backend batch62): a trusted orca
+    // that exists but cannot exec must not read as on --
+    // startTrustedDetached's result was ignored, so autostart
+    // + flag stayed written with nothing speaking. Failure
+    // surfaces an error and rolls the persisted state back.
+    {
+        QFile bad(tempBin + "/orca");
+        bad.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        bad.write("#!/nonexistent/glass-orca-interp\n"
+                  "exec sleep 5\n");
+        bad.close();
+        QFile::setPermissions(tempBin + "/orca",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        clearMarkers();
+        b.setA11yToggle(QStringLiteral("screenReader"), true);
+        check(!b.screenReader()
+                  && b.error().contains(
+                         QStringLiteral("failed to start"))
+                  && !QFile::exists(
+                         cfg + "/autostart/"
+                               "org.glassos.screen-reader"
+                               ".desktop"),
+              "harness temp: orca launch failure honest, "
+              "rolled back (" + b.error() + ")");
+        QFile good(tempBin + "/orca");
+        good.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        good.write(("#!/bin/sh\ntouch " + markers
+                    + "/orca.ran\n").toUtf8());
+        good.close();
+        QFile::setPermissions(tempBin + "/orca",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+    }
+
     b.openPrinterAdmin();
     check(waitMarker(markers + "/xdg-open.ran")
               && readFile(markers + "/xdg-open.args")
