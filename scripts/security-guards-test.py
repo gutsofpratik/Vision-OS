@@ -1104,5 +1104,14 @@ check("D54 dictation recorder/whisper nonzero/crash/FailedToStart honest",
       and "m_dictStopRequested" in system
       and system.count("status!=QProcess::NormalExit || code!=0") == 2)
 
+# --- D55 backend batch57: recorder helper exit honesty -------
+check("D55 recorder spontaneous nonzero/clean/crash exit honest, stop escalates",
+      "m_stopRequested" in rec_be
+      and "QProcess::FailedToStart" in rec_be
+      and "Recorder stopped unexpectedly (exit" in rec_be
+      and "Recorder crashed unexpectedly" in rec_be
+      and "Recorder stopped on its own" in rec_be
+      and "proc->kill()" in rec_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

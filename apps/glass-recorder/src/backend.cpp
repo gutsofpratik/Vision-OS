@@ -6,6 +6,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
+#include <QTimer>
 
 namespace {
 // pw-record/arecord are never PATH-resolved (security batch45):
@@ -65,6 +66,14 @@ RecorderBackend::RecorderBackend(QObject* parent) : QObject(parent) {
     m_tool = trustedRecorderTool();
     refresh();
 }
+RecorderBackend::~RecorderBackend() {
+    // Quitting mid-recording must not leave the tool holding
+    // the microphone (or a destroyed-while-running QProcess).
+    if (m_proc && m_proc->state() != QProcess::NotRunning) {
+        m_proc->kill();
+        m_proc->waitForFinished(2000);
+    }
+}
 QString RecorderBackend::folder() const {
     return QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
         + QStringLiteral("/Recordings");
@@ -95,23 +104,58 @@ void RecorderBackend::startRecording() {
     m_currentPath = folder() + QStringLiteral("/Memo ")
         + QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"))
         + QStringLiteral(".wav");
-    m_proc = new QProcess(this);
-    connect(m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
-        m_error = QStringLiteral("Recorder failed to start: ") + m_proc->errorString();
-        m_recording = false; emit changed();
-    });
-    connect(m_proc, &QProcess::finished, this,
-            [this](int code, QProcess::ExitStatus status) {
-        bool wasRecording = m_recording;
+    m_stopRequested = false;
+    QProcess* proc = new QProcess(this);
+    m_proc = proc;
+    const QString currentPath = m_currentPath;
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError error) {
+        // Only FailedToStart is a start failure (and it never
+        // emits finished()). Crashed also lands here, before
+        // finished() -- reporting it here called every crash,
+        // and every SIGTERM user stop, "failed to start".
+        if (error != QProcess::FailedToStart || m_proc != proc)
+            return;
+        m_error = QStringLiteral("Recorder failed to start: ")
+            + proc->errorString();
         m_recording = false;
-        if (wasRecording && status == QProcess::CrashExit)
-            m_error = QStringLiteral("Recorder stopped unexpectedly. Partial file kept in ")
-                + folder();
-        else if (wasRecording && code != 0
-                 && QFileInfo(m_currentPath).size() <= 44)
+        m_stopRequested = false;
+        m_proc = nullptr;
+        proc->deleteLater();
+        emit changed();
+    });
+    connect(proc, &QProcess::finished, this,
+            [this, proc, currentPath](int code,
+                                      QProcess::ExitStatus status) {
+        if (m_proc != proc) return; // superseded; not ours
+        m_proc = nullptr;
+        proc->deleteLater();
+        m_recording = false;
+        const bool userStop = m_stopRequested;
+        m_stopRequested = false;
+        // The recorder runs until the user presses stop, so any
+        // exit the user did not ask for is a failure to name --
+        // even a clean one, and even after a partial WAV was
+        // written (a truncated memo is not a finished memo).
+        if (!userStop && status == QProcess::CrashExit)
+            m_error = QStringLiteral("Recorder crashed unexpectedly. Partial recording kept in ")
+                + folder()
+                + QStringLiteral(" — it may be incomplete.");
+        else if (!userStop && code != 0
+                 && QFileInfo(currentPath).size() <= 44)
             m_error = QStringLiteral("Recording produced no audio (exit ")
                 + QString::number(code)
                 + QStringLiteral("). Check that a microphone is connected and not muted.");
+        else if (!userStop && code != 0)
+            m_error = QStringLiteral("Recorder stopped unexpectedly (exit ")
+                + QString::number(code)
+                + QStringLiteral("). Partial recording kept in ")
+                + folder()
+                + QStringLiteral(" — it may be incomplete.");
+        else if (!userStop)
+            m_error = QStringLiteral("Recorder stopped on its own before you pressed stop. Partial recording kept in ")
+                + folder()
+                + QStringLiteral(" — it may be incomplete.");
         refresh();
     });
     QStringList args;
@@ -126,9 +170,28 @@ void RecorderBackend::startRecording() {
     emit changed();
 }
 void RecorderBackend::stopRecording() {
-    if (!m_recording || !m_proc) return;
-    m_recording = false; // finished() will refresh the list
-    m_proc->terminate();
+    if (!m_recording || !m_proc || m_stopRequested) return;
+    m_stopRequested = true;
+    // recording stays true until finished(): claiming stopped
+    // while the tool still holds the microphone would let a
+    // second recording start over the first. A tool that
+    // ignores SIGTERM is killed after a grace period so stop
+    // can never wedge the app in "recording" forever.
+    QProcess* proc = m_proc;
+    proc->terminate();
+    int graceMs = 3000;
+    if (qEnvironmentVariable("GLASS_RECORDER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        bool ok = false;
+        const int v = qEnvironmentVariableIntValue(
+            "GLASS_RECORDER_TEST_STOP_MS", &ok);
+        if (ok && v > 0) graceMs = v;
+    }
+    QTimer::singleShot(graceMs, this, [this, proc] {
+        if (m_proc == proc
+            && proc->state() != QProcess::NotRunning)
+            proc->kill();
+    });
     emit changed();
 }
 void RecorderBackend::removeRecording(const QString& path) {
