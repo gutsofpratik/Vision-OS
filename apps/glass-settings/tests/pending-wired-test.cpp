@@ -392,6 +392,77 @@ int main(int argc, char* argv[]) {
               && !QFile::exists(purchasesFile)
               && !QFile::exists(subsFile),
           "family sharing off: shared files removed");
+    // Remaining user-unit OFF honesty (backend batch71):
+    // diagnostics / live-captions / family purchase sharing
+    // ignored disable+reload exactly like family location
+    // did before batch70, so OFF read clean while the loaded
+    // timer/service could keep reporting/captioning/sharing.
+    installSystemctl(goodSystemctl);
+    b.setDiagnosticsReport(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  disable) echo boom >&2; exit 1 ;;\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setDiagnosticsReport(false);
+    check(!b.diagnosticsReport()
+              && b.error().contains("could not be confirmed")
+              && b.error().contains("may keep")
+              && !b.status().contains("reports off"),
+          "diagnostics off stop-fail: nonzero disable is honest ("
+              + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setLiveCaptions(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setLiveCaptions(false);
+    check(!b.liveCaptions()
+              && b.error().contains("could not be confirmed")
+              && b.error().contains("may keep")
+              && b.status() != "Live captions off.",
+          "captions off still-active: honest (" + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setFamilyPurchaseSharing(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  daemon-reload) echo boom >&2; exit 1 ;;\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo disabled; exit 1 ;;\n"
+        "esac\nexit 0\n");
+    b.setFamilyPurchaseSharing(false);
+    check(!b.familyPurchaseSharing()
+              && b.error().contains("could not be confirmed")
+              && b.error().contains("may keep sharing")
+              && !b.status().contains("sharing off"),
+          "purchase off reload-fail: honest (" + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setDiagnosticsReport(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  disable) sleep 30 ;;\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setDiagnosticsReport(false);
+    check(b.error().contains("could not be confirmed"),
+          "diagnostics off stop-hang: timed-out disable is honest ("
+              + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setDiagnosticsReport(true);
+    b.setDiagnosticsReport(false);
+    b.setLiveCaptions(true);
+    b.setLiveCaptions(false);
+    b.setFamilyPurchaseSharing(true);
+    b.setFamilyPurchaseSharing(false);
+    check(!b.diagnosticsReport() && !b.liveCaptions()
+              && !b.familyPurchaseSharing()
+              && b.error().isEmpty()
+              && !QFile::exists(purchasesFile),
+          "batch71 off again: clean after failures");
     QFile::remove(bin + "/flatpak");
     b.setFamilyPurchaseSharing(true);
     check(!b.familyPurchaseSharing()

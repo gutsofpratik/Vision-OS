@@ -1773,6 +1773,33 @@ check("D87 installer autostart trusted PATH, env scrubbed",
       and "unset BASH_ENV ENV IFS CDPATH GLIBC_TUNABLES" in _auto
       and "shadow pkexec never runs" in read(
           "apps/glass-installer/tests/launch-test.sh"))
+# --- D88 backend batch71 (renumbered over security71 D87): remaining user-unit OFF stops confirmed ---
+# Batch70 fixed family-location; the other nine OFF paths
+# (announce-time, backup-watch, archive-unused, trackpad
+# guard, warranty, Screen Time share, live captions,
+# diagnostics, family purchase/subscription sharing) still
+# ignored disable --now + daemon-reload and deleted the unit
+# files, so OFF read clean while the loaded timer/service
+# could keep running until sign-out. All route through
+# stopUserUnitVerified (disable 0 + reload 0 + inactive);
+# unconfirmed = honest "could not be confirmed / may keep
+# ...", persisted off kept for next sign-in.
+check("D88 remaining user-unit stops owned, awaited, verified, honest",
+      _pi.count("stopUserUnitVerified(") >= 10
+      and "may keep captioning" in _pi
+      and "may keep writing" in _pi
+      and "diagnostics off stop-fail: nonzero disable is honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "captions off still-active: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "purchase off reload-fail: honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "diagnostics off stop-hang: timed-out disable is honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

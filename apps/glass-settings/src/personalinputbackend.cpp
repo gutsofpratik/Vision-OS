@@ -3202,9 +3202,46 @@ static int systemctlUserExit(const QStringList& args,
         ? p.exitCode() : -1;
 }
 
+// Stop a user unit and prove it stopped (backend batch71):
+// batch70 fixed family-location, but the other nine OFF paths
+// (announce-time, backup-watch, archive-unused, trackpad
+// guard, warranty, Screen Time share, live captions,
+// diagnostics, family purchase/subscription sharing) still
+// ignored the disable --now + daemon-reload results and
+// deleted the unit files, so the toggle re-read off and
+// claimed clean off while the loaded timer/service could
+// keep running until sign-out. Persisted off (files removed)
+// stays either way so the next sign-in is off; only disable
+// exit 0 + reload exit 0 + unit inactive confirm the stop.
+static bool stopUserUnitVerified(const QString& unit,
+                                 const QStringList& files,
+                                 bool* filesGone = nullptr) {
+    QString out;
+    const bool disabled = systemctlUserExit(
+        {QStringLiteral("--user"), QStringLiteral("disable"),
+         QStringLiteral("--now"), unit}, out) == 0;
+    for (const QString& f : files) QFile::remove(f);
+    if (filesGone) {
+        *filesGone = true;
+        for (const QString& f : files)
+            if (QFile::exists(f)) *filesGone = false;
+    }
+    const bool reloaded = systemctlUserExit(
+        {QStringLiteral("--user"),
+         QStringLiteral("daemon-reload")}, out) == 0;
+    const int activeExit = systemctlUserExit(
+        {QStringLiteral("--user"), QStringLiteral("is-active"),
+         unit}, out);
+    const bool inactive = activeExit == 3
+        || (activeExit > 0
+            && (out == QStringLiteral("inactive")
+                || out == QStringLiteral("failed")));
+    return disabled && reloaded && inactive;
+}
+
 void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     m_error.clear(); m_status.clear();
-    QString error;
+    QString error, offError;
     auto boolStr = [](bool v) {
         return v ? QStringLiteral("true") : QStringLiteral("false");
     };
@@ -3340,20 +3377,20 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                         "timer: %1").arg(out));
                 return;
             }
-        } else {
-            QString out;
-            runTool(QStringLiteral("systemctl"),
-                    {QStringLiteral("--user"), QStringLiteral("disable"),
-                     QStringLiteral("--now"),
-                     QStringLiteral("glass-announce-time.timer")}, out);
-            QFile::remove(announceUnit(QStringLiteral("service")));
-            QFile::remove(announceUnit(QStringLiteral("timer")));
-            runTool(QStringLiteral("systemctl"),
-                    {QStringLiteral("--user"),
-                     QStringLiteral("daemon-reload")}, out);
+        } else if (!stopUserUnitVerified(
+                       QStringLiteral("glass-announce-time.timer"),
+                       {announceUnit(QStringLiteral("service")),
+                        announceUnit(QStringLiteral("timer"))})) {
+            offError = tr(
+                "Announce-the-time is off for the next sign-in, "
+                "but stopping its timer could not be confirmed, "
+                "so it may keep announcing the time until you "
+                "sign out. Turn it on and off again to retry.");
         }
         readAll();
-        if (m_announceTime != on)
+        if (!offError.isEmpty())
+            fail(offError);
+        else if (m_announceTime != on)
             fail(tr("Announce-the-time timer did not re-read as "
                     "written."));
         else emit changed();
@@ -4046,7 +4083,7 @@ void PersonalInputBackend::setBackupOnBattery(bool on) {
 
 void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
     m_error.clear(); m_status.clear();
-    QString error;
+    QString error, offError;
     if (on) {
         const QString snapper =
             trustedExe(QStringLiteral("snapper"));
@@ -4141,22 +4178,20 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
         // Seed now, so only deletions after this moment are
         // reported (not ones that already happened).
         runTool(QStringLiteral("/bin/sh"), {scriptPath}, out);
-    } else {
-        QString out;
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"),
-                 QStringLiteral("--now"),
-                 QStringLiteral("glass-backup-watch.timer")},
-                out);
-        QFile::remove(backupWatchUnit(QStringLiteral("service")));
-        QFile::remove(backupWatchUnit(QStringLiteral("timer")));
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+    } else if (!stopUserUnitVerified(
+                   QStringLiteral("glass-backup-watch.timer"),
+                   {backupWatchUnit(QStringLiteral("service")),
+                    backupWatchUnit(QStringLiteral("timer"))})) {
+        offError = tr(
+            "Deleted-backup notifications are off for the next "
+            "sign-in, but stopping the watcher timer could not "
+            "be confirmed, so it may keep checking until you "
+            "sign out. Turn it on and off again to retry.");
     }
     readAll();
-    if (m_backupNotifyOldDeleted != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_backupNotifyOldDeleted != on)
         fail(tr("The deleted-backup watcher did not re-read "
                 "as written."));
     else {
@@ -4222,7 +4257,7 @@ static QString archiveUnit(const QString& ext) {
 }
 void PersonalInputBackend::setArchiveUnused(bool on) {
     m_error.clear(); m_status.clear();
-    QString error;
+    QString error, offError;
     if (on) {
         const QString flatpak =
             trustedExe(QStringLiteral("flatpak"));
@@ -4263,20 +4298,20 @@ void PersonalInputBackend::setArchiveUnused(bool on) {
                     "timer: %1").arg(out));
             return;
         }
-    } else {
-        QString out;
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"), QStringLiteral("disable"),
-                 QStringLiteral("--now"),
-                 QStringLiteral("glass-archive-unused.timer")}, out);
-        QFile::remove(archiveUnit(QStringLiteral("service")));
-        QFile::remove(archiveUnit(QStringLiteral("timer")));
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+    } else if (!stopUserUnitVerified(
+                   QStringLiteral("glass-archive-unused.timer"),
+                   {archiveUnit(QStringLiteral("service")),
+                    archiveUnit(QStringLiteral("timer"))})) {
+        offError = tr(
+            "Archive-unused is off for the next sign-in, but "
+            "stopping its timer could not be confirmed, so it "
+            "may keep archiving until you sign out. Turn it on "
+            "and off again to retry.");
     }
     readAll();
-    if (m_archiveUnused != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_archiveUnused != on)
         fail(tr("Archive-unused timer did not re-read as written."));
     else emit changed();
 }
@@ -4651,7 +4686,7 @@ if changed:
 
 void PersonalInputBackend::setTrackpadGuard(bool on) {
     m_error.clear(); m_status.clear();
-    QString error;
+    QString error, offError;
     if (on) {
         const QString python =
             trustedExe(QStringLiteral("python3"));
@@ -4707,16 +4742,15 @@ void PersonalInputBackend::setTrackpadGuard(bool on) {
             return;
         }
     } else {
-        QString out;
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"), QStringLiteral("disable"),
-                 QStringLiteral("--now"),
-                 QStringLiteral("glass-trackpad-guard.timer")}, out);
-        QFile::remove(trackpadGuardUnit(QStringLiteral("service")));
-        QFile::remove(trackpadGuardUnit(QStringLiteral("timer")));
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+        if (!stopUserUnitVerified(
+                QStringLiteral("glass-trackpad-guard.timer"),
+                {trackpadGuardUnit(QStringLiteral("service")),
+                 trackpadGuardUnit(QStringLiteral("timer"))}))
+            offError = tr(
+                "The trackpad guard is off for the next "
+                "sign-in, but stopping its timer could not be "
+                "confirmed, so it may keep guarding until you "
+                "sign out. Turn it on and off again to retry.");
         // Restore the trackpad: the guard may have left it off.
         QString ignored;
         writeDeviceValue(true, QStringLiteral("Enabled"),
@@ -4724,7 +4758,9 @@ void PersonalInputBackend::setTrackpadGuard(bool on) {
         kwinReconfigure();
     }
     readAll();
-    if (m_trackpadGuard != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_trackpadGuard != on)
         fail(tr("Trackpad guard timer did not re-read as written."));
     else emit changed();
 }
@@ -5898,7 +5934,7 @@ void PersonalInputBackend::addProofOfPurchase(const QString& path) {
 
 void PersonalInputBackend::setWarrantyRemind(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out;
+    QString error, out, offError;
     if (on) {
         if (!newestProof().exists()) {
             fail(tr("Add a proof of purchase first; the reminder "
@@ -5993,20 +6029,20 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
                     "reminder timer: %1").arg(out));
             return;
         }
-    } else {
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"), QStringLiteral("--now"),
-                 QStringLiteral("glass-warranty-remind.timer")},
-                out);
-        QFile::remove(warrantyUnit(QStringLiteral("service")));
-        QFile::remove(warrantyUnit(QStringLiteral("timer")));
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+    } else if (!stopUserUnitVerified(
+                   QStringLiteral("glass-warranty-remind.timer"),
+                   {warrantyUnit(QStringLiteral("service")),
+                    warrantyUnit(QStringLiteral("timer"))})) {
+        offError = tr(
+            "Warranty reminders are off for the next sign-in, "
+            "but stopping the reminder timer could not be "
+            "confirmed, so it may keep reminding until you "
+            "sign out. Turn it on and off again to retry.");
     }
     readAll();
-    if (m_warrantyRemind != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_warrantyRemind != on)
         fail(tr("The warranty reminder timer did not re-read "
                 "as written."));
     else emit changed();
@@ -6236,7 +6272,7 @@ void PersonalInputBackend::setHeadphoneAccommodations(bool on) {
 // pinging the usage summary to a paired phone.
 void PersonalInputBackend::setScreenTimeShare(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out;
+    QString error, out, offError;
     if (on) {
         if (trustedExe(
                 QStringLiteral("kdeconnect-cli")).isEmpty()) {
@@ -6306,20 +6342,20 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
                     "share timer: %1").arg(out));
             return;
         }
-    } else {
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"), QStringLiteral("--now"),
-                 QStringLiteral("glass-screen-time-share.timer")},
-                out);
-        QFile::remove(screenTimeUnit(QStringLiteral("service")));
-        QFile::remove(screenTimeUnit(QStringLiteral("timer")));
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+    } else if (!stopUserUnitVerified(
+                   QStringLiteral("glass-screen-time-share.timer"),
+                   {screenTimeUnit(QStringLiteral("service")),
+                    screenTimeUnit(QStringLiteral("timer"))})) {
+        offError = tr(
+            "Screen Time sharing is off for the next sign-in, "
+            "but stopping its timer could not be confirmed, "
+            "so it may keep sharing until you sign out. Turn "
+            "it on and off again to retry.");
     }
     readAll();
-    if (m_screenTimeShare != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_screenTimeShare != on)
         fail(tr("The Screen Time share timer did not re-read "
                 "as written."));
     else {
@@ -6338,7 +6374,7 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
 
 void PersonalInputBackend::setLiveCaptions(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out;
+    QString error, out, offError;
     const QString service = userUnit(
         QStringLiteral("glass-live-captions"),
         QStringLiteral("service"));
@@ -6430,18 +6466,20 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
                     "service: %1").arg(out));
             return;
         }
-    } else {
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"), QStringLiteral("--now"),
-                 QStringLiteral("glass-live-captions.service")}, out);
-        QFile::remove(service);
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+    } else if (!stopUserUnitVerified(
+                   QStringLiteral("glass-live-captions.service"),
+                   {service})) {
+        offError = tr(
+            "Live captions are off for the next sign-in, but "
+            "stopping the captions service could not be "
+            "confirmed, so it may keep captioning system "
+            "audio until you sign out. Turn it on and off "
+            "again to retry.");
     }
     readAll();
-    if (m_liveCaptions != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_liveCaptions != on)
         fail(tr("The live-captions service did not re-read as "
                 "written."));
     else {
@@ -6597,7 +6635,7 @@ void PersonalInputBackend::setAutofillCards(bool on) {
 
 void PersonalInputBackend::setDiagnosticsReport(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out;
+    QString error, out, offError;
     const QString service = userUnit(
         QStringLiteral("glass-diagnostics"),
         QStringLiteral("service"));
@@ -6690,21 +6728,22 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
                                               : reportErr));
             return;
         }
-    } else {
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"), QStringLiteral("--now"),
-                 QStringLiteral("glass-diagnostics.timer")}, out);
-        QFile::remove(service);
-        QFile::remove(timer);
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+    } else if (!stopUserUnitVerified(
+                   QStringLiteral("glass-diagnostics.timer"),
+                   {service, timer})) {
+        offError = tr(
+            "Diagnostics reports are off for the next "
+            "sign-in, but stopping the diagnostics timer "
+            "could not be confirmed, so it may keep writing "
+            "reports until you sign out. Turn it on and off "
+            "again to retry.");
     }
     sharedCustomizeSet(
         QStringLiteral("advanced-diagnostics-usage-data"), on);
     readAll();
-    if (m_diagnosticsReport != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_diagnosticsReport != on)
         fail(tr("The diagnostics timer did not re-read as "
                 "written."));
     else {
@@ -6970,6 +7009,7 @@ void PersonalInputBackend::setAutofillPasskeys(bool on) {
 void PersonalInputBackend::setFamilyLibrarySharing(
         bool purchases, bool on) {
     m_error.clear(); m_status.clear();
+    QString offError;
     const QString unit = purchases
         ? QStringLiteral("glass-family-purchases")
         : QStringLiteral("glass-family-subscriptions");
@@ -7141,19 +7181,31 @@ void PersonalInputBackend::setFamilyLibrarySharing(
             return;
         }
     } else {
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"), QStringLiteral("--now"),
-                 unit + QStringLiteral(".timer")},
-                out);
-        QFile::remove(service);
-        QFile::remove(timer);
-        QFile::remove(scriptPath);
-        // Stop sharing means the shared file goes away too.
-        QFile::remove(sharedFile);
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+        // Stop sharing means the shared file goes away too;
+        // an unconfirmed stop / surviving shared file is an
+        // honest error, never clean off (batch71).
+        bool filesGone = false;
+        const bool stopped = stopUserUnitVerified(
+            unit + QStringLiteral(".timer"),
+            {service, timer, scriptPath, sharedFile},
+            &filesGone);
+        if (!filesGone)
+            offError = tr(
+                "%1 sharing is off for the next sign-in, but "
+                "the shared file could not be removed, so "
+                "other accounts on this computer may still "
+                "read it. Turn it on and off again to retry.")
+                .arg(purchases ? tr("Purchase")
+                               : tr("Subscription"));
+        else if (!stopped)
+            offError = tr(
+                "%1 sharing is off for the next sign-in and "
+                "the shared file was removed, but stopping "
+                "the sharing timer could not be confirmed, "
+                "so it may keep sharing until you sign out. "
+                "Turn it on and off again to retry.")
+                .arg(purchases ? tr("Purchase")
+                               : tr("Subscription"));
     }
     sharedCustomizeSet(purchases
                            ? QStringLiteral("family-purchase-sharing")
@@ -7162,7 +7214,9 @@ void PersonalInputBackend::setFamilyLibrarySharing(
     readAll();
     const bool now = purchases ? m_familyPurchaseSharing
                                : m_familySubscriptionSharing;
-    if (now != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (now != on)
         fail(tr("The family sharing timer did not re-read as "
                 "written."));
     else {

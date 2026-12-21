@@ -53,6 +53,7 @@ case "\$verb" in
     else echo disabled; exit 1; fi ;;
   enable) touch "$work/enabled/\$unit" ;;
   disable) rm -f "$work/enabled/\$unit" ;;
+  is-active) echo inactive; exit 3 ;;
 esac
 exit 0
 EOF
