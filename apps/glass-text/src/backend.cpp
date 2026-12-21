@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QDebug>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -1298,6 +1299,71 @@ QProcessEnvironment scrubbedEnvironment() {
         "/sbin:/bin"));
     return env;
 }
+// Backend batch67: hunspell first (Arch's usual), aspell as
+// the fallback -- but existence is not health. A present
+// hunspell that cannot exec / times out / exits nonzero used
+// to dead-end spellCheck/spellSuggest as unavailable even
+// with a working aspell installed (speech fallback class,
+// batches63/64). Each trusted checker is tried in order;
+// partial output from a failed run is discarded, never
+// presented as the result. All failing (or none installed)
+// is the honest error, never faked with a wordlist.
+struct SpellRun {
+    bool ok = false;
+    bool anyInstalled = false;
+    QString checker;
+    QString output;
+    QString error;
+};
+SpellRun runSpellCheckers(const QByteArray& input, bool suggest) {
+    SpellRun run;
+    QStringList errors;
+    for (const QString& name : {QStringLiteral("hunspell"),
+                                QStringLiteral("aspell")}) {
+        const QString exe = trustedTextTool(name);
+        if (exe.isEmpty()) continue;
+        run.anyInstalled = true;
+        const QStringList args = suggest
+            ? QStringList{QStringLiteral("-a")}
+            : QStringList{name == QStringLiteral("hunspell")
+                              ? QStringLiteral("-l")
+                              : QStringLiteral("list")};
+        QProcess process;
+        process.setProcessEnvironment(scrubbedEnvironment());
+        process.start(exe, args);
+        QString failure;
+        if (!process.waitForStarted(3000)) {
+            failure = QStringLiteral("could not start %1").arg(name);
+        } else {
+            process.write(input);
+            process.closeWriteChannel();
+            if (!process.waitForFinished(10000)) {
+                process.kill();
+                process.waitForFinished(3000);
+                failure = QStringLiteral("%1 timed out").arg(name);
+            } else if (process.exitStatus() != QProcess::NormalExit
+                       || process.exitCode() != 0) {
+                failure = QStringLiteral("%1 failed: %2").arg(
+                    name, QString::fromUtf8(
+                              process.readAllStandardError())
+                              .trimmed());
+            }
+        }
+        if (!failure.isEmpty()) {
+            qWarning() << "glass-text: spell checker" << name
+                       << "failed, trying next checker:" << failure;
+            errors << failure;
+            continue;
+        }
+        run.ok = true;
+        run.checker = name;
+        run.output = QString::fromUtf8(
+            process.readAllStandardOutput());
+        return run;
+    }
+    run.error = errors.join(QStringLiteral("; "));
+    return run;
+}
 } // namespace
 
 QVariant TextBackend::spellCheck(const QString& text) const {
@@ -1309,46 +1375,18 @@ QVariant TextBackend::spellCheck(const QString& text) const {
             {QStringLiteral("words"), QVariantList()},
             {QStringLiteral("truncated"), false}});
     };
-    // hunspell first (Arch's usual), aspell as the fallback.
-    // Neither installed is reported honestly, never faked with
-    // a wordlist that would flag every plural.
-    QString checker = trustedTextTool(QStringLiteral("hunspell"));
-    QStringList args{QStringLiteral("-l")};
-    QString name = QStringLiteral("hunspell");
-    if (checker.isEmpty()) {
-        checker = trustedTextTool(QStringLiteral("aspell"));
-        args = {QStringLiteral("list")};
-        name = QStringLiteral("aspell");
-    }
-    if (checker.isEmpty())
+    const bool truncated = text.size() > 200000;
+    const QString checked = truncated ? text.left(200000) : text;
+    const SpellRun run =
+        runSpellCheckers(checked.toUtf8(), false);
+    if (!run.anyInstalled)
         return unavailable(QStringLiteral(
             "no spell checker installed — install hunspell "
             "(plus a dictionary) to enable spell check"));
-    const bool truncated = text.size() > 200000;
-    const QString checked = truncated ? text.left(200000) : text;
-    QProcess process;
-    process.setProcessEnvironment(scrubbedEnvironment());
-    process.start(checker, args);
-    if (!process.waitForStarted(3000))
-        return unavailable(QStringLiteral("could not start %1").arg(name));
-    process.write(checked.toUtf8());
-    process.closeWriteChannel();
-    if (!process.waitForFinished(10000)) {
-        process.kill();
-        return unavailable(
-            QStringLiteral("%1 timed out").arg(name));
-    }
-    if (process.exitStatus() != QProcess::NormalExit
-        || process.exitCode() != 0)
-        return unavailable(QStringLiteral("%1 failed: %2")
-                               .arg(name,
-                                    QString::fromUtf8(
-                                        process.readAllStandardError())
-                                        .trimmed()));
+    if (!run.ok) return unavailable(run.error);
+    const QString& name = run.checker;
     QSet<QString> misspelled;
-    const QString output =
-        QString::fromUtf8(process.readAllStandardOutput());
-    for (const QString& line : output.split(QLatin1Char('\n'))) {
+    for (const QString& line : run.output.split(QLatin1Char('\n'))) {
         const QString word = line.trimmed();
         if (!word.isEmpty()) misspelled.insert(word.toCaseFolded());
     }
@@ -1542,40 +1580,19 @@ QVariant TextBackend::spellSuggest(const QString& word) const {
             {QStringLiteral("error"), error},
             {QStringLiteral("suggestions"), QVariantList()}});
     };
-    // Same checker choice as spellCheck; pipe mode ("-a") is the
-    // ispell protocol both hunspell and aspell speak.
-    QString checker = trustedTextTool(QStringLiteral("hunspell"));
-    QString name = QStringLiteral("hunspell");
-    if (checker.isEmpty()) {
-        checker = trustedTextTool(QStringLiteral("aspell"));
-        name = QStringLiteral("aspell");
-    }
-    if (checker.isEmpty())
+    // Same checker choice + fallback as spellCheck (batch67);
+    // pipe mode ("-a") is the ispell protocol both speak.
+    const SpellRun run =
+        runSpellCheckers(word.toUtf8() + "\n", true);
+    if (!run.anyInstalled)
         return unavailable(QStringLiteral(
             "no spell checker installed — install hunspell "
             "(plus a dictionary) for suggestions"));
-    QProcess process;
-    process.setProcessEnvironment(scrubbedEnvironment());
-    process.start(checker, {QStringLiteral("-a")});
-    if (!process.waitForStarted(3000))
-        return unavailable(
-            QStringLiteral("could not start %1").arg(name));
-    process.write(word.toUtf8() + "\n");
-    process.closeWriteChannel();
-    if (!process.waitForFinished(10000)) {
-        process.kill();
-        return unavailable(QStringLiteral("%1 timed out").arg(name));
-    }
-    if (process.exitStatus() != QProcess::NormalExit
-        || process.exitCode() != 0)
-        return unavailable(QStringLiteral("%1 failed: %2")
-                               .arg(name,
-                                    QString::fromUtf8(
-                                        process.readAllStandardError())
-                                        .trimmed()));
+    if (!run.ok) return unavailable(run.error);
+    const QString& name = run.checker;
     QVariantList suggestions;
-    for (const QString& s : textdepth2::parseSpellSuggestions(
-             QString::fromUtf8(process.readAllStandardOutput())))
+    for (const QString& s :
+         textdepth2::parseSpellSuggestions(run.output))
         suggestions.append(s);
     return QVariant(QVariantMap{
         {QStringLiteral("available"), true},

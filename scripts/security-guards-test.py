@@ -999,9 +999,11 @@ text_be = read("apps/glass-text/src/backend.cpp")
 check("D39 text hunspell/aspell never PATH-resolved",
       'findExecutable(QStringLiteral("hunspell"))' not in text_be
       and 'findExecutable(QStringLiteral("aspell"))' not in text_be
-      and text_be.count("trustedTextTool(") >= 5
+      # batch67 deduped both spell sites into runSpellCheckers
+      # (definition + one trusted/scrubbed spawn in the loop).
+      and text_be.count("trustedTextTool(") >= 2
       and "GLASS_TEXT_TEST_HARNESS" in text_be
-      and text_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 2
+      and text_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 1
       and '"LD_"' in text_be)
 # --- D40 backend batch48: clock player FailedToStart ---------
 clock_be = read("apps/glass-clock/src/backend.cpp")
@@ -1567,6 +1569,20 @@ check("D78 remaining C++ handler opens scrub env via trusted xdg-open",
           "apps/glass-podcasts/tests/openhandler-test.cpp")
       and "screenshot handler PATH" in read(
           "apps/glass-screenshot/tests/trusted-spectacle-test.cpp"))
+
+# --- D79 backend batch67: spell checker fallback ---
+# spellCheck/spellSuggest picked hunspell on mere existence;
+# a present-but-broken hunspell dead-ended as unavailable
+# even with working aspell installed. runSpellCheckers tries
+# each trusted checker in order, discards partial output,
+# all-failing stays honest (speech fallback class).
+check("D79 spell checker falls through to next trusted tool",
+      "runSpellCheckers" in _text_be
+      and "trying next checker" in _text_be
+      and "unstartable hunspell -> spellCheck via aspell" in read(
+          "apps/glass-text/tests/spellfallback-test.cpp")
+      and "both checkers broken -> honest unavailable" in read(
+          "apps/glass-text/tests/spellfallback-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
