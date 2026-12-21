@@ -1955,6 +1955,28 @@ check("D95 disks/installer/archive/screenshot trusted env scrubs qt plugin env",
           "apps/glass-screenshot/src/backend.cpp"))
       and "disks trusted env scrubs qt plugin env" in read(
           "apps/glass-disks/tests/backend-test.cpp"))
+# --- D96 backend batch75 (renumbered over security75 D95): shared user-unit switches verify is-active ---
+# glass-update-apps.timer (setUpdateAutomation installApps) goes
+# through setUserUnitTimer, which checked daemon-reload +
+# enable/disable --now exits only; settle re-read is-enabled
+# only -- same class as batch74: timer dying at once read clean
+# on (apps never update), timer still running after disable
+# read clean off (apps keep updating until sign-out).
+# setUserService shared the flaw. Both helpers now verify via
+# verifyUserUnitSwitch (on = active only, off = inactive/failed
+# only, unknown = could-not-be-confirmed); unconfirmed = honest
+# did-not-stay-running / is-still-running until sign-out,
+# persisted choice kept.
+_sb75 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt75 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D96 shared user-unit switches verified, honest",
+      _sb75.count("verifyUserUnitSwitch(") >= 3
+      and "Automatic app updates" in _sb75
+      and "did not stay running" in _sb75
+      and "running and may keep working until you " in _sb75
+      and "running could not be confirmed" in _sb75
+      and "update-apps on not-active: honest" in _tt75
+      and "update-apps off still-active: honest" in _tt75)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

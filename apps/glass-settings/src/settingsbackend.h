@@ -1911,16 +1911,27 @@ private:
     void readUnitEnabled(const QString& unit, bool user,
                          std::function<void(bool, bool)> done);
     void readFirewallApps(std::function<void()> done);
+    // After enable/disable --now exit 0, is-active must agree
+    // (on = active only, off = inactive/failed only, anything
+    // else = could-not-be-confirmed); done("") or the honest
+    // did-not-stay-running / is-still-running error. The
+    // persisted enable/disable choice is kept either way.
+    void verifyUserUnitSwitch(
+        const QString& unit, bool on, const QString& label,
+        std::function<void(const QString&)> done);
     // Write service+timer units, daemon-reload, enable/disable
-    // --now the timer; done("") or the exact systemctl error.
+    // --now the timer, verify is-active; done("") or the exact
+    // systemctl / honest unconfirmed error.
     void setUserUnitTimer(const QString& timerUnit,
                           const QString& service,
                           const QString& timer, bool on,
-                          std::function<void(const QString&)> done);
+                          std::function<void(const QString&)> done,
+                          const QString& label = QString());
     // Same for one long-running user service unit.
     void setUserService(const QString& unit,
                         const QString& content, bool on,
-                        std::function<void(const QString&)> done);
+                        std::function<void(const QString&)> done,
+                        const QString& label = QString());
     void armWakeSchedule(); // pkexec rtcwake to next matching slot
     void readDiskSleepState(); // sync sysfs rotational-disk state
     void readSecurityExtras(std::function<void()> done);

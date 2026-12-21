@@ -229,6 +229,49 @@ int main(int argc, char* argv[]) {
                   + backend.wiredError() + ")");
     }
 
+    // Phase 6 (backend batch75): glass-update-apps.timer goes
+    // through setUserUnitTimer, which checked daemon-reload +
+    // enable/disable --now exits only and settle re-read
+    // is-enabled only -- same class as batch74. A timer dying
+    // at once read clean on (apps never update); a timer still
+    // running after disable read clean off (apps keep updating
+    // until sign-out). Same stateful stub markers as phase 5.
+    backend.setUpdateAutomation(QStringLiteral("installApps"),
+                                false);
+    waitFor([&] { return !backend.wiredBusy(); });
+    marker(QStringLiteral("unit-start-dies"), true);
+    backend.setUpdateAutomation(QStringLiteral("installApps"),
+                                true);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().contains(
+                     QStringLiteral("did not stay running")),
+          "update-apps on not-active: honest ("
+              + backend.wiredError() + ")");
+    marker(QStringLiteral("unit-start-dies"), false);
+    backend.setUpdateAutomation(QStringLiteral("installApps"),
+                                true);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().isEmpty()
+              && backend.updateInstallApps(),
+          "update-apps on active: clean ("
+              + backend.wiredError() + ")");
+    marker(QStringLiteral("unit-stop-ignored"), true);
+    backend.setUpdateAutomation(QStringLiteral("installApps"),
+                                false);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().contains(
+                     QStringLiteral("is still running")),
+          "update-apps off still-active: honest ("
+              + backend.wiredError() + ")");
+    marker(QStringLiteral("unit-stop-ignored"), false);
+    backend.setUpdateAutomation(QStringLiteral("installApps"),
+                                false);
+    check(waitFor([&] { return !backend.wiredBusy(); })
+              && backend.wiredError().isEmpty()
+              && !backend.updateInstallApps(),
+          "update-apps off inactive: clean ("
+              + backend.wiredError() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

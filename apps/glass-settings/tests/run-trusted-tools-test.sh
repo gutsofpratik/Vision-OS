@@ -124,6 +124,8 @@ EOF
 printf '#!/bin/sh\necho stub-sink\nexit 0\n' > "$work/bin/pactl"
 printf '#!/bin/sh\necho media=A4\nexit 0\n' > "$work/bin/lpoptions"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/fakeroot"
+# batch75: installApps on requires a trusted flatpak to exist.
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/flatpak"
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \

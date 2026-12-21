@@ -10326,10 +10326,48 @@ void SettingsBackend::readUnitEnabled(
             done(false, false);
     });
 }
+void SettingsBackend::verifyUserUnitSwitch(
+        const QString& unit, bool on, const QString& label,
+        std::function<void(const QString&)> done) {
+    // is-active exits non-zero for inactive: the word on stdout
+    // is the state either way. On is clean only when actually
+    // active; off only when inactive or failed --
+    // activating/deactivating is neither (batch74 pattern).
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("is-active"),
+         unit},
+        8000, kSystemdHint2,
+        [this, unit, on, label, done](const CmdResult& r) {
+        const QString word = r.out.trimmed();
+        const bool known =
+            word == QStringLiteral("active")
+            || word == QStringLiteral("inactive")
+            || word == QStringLiteral("failed")
+            || word == QStringLiteral("activating")
+            || word == QStringLiteral("deactivating");
+        const QString name = label.isEmpty() ? unit : label;
+        if (!known)
+            done(tr("%1 was turned %2, but whether it is "
+                    "running could not be confirmed.")
+                     .arg(name, on ? tr("on") : tr("off")));
+        else if (on && word != QStringLiteral("active"))
+            done(tr("%1 was turned on, but it did not stay "
+                    "running, so it may not take effect until "
+                    "you sign in again.").arg(name));
+        else if (!on && word != QStringLiteral("inactive")
+                 && word != QStringLiteral("failed"))
+            done(tr("%1 was turned off, but it is still "
+                    "running and may keep working until you "
+                    "sign out.").arg(name));
+        else
+            done(QString());
+    });
+}
 void SettingsBackend::setUserUnitTimer(
         const QString& timerUnit, const QString& service,
         const QString& timer, bool on,
-        std::function<void(const QString&)> done) {
+        std::function<void(const QString&)> done,
+        const QString& label) {
     const QString unitDir =
         configBaseDir() + QStringLiteral("/systemd/user");
     QDir().mkpath(unitDir);
@@ -10346,7 +10384,7 @@ void SettingsBackend::setUserUnitTimer(
     }
     run(QStringLiteral("systemctl"),
         {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
-        15000, kSystemdHint2, [this, timerUnit, on, done](
+        15000, kSystemdHint2, [this, timerUnit, on, done, label](
                                   const CmdResult& r) {
         if (!r.ok) { done(r.error); return; }
         run(QStringLiteral("systemctl"),
@@ -10354,8 +10392,10 @@ void SettingsBackend::setUserUnitTimer(
              on ? QStringLiteral("enable") : QStringLiteral("disable"),
              QStringLiteral("--now"), timerUnit},
             20000, kSystemdHint2,
-            [done](const CmdResult& r2) {
-                done(r2.ok ? QString() : r2.error);
+            [this, timerUnit, on, done, label](
+                const CmdResult& r2) {
+                if (!r2.ok) { done(r2.error); return; }
+                verifyUserUnitSwitch(timerUnit, on, label, done);
             });
     });
 }
@@ -10724,7 +10764,8 @@ void SettingsBackend::setHotspotPowerSaving(bool on) {
 
 void SettingsBackend::setUserService(
         const QString& unit, const QString& content, bool on,
-        std::function<void(const QString&)> done) {
+        std::function<void(const QString&)> done,
+        const QString& label) {
     const QString unitDir =
         configBaseDir() + QStringLiteral("/systemd/user");
     QDir().mkpath(unitDir);
@@ -10736,7 +10777,7 @@ void SettingsBackend::setUserService(
     }
     run(QStringLiteral("systemctl"),
         {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
-        15000, kSystemdHint2, [this, unit, on, done](
+        15000, kSystemdHint2, [this, unit, on, done, label](
                                   const CmdResult& r) {
         if (!r.ok) { done(r.error); return; }
         run(QStringLiteral("systemctl"),
@@ -10745,8 +10786,10 @@ void SettingsBackend::setUserService(
                 : QStringLiteral("disable"),
              QStringLiteral("--now"), unit},
             20000, kSystemdHint2,
-            [done](const CmdResult& r2) {
-                done(r2.ok ? QString() : r2.error);
+            [this, unit, on, done, label](
+                const CmdResult& r2) {
+                if (!r2.ok) { done(r2.error); return; }
+                verifyUserUnitSwitch(unit, on, label, done);
             });
     });
 }
@@ -12953,7 +12996,8 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         emit wiredChanged();
         setUserUnitTimer(
             QStringLiteral("glass-update-apps.timer"),
-            service, timer, on, settle);
+            service, timer, on, settle,
+            tr("Automatic app updates"));
         return;
     }
     if (kind == QStringLiteral("securityResponses")) {
