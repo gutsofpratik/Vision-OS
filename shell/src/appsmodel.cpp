@@ -640,14 +640,30 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     }
     return out;
 }
+// Handler opens (security batch65): QDesktopServices::openUrl
+// handed the file/URL to the user's chosen handler with the
+// shell's full inherited env, so LD_PRELOAD/BASH_ENV and a
+// shadow-first PATH rode into that handler (often first-party
+// glass-files/glass-browser). Trusted xdg-open resolves the
+// same mimeapps handler choice and spawns it with the scrubbed
+// env (batch58 removable-media route); only when no trusted
+// xdg-open can start does the plain openUrl route remain, so
+// a broken xdg-utils install still opens something.
+static bool openUrlTrustedHandler(const QUrl& url) {
+    if (GlassTrusted::startDetachedTrusted(
+            QStringLiteral("xdg-open"),
+            {url.toString(QUrl::FullyEncoded)}))
+        return true;
+    return QDesktopServices::openUrl(url);
+}
 bool AppsModel::openPath(const QString& path) const {
     if(path.isEmpty()||!QFileInfo::exists(path)) return false;
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    return openUrlTrustedHandler(QUrl::fromLocalFile(path));
 }
 bool AppsModel::openWebSearch(const QString& term) const {
     const QString q = term.trimmed();
     if (q.isEmpty()) return false;
-    return QDesktopServices::openUrl(QUrl(
+    return openUrlTrustedHandler(QUrl(
         QStringLiteral("https://duckduckgo.com/?q=")
         + QString::fromUtf8(QUrl::toPercentEncoding(q))));
 }
@@ -753,8 +769,10 @@ bool AppsModel::openTrash() const {
     if(launchProgram(QStringLiteral("glass-files"),{QStringLiteral("trash://")}))
         return true;
     // No first-party Files installed: hand trash:/// to whatever file
-    // manager the system registered, rather than doing nothing.
-    return QDesktopServices::openUrl(QUrl(QStringLiteral("trash:///")));
+    // manager the system registered, rather than doing nothing
+    // (trusted xdg-open route, batch65, as openPath above).
+    return openUrlTrustedHandler(
+        QUrl(QStringLiteral("trash:///")));
 }
 bool AppsModel::openDownloads() const {
     const QString dir=QStandardPaths::writableLocation(

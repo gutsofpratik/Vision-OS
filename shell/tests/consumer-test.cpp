@@ -2609,6 +2609,60 @@ int main(int argc, char** argv) {
         qputenv("GLASS_SHELL_TEST_HARNESS", "1");
     }
 
+    // Trusted handler open (security batch65): openPath /
+    // openWebSearch used QDesktopServices::openUrl, so the
+    // user's chosen handler (often first-party glass-files /
+    // glass-browser) inherited LD_PRELOAD/BASH_ENV and a
+    // shadow-first PATH from the shell. They now go through
+    // trusted xdg-open with the scrubbed env -- same mimeapps
+    // handler choice, no loader hooks. Temp fake only under
+    // GLASS_SHELL_TEST_HARNESS=1 (fakeBin first on PATH).
+    {
+        const QString xoLog = conf + "/xdg-open65.log";
+        const QString xoEnv = conf + "/xdg-open65-env.log";
+        QFile::remove(xoLog); QFile::remove(xoEnv);
+        writeFile(fakeBin + "/xdg-open",
+                  ("#!/bin/sh\nenv > " + xoEnv
+                   + "\necho \"xdg-open $@\" >> " + xoLog
+                   + "\n").toUtf8());
+        QFile::setPermissions(fakeBin + "/xdg-open",
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        writeFile(conf + "/open65.txt", "batch65\n");
+        qputenv("LD_PRELOAD", "/nonexistent/evil.so");
+        qputenv("BASH_ENV", "/nonexistent/evil.sh");
+        AppsModel apps65;
+        expect(apps65.openPath(conf + "/open65.txt"),
+               "openPath via trusted xdg-open handler");
+        expect(apps65.openWebSearch(
+                   QStringLiteral("glass test")),
+               "openWebSearch via trusted xdg-open handler");
+        expect(!apps65.openPath(conf + "/no-such-65.txt"),
+               "openPath missing file still honest false");
+        expect(!apps65.openWebSearch(QStringLiteral("  ")),
+               "openWebSearch blank term still honest false");
+        spin(600);
+        QFile xl(xoLog);
+        const QString xbody = xl.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(xl.readAll()) : QString();
+        expect(xbody.contains("open65.txt")
+                   && xbody.contains(
+                       "duckduckgo.com/?q=glass%20test"),
+               "trusted xdg-open received file + search URL");
+        QFile xe(xoEnv);
+        const QString xebody = xe.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(xe.readAll()) : QString();
+        expect(!xebody.isEmpty()
+                   && !xebody.contains("LD_PRELOAD=")
+                   && !xebody.contains("BASH_ENV=")
+                   && xebody.contains(
+                       "PATH=/usr/local/sbin:/usr/local/bin:"
+                       "/usr/sbin:/usr/bin:/sbin:/bin"),
+               "handler env scrubbed, trusted PATH first");
+        qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

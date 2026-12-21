@@ -6,7 +6,6 @@
 
 #include <QClipboard>
 #include <QColor>
-#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QPageSize>
@@ -2362,11 +2361,11 @@ bool writePdf(const QString& path, const QString& title,
 // is accepted ONLY under explicit GLASS_NOTES_TEST_HARNESS=1
 // (harnesses cannot write /usr/bin); a home shadow never is.
 // Absent from trusted dirs = honest unavailable, PDF path kept.
-QString trustedXdgEmail() {
+QString trustedXdgTool(const QString& name) {
     if (qEnvironmentVariable("GLASS_NOTES_TEST_HARNESS")
         == QStringLiteral("1")) {
         const QString found =
-            QStandardPaths::findExecutable(QStringLiteral("xdg-email"));
+            QStandardPaths::findExecutable(name);
         if (!found.isEmpty()) {
             const QString canon = QFileInfo(found).canonicalFilePath();
             if (canon.startsWith(QStringLiteral("/tmp/"))
@@ -2378,10 +2377,13 @@ QString trustedXdgEmail() {
     for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
                           "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
         const QString cand = QLatin1String(d)
-            + QStringLiteral("/xdg-email");
+            + QLatin1Char('/') + name;
         if (QFileInfo(cand).isExecutable()) return cand;
     }
     return QString();
+}
+QString trustedXdgEmail() {
+    return trustedXdgTool(QStringLiteral("xdg-email"));
 }
 QProcessEnvironment scrubbedMailEnv() {
     QProcessEnvironment env =
@@ -2490,7 +2492,20 @@ QVariantMap NotesBackend::mailNote(const QString& id) {
     const QUrl url(QStringLiteral("mailto:?subject=%1&body=%2")
         .arg(QString::fromLatin1(QUrl::toPercentEncoding(noteTitle(n))),
              QString::fromLatin1(QUrl::toPercentEncoding(plain))));
-    if (!QDesktopServices::openUrl(url))
+    // Batch65: openUrl handed the mailto (note subject+body) to
+    // the user's chosen mail handler with the full inherited
+    // env (LD_PRELOAD/BASH_ENV, shadow-first PATH). Trusted
+    // xdg-open resolves the same mimeapps mailto handler and
+    // spawns it scrubbed, like emailNotePdf's xdg-email above;
+    // absent/unstartable (xdg-utils is a declared dependency)
+    // is the honest error, never an env-inheriting fallback.
+    const QString exe =
+        trustedXdgTool(QStringLiteral("xdg-open"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(scrubbedMailEnv());
+    if (exe.isEmpty() || !proc.startDetached())
         return errResult(QStringLiteral(
             "No mail app answered. Copy the note or export it instead."));
     return okResult();

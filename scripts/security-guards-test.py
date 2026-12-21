@@ -1483,6 +1483,27 @@ check("D75 head-pointer launch failure honest, rolled back",
       "Head pointer (eviacam) failed to start" in settings_pi
       and "eviacam launch failure honest" in read(
           "apps/glass-settings/tests/trusted-a11y-test.cpp"))
+# --- D76 security batch65 (renumbered over backend65 D75): handler-open env scrub ---
+# Shell openPath/openWebSearch and Notes mailNote used
+# QDesktopServices::openUrl, so the user's chosen handler
+# (often first-party glass-files/glass-browser/glass-mail)
+# inherited LD_PRELOAD/BASH_ENV + shadow-first PATH. Both now
+# route through trusted xdg-open with the scrubbed env (same
+# mimeapps handler choice); shell falls back to openUrl only
+# when no trusted xdg-open can start, Notes stays honest.
+# Store launchApp judged already clean (trusted flatpak +
+# sanitizedToolEnv, batch11) -- pinned here so it cannot drift.
+check("D76 handler opens scrub env via trusted xdg-open",
+      "startDetachedTrusted" in apps
+      and 'QStringLiteral("xdg-open")' in apps
+      and "handler env scrubbed" in read(
+          "shell/tests/consumer-test.cpp")
+      and 'trustedXdgTool(QStringLiteral("xdg-open"))' in notes_be
+      and "QDesktopServices::openUrl" not in notes_be
+      and "mail handler PATH" in read(
+          "apps/glass-notes/tests/mailshare-test.cpp")
+      and "proc.setProcessEnvironment(sanitizedToolEnv());"
+          in read("apps/glass-store/src/backend.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

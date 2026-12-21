@@ -126,6 +126,36 @@ int main(int argc, char* argv[]) {
                          : r.value("path").toString()),
           "unstartable xdg-email -> honest error with PDF path");
 
+    // 4. Mail-note compose (security batch65): mailNote used
+    // QDesktopServices::openUrl(mailto:...), so the user's
+    // chosen mail handler inherited LD_PRELOAD/BASH_ENV and a
+    // shadow-first PATH. It now goes through trusted xdg-open
+    // (same mimeapps mailto handler) with the scrubbed env.
+    const QString record2 = fakeDir + "/record2.txt";
+    check(writeExe(fakeDir + "/xdg-open",
+        "#!/bin/sh\n"
+        "{\n"
+        "printf 'args:%s\\n' \"$*\"\n"
+        "printf 'PATH=%s\\n' \"$PATH\"\n"
+        "printf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"\n"
+        "printf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"\n"
+        "} > \"" + record2.toUtf8() + "\"\n"),
+        "fake xdg-open written");
+    r = b.mailNote(id);
+    check(r.value("ok").toBool(), "mailNote harness launch ok");
+    check(waitForFile(record2), "trusted xdg-open actually ran");
+    const QString rec2 = readAll(record2);
+    check(rec2.contains("mailto:?subject=Secret%20Title")
+              && rec2.contains("secret%20body%20text"),
+          "xdg-open received mailto subject+body");
+    check(!rec2.contains("PATH=" + fakeDir)
+              && rec2.contains("PATH=/usr/local/sbin:/usr/local/bin:"
+                               "/usr/sbin:/usr/bin:/sbin:/bin"),
+          "mail handler PATH is the fixed trusted PATH");
+    check(rec2.contains("LD_PRELOAD=\n")
+              && rec2.contains("BASH_ENV=\n"),
+          "LD_PRELOAD/BASH_ENV stripped from mail handler env");
+
     std::printf(failures ? "\n%d failure(s)\n" : "\nALL PASS\n", failures);
     return failures ? 1 : 0;
 }
