@@ -190,6 +190,32 @@ check("C1 sign opportunistic, never blocks publish",
       "refusing unsigned publish" not in sign_job
       and "publishing UNSIGNED" in sign_job
       and "repo-add visionos.db.tar.gz" in sign_job)
+# Pratik Dec 21 2026 install design: "ek dependency list banao
+# GitHub me usse fetch krte rahega" -- every generation publishes
+# install-dependencies.json (full pacstrap closure, exact
+# filenames + URLs + sha256) at a stable Pages URL; installer
+# fetches the list, never resolves against a rolling DB. Files
+# first, manifest last; previous generations retained on Pages so
+# a manifest fetched just before a flip still completes.
+check("dependency manifest published every generation, manifest last",
+      "build-dependency-manifest.py" in pkgs_yml
+      and "install-dependencies.json" in pkgs_yml
+      and pkgs_yml.index("Attach packages to release")
+          < pkgs_yml.index("Attach dependency manifest last")
+      and "archive.archlinux.org" in read("scripts/build-dependency-manifest.py"))
+check("Pages retains previous generations (flip safeguard)",
+      "Retain previous generations in Pages repo" in pkgs_yml
+      and 'RETAIN_GENERATIONS: "10"' in pkgs_yml
+      and 'PRUNE_KEEP_PREV: "10"' in pkgs_yml
+      and 'PRUNE_KEEP_PREV: "0"' not in pkgs_yml)
+_targets = [ln.strip() for ln in read("packaging/install-targets.txt").splitlines()
+            if ln.strip() and not ln.strip().startswith("#")]
+_pac = re.search(r'\{"pacstrap", "/mnt",(.*?)\},\s*\{\}, 62\)',
+                 _backend, re.S)
+_installer_targets = re.findall(r'"([a-z0-9@._+-]+)"', _pac.group(1)) if _pac else []
+check("install targets single source (file == installer pacstrap list)",
+      _targets == _installer_targets and len(_targets) == 45
+      and "systemd-boot" not in _targets)
 for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
             "apps/glass-installer/src/safety.h", "README.md"):
     visionos = read(rel).split("[visionos]")[-1].split("[")[0]

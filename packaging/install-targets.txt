@@ -1,0 +1,53 @@
+# Install targets: the pacstrap list, single source of truth.
+# Every generation publishes the full closure of these targets as
+# install-dependencies.json at
+# https://gutsofpratik.github.io/Vision-OS/x86_64/install-dependencies.json
+# (schema in scripts/build-dependency-manifest.py). The installer
+# fetches that list and downloads exactly those files,
+# sha256-verified -- no fixed names in the installer, no resolving
+# against a rolling DB (Pratik, Dec 21 2026).
+base
+linux
+linux-firmware
+btrfs-progs
+dosfstools
+networkmanager
+sddm
+sudo
+polkit
+pacman-contrib
+fakeroot
+snapper
+snap-pac
+reflector
+archlinux-keyring
+intel-ucode
+amd-ucode
+fwupd
+flatpak
+firewalld
+bluez
+cups
+power-profiles-daemon
+avahi
+udisks2
+glass-shell
+glass-ui
+glass-apps
+glass-keyring
+firefox
+qt6-base
+qt6-declarative
+kwin
+layer-shell-qt
+mesa
+accountsservice
+xdg-desktop-portal
+xdg-desktop-portal-kde
+polkit-kde-agent
+xorg-xwayland
+zram-generator
+open-vm-tools
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji

@@ -176,6 +176,23 @@ jobs:
           count=$(ls repo/x86_64/*.pkg.tar.zst | wc -l)
           [ "$count" -eq "$expected" ] || { echo "::error::repo has $count packages, expected $expected"; exit 1; }
           ls -la repo/x86_64/
+      - name: Build install dependency manifest
+        # Pratik, Dec 21 2026: "ek dependency list banao GitHub me
+        # usse fetch krte rahega" -- the installer fetches this
+        # list from its stable Pages URL and downloads exactly
+        # these files (sha256-verified), never resolving names
+        # against a rolling DB that flips under it. Full pacstrap
+        # closure: Vision files from Pages (previous generations
+        # retained), Arch files from archive.archlinux.org
+        # permanent URLs. Schema: packaging/install-targets.txt
+        # header + scripts/build-dependency-manifest.py.
+        env:
+          VERSION: ${{ steps.buildpkgs.outputs.version }}
+        shell: bash
+        run: |
+          python3 scripts/build-dependency-manifest.py \
+            repo/x86_64 repo/x86_64/install-dependencies.json "$VERSION"
+          python3 -c "import json; m=json.load(open('repo/x86_64/install-dependencies.json')); assert m['generation']=='$VERSION'; assert m['package_count']>100, m['package_count']; print('manifest ok:', m['package_count'], 'packages')"
       - name: Prune stale pacman cache before cache save
         shell: bash
         run: |
@@ -260,10 +277,9 @@ jobs:
           ln -sf visionos.files.tar.gz visionos.files
           test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
             || { echo "::error::repo database incomplete"; ls -la; exit 1; }
-      - name: Publish repo to GitHub Pages
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
-        with:
-          path: repo
+      # Upload the publish artifact BEFORE retention below: publish
+      # verifies exactly the 27 current-generation packages, and the
+      # release attach must carry only the fresh generation.
       - name: Upload repo for publish job
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -272,6 +288,104 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+      - name: Retain previous generations in Pages repo
+        # Generation-versioned filenames + deploy-pages replacing the
+        # whole site meant every publish deleted the previous
+        # generation's files: any client whose synced DB was even one
+        # generation old (installer pacstrap, pacman -Syu after a
+        # flip) got 404 on download and the transaction failed
+        # (Pratik's VM, Dec 21 2026, install died at 18%). Carry the
+        # last 10 complete generations from packages-latest alongside
+        # the fresh one (~21 MiB/generation, ~230 MiB total, well
+        # under the Pages size limit) so a DB up to 10 generations
+        # old still downloads. The DB itself stays current-only
+        # (repo-add already ran above); retained files are inert
+        # unless an older DB references them. Downloads are our own
+        # release assets, never executed; this step's env carries no
+        # signing key. Failing here blocks publish+deploy, leaving
+        # the previous consistent repo live, which is safer than
+        # deploying a repo that 404s older DBs.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETAIN_GENERATIONS: "10"
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, re, sys, time, urllib.request, urllib.error
+          repo = os.environ["GITHUB_REPOSITORY"]
+          retain = int(os.environ["RETAIN_GENERATIONS"])
+          VER = re.compile(r"^(.+?)-(\d+(?:\.\d+)*)-(\d+)-(?:x86_64|any)\.pkg\.tar\.zst$")
+          def parse(name):
+              m = VER.match(name)
+              return (m.group(1), tuple(int(x) for x in m.group(2).split("."))
+                      + (int(m.group(3)),)) if m else None
+          current_files = [n for n in os.listdir("repo/x86_64") if VER.match(n)]
+          shipped = {parse(n)[0] for n in current_files}
+          current = max(parse(n)[1] for n in current_files)
+          def call(url, accept="application/vnd.github+json"):
+              for attempt in range(5):
+                  req = urllib.request.Request(url, headers={
+                      "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                      "Accept": accept, "User-Agent": "visionos-ci"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=120) as r:
+                          return r.read()
+                  except urllib.error.HTTPError as e:
+                      if e.code == 404:
+                          raise
+                      if (e.code not in (403, 429) and e.code < 500) or attempt == 4:
+                          raise
+                      time.sleep(2 ** attempt)
+                  except urllib.error.URLError:
+                      if attempt == 4:
+                          raise
+                      time.sleep(2 ** attempt)
+          try:
+              rel = json.loads(call(
+                  f"https://api.github.com/repos/{repo}/releases/tags/packages-latest"))
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print("::warning::no packages-latest release yet; nothing to retain")
+                  sys.exit(0)
+              raise
+          assets, page = [], 1
+          while True:
+              batch = json.loads(call(f"{rel['assets_url']}?per_page=100&page={page}"))
+              if not batch:
+                  break
+              assets += batch; page += 1
+          by_ver = {}
+          for a in assets:
+              parsed = parse(a["name"])
+              if parsed and parsed[0] in shipped and parsed[1] < current:
+                  by_ver.setdefault(parsed[1], {})[parsed[0]] = a
+          complete = sorted((v for v, pkgs in by_ver.items()
+                             if set(pkgs) >= shipped), reverse=True)
+          keep = complete[:retain]
+          print(f"current={current} retained generations={keep}")
+          sigs = {a["name"]: a for a in assets if a["name"].endswith(".sig")}
+          for v in keep:
+              for name, a in sorted(by_ver[v].items()):
+                  for asset in (a, sigs.get(a["name"] + ".sig")):
+                      if asset is None:
+                          continue
+                      dest = os.path.join("repo/x86_64", asset["name"])
+                      if os.path.exists(dest):
+                          continue
+                      data = call(asset["url"], accept="application/octet-stream")
+                      if len(data) != asset["size"]:
+                          print(f"::error::{asset['name']} size {len(data)} != {asset['size']}")
+                          sys.exit(1)
+                      with open(dest, "wb") as f:
+                          f.write(data)
+          total = len([n for n in os.listdir("repo/x86_64") if VER.match(n)])
+          print(f"Pages repo now carries {total} packages "
+                f"({len(current_files)} current + {total - len(current_files)} retained)")
+          PYEOF
+      - name: Publish repo to GitHub Pages
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: repo
   publish:
     # Token isolation: only this job holds contents:write, and it runs
     # no code from the repo — it downloads the built repo artifact and
@@ -308,19 +422,25 @@ jobs:
           [ "$count" -eq "$#" ] || { echo "::error::artifact has $count packages, expected $#"; exit 1; }
           test -s repo/x86_64/visionos.db.tar.gz \
             || { echo "::error::artifact missing visionos.db.tar.gz"; exit 1; }
-          echo "artifact ok: $count packages at $VERSION"
+          test -s repo/x86_64/install-dependencies.json \
+            || { echo "::error::artifact missing install-dependencies.json"; exit 1; }
+          grep -q "\"generation\": \"$VERSION\"" repo/x86_64/install-dependencies.json \
+            || { echo "::error::manifest generation != $VERSION"; exit 1; }
+          echo "artifact ok: $count packages at $VERSION + dependency manifest"
       - name: Prune old release assets
         # packages-latest is a rolling release: versioned filenames differ every
         # run, so assets accumulate until GitHub's 1000-asset-per-release cap
         # fails the attach step (run 66). Delete stale assets before uploading.
-        # Keep the previous generation until the fresh attach succeeds, so a
-        # failed attach never leaves an empty release; the post-attach prune
-        # below then removes it. Only our own asset shapes are ever deleted.
+        # Keep the last 10 complete previous generations: the sign job
+        # copies them into Pages so older synced DBs still download
+        # (deleting them 404'd installer pacstrap, Dec 21 2026), and a
+        # failed attach never leaves an empty release. Only our own
+        # asset shapes are ever deleted.
         # A re-run of an older run must never clobber a newer publish: if the
         # release already carries a higher version, abort before deleting.
         env:
           GH_TOKEN: ${{ github.token }}
-          PRUNE_KEEP_PREV: "1"
+          PRUNE_KEEP_PREV: "10"
         shell: bash
         run: |
           # Never follow a pre-planted /tmp/prune_assets.py (symlink
@@ -345,7 +465,8 @@ jobs:
           def ours(name):
               # Only assets this workflow itself publishes; a manually
               # uploaded .pkg.tar.* must never be pruned.
-              if name in ("visionos.db", "visionos.db.tar.gz",
+              if name in ("install-dependencies.json",
+                          "visionos.db", "visionos.db.tar.gz",
                           "visionos.files", "visionos.files.tar.gz",
                           "visionos.db.sig", "visionos.db.tar.gz.sig",
                           "visionos.files.sig", "visionos.files.tar.gz.sig"):
@@ -392,30 +513,31 @@ jobs:
           if existing and max(existing) > current:
               print(f"::error::release already has version {max(existing)} > this run {current}; stale re-run, refusing to publish")
               sys.exit(1)
-          prev = None
-          if os.environ.get("PRUNE_KEEP_PREV") == "1":
-              # prev must be a COMPLETE generation (every shipped name
-              # present at that version): if a previous attach died
-              # midway, its partial version is not what the live DB
-              # points to, and keeping only it would let pre-prune
-              # delete the complete generation the DB still references.
-              by_ver = {}
-              for a in assets:
-                  if not ours(a["name"]):
-                      continue
-                  v = version(a["name"])
-                  if not v or v >= current:
-                      continue
-                  names = [n for n in SHIPPED_NAMES
-                           if re.match(re.escape(n) + r"-\d", a["name"])]
-                  if names:
-                      by_ver.setdefault(v, set()).add(names[0])
-              complete = [v for v, ns in by_ver.items()
-                          if ns >= set(SHIPPED_NAMES)]
-              prev = max(complete) if complete else None
+          # Keep the N most recent COMPLETE previous generations
+          # (every shipped name present at that version): the sign
+          # job copies them into the Pages repo so DBs synced up to
+          # N generations ago still download instead of 404ing
+          # (Dec 21 2026 installer failure). A partial generation
+          # from a died-midway attach is never kept: it is not what
+          # any live DB points to.
+          keep_prev = int(os.environ.get("PRUNE_KEEP_PREV", "0"))
+          by_ver = {}
+          for a in assets:
+              if not ours(a["name"]):
+                  continue
+              v = version(a["name"])
+              if not v or v >= current:
+                  continue
+              names = [n for n in SHIPPED_NAMES
+                       if re.match(re.escape(n) + r"-\d", a["name"])]
+              if names:
+                  by_ver.setdefault(v, set()).add(names[0])
+          complete = sorted((v for v, ns in by_ver.items()
+                             if ns >= set(SHIPPED_NAMES)), reverse=True)
+          prev = set(complete[:keep_prev])
           stale = [a for a in assets if ours(a["name"]) and a["name"] not in keep
-                   and not (prev and version(a["name"]) == prev)]
-          print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)} prev={prev}")
+                   and version(a["name"]) not in prev]
+          print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)} retained_prev={sorted(prev)}")
           # Sequential deletes of ~950 stale assets took ~40 min (run 74);
           # delete 8-wide. call() retries rate-limit/5xx with backoff.
           def delete(a):
@@ -454,14 +576,26 @@ jobs:
           tag_name: packages-latest
           files: repo/x86_64/visionos.*.sig
           fail_on_unmatched_files: false
-      - name: Prune previous generation
-        # Cleanup only: the fresh generation is already attached. If this
-        # fails, the next run's pre-prune still bounds the release to two
-        # generations, so do not block the Pages deploy on it.
+      - name: Attach dependency manifest last
+        # Order is the contract: package files first, DB next,
+        # manifest LAST -- a manifest must never point at
+        # not-yet-uploaded files. (Pages deploys files+manifest
+        # atomically in one artifact; retained previous
+        # generations cover a manifest fetched just before a flip.)
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: packages-latest
+          files: repo/x86_64/install-dependencies.json
+          fail_on_unmatched_files: true
+      - name: Prune beyond retained generations
+        # Cleanup only: the fresh generation is already attached and the
+        # last 10 complete previous generations stay for Pages retention.
+        # If this fails, the next run's pre-prune still bounds the
+        # release, so do not block the Pages deploy on it.
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PRUNE_KEEP_PREV: "0"
+          PRUNE_KEEP_PREV: "10"
         shell: bash
         run: python3 /tmp/prune_assets.py
   deploy:
@@ -520,7 +654,15 @@ jobs:
           # deploy just published has to actually serve.
           for i in 1 2 3 4 5 6; do
             if curl -fsI "${PAGE_URL%/}/x86_64/visionos.db" >/dev/null; then
-              echo "visionos.db serving at ${PAGE_URL%/}/x86_64/visionos.db"; exit 0
+              echo "visionos.db serving at ${PAGE_URL%/}/x86_64/visionos.db"
+              # A serving DB whose package files 404 is the Dec 21
+              # installer failure; prove one named file serves too.
+              tmp=$(mktemp -d)
+              curl -fsL "${PAGE_URL%/}/x86_64/visionos.db.tar.gz" | tar -xz -C "$tmp"
+              pkg=$(grep -rh -A1 '%FILENAME%' "$tmp"/*/desc | grep '\.pkg\.tar\.' | head -1)
+              curl -fsI "${PAGE_URL%/}/x86_64/$pkg" >/dev/null \
+                && echo "package serving: $pkg" && exit 0
+              echo "::error::DB names $pkg but it does not serve"; exit 1
             fi
             echo "attempt $i: db not serving yet"; sleep 10
           done
