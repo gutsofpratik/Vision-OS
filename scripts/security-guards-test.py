@@ -1454,6 +1454,24 @@ check("D73 Files/Photos first-party launches scrub env, no shadow",
       and "scrubbedMailEnv()" in read("apps/glass-notes/src/backend.cpp")
       and "default handler opt-in" in read(
           "apps/glass-files/tests/trusted-terminal-test.cpp"))
+# --- D74 backend batch64 (renumbered over security64 D73): Translate Listen + announce-time fallback --
+# Translate's owned speech process surfaced FailedToStart honestly
+# but never fell through to espeak-ng/espeak (batch63 fixed the
+# detached speakers; this async one remained), and Settings
+# announce-time baked only the first existing speaker into its
+# unit. A present-but-broken spd-say silenced Listen and the
+# hourly time despite a working espeak. Translate now tries the
+# next tool on FailedToStart (finished-nonzero does not retry:
+# the tool started and may have spoken), and the announce unit
+# chains every trusted speaker that exists with ||.
+check("D74 translate/announce speech fallback on launch failure",
+      "failed to start, trying next speech tool" in tr_be
+      and "Speech fallback" in read(
+          "apps/glass-translate/tests/translate-test.cpp")
+      and "announce-time fallback" in read(
+          "apps/glass-settings/src/personalinputbackend.cpp")
+      and "announce unit chains" in read(
+          "apps/glass-settings/tests/trusted-a11y-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

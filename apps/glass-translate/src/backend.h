@@ -385,6 +385,14 @@ private:
     // when a replacement utterance is about to start, so the stop
     // cannot land on the new message.
     void endSpeech(bool tellTool);
+    // Start candidate `index` of `tools` (trusted speech tools in
+    // preference order) for one utterance; on FailedToStart the
+    // next candidate is tried, so a present-but-broken spd-say
+    // does not silence Listen while espeak works.
+    void startSpeechAttempt(const QString& text,
+                            const QString& lang,
+                            const QString& side,
+                            const QStringList& tools, int index);
     QString m_error;
     QVariantList m_history;     // {source,target,from,to}, newest first
     QVariantList m_favourites;  // same shape

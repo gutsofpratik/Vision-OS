@@ -61,8 +61,8 @@ mkdir -p "$work/bin" "$work/linkbin" "$work/home/.local/share/whisper" \
 echo x > "$work/home/.local/share/whisper/ggml-tiny.bin"
 touch "$work/dev/video0"
 for dir in "$shadow" "$work/bin"; do
-    for exe in orca spd-say xdg-open whisper-cli notify-send \
-               eviacam glass-help parec pactl; do
+    for exe in orca spd-say espeak-ng espeak xdg-open whisper-cli \
+               notify-send eviacam glass-help parec pactl; do
         cat > "$dir/$exe" <<EOF
 #!/bin/sh
 touch "$work/markers/$exe.ran"

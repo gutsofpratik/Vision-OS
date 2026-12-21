@@ -140,6 +140,32 @@ int main(int argc, char* argv[]) {
           "harness temp: autostart names resolved orca");
     b.setA11yToggle(QStringLiteral("screenReader"), false);
 
+    // Announce-time fallback (backend batch64): the unit used to
+    // bake only the first existing speaker, so a present-but-
+    // broken spd-say silenced the hourly time until the toggle
+    // was redone, even with a working espeak installed. The unit
+    // now chains every trusted speaker that exists, in order.
+    b.setA11yToggle(QStringLiteral("announceTime"), true);
+    {
+        const QString unit = readFile(
+            cfg + "/systemd/user/glass-announce-time.service");
+        check(b.announceTime() && b.error().isEmpty(),
+              "harness temp: announce time on, reads on ("
+                  + b.error() + ")");
+        check(unit.contains(tempBin + "/spd-say")
+                  && unit.contains(QStringLiteral(" || "))
+                  && unit.contains(tempBin + "/espeak-ng")
+                  && unit.contains(tempBin + "/espeak"),
+              "harness temp: announce unit chains spd-say || "
+              "espeak-ng || espeak");
+    }
+    b.setA11yToggle(QStringLiteral("announceTime"), false);
+    check(!b.announceTime()
+              && !QFile::exists(
+                     cfg + "/systemd/user/glass-announce-time"
+                           ".service"),
+          "harness temp: announce time off removes the unit");
+
     // Launch-failure honesty (backend batch62): a trusted orca
     // that exists but cannot exec must not read as on --
     // startTrustedDetached's result was ignored, so autostart

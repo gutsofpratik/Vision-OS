@@ -3206,14 +3206,20 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     }
     if (key == QStringLiteral("announceTime")) {
         if (on) {
-            QString speaker;
+            // announce-time fallback (backend batch64): chain
+            // every trusted speaker that exists, in preference
+            // order, instead of baking only the first -- a
+            // present-but-broken spd-say used to silence the
+            // hourly time until this toggle was redone, even
+            // with a working espeak installed.
+            QStringList speakers;
             for (const QString& tool :
                  {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
                   QStringLiteral("espeak")}) {
-                speaker = trustedExe(tool);
-                if (!speaker.isEmpty()) break;
+                const QString exe = trustedExe(tool);
+                if (!exe.isEmpty()) speakers << exe;
             }
-            if (speaker.isEmpty()) {
+            if (speakers.isEmpty()) {
                 fail(tr("No speech tool (spd-say or espeak) is "
                         "installed, so the time cannot be spoken. "
                         "Install one from the Store, then turn this "
@@ -3231,9 +3237,11 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                                "/usr/local/bin:/usr/sbin:/usr/bin:"
                                "/sbin:/bin\n"
                                "ExecStart=/bin/sh -c \"")
-                + speaker
-                // $$ / %% are systemd escapes: the shell must
-                // receive $(date +%H:%M) literally.
+                + speakers.join(
+                      // $$ / %% are systemd escapes: the shell
+                      // must receive $(date +%H:%M) literally.
+                      QStringLiteral(" \\\"It is $$(date +%%H:%%M)"
+                                     "\\\" || "))
                 + QStringLiteral(" \\\"It is $$(date +%%H:%%M)\\\"\"\n");
             if (!writeText(announceUnit(QStringLiteral("service")),
                            wrapped, error)

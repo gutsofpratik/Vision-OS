@@ -338,6 +338,91 @@ int main(int argc, char** argv) {
               && b.error().contains(QStringLiteral("code 3")),
           "nonzero exit reported with its code");
 
+    // Speech fallback (backend batch64): a trusted spd-say that
+    // exists but cannot exec (bad interpreter -> FailedToStart)
+    // must fall through to espeak-ng instead of silencing Listen
+    // while a working espeak is installed (batch63 fixed the
+    // detached speakers; this owned process was the remainder).
+    // All tools failing stays honest, and a working spd-say
+    // recovers with no stuck state.
+    auto writeSpeechFake = [&fakeDir](const char* name,
+                                      const QByteArray& body) {
+        QFile f(fakeDir.path() + QLatin1Char('/')
+                + QString::fromLatin1(name));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            return false;
+        f.write(body);
+        f.close();
+        return f.setPermissions(QFileDevice::ReadOwner
+                                | QFileDevice::WriteOwner
+                                | QFileDevice::ExeOwner);
+    };
+    const QByteArray badInterp =
+        "#!/nonexistent/glass-speech-interp\nexit 0\n";
+    check(writeSpeechFake("spd-say", badInterp),
+          "fallback: broken spd-say written");
+    check(writeSpeechFake(
+              "espeak-ng",
+              "#!/bin/sh\n"
+              "printf 'espeak-ng %s\\n' \"$*\" > \"$GLASS_SPEECH_LOG\"\n"
+              "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
+              "exec /bin/sleep 30; fi\n"
+              "exit 0\n"),
+          "fallback: working espeak-ng written");
+    QFile::remove(logPath);
+    qputenv("GLASS_SPEECH_EXIT", "0");
+    qputenv("GLASS_SPEECH_SLEEP", "1");
+    check(b.speak(QStringLiteral("hello friend"),
+                  QStringLiteral("en"), QStringLiteral("target")),
+          "fallback: speak starts");
+    check(waitFor(app, [&] {
+              return readLog().contains(
+                  QStringLiteral("espeak-ng"));
+          }),
+          "fallback: FailedToStart falls through to espeak-ng");
+    check(b.speaking()
+              && b.speakingSide() == QStringLiteral("target")
+              && b.error().isEmpty()
+              && readLog().contains(QStringLiteral("hello friend")),
+          "fallback: espeak-ng speaking for the target pane");
+    b.stopSpeaking();
+    check(waitFor(app, [&] { return !b.speaking(); })
+              && b.speakingSide().isEmpty() && b.error().isEmpty(),
+          "fallback: stop ends fallback speech without an error");
+
+    // Every tool broken: honest error, nothing sticks.
+    qputenv("GLASS_SPEECH_SLEEP", "");
+    check(writeSpeechFake("espeak-ng", badInterp),
+          "fallback: broken espeak-ng written");
+    check(b.speak(QStringLiteral("hello"), QStringLiteral("en"),
+                  QStringLiteral("source")),
+          "fallback: all-broken speak still attempts");
+    check(waitFor(app, [&] {
+              return !b.speaking()
+                  && b.error().contains(
+                         QStringLiteral("could not be started"));
+          })
+              && b.speakingSide().isEmpty(),
+          "fallback: all tools failing is honest, no stuck state");
+
+    // Recovery: working spd-say wins again, espeak fake removed.
+    check(writeSpeechFake(
+              "spd-say",
+              "#!/bin/sh\n"
+              "if [ \"$1\" = \"-S\" ]; then echo STOP >> "
+              "\"$GLASS_SPEECH_LOG\"; exit 0; fi\n"
+              "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
+              "exit 0\n"),
+          "fallback: working spd-say restored");
+    QFile::remove(fakeDir.path() + QStringLiteral("/espeak-ng"));
+    QFile::remove(logPath);
+    check(b.speak(QStringLiteral("hello again"),
+                  QStringLiteral("en"), QStringLiteral("source"))
+              && waitFor(app, [&] { return !b.speaking(); })
+              && b.error().isEmpty()
+              && readLog().contains(QStringLiteral("hello again")),
+          "fallback: speech recovers via spd-say");
+
     qunsetenv("GLASS_TRANSLATE_TEST_HARNESS");
 
     // --- Image OCR pure core ------------------------------------

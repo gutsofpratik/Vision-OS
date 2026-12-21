@@ -4,6 +4,7 @@
 #include "speech.h"
 #include <QClipboard>
 #include <QDateTime>
+#include <QDebug>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -4752,16 +4753,17 @@ QProcessEnvironment scrubbedEnvironment() {
 // and Stop actually stops. Failures land in error, shown in the
 // window; nothing here claims speech happened when it did not.
 namespace {
-QString findSpeechTool() {
+QStringList findSpeechTools() {
+    QStringList tools;
     for (const QString& tool : GlassSpeech::toolCandidates()) {
         const QString exe = trustedTranslateTool(tool);
-        if (!exe.isEmpty()) return exe;
+        if (!exe.isEmpty()) tools << exe;
     }
-    return QString();
+    return tools;
 }
 } // namespace
 bool TranslateBackend::speechAvailable() const {
-    return !findSpeechTool().isEmpty();
+    return !findSpeechTools().isEmpty();
 }
 bool TranslateBackend::speaking() const {
     return m_speech && m_speech->state() != QProcess::NotRunning;
@@ -4800,8 +4802,8 @@ void TranslateBackend::stopSpeaking() { endSpeech(true); }
 bool TranslateBackend::speak(const QString& text, const QString& lang,
                              const QString& side) {
     if (GlassSpeech::spokenText(text).isEmpty()) return false;
-    const QString tool = findSpeechTool();
-    if (tool.isEmpty()) {
+    const QStringList tools = findSpeechTools();
+    if (tools.isEmpty()) {
         m_error = tr("No speech tool is installed, so Listen cannot "
                      "speak. Install speech-dispatcher or espeak "
                      "from the Store, then try again.");
@@ -4809,13 +4811,39 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
         emit speechChanged(); // speechAvailable re-reads as false
         return false;
     }
-    const GlassSpeech::Command cmd =
-        GlassSpeech::commandFor(tool, text, lang);
-    if (!cmd.isValid()) return false;
     endSpeech(false); // replace any current utterance
     m_speechStopping = false;
     m_error.clear();
     emit changed();
+    startSpeechAttempt(text, lang, side, tools, 0);
+    emit speechChanged();
+    return true;
+}
+void TranslateBackend::startSpeechAttempt(const QString& text,
+                                          const QString& lang,
+                                          const QString& side,
+                                          const QStringList& tools,
+                                          int index) {
+    const QString tool = tools.value(index);
+    const GlassSpeech::Command cmd =
+        GlassSpeech::commandFor(tool, text, lang);
+    if (!cmd.isValid()) {
+        // Known candidates + non-empty text always build a
+        // command; treat anything else like a launch failure.
+        if (index + 1 < tools.size()) {
+            startSpeechAttempt(text, lang, side, tools, index + 1);
+            return;
+        }
+        m_speech = nullptr;
+        m_speechTool.clear();
+        m_speakingSide.clear();
+        m_error = tr("%1 could not be started, so nothing was "
+                     "spoken.")
+                      .arg(QFileInfo(tool).fileName());
+        emit changed();
+        emit speechChanged();
+        return;
+    }
     QProcess* proc = new QProcess(this);
     m_speech = proc;
     m_speechTool = tool;
@@ -4828,6 +4856,11 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
                 m_speech = nullptr;
                 m_speechTool.clear();
                 m_speakingSide.clear();
+                // No fallback here: the tool started and may
+                // have spoken part of the text, so retrying on
+                // the next tool could speak it twice. Only a
+                // launch failure (FailedToStart, below) falls
+                // through, like the detached speakers (batch63).
                 if (!m_speechStopping
                     && (status != QProcess::NormalExit || exitCode != 0)) {
                     m_error = tr("%1 exited with an error (code %2), "
@@ -4839,13 +4872,27 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
                 emit speechChanged();
             });
     connect(proc, &QProcess::errorOccurred, this,
-            [this, proc, tool](QProcess::ProcessError error) {
+            [this, proc, tool, text, lang, side, tools, index](
+                QProcess::ProcessError error) {
                 if (error != QProcess::FailedToStart || m_speech != proc)
+                    return; // stopped/replaced: no fallback
+                proc->deleteLater();
+                if (index + 1 < tools.size()) {
+                    // Present but broken (e.g. spd-say whose
+                    // interpreter/daemon is gone): try the next
+                    // speech tool instead of staying silent
+                    // while a working espeak is installed. The
+                    // speaking side carries over unchanged.
+                    qWarning("glass-translate: speech tool \"%s\" failed to start, trying next speech tool",
+                             qPrintable(QFileInfo(tool).fileName()));
+                    startSpeechAttempt(text, lang, side, tools,
+                                       index + 1);
+                    emit speechChanged();
                     return;
+                }
                 m_speech = nullptr;
                 m_speechTool.clear();
                 m_speakingSide.clear();
-                proc->deleteLater();
                 m_error = tr("%1 could not be started, so nothing was "
                              "spoken.")
                               .arg(QFileInfo(tool).fileName());
@@ -4854,8 +4901,6 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
             });
     proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(cmd.program, cmd.arguments);
-    emit speechChanged();
-    return true;
 }
 
 // --- Image OCR ---------------------------------------------------
