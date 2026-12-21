@@ -1342,12 +1342,27 @@ Window {
                         Repeater { model: 8
                             Rectangle { id: emptySlot
                                 width: 78; height: 78; radius: 39
-                                color: slotHover.hovered
+                                // Batch61: the 0.55 dim belongs
+                                // to the plate only. On the whole
+                                // slot it also dimmed the + glyph
+                                // (unhaloed) and Add label, which
+                                // washed pale over lavender in
+                                // Dark same-wallpaper harness
+                                // (Done beside them stayed crisp).
+                                // Plate/border/CcGlass keep the
+                                // exact 0.55; ink renders full
+                                // strength with the batch43 halo.
+                                readonly property color plate:
+                                    slotHover.hovered
                                     ? win.ccGlassHover : win.ccGlass
-                                border.color: emptySlot.activeFocus
+                                readonly property color rim:
+                                    emptySlot.activeFocus
                                     ? Theme.focusRing : win.ccBorder
+                                color: Qt.rgba(plate.r, plate.g,
+                                               plate.b, plate.a * 0.55)
+                                border.color: Qt.rgba(rim.r, rim.g,
+                                               rim.b, rim.a * 0.55)
                                 border.width: 1
-                                opacity: 0.55
                                 // Empty slots are Add targets, not
                                 // dead blank circles (batch3 t28):
                                 // + glyph, click opens the picker.
@@ -1358,14 +1373,15 @@ Window {
                                 Keys.onSpacePressed: win.view = "add"
                                 Keys.onReturnPressed: win.view = "add"
                                 CcGlass { anchors.fill: parent
-                                          radius: 39 }
+                                          radius: 39; opacity: 0.55 }
                                 Column { anchors.centerIn: parent
                                          spacing: 1
                                     GlassUI.GlassIcon {
                                         anchors.horizontalCenter:
                                             parent.horizontalCenter
                                         name: "plus"; width: 18; height: 18
-                                        color: win.ccInk }
+                                        color: win.ccInk
+                                        haloColor: win.ccHalo }
                                     Text { anchors.horizontalCenter:
                                                parent.horizontalCenter
                                            style: win.ccTextStyle; styleColor: win.ccHalo
@@ -1397,9 +1413,12 @@ Window {
                             Keys.onReturnPressed: win.view = "add"
                             Keys.onEnterPressed: win.view = "add"
                             CcGlass { anchors.fill: parent; radius: 12 }
+                            // Batch61: same washed + class as
+                            // the empty slots above.
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "plus"; width: 13; height: 13
-                                color: win.ccInk }
+                                color: win.ccInk
+                                haloColor: win.ccHalo }
                             HoverHandler { id: addHover }
                             MouseArea { anchors.fill: parent
                                 anchors.margins: -6
