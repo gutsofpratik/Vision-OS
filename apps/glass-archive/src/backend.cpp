@@ -585,7 +585,11 @@ QProcessEnvironment scrubbedEnvironment(const QString& exe) {
             || key.startsWith(QStringLiteral("DYLD_")))
             env.remove(key);
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
-                            "BASHOPTS", "IFS", "CDPATH"})
+                            "BASHOPTS", "IFS", "CDPATH",
+                            "QT_PLUGIN_PATH", "QML_IMPORT_PATH",
+                            "QML2_IMPORT_PATH",
+                            "QT_QPA_PLATFORM_PLUGIN_PATH",
+                            "GLIBC_TUNABLES"})
         env.remove(QLatin1String(key));
     const QString trustedPath = QStringLiteral(
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"

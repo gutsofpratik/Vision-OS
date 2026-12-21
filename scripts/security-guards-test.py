@@ -1940,5 +1940,21 @@ check("D94 wired unit switches owned, awaited, verified, honest",
       and " on not-active: honest" in _tt74
       and " off still-active: honest" in _tt74)
 
+# --- D95 security batch75: disks/installer/archive/screenshot Qt env ---
+# Batch74 scrubbed Settings/Store/Files; the next-highest-risk
+# copies still passed QT_PLUGIN_PATH/QML_IMPORT_PATH/
+# QML2_IMPORT_PATH/QT_QPA_PLATFORM_PLUGIN_PATH/GLIBC_TUNABLES:
+# Disks (xdg-open handler = Qt Files, udisksctl/gio/lsblk),
+# Installer (lsblk), Archive (7z/tar/unzip), Screenshot
+# (spectacle Qt + xdg-open handler).
+check("D95 disks/installer/archive/screenshot trusted env scrubs qt plugin env",
+      all(all(k in read(f) for k in _qt74) for f in (
+          "apps/glass-disks/src/backend.cpp",
+          "apps/glass-installer/src/backend.cpp",
+          "apps/glass-archive/src/backend.cpp",
+          "apps/glass-screenshot/src/backend.cpp"))
+      and "disks trusted env scrubs qt plugin env" in read(
+          "apps/glass-disks/tests/backend-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -199,6 +199,9 @@ int main(int argc, char* argv[]) {
             xo.write(("#!/bin/sh\n{ printf 'args:%s\\n' \"$*\"; "
                       "printf 'PATH=%s\\n' \"$PATH\"; "
                       "printf 'LD_PRELOAD=%s\\n' \"${LD_PRELOAD-}\"; "
+                      "printf 'QT_PLUGIN_PATH=%s\\n' \"${QT_PLUGIN_PATH-}\"; "
+                      "printf 'QML2_IMPORT_PATH=%s\\n' \"${QML2_IMPORT_PATH-}\"; "
+                      "printf 'GLIBC_TUNABLES=%s\\n' \"${GLIBC_TUNABLES-}\"; "
                       "printf 'BASH_ENV=%s\\n' \"${BASH_ENV-}\"; "
                       "} > \"" + record + "\"\n").toUtf8());
             xo.close();
@@ -210,6 +213,9 @@ int main(int argc, char* argv[]) {
         qputenv("GLASS_DISKS_TEST_HARNESS", "1");
         qputenv("LD_PRELOAD", "/tmp/evil.so");
         qputenv("BASH_ENV", "/tmp/evil.sh");
+        qputenv("QT_PLUGIN_PATH", "/tmp/evil-plugins");
+        qputenv("QML2_IMPORT_PATH", "/tmp/evil-qml");
+        qputenv("GLIBC_TUNABLES", "glibc.malloc.check=3");
         disks.revealVolume(revealDevice, revealMount);
         waitForRecord(record);
         QFile rf(record);
@@ -227,6 +233,10 @@ int main(int argc, char* argv[]) {
         check(rec.contains("LD_PRELOAD=\n")
                   && rec.contains("BASH_ENV=\n"),
               "disks handler LD_PRELOAD/BASH_ENV stripped");
+        check(rec.contains("QT_PLUGIN_PATH=\n")
+                  && rec.contains("QML2_IMPORT_PATH=\n")
+                  && rec.contains("GLIBC_TUNABLES=\n"),
+              "disks trusted env scrubs qt plugin env");
     }
 
     std::printf("%s (%d failure(s))\n",
