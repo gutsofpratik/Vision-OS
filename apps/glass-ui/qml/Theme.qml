@@ -287,6 +287,14 @@ QtObject {
     // both appearances (WCAG AA for normal text is 4.5:1; disabled
     // controls are exempt, but the label must stay legible).
     readonly property color disabledText: dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
+    // Disabled MENU rows (context/share/popup menus) fade to
+    // this opacity of primary ink, mac grammar (Pratik
+    // Dec 22). disabledText above stays for disabled
+    // CONTROLS, whose labels must remain legible; menu
+    // options that cannot be used must read faded.
+    // Increase Contrast lifts the fade, never removes it.
+    readonly property real menuDisabledOpacity:
+        increaseContrast ? 0.5 : 0.38
     // Grey fill replacing accent/danger on a disabled prominent button.
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.

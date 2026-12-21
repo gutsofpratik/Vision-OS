@@ -3242,6 +3242,8 @@ GlassWindow {
                     width: parent.width; height: 32; radius: Theme.radiusRow
                     readonly property bool hot: ctxRow.modelData.enabled
                         && win.ctxHighlight === ctxRow.index
+                    opacity: ctxRow.modelData.enabled ? 1
+                             : Theme.menuDisabledOpacity
                     color: ctxRow.hot ? win.calRed : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                     Accessible.role: Accessible.Button
@@ -3257,17 +3259,13 @@ GlassWindow {
                     GlassIcon { name: ctxRow.modelData.icon; width: 15; height: 15
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        color: ctxRow.hot ? "white"
-                             : ctxRow.modelData.enabled ? Theme.text
-                                                        : Theme.disabledText }
+                        color: ctxRow.hot ? "white" : Theme.text }
                     Text { anchors.left: parent.left; anchors.leftMargin: 32
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: ctxRow.modelData.label
-                        color: ctxRow.hot ? "white"
-                             : ctxRow.modelData.enabled ? Theme.text
-                                                        : Theme.disabledText
+                        color: ctxRow.hot ? "white" : Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
                         enabled: ctxRow.modelData.enabled

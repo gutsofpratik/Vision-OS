@@ -563,7 +563,10 @@ Item {
                         x: 6; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._checked ? "check" : ""
-                        color: row._current ? Theme.appAccentInk : Theme.text
+                        opacity: row.enabledRow ? 1
+                               : Theme.menuDisabledOpacity
+                        color: row._current && row.enabledRow
+                               ? Theme.appAccentInk : Theme.text
                     }
                     GlassIcon { // leading glyph, drawn (icon entries)
                         visible: !row._sep && row._icon.length > 0
@@ -571,7 +574,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._icon
                         opacity: row._current && row.enabledRow ? 1
-                               : row.enabledRow ? 0.72 : 0.45
+                               : row.enabledRow ? 0.72
+                               : Theme.menuDisabledOpacity
                         color: row._current && row.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }
@@ -585,7 +589,8 @@ Item {
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
                         opacity: row._current && row.enabledRow ? 1
-                               : row.enabledRow ? 0.72 : 0.45
+                               : row.enabledRow ? 0.72
+                               : Theme.menuDisabledOpacity
                         color: row._current && row.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }
@@ -600,7 +605,8 @@ Item {
                         elide: Text.ElideRight
                         text: row._sep ? "" : row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
-                        opacity: row.enabledRow ? 1 : 0.6
+                        opacity: row.enabledRow ? 1
+                               : Theme.menuDisabledOpacity
                         color: row._current && row.enabledRow
                                ? Theme.appAccentInk
                                : (row._danger ? Theme.danger : Theme.text)
@@ -612,9 +618,12 @@ Item {
                         text: row.hasTail ? row.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.callout
-                        opacity: row.enabledRow ? 1 : 0.85
+                        opacity: row.enabledRow ? 1
+                               : Theme.menuDisabledOpacity
                         color: row._current && row.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk
+                               : row.enabledRow ? Theme.muted
+                               : Theme.text
                     }
                     GlassIcon { // submenu chevron, drawn (chevron-right,
                         // same glyph GlassChevron rotates)
@@ -624,7 +633,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._hasSub ? "chevron-right" : ""
                         opacity: row._current && row.enabledRow ? 1
-                               : row.enabledRow ? 0.72 : 0.45
+                               : row.enabledRow ? 0.72
+                               : Theme.menuDisabledOpacity
                         color: row._current && row.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }
@@ -793,7 +803,10 @@ Item {
                         x: 6; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._checked ? "check" : ""
-                        color: subRow._current ? Theme.appAccentInk : Theme.text
+                        opacity: subRow.enabledRow ? 1
+                               : Theme.menuDisabledOpacity
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk : Theme.text
                     }
                     GlassIcon { // leading glyph, drawn (icon entries)
                         visible: !subRow._sep && subRow._icon.length > 0
@@ -801,7 +814,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._icon
                         opacity: subRow._current && subRow.enabledRow ? 1
-                               : subRow.enabledRow ? 0.72 : 0.45
+                               : subRow.enabledRow ? 0.72
+                               : Theme.menuDisabledOpacity
                         color: subRow._current && subRow.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }
@@ -814,7 +828,8 @@ Item {
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
                         opacity: subRow._current && subRow.enabledRow ? 1
-                               : subRow.enabledRow ? 0.72 : 0.45
+                               : subRow.enabledRow ? 0.72
+                               : Theme.menuDisabledOpacity
                         color: subRow._current && subRow.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }
@@ -829,7 +844,8 @@ Item {
                         elide: Text.ElideRight
                         text: subRow._sep ? "" : subRow._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
-                        opacity: subRow.enabledRow ? 1 : 0.6
+                        opacity: subRow.enabledRow ? 1
+                               : Theme.menuDisabledOpacity
                         color: subRow._current && subRow.enabledRow
                                ? Theme.appAccentInk
                                : (subRow._danger ? Theme.danger : Theme.text)
@@ -841,9 +857,12 @@ Item {
                         text: subRow.hasTail ? subRow.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.callout
-                        opacity: subRow.enabledRow ? 1 : 0.85
+                        opacity: subRow.enabledRow ? 1
+                               : Theme.menuDisabledOpacity
                         color: subRow._current && subRow.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk
+                               : subRow.enabledRow ? Theme.muted
+                               : Theme.text
                     }
                     GlassIcon { // submenu chevron, drawn (chevron-right,
                         // same glyph GlassChevron rotates)
@@ -853,7 +872,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._hasSub ? "chevron-right" : ""
                         opacity: subRow._current && subRow.enabledRow ? 1
-                               : subRow.enabledRow ? 0.72 : 0.45
+                               : subRow.enabledRow ? 0.72
+                               : Theme.menuDisabledOpacity
                         color: subRow._current && subRow.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }

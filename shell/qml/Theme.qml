@@ -389,6 +389,14 @@ QtObject {
     readonly property color muted: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.88) : Qt.rgba(1, 1, 1, 0.95))
         : light ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
+    // Disabled MENU rows fade to this opacity of primary ink
+    // (mac grammar; Pratik Dec 22: unusable top-bar options
+    // must visibly fade). NOT menuMuted: that token is
+    // legibility-boosted (dark white 0.88 + halo) for
+    // shortcut/detail text, so disabled rows read enabled.
+    // Increase Contrast lifts the fade, never removes it.
+    readonly property real menuDisabledOpacity:
+        increaseContrast ? 0.5 : 0.38
     // Writable base: Settings ▸ Appearance accent (shared
     // appearance/accent, applied in Main.qml). Blue ON default,
     // per Pratik Dec 16. `accent` is the base passed through the

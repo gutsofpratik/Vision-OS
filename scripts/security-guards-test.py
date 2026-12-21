@@ -2284,5 +2284,33 @@ check("D107 auto-update lock safety + installer live-only",
       and "ConditionPathExists=!/run/archiso/bootmnt" in read(
           "shell/data/systemd/glass-remove-installer.service"))
 
+# --- D108 menu disabled fade (Pratik Dec 22 01:12 IST: top-bar
+# dialog options that cannot be used must fade). Disabled rows
+# used legibility-boosted menuMuted (dark white 0.88 + halo,
+# DemiBold) so they read enabled. Every menu delegate now
+# fades the whole disabled row to Theme.menuDisabledOpacity
+# (0.38, 0.5 Increase Contrast) of primary ink, no hover
+# pill/white ink, click inert (pre-existing).
+_mb108 = read("shell/qml/MenuBar.qml")
+_dk108 = read("shell/qml/Dock.qml")
+_cm108 = read("apps/glass-ui/qml/GlassContextMenu.qml")
+check("D108 disabled menu rows fade in every menu",
+      "menuDisabledOpacity" in read("shell/qml/Theme.qml")
+      and "menuDisabledOpacity" in read("apps/glass-ui/qml/Theme.qml")
+      and _mb108.count("Theme.menuDisabledOpacity") >= 2
+      and "menuItem.modelData.enabled === false ? win.menuMuted" not in _mb108
+      and "subItem.modelData.enabled === false" in _mb108
+      and "Theme.menuDisabledOpacity" in _dk108
+      and "ctxItem.modelData.enabled === false\n                                  ? win.ctxMuted" not in _dk108
+      and _cm108.count("Theme.menuDisabledOpacity") >= 10
+      and "enabledRow ? 1 : 0.6" not in _cm108
+      and "enabledRow ? 1 : 0.85" not in _cm108
+      and "Theme.menuDisabledOpacity" in read(
+          "apps/glass-ui/qml/GlassSharePopover.qml")
+      and "Theme.menuDisabledOpacity" in read(
+          "apps/glass-calendar/qml/Main.qml")
+      and "Theme.menuDisabledOpacity" in read(
+          "apps/glass-notes/qml/Main.qml"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

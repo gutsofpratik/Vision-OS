@@ -1592,6 +1592,10 @@ Window {
                 Item { id: ctxItem; required property var modelData
                     required property int index
                     width: contextCol.width; height: 28
+                    // Disabled options fade as a whole row
+                    // (Pratik Dec 22); inert already.
+                    opacity: ctxItem.modelData.enabled === false
+                             ? Theme.menuDisabledOpacity : 1
                     // Menu rows for assistive tech: name + state,
                     // press runs the same action as click/Return.
                     // Disabled status rows stay readable, inert.
@@ -1618,9 +1622,8 @@ Window {
                            anchors.verticalCenter: parent.verticalCenter
                            name: ctxItem.modelData.glyph || "info"
                            width: 15; height: 15
-                           color: ctxItem.modelData.enabled === false
-                                  ? win.ctxMuted
-                                  : (ctxHover.hovered
+                           color: ctxItem.modelData.enabled !== false
+                                  && (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text }
                     Text { anchors.left: parent.left; anchors.leftMargin: 32
@@ -1628,9 +1631,8 @@ Window {
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxItem.modelData.label
-                           color: ctxItem.modelData.enabled === false
-                                  ? win.ctxMuted
-                                  : (ctxHover.hovered
+                           color: ctxItem.modelData.enabled !== false
+                                  && (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text
                            style: (ctxHover.hovered
@@ -1641,9 +1643,7 @@ Window {
                            Behavior on color { ColorAnimation {
                                duration: Theme.hoverMs } }
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
-                           font.weight: ctxItem.modelData.enabled === false
-                                        ? win.ctxMutedWeight
-                                        : Font.Normal }
+                           font.weight: Font.Normal }
                     HoverHandler { id: ctxHover
                         onHoveredChanged: if (hovered
                                 && ctxItem.modelData.enabled !== false)

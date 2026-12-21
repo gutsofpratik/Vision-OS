@@ -848,6 +848,7 @@ GlassWindow {
         property bool danger: false
         signal picked()
         width: parent ? parent.width : 220; height: 30
+        opacity: mrow.enabledRow ? 1 : Theme.menuDisabledOpacity
         radius: Theme.radiusRow
         objectName: "localFocus"
         activeFocusOnTab: mrow.enabledRow
@@ -868,15 +869,16 @@ GlassWindow {
             name: mrow.icon; width: 15; height: 15
             anchors.left: parent.left; anchors.leftMargin: 9
             anchors.verticalCenter: parent.verticalCenter
-            color: !mrow.enabledRow ? Theme.disabledText
-                 : mrow.danger ? Theme.dangerText : Theme.muted }
+            color: mrow.danger && mrow.enabledRow
+                 ? Theme.dangerText
+                 : mrow.enabledRow ? Theme.muted : Theme.text }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: mrow.label
-               color: !mrow.enabledRow ? Theme.disabledText
-                    : mrow.danger ? Theme.dangerText : Theme.text
+               color: mrow.danger && mrow.enabledRow
+                    ? Theme.dangerText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         MouseArea { id: mrowArea; anchors.fill: parent; hoverEnabled: true
                     enabled: mrow.enabledRow

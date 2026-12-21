@@ -105,7 +105,8 @@ GlassPopover {
                     name: row._icon
                     // Text at 0.72, not muted: muted (black 0.62)
                     // read near-white/faint on the light panel.
-                    opacity: row._enabled ? 0.72 : 0.45
+                    opacity: row._enabled ? 0.72
+                               : Theme.menuDisabledOpacity
                     color: Theme.text
                 }
                 Rectangle { // dot fallback, column never blank
@@ -120,7 +121,8 @@ GlassPopover {
                     x: 38; width: parent.width - 46
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight; text: row._label
-                    opacity: row._enabled ? 1 : 0.5
+                    opacity: row._enabled ? 1
+                               : Theme.menuDisabledOpacity
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: Theme.fontSize
