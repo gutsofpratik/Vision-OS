@@ -1652,5 +1652,29 @@ check("D82 handler tests wait for complete record, wake-ping scrubbed",
       and "wake-ping: daemon not reachable" in read(
           "apps/glass-clock/daemon/main.cpp"))
 
+# --- D83 security batch69: KWin window-action script trusted only ---
+# The one-shot glass-window-action .js is loaded INTO the
+# compositor via org.kde.kwin.Scripting, but resolved
+# GLASS_KWIN_ACTION_DIR (user-writable session env) first, then
+# GenericDataLocation (~/.local/share before /usr/share), then
+# dev-tree/cwd -- a planted shadow ran inside KWin on a
+# Window-menu click. Whitelisted names, trusted system data
+# dirs only, canonical path inside the dir, env/dev only under
+# GLASS_SHELL_TEST_HARNESS=1; absent = honest refusal.
+_tt = read("shell/src/trustedtool.h")
+_fa = read("shell/src/focusedapp.cpp")
+check("D83 kwin window-action script trusted resolution only",
+      "trustedKwinActionScript" in _tt
+      and '"/usr/local/share"' in _tt
+      and '"/usr/share"' in _tt
+      and "symlink escape" in _tt
+      and "GlassTrusted::trustedKwinActionScript(file)" in _fa
+      and "GLASS_KWIN_ACTION_DIR" not in _fa
+      and "GenericDataLocation, rel" not in _fa
+      and "QDir::currentPath" not in _fa.split(
+          "runKwinWindowAction")[1].split("invokeAction")[0]
+      and "kwin action script ignores data-home/env/cwd"
+          in read("shell/tests/consumer-test.cpp"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -1,4 +1,5 @@
 #pragma once
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -202,6 +203,58 @@ inline bool startDetachedTrusted(const QString& name,
     proc.setProcessEnvironment(trustedToolEnv(exe));
     qint64 pid = 0;
     return proc.startDetached(&pid);
+}
+
+// Trusted resolution for the one-shot KWin window-action
+// scripts (security batch69). FocusedApp loads these .js files
+// into the COMPOSITOR via org.kde.kwin.Scripting, so whoever
+// controls the file runs code inside KWin (window close/move/
+// fullscreen, shortcut registration) on a Window-menu click.
+// They used to resolve env-first (GLASS_KWIN_ACTION_DIR from
+// the user-writable session env / environment.d), then
+// QStandardPaths::locate(GenericDataLocation) -- which searches
+// ~/.local/share BEFORE /usr/share, so a planted
+// ~/.local/share/glassos/kwin/glass-window-action/close.js
+// shadowed the packaged script -- then dev-tree paths and the
+// shell's cwd. Now: whitelisted file names only, packaged
+// copies under trusted system data dirs only, canonical path
+// must stay inside that dir (no symlink escape), absent =
+// empty = honest refusal. The env/dev overrides survive ONLY
+// under the explicit GLASS_SHELL_TEST_HARNESS=1 opt-in, same
+// rule as trustedExe's harness fakes.
+inline QString trustedKwinActionScript(const QString& file) {
+    static const QStringList files = {
+        QStringLiteral("minimise.js"), QStringLiteral("zoom.js"),
+        QStringLiteral("fullscreen.js"),
+        QStringLiteral("close.js")};
+    if (!files.contains(file)) return QString();
+    const QString rel =
+        QStringLiteral("glassos/kwin/glass-window-action/") + file;
+    if (qEnvironmentVariable("GLASS_SHELL_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString envDir = qEnvironmentVariable(
+            "GLASS_KWIN_ACTION_DIR");
+        const QStringList dev = {
+            envDir.isEmpty() ? QString()
+                             : envDir + QLatin1Char('/') + file,
+            QCoreApplication::applicationDirPath()
+                + QStringLiteral(
+                      "/../../shell/data/kwin/"
+                      "glass-window-action/")
+                + file};
+        for (const QString& c : dev)
+            if (!c.isEmpty() && QFileInfo::exists(c))
+                return QFileInfo(c).canonicalFilePath();
+    }
+    for (const QString& d : {QStringLiteral("/usr/local/share"),
+                             QStringLiteral("/usr/share")}) {
+        const QString cand = d + QLatin1Char('/') + rel;
+        if (!QFileInfo::exists(cand)) continue;
+        const QString canon = QFileInfo(cand).canonicalFilePath();
+        if (canon.startsWith(d + QLatin1Char('/'))) return canon;
+        return QString(); // symlink escape: refuse, never follow
+    }
+    return QString();
 }
 
 } // namespace GlassTrusted

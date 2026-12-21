@@ -1050,29 +1050,12 @@ bool FocusedApp::runKwinWindowAction(const QString& verb) {
     if (file == QLatin1String("minimize")) file = QStringLiteral("minimise");
     if (file == QLatin1String("maximize")) file = QStringLiteral("zoom");
     file += QStringLiteral(".js");
-    const QString rel = QStringLiteral("glassos/kwin/glass-window-action/")
-                        + file;
-    QString path;
-    const QString envDir =
-        QString::fromLocal8Bit(qgetenv("GLASS_KWIN_ACTION_DIR"));
-    const QStringList candidates = {
-        envDir.isEmpty() ? QString() : envDir + QLatin1Char('/') + file,
-        QStandardPaths::locate(QStandardPaths::GenericDataLocation, rel),
-        QCoreApplication::applicationDirPath()
-            + QStringLiteral("/../share/") + rel,
-        // Dev tree: build dir / repo root next to shell/data.
-        QCoreApplication::applicationDirPath()
-            + QStringLiteral("/../../shell/data/kwin/glass-window-action/")
-            + file,
-        QDir::currentPath()
-            + QStringLiteral("/shell/data/kwin/glass-window-action/")
-            + file};
-    for (const QString& c : candidates) {
-        if (!c.isEmpty() && QFile::exists(c)) {
-            path = QFileInfo(c).absoluteFilePath();
-            break;
-        }
-    }
+    // Trusted packaged copy only (security batch69): this file
+    // is loaded INTO the compositor, so a ~/.local/share or
+    // env-dir or cwd shadow must never be the one KWin runs.
+    // Absent from trusted dirs = honest false, no fallback.
+    const QString path =
+        GlassTrusted::trustedKwinActionScript(file);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (path.isEmpty() || !bus.isConnected()) return false;
     // Unique plugin name per shot: reloading a still-loaded name

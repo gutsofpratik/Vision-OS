@@ -2700,6 +2700,62 @@ int main(int argc, char** argv) {
         qunsetenv("LD_PRELOAD"); qunsetenv("BASH_ENV");
     }
 
+    // KWin window-action script shadow (security batch69): the
+    // one-shot .js is loaded INTO the compositor, but it used
+    // to resolve GLASS_KWIN_ACTION_DIR (session env) first,
+    // then GenericDataLocation (~/.local/share before
+    // /usr/share), then the shell cwd -- a planted shadow ran
+    // inside KWin on a Window-menu click. Trusted packaged
+    // copy only now; env/dev route only under harness opt-in.
+    {
+        const QString dataHome = QString::fromUtf8(
+            qgetenv("XDG_DATA_HOME"));
+        const QString shadowDir = dataHome
+            + "/glassos/kwin/glass-window-action";
+        writeFile(shadowDir + "/close.js", "// shadow\n");
+        const QString envDir = conf + "/kwin-action-env69";
+        writeFile(envDir + "/close.js", "// env shadow\n");
+        const QString cwdDir = conf + "/cwd69";
+        writeFile(cwdDir
+                      + "/shell/data/kwin/glass-window-action/"
+                        "close.js",
+                  "// cwd shadow\n");
+        qputenv("GLASS_KWIN_ACTION_DIR", envDir.toUtf8());
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        const QString savedCwd = QDir::currentPath();
+        QDir::setCurrent(cwdDir);
+        const QString resolved =
+            GlassTrusted::trustedKwinActionScript(
+                QStringLiteral("close.js"));
+        QDir::setCurrent(savedCwd);
+        expect(resolved.isEmpty()
+                   || resolved.startsWith(
+                          QStringLiteral("/usr/share/"))
+                   || resolved.startsWith(
+                          QStringLiteral("/usr/local/share/")),
+               "kwin action script ignores data-home/env/cwd "
+               "shadows");
+        expect(GlassTrusted::trustedKwinActionScript(
+                   QStringLiteral("../close.js"))
+                   .isEmpty()
+                   && GlassTrusted::trustedKwinActionScript(
+                          QStringLiteral("evil.js"))
+                          .isEmpty(),
+               "kwin action script whitelist refuses other names");
+        qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+        expect(GlassTrusted::trustedKwinActionScript(
+                   QStringLiteral("close.js"))
+                   == QFileInfo(envDir + "/close.js")
+                          .canonicalFilePath(),
+               "kwin action env dir honoured only under harness");
+        expect(GlassTrusted::trustedKwinActionScript(
+                   QStringLiteral("evil.js"))
+                   .isEmpty(),
+               "kwin action whitelist holds under harness");
+        qunsetenv("GLASS_SHELL_TEST_HARNESS");
+        qunsetenv("GLASS_KWIN_ACTION_DIR");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
