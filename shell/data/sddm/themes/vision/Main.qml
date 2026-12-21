@@ -114,6 +114,19 @@ Rectangle {
             font.pixelSize: 15 * root.u
             font.weight: Font.DemiBold
             color: Qt.rgba(0.99, 0.95, 0.78, 0.78)
+            // Halo parity with shell LockScreen date/name/clock
+            // (batch53): floating directly on the wallpaper, the
+            // greeter copies had no outline at all, so the pale
+            // date/clock washed over bright bands (mustard on
+            // the study wallpaper) and the white name softened
+            // over pale ones. Name keeps the shell alpha; date/
+            // clock need more than the shell's 0.12/0.07 here --
+            // the greeter ink is denser cream (0.78/0.55 vs the
+            // shell glass 0.55/0.18) and those alphas rendered
+            // invisible on mustard in the batch53 proof.
+            // no scrim/slab, pill untouched.
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.45)
         }
         Text {
             id: timeText
@@ -123,6 +136,8 @@ Rectangle {
             font.weight: Font.Bold
             font.letterSpacing: -2.5 * root.u
             color: Qt.rgba(0.99, 0.95, 0.78, 0.55)
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.20)
         }
     }
     Timer {
@@ -232,6 +247,8 @@ Rectangle {
             font.pixelSize: 13 * root.u
             font.weight: Font.DemiBold
             color: Qt.rgba(1, 1, 1, 0.95)
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.35)
         }
 
         // Dark translucent password pill: darkens the wallpaper
