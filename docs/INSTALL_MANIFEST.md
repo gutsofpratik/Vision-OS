@@ -70,7 +70,17 @@ Rules the installer enforces: schema 1; `pacstrap_targets`
 non-empty, unique, every target present in `packages`; exact
 basename filenames, no duplicates, no path traversal; sha256
 + size per file; every `download_url`/`mirror_url` https and
-ending in `/<exact filename>`. `packages` is the **full
+ending in `/<exact filename>`. `mirror_url` is optional —
+absent on `visionos` entries, present on `arch` entries.
+Filenames are exact Arch basenames, so an **epoch colon is
+part of the filename** (`avahi-1:0.9rc5-2-x86_64.pkg.tar.zst`;
+gen571.1 carries 51 such entries) and parsers must accept
+`:` — rejecting it was the Dec 21 12:44 "manifest package
+entry invalid" failure on a conformant manifest. Packaging
+validates every generation against this schema before deploy
+(`scripts/validate-install-manifest.py`, wired into the
+packages workflow; a deviation fails the publish).
+`packages` is the **full
 pacstrap closure**. There is no database entry: after
 checksum verification the installer runs `repo-add` locally
 over the downloaded files, then pacstraps the manifest

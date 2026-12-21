@@ -1244,5 +1244,21 @@ check("D63 voice+launcher glass-* apps never PATH-resolved",
       and "GlassTrusted::startDetachedTrusted(program,args)" in apps
       and 'QProcess::startDetached(QStringLiteral("paplay")' in system)
 
+# --- D64 packaging Dec 21: manifest publish-time schema gate ---
+# Pratik's VM 12:44: installer fetched gen571.1 manifest 100%
+# then failed "manifest package entry invalid" -- the manifest
+# conformed 788/788 to docs/INSTALL_MANIFEST.md; 51 Arch
+# filenames carry an epoch ':' (avahi-1:0.9rc5-2-...) that the
+# installer filename regex rejected. Packaging side: validate
+# every generation against the documented schema before deploy
+# so a deviating list fails publish, never reaches the VM.
+check("D64 manifest validated against schema before publish",
+      "validate-install-manifest.py" in pkgs_yml
+      and pkgs_yml.index("build-dependency-manifest.py")
+          < pkgs_yml.index("validate-install-manifest.py")
+          < pkgs_yml.index("Publish repo to GitHub Pages")
+      and "epoch" in read("scripts/validate-install-manifest.py")
+      and "epoch colon" in installer_docs)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

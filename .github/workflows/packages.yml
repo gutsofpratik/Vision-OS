@@ -192,7 +192,14 @@ jobs:
         run: |
           python3 scripts/build-dependency-manifest.py \
             repo/x86_64 repo/x86_64/install-dependencies.json "$VERSION"
-          python3 -c "import json; m=json.load(open('repo/x86_64/install-dependencies.json')); assert m['generation']=='$VERSION'; assert m['package_count']>100, m['package_count']; print('manifest ok:', m['package_count'], 'packages')"
+          # Publish-time schema gate: the manifest must conform to
+          # docs/INSTALL_MANIFEST.md entry by entry (targets in
+          # closure, exact basenames incl. Arch epoch ':', sha256,
+          # size, source, https URLs ending in /<filename>) or the
+          # publish fails here, before deploy -- a deviating list
+          # must never reach the installer (Dec 21 2026).
+          python3 scripts/validate-install-manifest.py \
+            repo/x86_64/install-dependencies.json "$VERSION"
       - name: Retain previous generations in Pages repo
         # Generation-versioned filenames + deploy-pages replacing the
         # whole site meant every publish deleted the previous
