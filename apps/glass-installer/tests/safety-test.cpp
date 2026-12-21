@@ -496,6 +496,75 @@ int main(int argc, char** argv) {
         CHECK(fetchedManifestError(pm).isEmpty());
         CHECK(planManifestDownloads(pm, {}).size() == 2);
         CHECK(manifestChecksumLines(pm, "/repo").count('\n') == 2);
+        // CONTRACT fixture from the REAL live manifest
+        // (gen571.1, Dec 21): every entry variant packaging
+        // actually publishes. Pratik's 1% failure: Arch epoch
+        // filenames carry a colon (51 of 788 entries) and the
+        // filename regex rejected them, while harness fixtures
+        // only had colon-free names. Exact live entries below:
+        // arch+mirror_url+epoch, arch+epoch target, visionos
+        // without mirror_url.
+        const QByteArray liveSchema = QStringLiteral(
+            "{\"schema\":1,\"generation\":\"0.1.0.571.1\","
+            "\"pacstrap_targets\":[\"avahi\",\"cups\","
+            "\"glass-shell\"],\"packages\":["
+            "{\"name\":\"alsa-card-profiles\",\"filename\":"
+            "\"alsa-card-profiles-1:1.6.12-1-x86_64.pkg.tar.zst\","
+            "\"download_url\":\"https://archive.archlinux.org/"
+            "packages/a/alsa-card-profiles/"
+            "alsa-card-profiles-1:1.6.12-1-x86_64.pkg.tar.zst\","
+            "\"mirror_url\":\"https://fastly.mirror.pkgbuild.com/"
+            "extra/os/x86_64/"
+            "alsa-card-profiles-1:1.6.12-1-x86_64.pkg.tar.zst\","
+            "\"sha256\":\"eee9adbaccc516a82f650ee92bfe4184224d99"
+            "ba4f4097e907b66a8d866e83b6\",\"size\":28969,"
+            "\"source\":\"arch\"},"
+            "{\"name\":\"avahi\",\"filename\":"
+            "\"avahi-1:0.9rc5-2-x86_64.pkg.tar.zst\","
+            "\"download_url\":\"https://archive.archlinux.org/"
+            "packages/a/avahi/avahi-1:0.9rc5-2-x86_64.pkg.tar.zst\","
+            "\"mirror_url\":\"https://fastly.mirror.pkgbuild.com/"
+            "extra/os/x86_64/avahi-1:0.9rc5-2-x86_64.pkg.tar.zst\","
+            "\"sha256\":\"be55af7cf20701e6e9786d15cc20b36e6764b5d"
+            "062261cad7954db34e9dd9408\",\"size\":435520,"
+            "\"source\":\"arch\"},"
+            "{\"name\":\"cups\",\"filename\":"
+            "\"cups-2:2.4.21-1-x86_64.pkg.tar.zst\","
+            "\"download_url\":\"https://archive.archlinux.org/"
+            "packages/c/cups/cups-2:2.4.21-1-x86_64.pkg.tar.zst\","
+            "\"mirror_url\":\"https://fastly.mirror.pkgbuild.com/"
+            "extra/os/x86_64/cups-2:2.4.21-1-x86_64.pkg.tar.zst\","
+            "\"sha256\":\"73af091f98c303bba474309399b1d2ddd81c3f5"
+            "4264d5932b8c83a98bc501add\",\"size\":5438910,"
+            "\"source\":\"arch\"},"
+            "{\"name\":\"glass-shell\",\"filename\":"
+            "\"glass-shell-0.1.0.571.1-1-x86_64.pkg.tar.zst\","
+            "\"download_url\":\"https://gutsofpratik.github.io/"
+            "Vision-OS/x86_64/"
+            "glass-shell-0.1.0.571.1-1-x86_64.pkg.tar.zst\","
+            "\"sha256\":\"0b099a82e1dd76753d70ec492849e82e51fbc8e"
+            "3cc7a0cacfdaa2ac652673db9\",\"size\":3545822,"
+            "\"source\":\"visionos\"}],"
+            "\"package_count\":4,\"total_bytes\":9542821}")
+            .toUtf8();
+        const InstallManifest lm = parseInstallManifest(liveSchema);
+        CHECK(lm.error.isEmpty());
+        CHECK(lm.packages.size() == 4);
+        CHECK(fetchedManifestError(lm).isEmpty());
+        CHECK(planManifestDownloads(lm, {}).size() == 4);
+        CHECK(manifestChecksumLines(lm, "/repo").count('\n') == 4);
+        CHECK(manifestChecksumLines(lm, "/repo").contains(
+            "/repo/alsa-card-profiles-1:1.6.12-1-"
+            "x86_64.pkg.tar.zst"));
+        // Tilde versions (valid Arch) parse too; traversal and
+        // slash in a filename stay refused even with a colon.
+        QByteArray tilde = liveSchema;
+        tilde.replace("avahi-1:0.9rc5-2", "avahi-1:0.9~rc5-2");
+        CHECK(parseInstallManifest(tilde).error.isEmpty());
+        QByteArray slash = liveSchema;
+        slash.replace("alsa-card-profiles-1:1.6.12-1",
+                      "../alsa-card-profiles-1:1.6.12-1");
+        CHECK(!parseInstallManifest(slash).error.isEmpty());
         // Invalid manifests are refused, never guessed at.
         CHECK(!parseInstallManifest("{}").error.isEmpty());
         CHECK(!parseInstallManifest("not json").error.isEmpty());

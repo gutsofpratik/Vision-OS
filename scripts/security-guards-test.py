@@ -1259,6 +1259,14 @@ check("D64 manifest validated against schema before publish",
           < pkgs_yml.index("Publish repo to GitHub Pages")
       and "epoch" in read("scripts/validate-install-manifest.py")
       and "epoch colon" in installer_docs)
+# --- D65 backend Dec 21: manifest epoch filenames parse ---
+# Pratik 1% failure: live manifest downloaded fine, parser
+# rejected Arch epoch filenames (colon, 51/788 entries).
+check("D65 manifest parser accepts epoch/tilde filenames",
+      "[A-Za-z0-9@._+:~-]" in installer_safety
+      and "alsa-card-profiles-1:1.6.12-1" in read(
+          "apps/glass-installer/tests/safety-test.cpp")
+      and "manifest package entry invalid: %1" in installer_safety)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

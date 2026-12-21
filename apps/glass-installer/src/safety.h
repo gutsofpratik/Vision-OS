@@ -576,8 +576,14 @@ inline InstallManifest parseInstallManifest(const QByteArray& json) {
             eo.value(QStringLiteral("sha256")).toString().toLower();
         e.size = eo.value(QStringLiteral("size")).toVariant()
                      .toLongLong();
+        // Arch filenames carry the epoch colon and may carry
+        // a tilde in the version (alsa-card-profiles-1:1.6.12-1,
+        // Pratik's Dec 21 1% failure: 51 of 788 live entries
+        // were epoch files this regex rejected). Colon/tilde
+        // are safe local filename chars; slash, leading dot
+        // and ".." stay refused below.
         static const QRegularExpression fileRe(
-            R"(^[A-Za-z0-9][A-Za-z0-9@._+-]*$)");
+            R"(^[A-Za-z0-9][A-Za-z0-9@._+:~-]*$)");
         static const QRegularExpression nameRe(
             R"(^[a-z0-9][a-z0-9@._+-]*$)");
         return fileRe.match(e.file).hasMatch()
@@ -611,8 +617,11 @@ inline InstallManifest parseInstallManifest(const QByteArray& json) {
         if (!entry(v, e, true)
             || !(e.file.endsWith(QStringLiteral(".pkg.tar.zst"))
                  || e.file.endsWith(QStringLiteral(".pkg.tar.xz")))) {
-            out.error =
-                QStringLiteral("manifest package entry invalid");
+            // Name the entry: a bare "invalid" hid which of
+            // 788 live entries the parser rejected (Dec 21).
+            out.error = QStringLiteral(
+                            "manifest package entry invalid: %1")
+                            .arg(e.file.isEmpty() ? e.name : e.file);
             return out;
         }
         if (seenFiles.contains(e.file) || seenNames.contains(e.name)) {
