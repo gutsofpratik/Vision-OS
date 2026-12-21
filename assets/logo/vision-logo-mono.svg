@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Vision logo, monochrome (white on transparent).
+       Original glass V aperture / prism mark. -->
+  <path fill="#ffffff" d="M28 44 L96 44 L128 128 L112 168 Z"/>
+  <path fill="#ffffff" fill-opacity="0.62"
+        d="M228 44 L160 44 L128 128 L144 168 Z"/>
+  <circle cx="128" cy="196" r="17" fill="#ffffff"/>
+</svg>

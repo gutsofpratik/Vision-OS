@@ -48,7 +48,7 @@ qt_add_qml_module(glass-shell
         qml/SliderLike.qml qml/LockScreen.qml qml/PillButton.qml
         qml/NotificationCard.qml qml/NotificationCentre.qml
         qml/BannerToasts.qml qml/WidgetsPanel.qml qml/GlassScrollBar.qml
-        qml/AccessibilityPanel.qml
+        qml/AccessibilityPanel.qml qml/WelcomeHello.qml
     IMPORTS QtQml.Models Qt.labs.folderlistmodel)
 if(GlassUI_FOUND)
     set_target_properties(glass-shell PROPERTIES

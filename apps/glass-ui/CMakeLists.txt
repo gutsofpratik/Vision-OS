@@ -56,7 +56,7 @@ qt_add_qml_module(glass-ui
         qml/GlassSpring.qml qml/GlassChevron.qml qml/GlassTooltip.qml
         qml/GlassPopupButton.qml qml/GlassScrollBar.qml
         qml/GlassSharePopover.qml qml/GlassSlab.qml qml/GlassContourGlow.qml
-        qml/IconMap.js)
+        qml/VisionLogo.qml qml/IconMap.js)
 target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 # MacTahoe symbolic system-icon subset (GPL-3.0, vendored;
 # assets/system-icons/mactahoe) embedded as Qt resources:
@@ -94,6 +94,13 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GlassUI/qmldir
     DESTINATION ${GLASSUI_QML_INSTALL_DIR})
 install(DIRECTORY qml/ DESTINATION ${GLASSUI_QML_INSTALL_DIR}/qml
     FILES_MATCHING PATTERN "*.qml" PATTERN "*.js")
+# Vision logo (original mark, assets/logo): hicolor so the
+# system has a real logo asset, not only the QML drawing.
+# First-run hello + About only -- installer stays clean.
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo/vision-logo.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo/vision-logo-mono.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
 install(EXPORT GlassUITargets NAMESPACE GlassUI::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GlassUI)
 configure_package_config_file(cmake/GlassUIConfig.cmake.in

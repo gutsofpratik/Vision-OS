@@ -169,7 +169,10 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({LS::AnchorTop, LS::AnchorRight});
         ls->setExclusiveZone(-1);
-    } else if (name == QLatin1String("lock")) {
+    } else if (name == QLatin1String("lock")
+               || name == QLatin1String("welcome")) {
+        // Welcome: first-run hello, full-output Overlay like
+        // the lock (above menu bar/Dock/apps, exclusive -1).
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({LS::AnchorTop, LS::AnchorBottom, LS::AnchorLeft, LS::AnchorRight});
         ls->setExclusiveZone(-1);

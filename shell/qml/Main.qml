@@ -73,6 +73,14 @@ Item {
             loaders[step++].prewarm = true
             if (step >= loaders.length) stop()
         } }
+    // First-run hello: once per installed user (marker in
+    // state, written on finish only). Never while locked --
+    // the lock owns the machine then; it appears after
+    // unlock instead. Live session: welcomeDone() is true.
+    Loader { id: welcomeLoader; asynchronous: true
+        active: !ShellPrefs.welcomeDone() && !ShellState.locked
+        source: "WelcomeHello.qml"
+        onLoaded: SurfaceHost.configure(item) }
     BannerToasts {}
     // One lock surface per output: a single LockScreen only
     // covered the primary monitor, leaving every other output's

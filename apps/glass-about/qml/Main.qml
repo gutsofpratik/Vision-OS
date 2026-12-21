@@ -312,9 +312,9 @@ GlassWindow {
                                             color: Theme.dark ? "#3a3a42" : "#e8e8ee" }
                                         GradientStop { position: 1
                                             color: Theme.dark ? "#232329" : "#cfcfda" } }
-                            GlassIcon { anchors.centerIn: parent
-                                        name: "display"; width: 32; height: 32
-                                        color: Theme.muted } }
+                            VisionLogo { anchors.centerIn: parent
+                                         width: 40; height: 40
+                                         dark: Theme.dark } }
                         Column { anchors.verticalCenter: parent.verticalCenter
                                  spacing: 3
                             Text { text: About.deviceName; color: Theme.text
@@ -492,7 +492,9 @@ GlassWindow {
                                 anchors.bottomMargin: 16; radius: 3
                                 gradient: Gradient {
                                     GradientStop { position: 0; color: "#7db8e8" }
-                                    GradientStop { position: 1; color: "#3a6ea8" } } } }
+                                    GradientStop { position: 1; color: "#3a6ea8" } }
+                        VisionLogo { anchors.centerIn: parent
+                                     width: 44; height: 44; dark: true } } }
                 Rectangle { width: 34; height: 10; y: 94
                             anchors.horizontalCenter: parent.horizontalCenter
                             color: Theme.dark ? "#3a3a42" : "#b9b9c2" }

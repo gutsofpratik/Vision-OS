@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Vision logo: original glass V aperture / prism mark.
+       Two translucent blades meet at the focal point; the
+       aperture dot is the light the V gathers. First-run and
+       About only -- never installer, never lock screen. -->
+  <defs>
+    <linearGradient id="bladeL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#64d2ff"/>
+      <stop offset="1" stop-color="#0a84ff"/>
+    </linearGradient>
+    <linearGradient id="bladeR" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#bf5af2"/>
+      <stop offset="1" stop-color="#5e5ce6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bladeL)" fill-opacity="0.92"
+        d="M28 44 L96 44 L128 128 L112 168 Z"/>
+  <path fill="url(#bladeR)" fill-opacity="0.92"
+        d="M228 44 L160 44 L128 128 L144 168 Z"/>
+  <path fill="#ffffff" fill-opacity="0.28"
+        d="M96 44 L128 128 L112 168 L84 84 Z"/>
+  <circle cx="128" cy="196" r="17" fill="#ffd60a"/>
+</svg>

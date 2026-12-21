@@ -696,6 +696,35 @@ public:
         setString(QStringLiteral("appearance/light"),
                   light ? QStringLiteral("1") : QStringLiteral("0"));
     }
+    // First-run hello (WelcomeHello.qml, Pratik Dec 21 2026):
+    // once per installed user. Marker lives in state, not
+    // config -- deleting config must not replay the hello,
+    // and the marker is written only on finish, so a shell
+    // crash mid-hello shows it again next login (never a
+    // trap). Live session never shows it: the live user is
+    // ephemeral (tmpfs home) and the installer owns first
+    // impressions there.
+    static QString welcomeMarkerPath() {
+        return QStandardPaths::writableLocation(
+                   QStandardPaths::GenericStateLocation)
+               + QStringLiteral("/glass/welcome-done");
+    }
+    Q_INVOKABLE bool welcomeDone() const {
+        if (QFileInfo::exists(QStringLiteral("/run/archiso/bootmnt"))
+            || QFileInfo::exists(
+                   QStringLiteral("/run/archiso/airootfs")))
+            return true; // live medium
+        return QFileInfo::exists(welcomeMarkerPath());
+    }
+    Q_INVOKABLE void markWelcomeDone() {
+        const QString path = welcomeMarkerPath();
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write("1\n");
+            file.commit();
+        }
+    }
 signals:
     void sharedPrefsChanged();
 private:
