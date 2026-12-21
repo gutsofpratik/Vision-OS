@@ -1727,6 +1727,24 @@ check("D85 sddm compositor absolute, daemon units scrub env",
       and "CompositorCommand=kwin_wayland"
           not in read("apps/glass-installer/src/backend.cpp")
       and all(_unset in read(f) for f in _daemon_units))
+# --- D86 backend batch70 (renumbered over security70 D85): family-location OFF stop confirmed ---
+# Turning family location sharing OFF ignored the systemctl
+# --user disable --now + daemon-reload results and deleted the
+# unit files, so the toggle re-read off and claimed the shared
+# file removed while the loaded timer could keep running and
+# recreating it. Only disable exit 0 + reload exit 0 + timer
+# inactive confirm the stop (trusted systemctl, scrubbed env,
+# bounded wait + kill); unconfirmed = honest "may keep
+# sharing", persisted off kept for next sign-in.
+check("D86 family-location stop owned, awaited, verified, honest",
+      "systemctlUserExit" in _pi
+      and "may keep sharing" in _pi
+      and "family off stop-fail: nonzero disable is honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp")
+      and "family off stop-hang: timed-out disable is honest"
+          in read("apps/glass-settings/tests/"
+                  "pending-wired-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

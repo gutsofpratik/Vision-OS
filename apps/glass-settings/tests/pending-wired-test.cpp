@@ -209,6 +209,92 @@ int main(int argc, char* argv[]) {
               && !QFile::exists(sharedFile),
           "family location off: shared file removed");
 
+    // Family location OFF stop honesty (backend batch70):
+    // disable --now / daemon-reload results were ignored and
+    // the unit files deleted, so the toggle re-read off and
+    // claimed the shared file removed while the loaded timer
+    // could keep running and recreating it. Swap in failing
+    // systemctl stubs; persisted off (units gone) must stay,
+    // but the stop must read as unconfirmed, never clean.
+    auto installSystemctl = [&](const QByteArray& script) {
+        writeFile(bin + "/systemctl", script);
+        QFile::setPermissions(bin + "/systemctl",
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                | QFileDevice::ExeOwner);
+    };
+    const QByteArray goodSystemctl =
+        "#!/bin/sh\nverb=$2\nunit=\"\"\n"
+        "for a in \"$@\"; do unit=$a; done\n"
+        "case \"$verb\" in\n"
+        "  is-enabled) if [ -f \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ]; then echo enabled; exit 0;"
+          " else echo disabled; exit 1; fi ;;\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  enable) touch \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ;;\n"
+        "  disable) rm -f \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ;;\n"
+        "esac\nexit 0\n";
+    // disable fails, timer still active.
+    b.setFamilyLocationSharing(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  disable) echo boom >&2; exit 1 ;;\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setFamilyLocationSharing(false);
+    check(!b.familyLocationSharing()
+              && b.error().contains("could not be confirmed")
+              && b.error().contains("may keep sharing")
+              && !b.status().contains("file was removed"),
+          "family off stop-fail: nonzero disable is honest ("
+              + b.error() + ")");
+    // disable+reload succeed but timer still reads active.
+    installSystemctl(goodSystemctl);
+    b.setFamilyLocationSharing(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setFamilyLocationSharing(false);
+    check(b.error().contains("could not be confirmed")
+              && b.error().contains("may keep sharing"),
+          "family off still-active: honest (" + b.error() + ")");
+    // daemon-reload fails after a clean disable.
+    installSystemctl(goodSystemctl);
+    b.setFamilyLocationSharing(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  daemon-reload) echo boom >&2; exit 1 ;;\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo disabled; exit 1 ;;\n"
+        "esac\nexit 0\n");
+    b.setFamilyLocationSharing(false);
+    check(b.error().contains("could not be confirmed"),
+          "family off reload-fail: honest (" + b.error() + ")");
+    // disable hangs: bounded wait, killed, honest.
+    installSystemctl(goodSystemctl);
+    b.setFamilyLocationSharing(true);
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  disable) sleep 30 ;;\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setFamilyLocationSharing(false);
+    check(b.error().contains("could not be confirmed"),
+          "family off stop-hang: timed-out disable is honest ("
+              + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    // Clean off still clean after the failures above.
+    b.setFamilyLocationSharing(true);
+    b.setFamilyLocationSharing(false);
+    check(!b.familyLocationSharing() && b.error().isEmpty()
+              && !QFile::exists(sharedFile),
+          "family location off again: clean, file removed");
+
     // Account checks: absent vdirsyncer writes nothing.
     const QString davConfig = cfg + "/vdirsyncer/config";
     QFile::remove(bin + "/vdirsyncer");

@@ -3171,6 +3171,37 @@ static bool stopA11yProcess(const QString& name) {
         && (p.exitCode() == 0 || p.exitCode() == 1);
 }
 
+// systemctl --user with the exit code kept (backend batch70):
+// runTool collapses every failure to false and does not kill
+// a hung child, so a stop path that must distinguish "timer
+// inactive" (is-active exit 3) from "could not ask" cannot
+// use it. Trusted systemctl only, scrubbed env, bounded
+// waits, kill on timeout; -1 = missing/unstartable/hung/
+// crashed, never a confirmed result.
+static int systemctlUserExit(const QStringList& args,
+                             QString& output) {
+    output.clear();
+    const QString exe = trustedExe(QStringLiteral("systemctl"));
+    if (exe.isEmpty()) return -1;
+    QProcess p;
+    p.setProcessEnvironment(trustedToolEnv(exe));
+    p.setProgram(exe);
+    p.setArguments(args);
+    p.start();
+    if (!p.waitForStarted(3000)) {
+        p.kill(); p.waitForFinished(1000);
+        return -1;
+    }
+    if (!p.waitForFinished(5000)) {
+        p.kill(); p.waitForFinished(1000);
+        return -1;
+    }
+    output = QString::fromUtf8(p.readAllStandardOutput())
+                 .trimmed();
+    return p.exitStatus() == QProcess::NormalExit
+        ? p.exitCode() : -1;
+}
+
 void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     m_error.clear(); m_status.clear();
     QString error;
@@ -6698,6 +6729,7 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
         QStringLiteral("timer"));
     const QString dir = familyLocationDir();
     const QString sharedFile = dir + QStringLiteral("/location.json");
+    QString offError;
     if (on) {
         const QString whereAmI = geoclueWhereAmI();
         if (whereAmI.isEmpty()) {
@@ -6809,23 +6841,61 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
         runTool(QStringLiteral("/bin/sh"), {scriptPath}, ignored,
                 30000);
     } else {
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("disable"), QStringLiteral("--now"),
-                 QStringLiteral("glass-family-location.timer")},
-                out);
+        // Stop owned + awaited + verified (backend batch70):
+        // disable --now and daemon-reload results were ignored
+        // and the unit files deleted, so the toggle re-read
+        // off and claimed the shared file removed while the
+        // loaded timer could keep running and recreating it
+        // (a11y stop class, batch69; privacy-relevant here).
+        // Persisted off (units gone, customize flag below)
+        // stays either way so the next sign-in is off; only
+        // disable exit 0 + reload exit 0 + timer no longer
+        // active confirm the stop.
+        QString ctlOut;
+        const bool disabled = systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("disable"), QStringLiteral("--now"),
+             QStringLiteral("glass-family-location.timer")},
+            ctlOut) == 0;
         QFile::remove(service);
         QFile::remove(timer);
         // Stop sharing means the shared file goes away too.
         QFile::remove(sharedFile);
-        runTool(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 QStringLiteral("daemon-reload")}, out);
+        const bool fileGone = !QFile::exists(sharedFile);
+        const bool reloaded = systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("daemon-reload")}, ctlOut) == 0;
+        const int activeExit = systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("is-active"),
+             QStringLiteral("glass-family-location.timer")},
+            ctlOut);
+        const bool inactive = activeExit == 3
+            || (activeExit > 0
+                && (ctlOut == QStringLiteral("inactive")
+                    || ctlOut == QStringLiteral("failed")));
+        if (!fileGone)
+            offError = tr(
+                "Location sharing is off for the next sign-in, "
+                "but the shared location file could not be "
+                "removed, so other accounts on this computer "
+                "may still read your last shared location. "
+                "Turn it on and off again to retry.");
+        else if (!disabled || !reloaded || !inactive)
+            offError = tr(
+                "Location sharing is off for the next sign-in "
+                "and the shared location file was removed, but "
+                "stopping the family location timer could not "
+                "be confirmed, so it may keep sharing your "
+                "location until you sign out. Turn it on and "
+                "off again to retry.");
     }
     sharedCustomizeSet(QStringLiteral("family-location-sharing"),
                        on);
     readAll();
-    if (m_familyLocationSharing != on)
+    if (!offError.isEmpty())
+        fail(offError);
+    else if (m_familyLocationSharing != on)
         fail(tr("The family location timer did not re-read as "
                 "written."));
     else {
