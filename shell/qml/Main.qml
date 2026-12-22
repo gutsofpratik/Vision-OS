@@ -111,7 +111,37 @@ Item {
     Connections { target: ShellState
         function onOpenPanelChanged() {
             System.logShellEvent("panel toggle openPanel=\""
-                + ShellState.openPanel + "\"") } }
+                + ShellState.openPanel + "\"")
+            // Imperative show/hide (Dec 23 gen663 VM proof):
+            // toggle logged, menu highlight persisted, but
+            // panel visible never flipped (no visible=true
+            // log line) with persistent surfaces either --
+            // the visible:open binding alone does not map
+            // these layer-shell windows in the guest, while
+            // Dock/MenuBar map via explicit show() in
+            // main.cpp. So drive the surface imperatively
+            // here, exactly like them; visible:open stays
+            // as the declarative state for content/opacity.
+            var wins = { "search": searchPanel,
+                "launcher": launcherPanel,
+                "controlcentre": controlCentrePanel,
+                "notifications": notificationsPanel,
+                "widgets": widgetsPanel,
+                "accessibility": accessibilityPanel }
+            for (var id in wins) {
+                var win = wins[id]
+                if (ShellState.openPanel === id) {
+                    win.show()
+                    win.requestActivate()
+                } else if (win.visible) {
+                    win.hide()
+                }
+                System.logShellEvent("panel " + id
+                    + " after-toggle visible=" + win.visible
+                    + " open=" + win.open + " size="
+                    + win.width + "x" + win.height)
+            }
+        } }
     // First-run hello: once per installed user (marker in
     // state, written on finish only). Never while locked --
     // the lock owns the machine then; it appears after
