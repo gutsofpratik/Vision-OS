@@ -167,7 +167,15 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
     });
     m_tick.setSingleShot(true);
     connect(&m_tick, &QTimer::timeout, this, &NotificationServer::tick);
-    pollSharing(); // seed sharing state before the first banner
+    // Lane F Dec 22: do NOT seed sharing state here. This ctor
+    // runs inside engine.load(); pollSharing spawns pw-dump +
+    // kscreen-doctor, two heavy tools that on a starved VM
+    // burn seconds of CPU each and compete with first paint /
+    // heartbeat. First probe lands 30 s in via scheduleTick;
+    // banners before that use the last-known (not sharing)
+    // state, exactly as a failed probe does.
+    m_nextSharingPollMs =
+        QDateTime::currentMSecsSinceEpoch() + 30000;
     scheduleTick();
 }
 
@@ -1153,9 +1161,17 @@ void NotificationServer::scheduleTick() {
 }
 void NotificationServer::tick() {
     reloadFocus(); // schedule windows start/end without a file change
-    // Sharing probe every 5 s while a pref needs it (async
-    // pw-dump/kscreen-doctor); the harness fixture is read on
-    // the same cadence.
+    // Sharing probe every 60 s while a pref needs it (async
+    // pw-dump/kscreen-doctor, failure backoff to 300 s in
+    // pollSharing); the harness fixture is read on the same
+    // cadence. Was 5 s (Lane F Dec 22): pw-dump dumps the
+    // whole PipeWire graph and kscreen-doctor is a Qt app --
+    // spawning both every 5 s forever saturated a VM-class
+    // CPU, starved the shell GUI thread (probe kill timers
+    // themselves never fired; zombies piled up), and the
+    // watchdog hang-killed the shell in a 2-4 min cycle.
+    // Sharing state only gates notification previews; a
+    // minute of detection lag is the right trade.
     if (qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE")
             || QDateTime::currentMSecsSinceEpoch()
                    >= m_nextSharingPollMs)
@@ -1350,7 +1366,7 @@ static bool sharingToolPresent(const char* tool) {
 }
 void NotificationServer::pollSharing() {
     m_nextSharingPollMs =
-        QDateTime::currentMSecsSinceEpoch() + 5000;
+        QDateTime::currentMSecsSinceEpoch() + 60000;
     // Harness fixture hook (inert when unset).
     if (qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE")) {
         setSharingActive(qEnvironmentVariable(
@@ -1370,6 +1386,15 @@ void NotificationServer::pollSharing() {
     // tool must not spam the journal every 5 s) and keeps the
     // last successful result -- unknown is not "not sharing".
     auto warnProbe = [this](bool isPw, const QString& detail) {
+        // Failure backoff (Lane F Dec 22): a probe that times
+        // out / crashes on a starved VM must not respawn at
+        // full cadence and keep the CPU saturated -- 60 s,
+        // 120 s, then 300 s until a clean probe resets it.
+        ++m_sharingFailStreak;
+        const qint64 backoff = m_sharingFailStreak >= 3
+            ? 300000 : (60000 << qMin(m_sharingFailStreak - 1, 1));
+        m_nextSharingPollMs = qMax(m_nextSharingPollMs,
+            QDateTime::currentMSecsSinceEpoch() + backoff);
         qint64& last = isPw ? m_pwProbeWarnMs : m_ksProbeWarnMs;
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (now - last < 60000) return;
@@ -1387,6 +1412,14 @@ void NotificationServer::pollSharing() {
                                           bool cast) {
         auto finish = [this, remote, cast](bool mirror) {
             m_sharingPollBusy = false;
+            // A completed pair with no failure this round
+            // clears the backoff streak (warnProbe bumped it
+            // and pushed m_nextSharingPollMs out on failure;
+            // only reset when the next poll is the plain
+            // 60 s cadence, i.e. no failure pushed it).
+            if (m_nextSharingPollMs
+                    - QDateTime::currentMSecsSinceEpoch() <= 60000)
+                m_sharingFailStreak = 0;
             if (!qEnvironmentVariableIsSet(
                     "GLASS_SHELL_SHARING_FIXTURE"))
                 setSharingActive(remote || cast || mirror);

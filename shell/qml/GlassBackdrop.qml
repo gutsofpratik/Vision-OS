@@ -71,7 +71,6 @@ Item {
     }
     readonly property bool winVisible: root.Window.window
         ? root.Window.window.visible : true
-    onWinVisibleChanged: if (root.winVisible) root.refreshLive()
     Timer { interval: 1500; repeat: true
             running: root.surface !== "" && root.winVisible
             triggeredOnStart: true
@@ -93,7 +92,15 @@ Item {
     // old-position backdrop sample (dark patch) for up to
     // 400ms behind it -- the black trail (Pratik Dec 20).
     // mapToItem per tick is cheap; repaint only on >1px move.
-    Timer { interval: 100; repeat: true
+    // Settle-stop (Lane F Dec 22): this 100 ms timer ran
+    // forever per backdrop instance (~15 in CC = 150 GUI
+    // wakeups/s at idle, each a mapToItem). It now stops
+    // after 20 unchanged ticks (2 s settled) and re-arms on
+    // window-visible / geometry change, which is when the
+    // plate can actually move. Entrance springs move every
+    // tick, so tracking during animation is unchanged.
+    property int _plateSettleTicks: 0
+    Timer { id: plateTimer; interval: 100; repeat: true
             running: root.surface !== "" && root.visible && root.winVisible
             onTriggered: {
                 root.refreshPlate()
@@ -101,7 +108,18 @@ Item {
                 if (Math.abs(px - root.lastPlateX) > 1
                         || Math.abs(py - root.lastPlateY) > 1) {
                     root.lastPlateX = px; root.lastPlateY = py
-                    root.schedule() } } }
+                    root._plateSettleTicks = 0
+                    root.schedule()
+                } else if (++root._plateSettleTicks >= 20) {
+                    stop() } } }
+    function rearmPlateTimer() {
+        root._plateSettleTicks = 0
+        if (root.surface !== "" && root.visible && root.winVisible)
+            plateTimer.restart() }
+    onWinVisibleChanged: { if (root.winVisible) root.refreshLive()
+                           root.rearmPlateTimer() }
+    onXChanged: root.rearmPlateTimer()
+    onYChanged: root.rearmPlateTimer()
     readonly property var qaScreen: {
         var s = ShellPrefs.getString("qa/screen", "")
         var p = s.split("x")

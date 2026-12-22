@@ -648,9 +648,13 @@ Window {
     // after a few tries if the user is living in an app menu
     // (the fallback still warms the component/icon caches).
     property int _prewarmTries: 0
-    Timer { id: prewarmTimer; interval: 600; repeat: true
+    // First fire at 20 s (Lane F Dec 22): building menu
+    // delegates 600 ms into startup competed with first
+    // paint/heartbeat on a starved VM. Then 600 ms cadence.
+    Timer { id: prewarmTimer; interval: 20000; repeat: true
             running: !ShellState.locked
         onTriggered: {
+            interval = 600
             if (ShellState.locked) return
             ++win._prewarmTries
             if (win.lastMenu === "") win.lastMenu = "Vision"

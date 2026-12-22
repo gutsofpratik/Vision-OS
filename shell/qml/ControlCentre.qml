@@ -2181,6 +2181,8 @@ Window {
             }
         }
     }
+    Timer { id: refreshTimer; interval: 900
+            onTriggered: if (win.visible) System.refresh() }
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: if (win.view === "add") win.view = "edit"
                             else if (win.view !== "main") win.view = "main"
@@ -2200,7 +2202,14 @@ Window {
         // bar -- without this, typing/Escape went to the app
         // behind until the panel itself was clicked.
         win.requestActivate()
-            win.status = ""; win.loadPrefs(); System.refresh()
+            win.status = ""; win.loadPrefs()
+            // Probes after first paint (Lane F Dec 22):
+            // System.refresh() spawns nmcli/bluetoothctl/wpctl;
+            // firing them on the visible frame made them compete
+            // with the panel's own backdrop paints on a VM and
+            // the panel never appeared. Last-known state paints
+            // instantly; slices update when probes land.
+            refreshTimer.restart()
             cascadeAnim.restart()
         } else if (ShellPrefs.getString("qa/cc-view", "") === "") {
             win.view = "main"; win.status = ""

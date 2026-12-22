@@ -51,7 +51,17 @@
 #include <unistd.h>
 #endif
 SystemController::SystemController(QObject* p):QObject(p){
-    refresh();
+    // Lane F Dec 22: no process probes in the ctor. This runs
+    // inside engine.load(); refresh() spawned nmcli +
+    // bluetoothctl + wpctl before first paint/heartbeat, and
+    // on a starved VM each burns seconds competing with load
+    // (zombie probes, GUI thread starved, watchdog kill).
+    // Sysfs slices are free and seed the UI now; the process
+    // slices land 20 s in, or immediately on the first panel
+    // open (refresh() gate starts open).
+    refreshBrightness();
+    refreshBattery();
+    QTimer::singleShot(20000, this, [this] { refresh(); });
     watchColourFilters();
     // Caps LED poll: 400 ms only while the lock screen is active
     // (setCapsLockPolling from LockScreen). The indicator is not
@@ -101,7 +111,9 @@ SystemController::SystemController(QObject* p):QObject(p){
             &SystemController::checkDevices);
     m_deviceTimer.setTimerType(Qt::VeryCoarseTimer);
     m_deviceTimer.start(4000);
-    checkDevices(); // seed: what is already here never notifies
+    // No immediate checkDevices() seed (Lane F Dec 22): the
+    // 4 s timer's first tick seeds identically (first call
+    // never notifies) without a /sys walk inside engine.load().
     // Network poll (VPN menu-bar state + known-network notify).
     // 30s matches NetworkManager's own background scan cadence
     // closely enough without waking the radio ourselves: the scan
@@ -127,7 +139,8 @@ SystemController::SystemController(QObject* p):QObject(p){
             [this]{ checkPhonePresence(); });
     m_phoneTimer.setTimerType(Qt::VeryCoarseTimer);
     m_phoneTimer.start(20000);
-    checkPhonePresence();
+    // First checkPhonePresence rides the 20 s timer, not
+    // engine.load() (Lane F Dec 22 startup probe deferral).
     // fn/Control watcher (Settings fn + dictation-shortcut
     // rows): evdev fds are drained by QSocketNotifier, so key
     // watching costs no periodic wakeup at all.
@@ -1518,13 +1531,14 @@ void SystemController::refresh(){
     // nmcli + bluetoothctl + wpctl synchronously on the UI
     // thread and re-scans backlight/battery sysfs.
     // The three probe slices are async and gated to
-    // one spawn per 2 s: reopening CC / toggling panels in
-    // quick succession re-spawned all three each time for
-    // state that cannot visibly change that fast (setters
-    // still re-probe their own slice immediately, and the
-    // sysfs slices below always run).
+    // one spawn per 10 s (was 2 s, Lane F Dec 22): reopening
+    // CC / toggling panels re-spawned nmcli+bluetoothctl+wpctl
+    // each time, and on a VM each spawn costs seconds of CPU
+    // competing with the panel's own first paint. State
+    // cannot visibly change that fast; setters still re-probe
+    // their own slice immediately, sysfs slices always run.
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (now - m_lastProcessRefreshMs >= 2000) {
+    if (now - m_lastProcessRefreshMs >= 10000) {
         m_lastProcessRefreshMs = now;
         refreshWifi();
         refreshBluetooth();

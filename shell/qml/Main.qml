@@ -61,7 +61,13 @@ Item {
     // load, never while locked (lock surfaces own the
     // machine then; the tick retries after unlock). Async
     // incubation means this never freezes the GUI thread.
-    Timer { interval: 8000; repeat: true
+    // Lane F Dec 22: first prewarm at 45 s, then 20 s apart
+    // (was 8 s / 4 s). On a starved VM the shell is still
+    // painting first frames / answering first clicks at 8 s;
+    // async panel incubation + backdrop paints then competed
+    // with the GUI thread and the watchdog killed the shell
+    // mid-open. Prewarm is an optimisation, never urgent.
+    Timer { interval: 45000; repeat: true
             running: !ShellState.locked
         property int step: 0
         onTriggered: {
@@ -73,7 +79,7 @@ Item {
             // The rest load async on first open.
             var loaders = [searchLoader, controlCentreLoader]
             if (step >= loaders.length) { stop(); return }
-            interval = 4000
+            interval = 20000
             loaders[step++].prewarm = true
             if (step >= loaders.length) stop()
         } }

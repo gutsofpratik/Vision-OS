@@ -192,7 +192,7 @@ private:
     void removeItem(uint id, uint reason);
     void tick();
     // One-shot deadline timer: banner/snooze deadlines, the
-    // next Focus/summary minute, sleep-held checks and the 5 s
+    // next Focus/summary minute, sleep-held checks and the 60 s
     // sharing probe schedule the next wakeup. No 1 s idle tick.
     void scheduleTick();
     void reloadFocus(bool force = false); // shared store -> mode
@@ -232,6 +232,7 @@ private:
     bool m_allowWhileSharing = false;
     bool m_sharingActive = false;
     bool m_sharingPollBusy = false;
+    int m_sharingFailStreak = 0; // probe failure backoff
     // Last successful sharing-probe results. A crashed/nonzero
     // probe is unknown, not "not sharing": it keeps the last
     // known state instead of unhiding previews mid-share, and

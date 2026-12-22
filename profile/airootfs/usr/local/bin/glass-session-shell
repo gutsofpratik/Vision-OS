@@ -66,8 +66,19 @@ systemctl --user start --no-block glass-session.target 2>/dev/null || true
 #      stale/black surfaces, so a supervisor that only wait()s
 #      for exit never restarts it. The shell now writes a 1 s
 #      heartbeat (shell/src/main.cpp); a heartbeat stale past
-#      GLASS_SHELL_HANG_SECS (default 10 s) is a hang: TERM,
-#      3 s, KILL, restart.
+#      GLASS_SHELL_HANG_SECS (default 20 s) is a hang: TERM,
+#      3 s, KILL, restart. Lane F Dec 22: a TICKED shell whose
+#      CPU time is still advancing is slow-but-alive (panel
+#      first-load / software backdrop paint on a starved VM
+#      blocks the GUI thread, hence the heartbeat, for far
+#      longer than 10 s) -- the pre-tick phases already had
+#      the CPU-advancing extension, the ticked phase did not,
+#      so the watchdog killed the shell mid-panel-open every
+#      2-4 min in QEMU gen644 and panels never appeared. The
+#      ticked phase now gets the same extension, bounded:
+#      heartbeat stale past HANG_SECS but CPU advancing
+#      extends up to 180 s of staleness; CPU frozen for a
+#      whole check window, or the 180 s cap, is the hang.
 #   3. SLOW START IS NOT A HANG (Dec 20 20:21, after update:
 #      "repeatedly crashes black screen"): the heartbeat timer
 #      cannot tick until engine.load() returns and app.exec()
@@ -151,7 +162,7 @@ clamp_secs() { # value default min max
   elif [ "$v" -gt "$4" ]; then echo "$4"
   else echo "$v"; fi
 }
-HANG_SECS=$(clamp_secs "${GLASS_SHELL_HANG_SECS:-10}" 10 3 120)
+HANG_SECS=$(clamp_secs "${GLASS_SHELL_HANG_SECS:-20}" 20 3 120)
 START_GRACE=$(clamp_secs "${GLASS_SHELL_START_GRACE:-120}" 120 5 600)
 # Per-phase loading budgets derived from the starting grace:
 # loaded (configure/show surfaces) half, exec (to first timer
@@ -343,6 +354,10 @@ while [ "$stopping" -eq 0 ]; do
   last_hb_key=""
   first_epoch=""
   phase_cur=-1
+  stale_since_mono=0
+  cpu_at_stale=-1
+  hang_check_mono=0
+  hang_extend_log_mono=-100000
   phase_since_mono=$started_mono
   cpu_at_phase=-1
   cpu_ticks "$shell_pid"; cpu_at_phase=$CPU_TICKS
@@ -473,13 +488,47 @@ while [ "$stopping" -eq 0 ]; do
         kill_reason=""
         if [ "$ticked" -eq 1 ]; then
           # Truly hung = ticked, then the record froze for
-          # HANG_SECS of monotonic time. An advancing record
-          # is alive however wrong its wall epoch is.
-          if [ "$hb_changed" -eq 0 ] \
-              && [ $((now_mono - last_advance_mono)) \
+          # HANG_SECS of monotonic time AND the shell CPU is
+          # frozen (or staleness passed the 180 s slow-alive
+          # cap). An advancing record is alive however wrong
+          # its wall epoch is; a frozen record with advancing
+          # CPU is a GUI thread grinding through panel load /
+          # software paint on a starved VM -- killing it is
+          # what made panels never open (Lane F Dec 22).
+          if [ "$hb_changed" -eq 1 ]; then
+            stale_since_mono=0; cpu_at_stale=-1
+          elif [ $((now_mono - last_advance_mono)) \
                    -gt $((HANG_SECS * 100)) ]; then
-            stale_candidate=1
-            kill_reason="heartbeat stale"
+            if [ "$stale_since_mono" -eq 0 ]; then
+              stale_since_mono=$last_advance_mono
+              hang_check_mono=$now_mono
+              cpu_ticks "$shell_pid"; cpu_at_stale=$CPU_TICKS
+            fi
+            cpu_ticks "$shell_pid"
+            if [ $((now_mono - stale_since_mono)) -gt 18000 ]; then
+              stale_candidate=1
+              kill_reason="heartbeat stale >180s (slow-alive cap)"
+            elif [ "$CPU_TICKS" -ge 0 ] && [ "$cpu_at_stale" -ge 0 ] \
+                && [ $((CPU_TICKS - cpu_at_stale)) -ge 10 ]; then
+              # >=0.1 s CPU since the last check: working,
+              # however slowly. Extend, re-baseline.
+              if [ $((now_mono - hang_extend_log_mono)) -ge 1000 ]; then
+                hang_extend_log_mono=$now_mono
+                log "shell pid=$shell_pid heartbeat stale $(( (now_mono - stale_since_mono) / 100 ))s but CPU advancing; slow-but-alive, not killing"
+              fi
+              cpu_at_stale=$CPU_TICKS
+              hang_check_mono=$now_mono
+            elif [ "$CPU_TICKS" -lt 0 ] || [ "$cpu_at_stale" -lt 0 ]; then
+              # No CPU evidence: stand down, re-baseline.
+              cpu_at_stale=$CPU_TICKS
+              hang_check_mono=$now_mono
+            elif [ $((now_mono - hang_check_mono)) \
+                     -ge $((HANG_SECS * 50)) ]; then
+              # A whole check window (half HANG_SECS) with
+              # <0.1 s CPU: positive wedge evidence.
+              stale_candidate=1
+              kill_reason="heartbeat stale, CPU frozen"
+            fi
           fi
         else
           # Loading: budget for the CURRENT phase only.

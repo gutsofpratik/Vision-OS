@@ -306,6 +306,45 @@ check "torn read: no HUNG logged" \
     sh -c "! grep -q HUNG '$work/err9'"
 
 
+# Case 9b: SLOW-BUT-ALIVE ticked shell (Lane F Dec 22,
+# gen644 QEMU): heartbeats, then the GUI thread grinds
+# (panel first-load / software backdrop paint) -- record
+# frozen well past HANG_SECS but CPU advancing -- then
+# ticks again and exits clean. Old watchdog killed it at
+# HANG_SECS every cycle; panels never opened. Scaled:
+# hang 2, busy 6 s. Must be exactly one incarnation.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/bash
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+i=0
+while [ "$i" -lt 5 ]; do
+    echo "$$ $(( $(date +%s) + i )) 0 3" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.2; i=$((i+1))
+done
+# Busy-grind ~6 s with a frozen heartbeat (CPU advancing).
+end=$((SECONDS + 6)); x=0
+while [ "$SECONDS" -lt "$end" ]; do x=$((x+1)); done
+echo "grind-done $x" >> "$XDG_RUNTIME_DIR/log"
+i=0
+while [ "$i" -lt 5 ]; do
+    echo "$$ $(( $(date +%s) + 100 + i )) 0 3" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.2; i=$((i+1))
+done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 30 bash "$sup" 2> "$work/err9b" || true
+check "slow-alive ticked: grind finished, never killed" \
+    grep -q "grind-done" "$work/run/log"
+check "slow-alive ticked: exactly one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "slow-alive ticked: extension logged, no HUNG" \
+    sh -c "grep -q 'slow-but-alive' '$work/err9b' && ! grep -q HUNG '$work/err9b'"
+
 # Case: rc=0 WITHOUT logout marker = crash in disguise
 # (last-window-closed / Qt.quit black screen): restart;
 # rc=0 WITH marker ends the session.

@@ -498,17 +498,23 @@ QtObject {
     readonly property int sliderApplyMs: 50
     readonly property int autoHideGraceMs: 450
     readonly property int backdropDebounceMs: 160
-    // Startup backdrop stagger (Dec 20 23:20 lane A): every
-    // visible surface's first Canvas blur paint used to fire
-    // in the same first frames, blocking the GUI thread
-    // (heartbeat frozen) on llvmpipe. First paints inside
-    // the startup window take a 50 ms slot each (cap 1 s);
-    // after it, panel opens paint immediately as before.
+    // Backdrop first-paint stagger (Dec 20 23:20 lane A;
+    // Lane F Dec 22: always, not just the first 15 s): every
+    // surface's first Canvas blur paint firing in the same
+    // frame blocks the GUI thread (heartbeat frozen) on
+    // llvmpipe -- a CC open after the startup window painted
+    // ~15 backdrops at once and the panel never appeared
+    // before the watchdog kill. First paints take a 50 ms
+    // slot each (cap 1 s); the panel surface itself shows
+    // instantly on its veil, blur lands staggered. The slot
+    // counter resets after 2 s without a first paint, so a
+    // later panel open staggers from 0 again.
     property int _backdropSlot: 0
-    readonly property double _backdropStaggerUntil:
-        Date.now() + 15000
+    property double _backdropSlotAtMs: 0
     function nextBackdropDelay() {
-        if (Date.now() > _backdropStaggerUntil) return 0
+        var now = Date.now()
+        if (now - _backdropSlotAtMs > 2000) _backdropSlot = 0
+        _backdropSlotAtMs = now
         return Math.min(_backdropSlot++ * 50, 1000)
     }
     // Menu tracking: submenu hover-intent (diagonal travel to a
