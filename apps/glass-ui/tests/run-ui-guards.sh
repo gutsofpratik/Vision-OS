@@ -52,5 +52,18 @@ grep -q 'function typeToCreate' apps/glass-notes/qml/Main.qml \
 grep -q 'width: parent.width - 96' apps/glass-reminders/qml/Main.qml \
   && bad "Reminders sidebar label back to fixed -96 truncation"
 
+
+# Settings wheel must prefer angleDelta (Wayland discrete wheel
+# delivers both deltas; pixelDelta-first clamped scroll dead).
+if grep -rn 'pixelDelta.y !== 0' apps/glass-settings/qml/ >/dev/null; then
+  bad "Settings wheel prefers pixelDelta again"
+fi
+grep -q '_recentlyScrolled' apps/glass-ui/qml/GlassScrollBar.qml \
+  || bad "GlassScrollBar contentY-change visibility gone"
+grep -q 'visible: bar.scrollable' apps/glass-ui/qml/GlassScrollBar.qml \
+  || bad "GlassScrollBar hover hit-area not kept alive"
+grep -q 'scanned > 200000' apps/glass-files/src/filesmodel.cpp \
+  || bad "Files recursive search scan cap gone"
+
 [ "$fail" = 0 ] && echo "ui guards OK"
 exit $fail

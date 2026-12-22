@@ -60,6 +60,7 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(QVariantList savedSearches READ savedSearches NOTIFY savedSearchesChanged)
     Q_PROPERTY(QString activeSavedSearch READ activeSavedSearch NOTIFY pathChanged)
     Q_PROPERTY(bool savedSearchTruncated READ savedSearchTruncated NOTIFY pathChanged)
+    Q_PROPERTY(bool searchTruncated READ searchTruncated NOTIFY pathChanged)
     // Archives browse as read-only folders (src/archivebrowse.*):
     // double-clicking a .zip/.tar walks inside it, breadcrumbs
     // show the archive name then the inner folders, Back/Up walk
@@ -183,6 +184,7 @@ public:
     QVariantList savedSearches() const;
     QString activeSavedSearch() const { return m_activeSavedSearch; }
     bool savedSearchTruncated() const { return m_savedSearchTruncated; }
+    bool searchTruncated() const { return m_searchTruncated; }
     Q_INVOKABLE QVariantMap savedSearch(const QString& name) const;
     Q_INVOKABLE bool saveSearch(const QString& name, const QString& query,
                                 const QString& kind, int modifiedDays,
@@ -540,6 +542,7 @@ private:
     void savedSearchesChangedAll(const QString& affectedName);
     QString m_activeSavedSearch;
     bool m_savedSearchTruncated = false;
+    bool m_searchTruncated = false;
     bool m_dualPane = false;
     // Icon URL cache: "theme|mime|dir" for files,
     // "app|theme|icon|id" for chooser apps -> URL ("" = no

@@ -993,6 +993,7 @@ void FilesModel::reload() {
     m_entries.clear();
     m_tagGroupCache.clear(); // tags may have changed on disk
     m_savedSearchTruncated = false;
+    m_searchTruncated = false;
     if (m_special == QStringLiteral("saved")) {
         // Live evaluation: walk the scope now, every reload, so a
         // file created a second ago already matches. Caps keep a
@@ -1074,7 +1075,19 @@ void FilesModel::reload() {
             QDirIterator it(m_dir.absolutePath(),
                             QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
                             QDirIterator::Subdirectories);
+            // Cap SCANNED entries, not just matches: reload()
+            // runs synchronously on the UI thread per search
+            // keystroke, so a rare term under a huge tree
+            // (home, Computer) walked the whole filesystem and
+            // froze the window -- read as a crash. Same 200k
+            // budget the saved-search walk already uses; the
+            // status line says when it stopped early.
+            qint64 scanned = 0;
             while (it.hasNext() && m_entries.size() < 2000) {
+                if (++scanned > 200000) {
+                    m_searchTruncated = true;
+                    break;
+                }
                 it.next(); const QFileInfo fi = it.fileInfo();
                 if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
                 if (fi.fileName().contains(m_filter, Qt::CaseInsensitive)

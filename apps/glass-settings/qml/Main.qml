@@ -164,8 +164,8 @@ GlassWindow {
                         onWheel: function(ev) {
                             var maxY = Math.max(0,
                                 sideFlick.contentHeight - sideFlick.height)
-                            var d = ev.pixelDelta.y !== 0
-                                ? ev.pixelDelta.y : ev.angleDelta.y / 2
+                            var d = ev.angleDelta.y !== 0
+                                ? ev.angleDelta.y / 2 : ev.pixelDelta.y
                             sideFlick.contentY = Math.max(0,
                                 Math.min(maxY, sideFlick.contentY - d))
                             ev.accepted = true } }
@@ -452,8 +452,8 @@ GlassWindow {
                         onWheel: function(ev) {
                             var maxY = Math.max(0,
                                 resFlick.contentHeight - resFlick.height)
-                            var d = ev.pixelDelta.y !== 0
-                                ? ev.pixelDelta.y : ev.angleDelta.y / 2
+                            var d = ev.angleDelta.y !== 0
+                                ? ev.angleDelta.y / 2 : ev.pixelDelta.y
                             resFlick.contentY = Math.max(0,
                                 Math.min(maxY, resFlick.contentY - d))
                             ev.accepted = true } }

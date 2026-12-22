@@ -19,11 +19,31 @@ Item {
         && (bar.target.moving || bar.target.flicking)
     readonly property bool _shown: bar.scrollable
         && (bar.mode === "always" || bar._moving
+            || bar._recentlyScrolled
             || barArea.containsMouse || barArea.pressed
             || (bar.mode !== "scrolling" && bar._hovering))
     property bool _hovering: false
+    // Settings panes scroll by setting contentY directly from a
+    // WheelHandler (interactive:false), which never sets
+    // moving/flicking -- keying visibility off those alone meant
+    // the thumb never appeared there and, with visible bound to
+    // opacity, its MouseArea could never be hovered either:
+    // scrollbar drag was unreachable. Show on any contentY
+    // change, and stay visible (opacity 0) while scrollable so
+    // the track hover/drag area is always live.
+    property bool _recentlyScrolled: false
+    Connections {
+        target: bar.target
+        function onContentYChanged() {
+            if (!bar.scrollable) return
+            bar._recentlyScrolled = true
+            hideTimer.restart()
+        }
+    }
+    Timer { id: hideTimer; interval: 1200
+            onTriggered: bar._recentlyScrolled = false }
     opacity: bar._shown ? 1 : 0
-    visible: opacity > 0.01
+    visible: bar.scrollable
     Behavior on opacity {
         NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs

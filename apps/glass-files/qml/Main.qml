@@ -911,6 +911,9 @@ GlassWindow {
                     + (win.activeModel.selectionSummary(win.selectedRows).length > 0
                        ? ", " + win.activeModel.selectionSummary(win.selectedRows) : "")
                   : qsTr("%1 items").arg(win.activeModel.count)
+                    + (win.activeModel.searchTruncated
+                       ? qsTr(" · search stopped early — narrow it to see the rest")
+                       : "")
                     + (win.activeModel.inArchive
                        ? qsTr(" · read-only archive") : "")
                     + (win.activeModel.archiveTruncated
