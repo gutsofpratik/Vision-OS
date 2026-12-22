@@ -35,15 +35,6 @@ Item {
     // deactivation (toggle/Esc/click-away own that).
     property var _panelWasActive: ({})
     property var _panelOpenMs: ({})
-    function panelWindow(id) {
-        return id === "search" ? searchPanel
-            : id === "launcher" ? launcherPanel
-            : id === "controlcentre" ? controlCentrePanel
-            : id === "notifications" ? notificationsPanel
-            : id === "widgets" ? widgetsPanel
-            : id === "accessibility" ? accessibilityPanel
-            : null
-    }
     function panelActiveChanged(id, win) {
         if (win.active) { _panelWasActive[id] = true; return }
         if (ShellState.isOpen(id) && _panelWasActive[id]) {
