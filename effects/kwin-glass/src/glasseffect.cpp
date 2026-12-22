@@ -332,6 +332,16 @@ bool GlassEffect::isActive() const
     // without a context. A latched failure still goes fully inactive.
     if (m_shadersFailed)
         return false;
+    // VM/software renderer (Dec 23, KWin 125% CPU idle in
+    // QEMU): stand-down was incomplete -- drawWindow gated
+    // on m_vmRenderer, but the effect stayed ACTIVE with a
+    // BackgroundEffectItem repaint-expansion registration
+    // per surface, so the compositor kept repainting the
+    // backdrop under Dock/menubar every frame on llvmpipe.
+    // Inactive effect = no paint chain, no scanout block,
+    // no expansion. Shell veil/Canvas is the VM glass.
+    if (m_vmRenderer)
+        return false;
     // Wallpaper/lock fullscreen surfaces are tracked but never
     // glass-treated; counting them kept the effect (and its
     // direct-scanout block) active before any real glass
@@ -667,6 +677,16 @@ bool GlassEffect::isFullscreenShellSurface(KWin::EffectWindow *window) const
 void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
                                           SurfaceState &state)
 {
+    if (m_vmRenderer) {
+        // No scene registration at all on VM/software GL:
+        // BackgroundEffectItem expansion is the idle
+        // repaint loop (see isActive). Drop any made
+        // before the renderer was detected.
+        state.sceneItem.reset();
+        state.windowEffect.reset();
+        state.localBounds = KWin::RectF();
+        return;
+    }
     if (isFullscreenShellSurface(window)) {
         // Wallpaper/lock: never glass, and drop any registration made
         // before its geometry settled to fullscreen.
@@ -806,12 +826,21 @@ bool GlassEffect::ensureShaders()
             || renderer.contains(QStringLiteral("swrast"))
             || renderer.contains(QStringLiteral("swiftshader"))
             || renderer.contains(QStringLiteral("vmwgfx"))
-            || renderer.contains(QStringLiteral("svga"))) {
+            || renderer.contains(QStringLiteral("svga"))
+            || renderer.contains(QStringLiteral("virgl"))
+            || renderer.contains(QStringLiteral("bochs"))
+            || renderer.contains(QStringLiteral("qemu"))
+            || renderer.contains(QStringLiteral("software"))) {
             m_vmRenderer = true;
             m_overrides.lowPower = true;
             qCInfo(lcGlass) << "VM/software renderer" << renderer
                             << "- glass effect stands down, shell Canvas backdrop paints";
-            m_shadersLoaded = true; // detected; drawWindow gates on m_vmRenderer
+            m_shadersLoaded = true; // detected; isActive gates on m_vmRenderer
+            for (auto &state : m_surfaces) {
+                state.sceneItem.reset();
+                state.windowEffect.reset();
+                state.localBounds = KWin::RectF();
+            }
             return true;
         }
     }
@@ -958,7 +987,7 @@ void GlassEffect::prePaintWindow(KWin::RenderView *view,
                                  KWin::WindowPrePaintData &data)
 {
     auto it = m_surfaces.find(window);
-    if (it != m_surfaces.end()) {
+    if (it != m_surfaces.end() && !m_vmRenderer) {
         ++m_prePaintWindowTrackedCount;
         if (m_prePaintWindowTrackedCount == 1) {
             qCInfo(lcGlass) << "prePaintWindow first tracked class="

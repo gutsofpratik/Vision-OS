@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Panel system rebuild guards (Pratik Dec 22 2026 19:28 IST:
-"pura hata ke phirse banao"). Pins the new architecture and
-the deletions: ONE PanelHost, on-demand create/destroy, no
-prewarm, no input mask, no per-panel dismiss/focus layers,
-no KWin-effect rect publishing from panels, no backdrop
-heartbeat stand-down for panels, central outside-click race
-guard, disabled menu rows faded + inert."""
+"""Panel guards. Dec 22 rebuild (PanelHost Loader) never
+presented in VM (gen659.1: state toggled, no surface), so
+Dec 23: PERSISTENT panels in Main.qml like Dock/MenuBar,
+no Loader in panel path, no prewarm, no input mask, no
+per-panel dismiss/focus layers, no KWin-effect rect
+publishing from panels, central outside-click race guard,
+disabled menu rows faded + inert, file diagnostic log."""
 import pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -25,26 +25,17 @@ PANELS = {
     "AccessibilityPanel": "accessibility",
 }
 
-host = read("shell/qml/PanelHost.qml")
-check("host creates on demand only", "active: host.open" in host)
-check("host synchronous create", "asynchronous: false" in host)
-check("host configures before map",
-      host.index("SurfaceHost.configure(item)")
-      < host.index("item.entered = true"))
-check("host activates once", host.count("requestActivate()") == 1)
-check("host outside-click central",
-      'ShellState.closePanel(host.panelId, "outside")' in host)
-check("host never-active guard", "_wasActive" in host)
-check("host latency logged", "panel-open " in host
-      and "first-frame" in host)
-check("host no prewarm", "prewarmTimer" not in host)
-check("host no dismiss timer", "dismissTimer" not in host)
-
+check("PanelHost deleted",
+      not (ROOT / "shell/qml/PanelHost.qml").exists())
 main = read("shell/qml/Main.qml")
-for pid in PANELS.values():
-    check(f"main hosts {pid}",
-          f'panelId: "{pid}"' in main)
-check("main six PanelHosts", main.count("PanelHost {") == 6)
+for name in PANELS:
+    check(f"main persistent {name}", f"{name} {{" in main)
+check("main no PanelHost", "PanelHost {" not in main)
+check("main central outside-click",
+      'ShellState.closePanel(id, "outside")' in main)
+check("main panel log lines",
+      "panel toggle openPanel=" in main
+      and "first-frame" in main)
 check("main no panel loaders latch", "item !== null" not in main)
 check("main no prewarm", "prewarmTimer" not in main
       and "prewarm:" not in main)
@@ -71,8 +62,8 @@ for prop in ("searchOpen", "launcherOpen", "controlCentreOpen",
 
 for name, pid in PANELS.items():
     s = read(f"shell/qml/{name}.qml")
-    check(f"{name} entered gate", "property bool entered: false" in s
-          and "visible: entered && open" in s)
+    check(f"{name} persistent visible gate",
+          "visible: open" in s and "entered && open" not in s)
     check(f"{name} no surfaceConfigured",
           "surfaceConfigured" not in s)
     check(f"{name} no dismiss layer", "dismissTimer" not in s
@@ -124,7 +115,7 @@ check("appsmodel no prewarmDockApps",
       "prewarmDockApps" not in apps_h)
 
 cmake = read("shell/CMakeLists.txt")
-check("cmake ships PanelHost", "qml/PanelHost.qml" in cmake)
+check("cmake no PanelHost", "PanelHost" not in cmake)
 
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

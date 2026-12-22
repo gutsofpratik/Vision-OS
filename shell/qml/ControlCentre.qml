@@ -32,10 +32,12 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
-    // PanelHost flips entered after layer-shell configure;
-    // the surface maps only then, and is destroyed on close.
-    property bool entered: false
-    visible: entered && open; color: "transparent"
+    // Persistent surface (Dec 23 panel fix): configured by
+    // main.cpp at startup like Dock/MenuBar, maps on open.
+    // Loader-created panel windows never presented in VM
+    // (gen648/659: state toggled, highlight persisted,
+    // no surface) -- no Loader, no entered gate.
+    visible: open; color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
     width: win.view === "add" ? 640 : 339
@@ -979,7 +981,7 @@ Window {
                 onClicked: ShellState.closePanel("controlcentre") }
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
-        opacity: win.entered ? 1 : 0
+        opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14

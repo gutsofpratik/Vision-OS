@@ -44,10 +44,12 @@ Window {
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
-    // PanelHost flips entered after layer-shell configure;
-    // the surface maps only then, and is destroyed on close.
-    property bool entered: false
-    visible: entered && open
+    // Persistent surface (Dec 23 panel fix): configured by
+    // main.cpp at startup like Dock/MenuBar, maps on open.
+    // Loader-created panel windows never presented in VM
+    // (gen648/659: state toggled, highlight persisted,
+    // no surface) -- no Loader, no entered gate.
+    visible: open
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372
     // Cap by screen (NC grammar): fixed 720 overflowed
@@ -414,7 +416,7 @@ Window {
         color: "transparent"; borderColor: "transparent"
         shadow: false; material: false
         swipePages: win.open
-        opacity: win.entered ? win.dimOpacity : 0
+        opacity: win.open ? win.dimOpacity : 0
         HoverHandler { onHoveredChanged: win.panelHovered = hovered }
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight

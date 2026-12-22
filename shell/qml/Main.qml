@@ -8,23 +8,119 @@ Item {
     StageStrip { id: stageStripSurface }
     MenuBar { id: menuBar }
     Dock { id: dock }
-    // Panels (rebuilt Dec 22 2026, Pratik: "pura hata ke
-    // phirse banao"): ONE PanelHost per panel. The surface
-    // is created on the click that opens it and destroyed
-    // on close -- no prewarm, no keep-alive latch holding
-    // delegates/backdrop canvases in RAM at idle, no
-    // per-panel dismiss/focus layers. PanelHost.qml owns
-    // the whole lifecycle; ShellState owns which is open.
-    // BannerToasts stays eager: banners must show on arrival.
-    PanelHost { panelId: "search"; source: "SearchOverlay.qml" }
-    PanelHost { panelId: "launcher"; source: "Launcher.qml" }
-    PanelHost { panelId: "controlcentre"
-                source: "ControlCentre.qml" }
-    PanelHost { panelId: "notifications"
-                source: "NotificationCentre.qml" }
-    PanelHost { panelId: "widgets"; source: "WidgetsPanel.qml" }
-    PanelHost { panelId: "accessibility"
-                source: "AccessibilityPanel.qml" }
+    // Panels (Dec 23 panel fix, Pratik licence simplify):
+    // PERSISTENT surfaces instantiated directly here, exactly
+    // like MenuBar/Dock/Wallpaper which map reliably.
+    // Loader-created panel windows (pre-rebuild async loaders
+    // AND the Dec 22 PanelHost sync Loader) never presented
+    // in the VM: click toggled ShellState + menu highlight
+    // persisted, panel stayed logically open minutes, no
+    // surface ever mapped (gen648 + gen659.1). So no Loader
+    // in the panel path at all. main.cpp configures every
+    // root child window (layer/anchors/keyboard) before
+    // show(); panels start visible:false via open=false and
+    // map on the click that flips ShellState. Content data
+    // still loads onVisibleChanged, never at idle.
+    SearchOverlay { id: searchPanel }
+    Launcher { id: launcherPanel }
+    ControlCentre { id: controlCentrePanel }
+    NotificationCentre { id: notificationsPanel }
+    WidgetsPanel { id: widgetsPanel }
+    AccessibilityPanel { id: accessibilityPanel }
+    // One dismiss/activate/log path for all six panels.
+    // Losing activation while open = outside click;
+    // ShellState.closePanel records it so the menu-bar
+    // click that caused it cannot toggle-reopen. A panel
+    // that never gained activation is not closed by
+    // deactivation (toggle/Esc/click-away own that).
+    property var _panelWasActive: ({})
+    property var _panelOpenMs: ({})
+    function panelWindow(id) {
+        return id === "search" ? searchPanel
+            : id === "launcher" ? launcherPanel
+            : id === "controlcentre" ? controlCentrePanel
+            : id === "notifications" ? notificationsPanel
+            : id === "widgets" ? widgetsPanel
+            : id === "accessibility" ? accessibilityPanel
+            : null
+    }
+    function panelActiveChanged(id, win) {
+        if (win.active) { _panelWasActive[id] = true; return }
+        if (ShellState.isOpen(id) && _panelWasActive[id]) {
+            _panelWasActive[id] = false
+            ShellState.closePanel(id, "outside")
+        }
+    }
+    function panelVisibleChanged(id, win) {
+        System.logShellEvent("panel " + id + " visible="
+            + win.visible + " size=" + win.width + "x"
+            + win.height + " open=" + ShellState.isOpen(id))
+        if (win.visible) {
+            _panelWasActive[id] = false
+            _panelOpenMs[id] = Date.now()
+            win.requestActivate()
+        }
+    }
+    function panelFrameSwapped(id) {
+        if (_panelOpenMs[id]) {
+            System.logShellEvent("panel " + id
+                + " first-frame " + (Date.now()
+                - _panelOpenMs[id]) + "ms")
+            _panelOpenMs[id] = 0
+        }
+    }
+    Connections { target: searchPanel
+        function onActiveChanged() {
+            root.panelActiveChanged("search", searchPanel) }
+        function onVisibleChanged() {
+            root.panelVisibleChanged("search", searchPanel) }
+        function onFrameSwapped() {
+            root.panelFrameSwapped("search") } }
+    Connections { target: launcherPanel
+        function onActiveChanged() {
+            root.panelActiveChanged("launcher", launcherPanel) }
+        function onVisibleChanged() {
+            root.panelVisibleChanged("launcher", launcherPanel) }
+        function onFrameSwapped() {
+            root.panelFrameSwapped("launcher") } }
+    Connections { target: controlCentrePanel
+        function onActiveChanged() {
+            root.panelActiveChanged("controlcentre",
+                                    controlCentrePanel) }
+        function onVisibleChanged() {
+            root.panelVisibleChanged("controlcentre",
+                                     controlCentrePanel) }
+        function onFrameSwapped() {
+            root.panelFrameSwapped("controlcentre") } }
+    Connections { target: notificationsPanel
+        function onActiveChanged() {
+            root.panelActiveChanged("notifications",
+                                    notificationsPanel) }
+        function onVisibleChanged() {
+            root.panelVisibleChanged("notifications",
+                                     notificationsPanel) }
+        function onFrameSwapped() {
+            root.panelFrameSwapped("notifications") } }
+    Connections { target: widgetsPanel
+        function onActiveChanged() {
+            root.panelActiveChanged("widgets", widgetsPanel) }
+        function onVisibleChanged() {
+            root.panelVisibleChanged("widgets", widgetsPanel) }
+        function onFrameSwapped() {
+            root.panelFrameSwapped("widgets") } }
+    Connections { target: accessibilityPanel
+        function onActiveChanged() {
+            root.panelActiveChanged("accessibility",
+                                    accessibilityPanel) }
+        function onVisibleChanged() {
+            root.panelVisibleChanged("accessibility",
+                                     accessibilityPanel) }
+        function onFrameSwapped() {
+            root.panelFrameSwapped("accessibility") } }
+    Connections { target: ShellState
+        function onOpenPanelChanged() {
+            System.logShellEvent("panel toggle openPanel=\""
+                + ShellState.openPanel + "\"") } }
     // First-run hello: once per installed user (marker in
     // state, written on finish only). Never while locked --
     // the lock owns the machine then; it appears after

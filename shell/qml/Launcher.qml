@@ -10,10 +10,12 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "launcher"; property bool open: ShellState.launcherOpen
-    // PanelHost flips entered after layer-shell configure;
-    // the surface maps only then, and is destroyed on close.
-    property bool entered: false
-    visible: entered && open; color: "transparent"
+    // Persistent surface (Dec 23 panel fix): configured by
+    // main.cpp at startup like Dock/MenuBar, maps on open.
+    // Loader-created panel windows never presented in VM
+    // (gen648/659: state toggled, highlight persisted,
+    // no surface) -- no Loader, no entered gate.
+    visible: open; color: "transparent"
     flags: Qt.FramelessWindowHint; width: 896
     // Panel height fits the app count (batch18 vs f-0208): the
     // fixed 648 left the bottom ~30-40% bare glass under the
@@ -340,7 +342,7 @@ Window {
     GlassPanel { id: panel; objectName: "launcherPanel"
         backdropSurface: "launcher"; backdropAnchor: "centre"
         swipePages: win.open
-        opacity: win.entered ? 1 : 0
+        opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Center
         transform: Translate { y: win.open ? 0 : -14

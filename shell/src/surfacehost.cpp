@@ -7,11 +7,11 @@
 #include <LayerShellQt/Window>
 #endif
 void SurfaceHost::configure(QObject* window) {
-    // PanelHost calls this on the click that created the
-    // panel, before flipping entered (the visible binding):
-    // anchors/layer/keyboard are set before the surface can
-    // map, so first click presents. No input mask, no
-    // configured-flag gate (panel rebuild Dec 22 2026).
+    // Persistent panels are configured by main.cpp at
+    // startup (root children, like Dock/MenuBar) before
+    // any show(); visible:open maps them on click. No
+    // Loader, no entered gate (Dec 23: Loader-created
+    // panel windows never presented in the VM).
     if (auto* w = qobject_cast<QQuickWindow*>(window))
         configureWindow(w);
 }
@@ -23,6 +23,9 @@ static void applyKeyboard(QQuickWindow* w, bool menuOpen) {
 #ifdef GLASS_HAVE_LAYER_SHELL
     using LS = LayerShellQt::Window;
     auto* ls = LS::get(w);
+    qWarning() << "glass-shell: configure surface" << name
+               << w->width() << "x" << w->height()
+               << "layerShell=" << (ls != nullptr);
     if (!ls) return;
     switch (ShellSurfaces::keyboardModeFor(w->objectName(), menuOpen)) {
     case ShellSurfaces::KeyboardMode::None:
@@ -76,6 +79,9 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
 #else
     using LS = LayerShellQt::Window;
     auto* ls = LS::get(w);
+    qWarning() << "glass-shell: configure surface" << name
+               << w->width() << "x" << w->height()
+               << "layerShell=" << (ls != nullptr);
     if (!ls) return;
     ls->setScope(QStringLiteral("glass-") + name);
     if (name == QLatin1String("wallpaper")) {

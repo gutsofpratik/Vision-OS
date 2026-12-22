@@ -393,6 +393,35 @@ bool SystemController::lockSurfacePresented() const{
 }
 void SystemController::logShellEvent(const QString& message){
     qWarning() << "glass-shell:" << message;
+    // Readable-file diagnostic (Dec 23 panel root hunt):
+    // shell stderr never reached the journal in the VM, so
+    // panel toggle/visible/first-frame lines were invisible
+    // exactly when needed. Append to a plain file the user
+    // (or a diag script) can cat: ~/.local/state/glass-shell.log
+    // Capped: rotate to .old past 256 KiB, never grow forever.
+    static QString path;
+    if(path.isEmpty()){
+        // Qt<6.5 has no GenericStateLocation; XDG state
+        // dir is ~/.local/state (XDG_STATE_HOME honoured).
+        QString dir=qEnvironmentVariable("XDG_STATE_HOME");
+        if(dir.isEmpty())
+            dir=QDir::homePath()+QStringLiteral("/.local/state");
+        if(dir.isEmpty()) return;
+        QDir().mkpath(dir);
+        path=dir+QStringLiteral("/glass-shell.log");
+    }
+    if(QFileInfo(path).size()>256*1024){
+        QFile::remove(path+QStringLiteral(".old"));
+        QFile::rename(path,path+QStringLiteral(".old"));
+    }
+    QFile f(path);
+    if(f.open(QIODevice::Append|QIODevice::Text)){
+        f.write(QDateTime::currentDateTime().toString(
+            Qt::ISODate).toUtf8());
+        f.write(" glass-shell: ");
+        f.write(message.toUtf8());
+        f.write("\n");
+    }
 }
 bool SystemController::lockRecoveryNeeded(){
     const bool marker = GlassLock::markerApplies(
@@ -656,6 +685,28 @@ static void startAsync(QObject* parent, const QString& prog,
         done(st == QProcess::NormalExit && code == 0, out);
     });
 }
+// Wi-Fi availability = a wifi DEVICE exists (Dec 23: VM
+// ethernet-only, no wifi device, yet menu-bar Wi-Fi icon
+// showed/flapped -- `nmcli radio wifi` exits 0 printing
+// enabled/disabled even with no wifi hardware, so exit-0
+// was never availability). Probe device types once per
+// refresh chain; no wifi line = not available, no icon.
+static void probeWifiDevice(QObject* parent,
+        std::function<void(bool)> done){
+    startAsync(parent, QStringLiteral("nmcli"),
+        {QStringLiteral("-t"),QStringLiteral("-f"),
+         QStringLiteral("TYPE"),QStringLiteral("device"),
+         QStringLiteral("status")},
+        [done](bool ok, const QString& out){
+            bool has=false;
+            if(ok) for(const QString& line:
+                    out.split(QLatin1Char('\n'),
+                              Qt::SkipEmptyParts))
+                if(line.trimmed()==QLatin1String("wifi"))
+                    has=true;
+            done(has);
+        });
+}
 void SystemController::refreshNetwork(){
     // Async end to end (bug hunt Dec 22): this 30 s poll used
     // to run up to 2 + N synchronous nmcli calls (3 s timeout
@@ -684,8 +735,12 @@ void SystemController::refreshNetwork(){
     m_netBusy=true;
     startAsync(this, QStringLiteral("nmcli"),
         {QStringLiteral("radio"),QStringLiteral("wifi")},
-        [this](bool avail, const QString& o){
-        const bool wifi=avail && o==QLatin1String("enabled");
+        [this](bool radioOk, const QString& o){
+        const bool radioOn=radioOk
+            && o==QLatin1String("enabled");
+        probeWifiDevice(this,[this,radioOn](bool hasDevice){
+        const bool avail=hasDevice;
+        const bool wifi=avail && radioOn;
         startAsync(this, QStringLiteral("nmcli"),
             {QStringLiteral("-t"),QStringLiteral("-f"),
              QStringLiteral("NAME,TYPE"),QStringLiteral("connection"),
@@ -709,6 +764,7 @@ void SystemController::refreshNetwork(){
             panelSliceLanded(QStringLiteral("wifi"),avail);
             if(dirty) emit changed();
             checkKnownWifi();
+        });
         });
     });
 }
@@ -1541,11 +1597,16 @@ void SystemController::refreshWifi(){
         if (m_wifiProbe != probe) return; // stale/double finish
         const QString o = QString::fromUtf8(
             probe->readAllStandardOutput()).trimmed();
-        m_wifiAvail = st == QProcess::NormalExit && code == 0;
-        m_wifi = m_wifiAvail && o == QLatin1String("enabled");
+        const bool radioOn = st == QProcess::NormalExit
+            && code == 0 && o == QLatin1String("enabled");
         probe->deleteLater(); m_wifiProbe = nullptr;
-        panelSliceLanded(QStringLiteral("wifi"), m_wifiAvail);
-        emit panelDataChanged(); emit changed();
+        probeWifiDevice(this,[this,radioOn](bool hasDevice){
+            m_wifiAvail = hasDevice;
+            m_wifi = m_wifiAvail && radioOn;
+            panelSliceLanded(QStringLiteral("wifi"),
+                             m_wifiAvail);
+            emit panelDataChanged(); emit changed();
+        });
     });
 }
 void SystemController::refreshBluetooth(){

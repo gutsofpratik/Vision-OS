@@ -715,11 +715,10 @@ check("D15 startup heartbeat ticker bounded + GUI handover",
       and "i < 360" in shell_main
       and "guiTicks >= 3" in shell_main)
 shell_main_qml = read("shell/qml/Main.qml")
-check("D15 overlay panels lazy-load on first open",
-      shell_main_qml.count("PanelHost {") == 6
-      and "SearchOverlay {}" not in shell_main_qml
-      and "ControlCentre {}" not in shell_main_qml
-      and "active: host.open" in read("shell/qml/PanelHost.qml"))
+check("D15 panels persistent, no Loader (Dec 23 VM root)",
+      "PanelHost {" not in shell_main_qml
+      and "SearchOverlay {" in shell_main_qml
+      and "ControlCentre {" in shell_main_qml)
 check("D15 Apps scan/icon index off GUI thread",
       "scanApps" in apps
       and "buildIconIndex()" in apps
@@ -2249,8 +2248,8 @@ check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
       and "invisible lock: no lock surface presented" in _main106
       and "lockSurfacePresented" in _main106
       and "force-unlocking" in _main106
-      and all("property bool entered: false" in read(f)
-              and "visible: entered && open" in read(f)
+      and all("visible: open" in read(f)
+              and "entered && open" not in read(f)
               and "surfaceConfigured" not in read(f) for f in (
           "shell/qml/SearchOverlay.qml",
           "shell/qml/Launcher.qml",
@@ -2258,8 +2257,7 @@ check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
           "shell/qml/NotificationCentre.qml",
           "shell/qml/WidgetsPanel.qml",
           "shell/qml/AccessibilityPanel.qml"))
-      and "item.entered = true" in read(
-          "shell/qml/PanelHost.qml")
+      and 'ShellState.closePanel(id, "outside")' in _main106
       and "backdropPainted" in read("shell/qml/Dock.qml")
       and "effectPaintingDock || plate.backdropPainted" in read(
           "shell/qml/Dock.qml"))

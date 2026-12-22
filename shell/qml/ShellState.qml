@@ -5,12 +5,13 @@ import QtQuick
 import GlassShell
 // Panel state, rebuilt Dec 22 2026 (Pratik: "pura hata ke
 // phirse banao"). One open panel at a time, named by id.
-// PanelHost creates the surface on open and destroys it on
-// close; this singleton only owns WHICH panel is open.
+// Panels are persistent surfaces in Main.qml (Dec 23:
+// Loader-created panels never mapped in VM); this
+// singleton only owns WHICH panel is open.
 //
 // Outside-click race, handled once here instead of in six
 // per-panel dismissTimers: clicking the menu-bar icon of an
-// open panel first deactivates the panel (PanelHost reports
+// open panel first deactivates the panel (Main.qml reports
 // closePanel(id, "outside")), then the icon's click handler
 // calls togglePanel(id). Without a guard that reopens what
 // the click meant to close. togglePanel therefore consumes
