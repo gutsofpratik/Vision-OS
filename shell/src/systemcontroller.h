@@ -81,6 +81,78 @@ class SystemController : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString dictationStatus READ dictationStatus
                NOTIFY changed)
+    // ======================================================
+    // PANEL DATA API (panel rebuild Dec 22 2026) -- the
+    // contract the fresh panel host binds to. Rules:
+    //  * Every property below (and wifiOn/bluetoothOn/
+    //    volume/volumeMuted/brightness/battery/vpn* above)
+    //    is a CACHE read: instant, no process, no D-Bus, no
+    //    file parse on the GUI thread. Panels paint from
+    //    cache on open, always.
+    //  * Probes (nmcli/bluetoothctl/wpctl/kscreen-doctor)
+    //    run async in child processes; slices land via
+    //    panelDataChanged + changed. *UpdatedAt is the
+    //    epoch-ms the slice last landed (0 = never);
+    //    panelDataAgeMs(kind)/panelDataStale(kind) judge it.
+    //    kind: wifi|bluetooth|volume|brightness|battery|
+    //          display|network (wifi list) |devices (bt list)
+    //  * Refresh: refreshPanelData() on panel open
+    //    (coalesced 10 s, never blocks open); a 60 s
+    //    background timer refreshes stale slices only, with
+    //    failure backoff 60->300 s (paneldata.h); NM/BlueZ/
+    //    UPower D-Bus signals trigger a debounced refresh
+    //    between ticks. No sub-60 s polling anywhere here.
+    //  * Setters are optimistic: cache flips immediately,
+    //    return = accepted; on tool failure the previous
+    //    cached value is restored and setterFailed(kind)
+    //    fires (kind: wifi|bluetooth|volume|brightness|
+    //    display|network|devices). QML shows status, never
+    //    needs its own revert copy.
+    //  * Notifications/clock/calendar/widgets: Notifications
+    //    singleton is in-memory (items/count/focusMode);
+    //    clock is QML Date (no probe exists to cache);
+    //    calendarToday + widgetsData below are stamp-cached
+    //    snapshots of the same local files Search/Widgets
+    //    already read. Mpris singleton is D-Bus-signal
+    //    driven. None of these poll.
+    // ======================================================
+    // Wi-Fi networks in range (NM cached scan):
+    // [{ssid, signal, security, secured, active, known}]
+    Q_PROPERTY(QVariantList wifiNetworks READ wifiNetworks
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(bool wifiScanning READ wifiScanning
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(QString wifiSsid READ wifiSsid
+               NOTIFY panelDataChanged) // active SSID or ""
+    // Bluetooth devices: [{address, name, connected, paired}]
+    Q_PROPERTY(QVariantList bluetoothDevices
+               READ bluetoothDevices NOTIFY panelDataChanged)
+    Q_PROPERTY(bool bluetoothScanning READ bluetoothScanning
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(bool batteryCharging READ batteryCharging
+               NOTIFY panelDataChanged)
+    // Display modes for the menu-bar Display icon, cached:
+    // [{output, id, label, current}] (empty while the
+    // Settings row is off -- gate lives here, not in QML).
+    Q_PROPERTY(QVariantList displayModeList READ displayModeList
+               NOTIFY panelDataChanged)
+    // Today's calendar rows [{title,date,time,location}]
+    // and the widgets snapshot {weather, battery,
+    // batteryCharging, wifiSsid, volume, brightness}.
+    Q_PROPERTY(QVariantList calendarToday READ calendarToday
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(QVariantMap widgetsData READ widgetsData
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(qint64 wifiUpdatedAt READ wifiUpdatedAt
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(qint64 bluetoothUpdatedAt READ bluetoothUpdatedAt
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(qint64 volumeUpdatedAt READ volumeUpdatedAt
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(qint64 brightnessUpdatedAt READ brightnessUpdatedAt
+               NOTIFY panelDataChanged)
+    Q_PROPERTY(qint64 batteryUpdatedAt READ batteryUpdatedAt
+               NOTIFY panelDataChanged)
 public:
     explicit SystemController(QObject* parent=nullptr);
     ~SystemController() override;
@@ -108,6 +180,41 @@ public:
     QString dictationState() const { return m_dictState; }
     QString dictationStatus() const { return m_dictStatus; }
     Q_INVOKABLE void refresh();
+    // Panel-open refresh (see PANEL DATA API above): kicks
+    // async probes for slices past the coalesce window and
+    // returns immediately; cache paints first.
+    Q_INVOKABLE void refreshPanelData();
+    Q_INVOKABLE qint64 panelDataAgeMs(const QString& kind) const;
+    Q_INVOKABLE bool panelDataStale(const QString& kind) const;
+    // Explicit radio scans (user tapped Scan / opened the
+    // Wi-Fi or Bluetooth list): async, coalesced 30 s,
+    // *Scanning properties cover the spinner. False =
+    // tool missing or coalesced (cache still valid).
+    Q_INVOKABLE bool scanWifi();
+    Q_INVOKABLE bool scanBluetooth();
+    // Join/leave from the panel list. Known or open networks
+    // only: a secured unknown network needs a password,
+    // which is never passed on a command line -- that path
+    // returns false and the panel routes to Settings.
+    // Optimistic active flag, revert + setterFailed on error.
+    Q_INVOKABLE bool connectWifi(const QString& ssid);
+    Q_INVOKABLE bool disconnectWifi();
+    Q_INVOKABLE bool connectBluetooth(const QString& address);
+    Q_INVOKABLE bool disconnectBluetooth(const QString& address);
+    QVariantList wifiNetworks() const { return m_wifiNetworks; }
+    bool wifiScanning() const { return m_wifiScanning; }
+    QString wifiSsid() const;
+    QVariantList bluetoothDevices() const { return m_btDevices; }
+    bool bluetoothScanning() const { return m_btScanning; }
+    bool batteryCharging() const { return m_battCharging; }
+    QVariantList displayModeList() const { return m_displayModes; }
+    QVariantList calendarToday() const;
+    QVariantMap widgetsData() const;
+    qint64 wifiUpdatedAt() const { return m_wifiAt; }
+    qint64 bluetoothUpdatedAt() const { return m_btAt; }
+    qint64 volumeUpdatedAt() const { return m_volAt; }
+    qint64 brightnessUpdatedAt() const { return m_brightAt; }
+    qint64 batteryUpdatedAt() const { return m_battAt; }
     Q_INVOKABLE void refreshBatteryOnly();
     Q_INVOKABLE void refreshCapsLock();
     // Caps state is only displayed by the lock screen. Poll the
@@ -406,6 +513,9 @@ public:
                                     const QString& modeId);
 signals:
     void changed();
+    // A panel-data cache slice landed (see PANEL DATA API).
+    // changed() fires alongside for legacy bindings.
+    void panelDataChanged();
     // Async CC setter failure (kind: wifi/bluetooth/volume/
     // brightness): setters return "accepted" immediately, so
     // the honest failure arrives here for QML status/revert.
@@ -424,6 +534,7 @@ signals:
     void emojiRequested();
 private slots:
     void onLogindLock();
+    void notePanelSignal(); // NM/BlueZ/UPower PropertiesChanged
 private:
     bool run(const QString& prog,const QStringList& args,QString* out=nullptr,
              int timeoutMs=3000) const;
@@ -548,7 +659,6 @@ private:
     QString m_vpnName;
     QStringList m_knownSsids;      // cached saved-profile SSIDs
     qint64 m_knownSsidsAt = 0;     // ms epoch of last cache fill
-    qint64 m_lastProcessRefreshMs = 0; // refresh() spawn-slice gate
     QStringList m_knownInRange;    // last poll's available known set
     bool m_notifyPrefWas = false;
     bool m_netSeeded = false;
@@ -646,4 +756,28 @@ private:
     bool m_optionHeld = false;
     qint64 m_lastFnMs = -1, m_lastCtrlMs = -1;
     int m_vol=-1,m_bright=-1,m_batt=-1;
+    // Panel-data cache (PANEL DATA API): slice values,
+    // landed-at stamps, last-try stamps + failure counts
+    // for backoff, and setter generations so a stale
+    // failure cannot revert a newer optimistic value.
+    QVariantList m_wifiNetworks, m_btDevices, m_displayModes;
+    bool m_wifiScanning=false, m_btScanning=false;
+    bool m_battCharging=false;
+    bool m_displayProbeBusy=false, m_wifiListBusy=false,
+         m_btListBusy=false;
+    qint64 m_wifiAt=0, m_btAt=0, m_volAt=0, m_brightAt=0,
+           m_battAt=0, m_displayAt=0, m_wifiListAt=0,
+           m_btListAt=0;
+    QHash<QString,qint64> m_sliceTryAt;
+    QHash<QString,int> m_sliceFailures;
+    QHash<QString,int> m_setterGen;
+    QTimer m_panelTimer;      // 60 s stale-slice refresh
+    QTimer m_panelDebounce;   // D-Bus signal coalesce
+    void refreshWifiNetworks();
+    void refreshBluetoothDevices();
+    void refreshDisplayModes();
+    void panelSliceLanded(const QString& kind, bool ok);
+    bool panelSliceDue(const QString& kind, bool onDemand);
+    int nextSetterGen(const QString& kind);
+    bool setterGenCurrent(const QString& kind, int gen) const;
 };

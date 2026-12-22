@@ -1,0 +1,210 @@
+#pragma once
+// Panel data layer, pure half (panel rebuild Dec 22 2026,
+// Pratik: "panel system pura hata ke fresh banao").
+//
+// The new panel host binds ONLY to cached properties on the
+// System singleton (systemcontroller.h, "PANEL DATA API"
+// block). Every probe behind those properties is async
+// (QProcess / D-Bus, never waitForFinished on the GUI
+// thread), every slice carries the epoch-ms it last landed,
+// background refresh is >=60 s with failure backoff, and
+// panel-open refresh is on-demand + coalesced. This header
+// holds the parts with no I/O -- tool-output parsers, the
+// backoff/staleness policy, and the present-watch decision
+// (main.cpp) -- so shell/tests/panel-data-test.cpp can prove
+// them without a session, NetworkManager, or BlueZ.
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtGlobal>
+#include <algorithm>
+
+namespace GlassPanel {
+
+// --- Refresh policy -------------------------------------------
+// A slice is stale once its cache is older than this; the
+// background timer (60 s) refreshes only stale slices, and
+// panel-open refresh skips slices fresher than the coalesce
+// window, so hammering panels can never spawn a probe storm.
+inline constexpr qint64 kStaleMs = 60000;
+inline constexpr qint64 kCoalesceMs = 10000;
+// Explicit user scans (Wi-Fi rescan / Bluetooth discovery)
+// are radio-waking: at most one per this window per kind.
+inline constexpr qint64 kScanCoalesceMs = 30000;
+
+inline bool isStale(qint64 updatedAtMs, qint64 nowMs) {
+    return updatedAtMs <= 0 || nowMs - updatedAtMs >= kStaleMs;
+}
+inline qint64 ageMs(qint64 updatedAtMs, qint64 nowMs) {
+    return updatedAtMs <= 0 ? -1 : qMax<qint64>(0, nowMs - updatedAtMs);
+}
+// Failure backoff: after `failures` consecutive failed probes
+// of one slice, wait 60 s, 120 s, 240 s, then cap at 300 s
+// before the background timer tries that slice again. A
+// panel-open (on-demand) refresh always may try once the
+// coalesce window passed -- the user is looking at it -- but
+// it re-arms the same backoff on failure.
+inline qint64 backoffMs(int failures) {
+    if (failures <= 0) return 0;
+    qint64 wait = kStaleMs;
+    for (int i = 1; i < failures && wait < 300000; ++i)
+        wait = qMin<qint64>(wait * 2, 300000);
+    return wait;
+}
+inline bool backgroundDue(qint64 updatedAtMs, qint64 lastTryMs,
+                          int failures, qint64 nowMs) {
+    if (!isStale(updatedAtMs, nowMs)) return false;
+    if (failures > 0 && lastTryMs > 0
+            && nowMs - lastTryMs < backoffMs(failures))
+        return false;
+    return true;
+}
+inline bool onDemandDue(qint64 lastTryMs, qint64 nowMs) {
+    return lastTryMs <= 0 || nowMs - lastTryMs >= kCoalesceMs;
+}
+
+// --- nmcli terse parsing --------------------------------------
+// `nmcli -t` escapes ':' and '\\' inside fields with a
+// backslash (SSIDs may contain both).
+inline QStringList splitTerseLine(const QString& line) {
+    QStringList fields;
+    QString cur;
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar c = line.at(i);
+        if (c == QLatin1Char('\\') && i + 1 < line.size()) {
+            cur += line.at(++i);
+            continue;
+        }
+        if (c == QLatin1Char(':')) {
+            fields.append(cur);
+            cur.clear();
+            continue;
+        }
+        cur += c;
+    }
+    fields.append(cur);
+    return fields;
+}
+
+// `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list`
+// -> [{ssid, signal 0..100, security, active, secured}].
+// Hidden (empty-SSID) rows are dropped (nothing to tap),
+// duplicate SSIDs keep the strongest/active row, active
+// first then signal descending -- the macOS Wi-Fi menu order.
+inline QVariantList parseWifiList(const QString& out) {
+    QVariantList rows;
+    for (const QString& line
+            : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList f = splitTerseLine(line);
+        if (f.size() < 4) continue;
+        const QString ssid = f.at(1);
+        if (ssid.trimmed().isEmpty()) continue;
+        const bool active = f.at(0).trimmed() == QLatin1String("*");
+        const int signal = qBound(0, f.at(2).trimmed().toInt(), 100);
+        const QString security = f.at(3).trimmed();
+        bool merged = false;
+        for (QVariant& v : rows) {
+            QVariantMap row = v.toMap();
+            if (row.value(QStringLiteral("ssid")).toString() != ssid)
+                continue;
+            if (active || (!row.value(QStringLiteral("active")).toBool()
+                    && signal
+                        > row.value(QStringLiteral("signal")).toInt())) {
+                row[QStringLiteral("signal")] = signal;
+                row[QStringLiteral("security")] = security;
+                row[QStringLiteral("secured")]
+                    = !security.isEmpty()
+                        && security != QLatin1String("--");
+            }
+            if (active) row[QStringLiteral("active")] = true;
+            v = row;
+            merged = true;
+            break;
+        }
+        if (merged) continue;
+        rows.append(QVariantMap{
+            {QStringLiteral("ssid"), ssid},
+            {QStringLiteral("signal"), signal},
+            {QStringLiteral("security"), security},
+            {QStringLiteral("secured"),
+             !security.isEmpty() && security != QLatin1String("--")},
+            {QStringLiteral("active"), active}});
+    }
+    std::sort(rows.begin(), rows.end(),
+              [](const QVariant& a, const QVariant& b) {
+        const QVariantMap ma = a.toMap(), mb = b.toMap();
+        const bool aa = ma.value(QStringLiteral("active")).toBool();
+        const bool ab = mb.value(QStringLiteral("active")).toBool();
+        if (aa != ab) return aa;
+        return ma.value(QStringLiteral("signal")).toInt()
+            > mb.value(QStringLiteral("signal")).toInt();
+    });
+    return rows;
+}
+
+// `bluetoothctl devices [Paired|Connected]` lines:
+// "Device AA:BB:CC:DD:EE:FF Name With Spaces".
+// -> [{address, name}]; malformed lines dropped.
+inline QVariantList parseBluetoothDevices(const QString& out) {
+    QVariantList rows;
+    for (const QString& raw
+            : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QString line = raw.trimmed();
+        if (!line.startsWith(QLatin1String("Device "))) continue;
+        const QString rest = line.mid(7).trimmed();
+        const int sp = rest.indexOf(QLatin1Char(' '));
+        const QString address
+            = sp < 0 ? rest : rest.left(sp);
+        if (address.count(QLatin1Char(':')) != 5) continue;
+        const QString name
+            = sp < 0 ? address : rest.mid(sp + 1).trimmed();
+        bool dup = false;
+        for (const QVariant& v : rows)
+            if (v.toMap().value(QStringLiteral("address")).toString()
+                    == address) {
+                dup = true;
+                break;
+            }
+        if (!dup)
+            rows.append(QVariantMap{
+                {QStringLiteral("address"), address},
+                {QStringLiteral("name"),
+                 name.isEmpty() ? address : name}});
+    }
+    return rows;
+}
+
+// `wpctl get-volume @DEFAULT_AUDIO_SINK@`:
+// "Volume: 0.45" / "Volume: 0.45 [MUTED]". -1 = unparsable.
+inline int parseWpctlVolume(const QString& out, bool* muted) {
+    if (muted) *muted = out.contains(QLatin1String("[MUTED]"));
+    const QStringList parts
+        = out.trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (parts.size() < 2) return -1;
+    bool ok = false;
+    const double v = parts.at(1).toDouble(&ok);
+    if (!ok) return -1;
+    return qBound(0, qRound(v * 100), 100);
+}
+
+// --- Present-watch decision (main.cpp) ------------------------
+// Black-on-app-close (Photos/Store close -> black >3 min,
+// shell kill restored): the heartbeat proves the GUI timer
+// ticks, not that any surface presents. A wedged render
+// thread / stale layer surface therefore blacked the desktop
+// forever while the supervisor saw a healthy heartbeat.
+// Proof: periodically request a menubar repaint; a healthy
+// window answers with frameSwapped (verified: update()
+// swaps even with an unchanged scene). Missed proofs first
+// remap the wallpaper surface (force recomposite), and only
+// after repeated misses across remaps does the shell exit
+// for the supervisor restart Pratik had to do by hand.
+enum class PresentAction { None, Remap, RestartShell };
+inline PresentAction presentWatchStep(int consecutiveMisses) {
+    if (consecutiveMisses <= 0) return PresentAction::None;
+    if (consecutiveMisses < 3) return PresentAction::Remap;
+    return PresentAction::RestartShell;
+}
+
+} // namespace GlassPanel

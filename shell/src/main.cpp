@@ -24,6 +24,8 @@
 #include "appsmodel.h"
 #include "systemcontroller.h"
 #include "surfacehost.h"
+#include "paneldata.h"
+#include "lockstate.h"
 // Watchdog heartbeat (Dec 20 2026, Pratik VMware: shell crash/
 // hang -> black screen, no restart). The supervisor
 // (glass-session-shell) only ever wait()ed for exit, so a shell
@@ -185,6 +187,8 @@ int main(int argc, char* argv[]) {
     writeHeartbeat(1); // loaded: engine.load done, pre-exec
     glassInstallScreenshotHook(engine);
     QQuickWindow* dockWindow = nullptr;
+    QQuickWindow* wallpaperWindow = nullptr;
+    QQuickWindow* menubarWindow = nullptr;
     for (QObject* root : engine.rootObjects())
         for (QObject* child : root->children())
             if (auto* w = qobject_cast<QQuickWindow*>(child)) {
@@ -196,6 +200,10 @@ int main(int argc, char* argv[]) {
                     SurfaceHost::configureWindow(w);
                 const QString n = w->objectName();
                 if (n == QLatin1String("dock")) dockWindow = w;
+                if (n == QLatin1String("wallpaper"))
+                    wallpaperWindow = w;
+                if (n == QLatin1String("menubar"))
+                    menubarWindow = w;
                 if (n == QLatin1String("menubar"))
                     SurfaceHost::watchMenuKeyboard(w, SIGNAL(openMenuChanged()),
                                       "openMenu");
@@ -262,6 +270,82 @@ int main(int argc, char* argv[]) {
     QObject::connect(&dockWatcher,
                      &QFileSystemWatcher::directoryChanged,
                      &app, reanchorDock);
+    // Present watch (panel rebuild Dec 22; black-on-app-
+    // close: Photos/Store close -> black >3 min, manual
+    // shell kill restored): the heartbeat proves the GUI
+    // timer ticks, NOT that surfaces present -- a wedged
+    // render thread or stale layer surface blacked the
+    // desktop forever under a healthy heartbeat, so the
+    // supervisor never acted. Proof cycle every 30 s:
+    // request a menubar repaint (small surface; update()
+    // swaps even with an unchanged scene); no frameSwapped
+    // within 10 s = miss. Misses remap the wallpaper
+    // (force KWin recomposite of the full-screen surface
+    // app-close leaves black); 3 consecutive misses across
+    // remaps exit(1) so the supervisor restarts the shell
+    // -- the recovery Pratik did by hand, bounded to
+    // ~2 min worst case instead of forever. Never while
+    // locked (lock surfaces own presentation then; the
+    // marker is the same one lockguard/supervisor read).
+    static std::atomic<qint64> lastFrameMonoMs{0};
+    auto monoMsNow = [] {
+        return std::chrono::duration_cast<
+            std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    };
+    lastFrameMonoMs.store(monoMsNow());
+    if (menubarWindow)
+        QObject::connect(menubarWindow,
+            &QQuickWindow::frameSwapped, &app,
+            [monoMsNow] { lastFrameMonoMs.store(monoMsNow()); },
+            Qt::DirectConnection);
+    QTimer presentWatch;
+    presentWatch.setInterval(30000);
+    int presentMisses = 0;
+    qint64 proofRequestedMs = 0;
+    QObject::connect(&presentWatch, &QTimer::timeout, &app,
+        [&, monoMsNow] {
+            if (!menubarWindow) return;
+            const QString marker = GlassLock::markerPath();
+            if (!marker.isEmpty() && QFile::exists(marker)) {
+                presentMisses = 0; proofRequestedMs = 0; return;
+            }
+            const qint64 now = monoMsNow();
+            if (proofRequestedMs > 0
+                    && lastFrameMonoMs.load()
+                           < proofRequestedMs) {
+                ++presentMisses;
+                qWarning() << "glass-shell: present-watch miss"
+                           << presentMisses
+                           << "(no frameSwapped after repaint"
+                              " request; desktop may be black)";
+                switch (GlassPanel::presentWatchStep(
+                        presentMisses)) {
+                case GlassPanel::PresentAction::Remap:
+                    if (wallpaperWindow) {
+                        wallpaperWindow->hide();
+                        wallpaperWindow->show();
+                        wallpaperWindow->update();
+                    }
+                    break;
+                case GlassPanel::PresentAction::RestartShell:
+                    qWarning() << "glass-shell: present-watch"
+                        " restarting shell for supervisor"
+                        " (surfaces not presenting)";
+                    QCoreApplication::exit(1);
+                    return;
+                case GlassPanel::PresentAction::None:
+                    break;
+                }
+            } else if (proofRequestedMs > 0) {
+                presentMisses = 0;
+            }
+            proofRequestedMs = now;
+            menubarWindow->update();
+            if (wallpaperWindow) wallpaperWindow->update();
+        });
+    presentWatch.start();
     writeHeartbeat(2); // exec: timer ticks (phase 3) from here
     const int rc = app.exec();
     guiAlive.store(true);

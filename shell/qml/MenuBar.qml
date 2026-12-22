@@ -599,6 +599,14 @@ Window {
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
+    // Panel data cache: display modes land async now
+    // (System.displayModes is a cache read); refill the
+    // open Display menu when the probe lands.
+    Connections { target: System
+                  function onPanelDataChanged() {
+                      if (win.openMenu === "DisplayModes")
+                          win.displayModeItems
+                              = System.displayModeList } }
     // Reduce-flashing is applied to Theme by Main.qml on the same
     // watcher; re-read once it lands so the clock gate is exact.
     Connections { target: Theme

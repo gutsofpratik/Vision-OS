@@ -1,4 +1,5 @@
 #include "systemcontroller.h"
+#include "paneldata.h"
 #include "glasswallpaper.h"
 #include "lockstate.h"
 #include "trustedtool.h"
@@ -110,7 +111,7 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_deviceTimer, &QTimer::timeout, this,
             &SystemController::checkDevices);
     m_deviceTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_deviceTimer.start(15000); // Lane H: was 4 s sysfs walk
+    m_deviceTimer.start(60000); // panel rebuild: >=60 s, was 15 s sysfs walk
     // No immediate checkDevices() seed (Lane F Dec 22): the
     // 4 s timer's first tick seeds identically (first call
     // never notifies) without a /sys walk inside engine.load().
@@ -121,24 +122,24 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_netTimer,&QTimer::timeout,this,
             &SystemController::refreshNetwork);
     m_netTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_netTimer.start(30000);
+    m_netTimer.start(60000); // panel rebuild: was 30 s nmcli poll
     // Auto-brightness poll: sensor + backlight sysfs reads are
     // trivial; 20s tracks room light without visible stepping.
     // Inert while the pref is off or no sensor exists.
     connect(&m_autoBrightTimer,&QTimer::timeout,this,
             [this]{ applyAutoBrightness(); applyTrueTone(); });
     m_autoBrightTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_autoBrightTimer.start(20000);
+    m_autoBrightTimer.start(60000); // panel rebuild: >=60 s
     // MRU Spaces tracker + phone-presence inhibitor: both
     // inert while their Settings row is off (checked per tick).
     connect(&m_spaceTimer,&QTimer::timeout,this,
             &SystemController::pollDesktop);
     m_spaceTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_spaceTimer.start(10000); // Lane H: was 2 s D-Bus poll
+    m_spaceTimer.start(60000); // panel rebuild: >=60 s D-Bus poll
     connect(&m_phoneTimer,&QTimer::timeout,this,
             [this]{ checkPhonePresence(); });
     m_phoneTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_phoneTimer.start(20000);
+    m_phoneTimer.start(60000); // panel rebuild: >=60 s
     // First checkPhonePresence rides the 20 s timer, not
     // engine.load() (Lane F Dec 22 startup probe deferral).
     // fn/Control watcher (Settings fn + dictation-shortcut
@@ -172,6 +173,50 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_fnSingleTimer,&QTimer::timeout,this,
             [this]{ runFnAction(); });
     pollModifierKeys(); // seed pref state + discovery
+    // Panel data: 60 s background refresh of stale slices
+    // only (backoff in paneldata.h); NM/BlueZ/UPower signals
+    // debounce into an on-demand refresh between ticks, so
+    // state changes land fast without any fast polling.
+    connect(&m_panelTimer,&QTimer::timeout,this,[this]{
+        if(panelSliceDue(QStringLiteral("wifi"),false)) refreshWifi();
+        if(panelSliceDue(QStringLiteral("bluetooth"),false))
+            refreshBluetooth();
+        if(panelSliceDue(QStringLiteral("volume"),false))
+            refreshVolume();
+        if(panelSliceDue(QStringLiteral("network"),false))
+            refreshWifiNetworks();
+        if(panelSliceDue(QStringLiteral("devices"),false))
+            refreshBluetoothDevices();
+        refreshBrightness(); refreshBattery();
+        emit panelDataChanged(); emit changed();
+    });
+    m_panelTimer.setTimerType(Qt::VeryCoarseTimer);
+    m_panelTimer.start(60000);
+    m_panelDebounce.setSingleShot(true);
+    m_panelDebounce.setInterval(2000);
+    connect(&m_panelDebounce,&QTimer::timeout,this,
+            [this]{ refreshPanelData(); });
+    {
+        QDBusConnection sys=QDBusConnection::systemBus();
+        if(sys.isConnected()){
+            // Empty path = any object of that interface
+            // (BlueZ adapters/devices, UPower devices).
+            sys.connect(QStringLiteral("org.freedesktop.NetworkManager"),
+                QStringLiteral("/org/freedesktop/NetworkManager"),
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("PropertiesChanged"),this,
+                SLOT(notePanelSignal()));
+            sys.connect(QStringLiteral("org.bluez"),QString(),
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("PropertiesChanged"),this,
+                SLOT(notePanelSignal()));
+            sys.connect(QStringLiteral("org.freedesktop.UPower"),
+                QString(),
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("PropertiesChanged"),this,
+                SLOT(notePanelSignal()));
+        }
+    }
     // logind lock bridge: kscreenlocker is disabled (it cannot
     // load in this ISO), so the shell itself must answer
     // org.freedesktop.login1 Session Lock signals -- otherwise
@@ -661,6 +706,7 @@ void SystemController::refreshNetwork(){
             const bool dirty = avail!=m_wifiAvail || wifi!=m_wifi
                 || vpn!=m_vpnName;
             m_wifiAvail=avail; m_wifi=wifi; m_vpnName=vpn;
+            panelSliceLanded(QStringLiteral("wifi"),avail);
             if(dirty) emit changed();
             checkKnownWifi();
         });
@@ -1272,61 +1318,98 @@ static QJsonObject primaryKscreenOutput(const QString& json){
     }
     return first;
 }
+void SystemController::refreshDisplayModes(){
+    // Async kscreen-doctor (was synchronous run() up to 10 s
+    // on the GUI thread from the menu-bar Display icon).
+    if(!sharedPrefOn(
+            "displays-allow-resolution-changes-from-the-menu-bar",
+            false)){
+        if(!m_displayModes.isEmpty()){
+            m_displayModes.clear();
+            emit panelDataChanged(); emit changed();
+        }
+        panelSliceLanded(QStringLiteral("display"),true);
+        return;
+    }
+    if(m_displayProbeBusy) return;
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("kscreen-doctor")).isEmpty()){
+        panelSliceLanded(QStringLiteral("display"),false);
+        return;
+    }
+    m_displayProbeBusy=true;
+    startAsync(this,QStringLiteral("kscreen-doctor"),
+        {QStringLiteral("-j")},
+        [this](bool ok,const QString& json){
+            m_displayProbeBusy=false;
+            bool landed=false;
+            if(ok){
+                const QJsonObject output=primaryKscreenOutput(json);
+                if(!output.isEmpty()){
+                    const QString name=output.value(
+                        QStringLiteral("name")).toString();
+                    const QString currentId=output.value(
+                        QStringLiteral("currentModeId")).toString();
+                    struct Mode{QString id;int w=0,h=0,refresh=0;
+                                bool current=false;};
+                    QVector<Mode> modes;
+                    for(const QJsonValue& mv:output.value(
+                            QStringLiteral("modes")).toArray()){
+                        const QJsonObject m=mv.toObject();
+                        const QJsonObject size=m.value(
+                            QStringLiteral("size")).toObject();
+                        Mode mode;
+                        mode.id=m.value(QStringLiteral("id"))
+                            .toString();
+                        mode.w=size.value(QStringLiteral("width"))
+                            .toInt();
+                        mode.h=size.value(QStringLiteral("height"))
+                            .toInt();
+                        mode.refresh=qRound(m.value(
+                            QStringLiteral("refreshRate")).toDouble());
+                        mode.current=mode.id==currentId;
+                        if(mode.id.isEmpty()||mode.w<=0||mode.h<=0)
+                            continue;
+                        bool merged=false;
+                        for(Mode& kept:modes){
+                            if(kept.w!=mode.w||kept.h!=mode.h)
+                                continue;
+                            if(mode.current||(!kept.current
+                                    &&mode.refresh>kept.refresh))
+                                kept=mode;
+                            merged=true; break;
+                        }
+                        if(!merged) modes.append(mode);
+                    }
+                    QVariantList out;
+                    for(const Mode& mode:modes)
+                        out.append(QVariantMap{
+                            {QStringLiteral("output"),name},
+                            {QStringLiteral("id"),mode.id},
+                            {QStringLiteral("label"),
+                             QStringLiteral("%1 \u00d7 %2 \u00b7 %3 Hz")
+                                 .arg(mode.w).arg(mode.h)
+                                 .arg(mode.refresh)},
+                            {QStringLiteral("current"),mode.current}});
+                    m_displayModes=out;
+                    landed=true;
+                }
+            }
+            panelSliceLanded(QStringLiteral("display"),landed);
+            emit panelDataChanged(); emit changed();
+        });
+}
 QVariantList SystemController::displayModes(){
-    // Gate first: row off (the default) = no menu-bar resolution
-    // list at all, even if QML asks.
+    // Cache read (PANEL DATA API): instant, kicks the async
+    // probe when due; panelDataChanged delivers the fresh
+    // list. Gate first: row off = no list at all.
     if(!sharedPrefOn(
             "displays-allow-resolution-changes-from-the-menu-bar",
             false))
         return {};
-    QString json;
-    if(!run(QStringLiteral("kscreen-doctor"),
-            {QStringLiteral("-j")},&json,10000))
-        return {};
-    const QJsonObject output=primaryKscreenOutput(json);
-    if(output.isEmpty()) return {};
-    const QString name=output.value(QStringLiteral("name")).toString();
-    const QString currentId=output
-        .value(QStringLiteral("currentModeId")).toString();
-    // Dedupe by size: a mode list carries every refresh variant;
-    // the menu offers each resolution once, at its fastest
-    // refresh (the current mode's own entry wins its size so the
-    // checkmark never points at a different refresh than live).
-    struct Mode { QString id; int w=0,h=0,refresh=0; bool current=false; };
-    QVector<Mode> modes;
-    for(const QJsonValue& mv:output.value(QStringLiteral("modes"))
-             .toArray()){
-        const QJsonObject m=mv.toObject();
-        const QJsonObject size=m.value(QStringLiteral("size")).toObject();
-        Mode mode;
-        mode.id=m.value(QStringLiteral("id")).toString();
-        mode.w=size.value(QStringLiteral("width")).toInt();
-        mode.h=size.value(QStringLiteral("height")).toInt();
-        mode.refresh=qRound(m.value(QStringLiteral("refreshRate"))
-                                .toDouble());
-        mode.current=mode.id==currentId;
-        if(mode.id.isEmpty() || mode.w<=0 || mode.h<=0) continue;
-        bool merged=false;
-        for(Mode& kept:modes){
-            if(kept.w!=mode.w || kept.h!=mode.h) continue;
-            if(mode.current || (!kept.current
-                                && mode.refresh>kept.refresh))
-                kept=mode;
-            merged=true;
-            break;
-        }
-        if(!merged) modes.append(mode);
-    }
-    QVariantList out;
-    for(const Mode& mode:modes)
-        out.append(QVariantMap{
-            {QStringLiteral("output"),name},
-            {QStringLiteral("id"),mode.id},
-            {QStringLiteral("label"),
-             QStringLiteral("%1 × %2 · %3 Hz")
-                 .arg(mode.w).arg(mode.h).arg(mode.refresh)},
-            {QStringLiteral("current"),mode.current}});
-    return out;
+    if(panelSliceDue(QStringLiteral("display"),true))
+        refreshDisplayModes();
+    return m_displayModes;
 }
 bool SystemController::setDisplayMode(const QString& output,
                                       const QString& modeId){
@@ -1341,20 +1424,57 @@ bool SystemController::setDisplayMode(const QString& output,
     if(!nameRe.match(output).hasMatch()
        || !modeRe.match(modeId).hasMatch())
         return false;
-    if(!run(QStringLiteral("kscreen-doctor"),
-            {QStringLiteral("output.")+output
-             +QStringLiteral(".mode.")+modeId},
-            nullptr,15000))
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("kscreen-doctor")).isEmpty())
         return false;
-    // Confirm on compositor truth, not the exit code alone.
-    QString json;
-    if(!run(QStringLiteral("kscreen-doctor"),
-            {QStringLiteral("-j")},&json,10000))
-        return false;
-    const QJsonObject after=primaryKscreenOutput(json);
-    return after.value(QStringLiteral("name")).toString()==output
-        && after.value(QStringLiteral("currentModeId")).toString()
-               ==modeId;
+    // Optimistic current flag; async apply + confirm probe
+    // (was two synchronous run() calls, 15 s + 10 s timeouts,
+    // on the GUI thread). Failure reverts + setterFailed.
+    const QVariantList before=m_displayModes;
+    const int gen=nextSetterGen(QStringLiteral("display"));
+    for(QVariant& v:m_displayModes){
+        QVariantMap row=v.toMap();
+        if(row.value(QStringLiteral("output")).toString()==output)
+            row[QStringLiteral("current")]
+                =row.value(QStringLiteral("id")).toString()==modeId;
+        v=row;
+    }
+    emit panelDataChanged(); emit changed();
+    startAsync(this,QStringLiteral("kscreen-doctor"),
+        {QStringLiteral("output.")+output
+         +QStringLiteral(".mode.")+modeId},
+        [this,before,gen,output,modeId](bool ok,const QString&){
+            if(!ok){
+                if(setterGenCurrent(QStringLiteral("display"),gen)){
+                    m_displayModes=before;
+                    emit setterFailed(QStringLiteral("display"));
+                    emit panelDataChanged(); emit changed();
+                }
+                return;
+            }
+            // Confirm on compositor truth, not exit code alone.
+            startAsync(this,QStringLiteral("kscreen-doctor"),
+                {QStringLiteral("-j")},
+                [this,before,gen,output,modeId](
+                        bool ok2,const QString& json){
+                    const QJsonObject after
+                        =ok2?primaryKscreenOutput(json):QJsonObject();
+                    const bool confirmed
+                        =after.value(QStringLiteral("name"))
+                             .toString()==output
+                        &&after.value(QStringLiteral("currentModeId"))
+                              .toString()==modeId;
+                    if(!confirmed && setterGenCurrent(
+                            QStringLiteral("display"),gen)){
+                        m_displayModes=before;
+                        emit setterFailed(QStringLiteral("display"));
+                    }
+                    m_sliceTryAt.remove(QStringLiteral("display"));
+                    refreshDisplayModes();
+                    emit panelDataChanged(); emit changed();
+                });
+        });
+    return true;
 }
 bool SystemController::speakText(const QString& text){
     const double rate=qBound(0.0,GlassWallpaper::sharedGet(
@@ -1424,7 +1544,8 @@ void SystemController::refreshWifi(){
         m_wifiAvail = st == QProcess::NormalExit && code == 0;
         m_wifi = m_wifiAvail && o == QLatin1String("enabled");
         probe->deleteLater(); m_wifiProbe = nullptr;
-        emit changed();
+        panelSliceLanded(QStringLiteral("wifi"), m_wifiAvail);
+        emit panelDataChanged(); emit changed();
     });
 }
 void SystemController::refreshBluetooth(){
@@ -1441,7 +1562,8 @@ void SystemController::refreshBluetooth(){
         m_bt = m_btAvail
             && o.contains(QStringLiteral("Powered: yes"));
         probe->deleteLater(); m_btProbe = nullptr;
-        emit changed();
+        panelSliceLanded(QStringLiteral("bluetooth"), m_btAvail);
+        emit panelDataChanged(); emit changed();
     });
 }
 void SystemController::refreshVolume(){
@@ -1455,16 +1577,12 @@ void SystemController::refreshVolume(){
         if (m_volProbe != probe) return; // stale/double finish
         const QString o = QString::fromUtf8(
             probe->readAllStandardOutput()).trimmed();
-        m_vol = -1; m_muted = false;
-        if (st == QProcess::NormalExit && code == 0) {
-            const QStringList parts = o.split(QLatin1Char(' '));
-            if (parts.size() >= 2)
-                m_vol = qBound(0,
-                    qRound(parts[1].toDouble() * 100), 100);
-            m_muted = o.contains(QStringLiteral("[MUTED]"));
-        }
+        const bool ok = st == QProcess::NormalExit && code == 0;
+        m_vol = ok ? GlassPanel::parseWpctlVolume(o, &m_muted) : -1;
+        if (!ok) m_muted = false;
         probe->deleteLater(); m_volProbe = nullptr;
-        emit changed();
+        panelSliceLanded(QStringLiteral("volume"), ok && m_vol >= 0);
+        emit panelDataChanged(); emit changed();
     });
 }
 void SystemController::refreshBrightness(){
@@ -1484,6 +1602,7 @@ void SystemController::refreshBrightness(){
     }else{
         m_backlightDir.clear(); // device vanished: rediscover
     }
+    m_brightAt = QDateTime::currentMSecsSinceEpoch();
 }
 void SystemController::refreshBattery(){
     m_batt=-1;
@@ -1494,6 +1613,13 @@ void SystemController::refreshBattery(){
         QFile c(m_batteryCapacityPath);
         if(c.open(QIODevice::ReadOnly)){
             m_batt=QString::fromUtf8(c.readAll()).trimmed().toInt();
+            QFile st(m_batteryCapacityPath.left(
+                m_batteryCapacityPath.size()-8)
+                +QStringLiteral("status"));
+            m_battCharging=st.open(QIODevice::ReadOnly)
+                && QString::fromUtf8(st.readAll()).trimmed()
+                       ==QLatin1String("Charging");
+            m_battAt=QDateTime::currentMSecsSinceEpoch();
             return;
         }
         m_batteryCapacityPath.clear();
@@ -1515,6 +1641,15 @@ void SystemController::refreshBattery(){
             break;
         }
     }
+    if(!m_batteryCapacityPath.isEmpty()){
+        QFile st(m_batteryCapacityPath.left(
+            m_batteryCapacityPath.size()-8)
+            +QStringLiteral("status"));
+        m_battCharging=st.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(st.readAll()).trimmed()
+                   ==QLatin1String("Charging");
+    } else m_battCharging=false;
+    m_battAt=QDateTime::currentMSecsSinceEpoch();
 }
 void SystemController::refreshBatteryOnly(){
     // Widgets shows battery only; its open used to run the
@@ -1526,27 +1661,365 @@ void SystemController::refreshBatteryOnly(){
     if(m_batt!=before) emit changed();
 }
 void SystemController::refresh(){
-    // Full refresh for panel open / startup. Setters below use
-    // the targeted slices so one slider commit no longer spawns
-    // nmcli + bluetoothctl + wpctl synchronously on the UI
-    // thread and re-scans backlight/battery sysfs.
-    // The three probe slices are async and gated to
-    // one spawn per 10 s (was 2 s, Lane F Dec 22): reopening
-    // CC / toggling panels re-spawned nmcli+bluetoothctl+wpctl
-    // each time, and on a VM each spawn costs seconds of CPU
-    // competing with the panel's own first paint. State
-    // cannot visibly change that fast; setters still re-probe
-    // their own slice immediately, sysfs slices always run.
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (now - m_lastProcessRefreshMs >= 10000) {
-        m_lastProcessRefreshMs = now;
-        refreshWifi();
+    // Panel-open / startup refresh: cache paints instantly,
+    // async probes land slice by slice. Each process slice
+    // is coalesced (paneldata.h kCoalesceMs) so reopening
+    // panels in a loop can never spawn a probe storm;
+    // sysfs slices (brightness/battery) always run -- two
+    // small file reads, no process.
+    if(panelSliceDue(QStringLiteral("wifi"),true)) refreshWifi();
+    if(panelSliceDue(QStringLiteral("bluetooth"),true))
         refreshBluetooth();
-        refreshVolume();
-    }
+    if(panelSliceDue(QStringLiteral("volume"),true)) refreshVolume();
+    if(panelSliceDue(QStringLiteral("network"),true))
+        refreshWifiNetworks();
+    if(panelSliceDue(QStringLiteral("devices"),true))
+        refreshBluetoothDevices();
+    if(panelSliceDue(QStringLiteral("display"),true))
+        refreshDisplayModes();
     refreshBrightness();
     refreshBattery();
-    emit changed();
+    emit panelDataChanged(); emit changed();
+}
+void SystemController::refreshPanelData(){ refresh(); }
+void SystemController::notePanelSignal(){
+    // NM/BlueZ/UPower PropertiesChanged: coalesce bursts
+    // (a connect fires dozens) into one refresh 2 s later;
+    // slice coalescing inside refresh() bounds the rest.
+    if(!m_panelDebounce.isActive()) m_panelDebounce.start();
+}
+bool SystemController::panelSliceDue(const QString& kind,
+                                     bool onDemand){
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    const qint64 updated = kind==QLatin1String("wifi") ? m_wifiAt
+        : kind==QLatin1String("bluetooth") ? m_btAt
+        : kind==QLatin1String("volume") ? m_volAt
+        : kind==QLatin1String("network") ? m_wifiListAt
+        : kind==QLatin1String("devices") ? m_btListAt
+        : kind==QLatin1String("display") ? m_displayAt : 0;
+    const qint64 lastTry=m_sliceTryAt.value(kind,0);
+    const bool due = onDemand
+        ? GlassPanel::onDemandDue(lastTry,now)
+        : GlassPanel::backgroundDue(updated,lastTry,
+              m_sliceFailures.value(kind,0),now);
+    if(due) m_sliceTryAt.insert(kind,now);
+    return due;
+}
+void SystemController::panelSliceLanded(const QString& kind,
+                                        bool ok){
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(kind==QLatin1String("wifi")) m_wifiAt=now;
+    else if(kind==QLatin1String("bluetooth")) m_btAt=now;
+    else if(kind==QLatin1String("volume")) m_volAt=now;
+    else if(kind==QLatin1String("network")) m_wifiListAt=now;
+    else if(kind==QLatin1String("devices")) m_btListAt=now;
+    else if(kind==QLatin1String("display")) m_displayAt=now;
+    if(ok) m_sliceFailures.remove(kind);
+    else m_sliceFailures.insert(kind,
+             m_sliceFailures.value(kind,0)+1);
+}
+qint64 SystemController::panelDataAgeMs(const QString& kind) const{
+    const qint64 at = kind==QLatin1String("wifi") ? m_wifiAt
+        : kind==QLatin1String("bluetooth") ? m_btAt
+        : kind==QLatin1String("volume") ? m_volAt
+        : kind==QLatin1String("brightness") ? m_brightAt
+        : kind==QLatin1String("battery") ? m_battAt
+        : kind==QLatin1String("network") ? m_wifiListAt
+        : kind==QLatin1String("devices") ? m_btListAt
+        : kind==QLatin1String("display") ? m_displayAt : 0;
+    return GlassPanel::ageMs(at,
+        QDateTime::currentMSecsSinceEpoch());
+}
+bool SystemController::panelDataStale(const QString& kind) const{
+    const qint64 age=panelDataAgeMs(kind);
+    return age<0 || age>=GlassPanel::kStaleMs;
+}
+int SystemController::nextSetterGen(const QString& kind){
+    const int gen=m_setterGen.value(kind,0)+1;
+    m_setterGen.insert(kind,gen);
+    return gen;
+}
+bool SystemController::setterGenCurrent(const QString& kind,
+                                        int gen) const{
+    return m_setterGen.value(kind,0)==gen;
+}
+QString SystemController::wifiSsid() const{
+    for(const QVariant& v:m_wifiNetworks){
+        const QVariantMap row=v.toMap();
+        if(row.value(QStringLiteral("active")).toBool())
+            return row.value(QStringLiteral("ssid")).toString();
+    }
+    return QString();
+}
+void SystemController::refreshWifiNetworks(){
+    if(m_wifiListBusy) return;
+    if(GlassTrusted::trustedExe(QStringLiteral("nmcli")).isEmpty()){
+        panelSliceLanded(QStringLiteral("network"),false);
+        return;
+    }
+    m_wifiListBusy=true;
+    // NM's cached scan list -- never a forced rescan here;
+    // scanWifi() is the explicit radio-waking path.
+    startAsync(this,QStringLiteral("nmcli"),
+        {QStringLiteral("-t"),QStringLiteral("-f"),
+         QStringLiteral("IN-USE,SSID,SIGNAL,SECURITY"),
+         QStringLiteral("device"),QStringLiteral("wifi"),
+         QStringLiteral("list")},
+        [this](bool ok,const QString& out){
+            m_wifiListBusy=false;
+            if(ok){
+                QVariantList rows=GlassPanel::parseWifiList(out);
+                for(QVariant& v:rows){
+                    QVariantMap row=v.toMap();
+                    row[QStringLiteral("known")]=m_knownSsids.contains(
+                        row.value(QStringLiteral("ssid")).toString());
+                    v=row;
+                }
+                m_wifiNetworks=rows;
+            }
+            panelSliceLanded(QStringLiteral("network"),ok);
+            emit panelDataChanged(); emit changed();
+        });
+}
+void SystemController::refreshBluetoothDevices(){
+    if(m_btListBusy) return;
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("bluetoothctl")).isEmpty()){
+        panelSliceLanded(QStringLiteral("devices"),false);
+        return;
+    }
+    m_btListBusy=true;
+    startAsync(this,QStringLiteral("bluetoothctl"),
+        {QStringLiteral("devices")},
+        [this](bool ok,const QString& out){
+            if(!ok){
+                m_btListBusy=false;
+                panelSliceLanded(QStringLiteral("devices"),false);
+                emit panelDataChanged(); emit changed();
+                return;
+            }
+            QVariantList rows=GlassPanel::parseBluetoothDevices(out);
+            startAsync(this,QStringLiteral("bluetoothctl"),
+                {QStringLiteral("devices"),QStringLiteral("Connected")},
+                [this,rows](bool ok2,const QString& out2) mutable{
+                    m_btListBusy=false;
+                    QSet<QString> connected;
+                    if(ok2)
+                        for(const QVariant& v:
+                                GlassPanel::parseBluetoothDevices(out2))
+                            connected.insert(v.toMap().value(
+                                QStringLiteral("address")).toString());
+                    for(QVariant& v:rows){
+                        QVariantMap row=v.toMap();
+                        const bool conn=connected.contains(
+                            row.value(QStringLiteral("address"))
+                                .toString());
+                        row[QStringLiteral("connected")]=conn;
+                        // `devices` lists known (paired/cached)
+                        // devices; paired detail needs a per-
+                        // device info probe -- not spawned per
+                        // row. Connected implies paired.
+                        row[QStringLiteral("paired")]=conn;
+                        v=row;
+                    }
+                    m_btDevices=rows;
+                    panelSliceLanded(QStringLiteral("devices"),true);
+                    emit panelDataChanged(); emit changed();
+                });
+        });
+}
+bool SystemController::scanWifi(){
+    static qint64 lastScan=0;
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(m_wifiScanning || now-lastScan<GlassPanel::kScanCoalesceMs)
+        return false;
+    if(GlassTrusted::trustedExe(QStringLiteral("nmcli")).isEmpty())
+        return false;
+    lastScan=now; m_wifiScanning=true;
+    emit panelDataChanged(); emit changed();
+    startAsync(this,QStringLiteral("nmcli"),
+        {QStringLiteral("device"),QStringLiteral("wifi"),
+         QStringLiteral("rescan")},
+        [this](bool ok,const QString&){
+            m_wifiScanning=false;
+            if(!ok) emit setterFailed(QStringLiteral("network"));
+            m_sliceTryAt.remove(QStringLiteral("network"));
+            refreshWifiNetworks();
+            emit panelDataChanged(); emit changed();
+        });
+    return true;
+}
+bool SystemController::scanBluetooth(){
+    static qint64 lastScan=0;
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(m_btScanning || now-lastScan<GlassPanel::kScanCoalesceMs)
+        return false;
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("bluetoothctl")).isEmpty())
+        return false;
+    lastScan=now; m_btScanning=true;
+    emit panelDataChanged(); emit changed();
+    // Bounded discovery: bluetoothctl exits after --timeout.
+    // startProbe kills at 3 s, so use 2 s of discovery --
+    // enough to surface nearby known devices; the list
+    // refresh after it is the visible result.
+    startAsync(this,QStringLiteral("bluetoothctl"),
+        {QStringLiteral("--timeout"),QStringLiteral("2"),
+         QStringLiteral("scan"),QStringLiteral("on")},
+        [this](bool ok,const QString&){
+            m_btScanning=false;
+            if(!ok) emit setterFailed(QStringLiteral("devices"));
+            m_sliceTryAt.remove(QStringLiteral("devices"));
+            refreshBluetoothDevices();
+            emit panelDataChanged(); emit changed();
+        });
+    return true;
+}
+bool SystemController::connectWifi(const QString& ssid){
+    if(ssid.isEmpty() || ssid.size()>64) return false;
+    if(GlassTrusted::trustedExe(QStringLiteral("nmcli")).isEmpty())
+        return false;
+    // Secured + unknown = password needed; never on argv.
+    for(const QVariant& v:m_wifiNetworks){
+        const QVariantMap row=v.toMap();
+        if(row.value(QStringLiteral("ssid")).toString()==ssid
+                && row.value(QStringLiteral("secured")).toBool()
+                && !row.value(QStringLiteral("known")).toBool()
+                && !m_knownSsids.contains(ssid))
+            return false;
+    }
+    const QVariantList before=m_wifiNetworks;
+    const int gen=nextSetterGen(QStringLiteral("network"));
+    for(QVariant& v:m_wifiNetworks){
+        QVariantMap row=v.toMap();
+        row[QStringLiteral("active")]
+            =row.value(QStringLiteral("ssid")).toString()==ssid;
+        v=row;
+    }
+    emit panelDataChanged(); emit changed();
+    startAsync(this,QStringLiteral("nmcli"),
+        {QStringLiteral("device"),QStringLiteral("wifi"),
+         QStringLiteral("connect"),ssid},
+        [this,before,gen](bool ok,const QString&){
+            if(!ok && setterGenCurrent(
+                    QStringLiteral("network"),gen)){
+                m_wifiNetworks=before; // revert optimistic
+                emit setterFailed(QStringLiteral("network"));
+            }
+            m_sliceTryAt.remove(QStringLiteral("network"));
+            refreshWifiNetworks();
+            emit panelDataChanged(); emit changed();
+        });
+    return true;
+}
+bool SystemController::disconnectWifi(){
+    const QString ssid=wifiSsid();
+    if(ssid.isEmpty()) return false;
+    if(GlassTrusted::trustedExe(QStringLiteral("nmcli")).isEmpty())
+        return false;
+    const QVariantList before=m_wifiNetworks;
+    const int gen=nextSetterGen(QStringLiteral("network"));
+    for(QVariant& v:m_wifiNetworks){
+        QVariantMap row=v.toMap();
+        row[QStringLiteral("active")]=false;
+        v=row;
+    }
+    emit panelDataChanged(); emit changed();
+    startAsync(this,QStringLiteral("nmcli"),
+        {QStringLiteral("connection"),QStringLiteral("down"),
+         QStringLiteral("id"),ssid},
+        [this,before,gen](bool ok,const QString&){
+            if(!ok && setterGenCurrent(
+                    QStringLiteral("network"),gen)){
+                m_wifiNetworks=before;
+                emit setterFailed(QStringLiteral("network"));
+            }
+            m_sliceTryAt.remove(QStringLiteral("network"));
+            refreshWifiNetworks();
+            emit panelDataChanged(); emit changed();
+        });
+    return true;
+}
+static bool validBtAddress(const QString& a){
+    static const QRegularExpression re(
+        QStringLiteral("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"));
+    return re.match(a).hasMatch();
+}
+bool SystemController::connectBluetooth(const QString& address){
+    if(!validBtAddress(address)) return false;
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("bluetoothctl")).isEmpty())
+        return false;
+    const QVariantList before=m_btDevices;
+    const int gen=nextSetterGen(QStringLiteral("devices"));
+    for(QVariant& v:m_btDevices){
+        QVariantMap row=v.toMap();
+        if(row.value(QStringLiteral("address")).toString()==address)
+            row[QStringLiteral("connected")]=true;
+        v=row;
+    }
+    emit panelDataChanged(); emit changed();
+    startAsync(this,QStringLiteral("bluetoothctl"),
+        {QStringLiteral("connect"),address},
+        [this,before,gen](bool ok,const QString&){
+            if(!ok && setterGenCurrent(
+                    QStringLiteral("devices"),gen)){
+                m_btDevices=before;
+                emit setterFailed(QStringLiteral("devices"));
+            }
+            m_sliceTryAt.remove(QStringLiteral("devices"));
+            refreshBluetoothDevices();
+            emit panelDataChanged(); emit changed();
+        });
+    return true;
+}
+bool SystemController::disconnectBluetooth(const QString& address){
+    if(!validBtAddress(address)) return false;
+    if(GlassTrusted::trustedExe(
+            QStringLiteral("bluetoothctl")).isEmpty())
+        return false;
+    const QVariantList before=m_btDevices;
+    const int gen=nextSetterGen(QStringLiteral("devices"));
+    for(QVariant& v:m_btDevices){
+        QVariantMap row=v.toMap();
+        if(row.value(QStringLiteral("address")).toString()==address)
+            row[QStringLiteral("connected")]=false;
+        v=row;
+    }
+    emit panelDataChanged(); emit changed();
+    startAsync(this,QStringLiteral("bluetoothctl"),
+        {QStringLiteral("disconnect"),address},
+        [this,before,gen](bool ok,const QString&){
+            if(!ok && setterGenCurrent(
+                    QStringLiteral("devices"),gen)){
+                m_btDevices=before;
+                emit setterFailed(QStringLiteral("devices"));
+            }
+            m_sliceTryAt.remove(QStringLiteral("devices"));
+            refreshBluetoothDevices();
+            emit panelDataChanged(); emit changed();
+        });
+    return true;
+}
+QVariantList SystemController::calendarToday() const{
+    const QString today=QDate::currentDate()
+        .toString(QStringLiteral("yyyy-MM-dd"));
+    (void)calendarEvents(today,1); // stamp-cached cache fill
+    QVariantList out;
+    for(const CachedEvent& row:m_calendarCache)
+        if(row.date==today) out.append(row.map);
+    return out;
+}
+QVariantMap SystemController::widgetsData() const{
+    return QVariantMap{
+        {QStringLiteral("weather"),weatherWidget()},
+        {QStringLiteral("battery"),m_batt},
+        {QStringLiteral("batteryCharging"),m_battCharging},
+        {QStringLiteral("wifiSsid"),wifiSsid()},
+        {QStringLiteral("wifiOn"),m_wifi},
+        {QStringLiteral("volume"),m_vol},
+        {QStringLiteral("brightness"),m_bright},
+        {QStringLiteral("calendarToday"),calendarToday()}};
 }
 // CC setters run ASYNC (bug hunt Dec 22): each used to be a
 // synchronous run() -- up to 3 s of waitForFinished on the
@@ -1561,12 +2034,18 @@ void SystemController::refresh(){
 bool SystemController::setWifi(bool on){
     if(GlassTrusted::trustedExe(QStringLiteral("nmcli")).isEmpty())
         return false;
+    const bool prev=m_wifi;
+    const int gen=nextSetterGen(QStringLiteral("wifi"));
     m_wifi=on; m_wifiAvail=true; emit changed();
     startAsync(this, QStringLiteral("nmcli"),
         {QStringLiteral("radio"),QStringLiteral("wifi"),
          on?QStringLiteral("on"):QStringLiteral("off")},
-        [this](bool ok, const QString&){
-            if(!ok) emit setterFailed(QStringLiteral("wifi"));
+        [this,prev,gen](bool ok, const QString&){
+            if(!ok && setterGenCurrent(QStringLiteral("wifi"),gen)){
+                m_wifi=prev; // revert optimistic
+                emit setterFailed(QStringLiteral("wifi"));
+                emit panelDataChanged(); emit changed();
+            }
             refreshWifi();
         });
     return true;
@@ -1575,12 +2054,19 @@ bool SystemController::setBluetooth(bool on){
     if(GlassTrusted::trustedExe(
             QStringLiteral("bluetoothctl")).isEmpty())
         return false;
+    const bool prev=m_bt;
+    const int gen=nextSetterGen(QStringLiteral("bluetooth"));
     m_bt=on; m_btAvail=true; emit changed();
     startAsync(this, QStringLiteral("bluetoothctl"),
         {QStringLiteral("power"),
          on?QStringLiteral("on"):QStringLiteral("off")},
-        [this](bool ok, const QString&){
-            if(!ok) emit setterFailed(QStringLiteral("bluetooth"));
+        [this,prev,gen](bool ok, const QString&){
+            if(!ok && setterGenCurrent(
+                    QStringLiteral("bluetooth"),gen)){
+                m_bt=prev;
+                emit setterFailed(QStringLiteral("bluetooth"));
+                emit panelDataChanged(); emit changed();
+            }
             refreshBluetooth();
         });
     return true;
@@ -1589,13 +2075,19 @@ bool SystemController::setVolume(int pct){
     pct=qBound(0,pct,100);
     if(GlassTrusted::trustedExe(QStringLiteral("wpctl")).isEmpty())
         return false;
+    const int prev=m_vol;
+    const int gen=nextSetterGen(QStringLiteral("volume"));
     m_vol=pct; emit changed();
     startAsync(this, QStringLiteral("wpctl"),
         {QStringLiteral("set-volume"),
          QStringLiteral("@DEFAULT_AUDIO_SINK@"),
          QStringLiteral("%1%").arg(pct)},
-        [this](bool ok, const QString&){
-            if(!ok) emit setterFailed(QStringLiteral("volume"));
+        [this,prev,gen](bool ok, const QString&){
+            if(!ok && setterGenCurrent(QStringLiteral("volume"),gen)){
+                m_vol=prev;
+                emit setterFailed(QStringLiteral("volume"));
+                emit panelDataChanged(); emit changed();
+            }
             refreshVolume();
         });
     return true;
@@ -1603,13 +2095,19 @@ bool SystemController::setVolume(int pct){
 bool SystemController::setMuted(bool muted){
     if(GlassTrusted::trustedExe(QStringLiteral("wpctl")).isEmpty())
         return false;
+    const bool prev=m_muted;
+    const int gen=nextSetterGen(QStringLiteral("volume"));
     m_muted=muted; emit changed();
     startAsync(this, QStringLiteral("wpctl"),
         {QStringLiteral("set-mute"),
          QStringLiteral("@DEFAULT_AUDIO_SINK@"),
          muted?QStringLiteral("1"):QStringLiteral("0")},
-        [this](bool ok, const QString&){
-            if(!ok) emit setterFailed(QStringLiteral("volume"));
+        [this,prev,gen](bool ok, const QString&){
+            if(!ok && setterGenCurrent(QStringLiteral("volume"),gen)){
+                m_muted=prev;
+                emit setterFailed(QStringLiteral("volume"));
+                emit panelDataChanged(); emit changed();
+            }
             refreshVolume();
         });
     return true;
@@ -1635,14 +2133,21 @@ bool SystemController::setBrightness(int pct){
         const bool ok=sysfsWrite();
         refreshBrightness(); emit changed(); return ok;
     }
+    const int prev=m_bright;
+    const int gen=nextSetterGen(QStringLiteral("brightness"));
     m_bright=pct; emit changed();
     startAsync(this, QStringLiteral("brightnessctl"),
         {QStringLiteral("-q"),QStringLiteral("set"),
          QStringLiteral("%1%").arg(pct)},
-        [this, sysfsWrite](bool ok, const QString&){
-            if(!ok && !sysfsWrite())
+        [this, sysfsWrite, prev, gen](bool ok, const QString&){
+            if(!ok && !sysfsWrite()){
+                if(setterGenCurrent(
+                        QStringLiteral("brightness"),gen))
+                    m_bright=prev;
                 emit setterFailed(QStringLiteral("brightness"));
-            refreshBrightness(); emit changed();
+            }
+            refreshBrightness();
+            emit panelDataChanged(); emit changed();
         });
     return true;
 }
@@ -2996,6 +3501,10 @@ void SystemController::setPhoneNearby(bool near){
     emit changed();
 }
 bool SystemController::checkPhonePresence(){
+    // Async (panel rebuild): was a synchronous kdeconnect-cli
+    // run() with a 6 s timeout on the GUI thread every tick.
+    // Returns last-known presence; the probe lands via
+    // changed() and holds/releases the inhibitor then.
     if(!sharedPrefOn("handoff-unlock",false)){
         if(m_inhibit){ m_inhibit->kill(); m_inhibit->deleteLater();
                        m_inhibit=nullptr; }
@@ -3006,43 +3515,55 @@ bool SystemController::checkPhonePresence(){
     // (same pattern as the IIO/sharing ones); inert when unset.
     QString cli=qEnvironmentVariable("GLASS_SHELL_KDECONNECT_CLI");
     if(cli.isEmpty()) cli=QStringLiteral("kdeconnect-cli");
-    QString out;
-    bool reachable=false;
-    if(run(cli,{QStringLiteral("--list-available")},&out,6000)){
-        for(const QString& line:out.split(QLatin1Char('\n'),
-                                          Qt::SkipEmptyParts)){
-            const QString t=line.trimmed();
-            // "- Phone: <id> (paired and reachable)"; the
-            // "0 devices found" line is not a device.
-            if(t.contains(QLatin1Char(':'))
-                    && !t.startsWith(QLatin1String("0 ")))
-                reachable=true;
-        }
-    }
-    if(reachable && !m_inhibit){
-        // Hold an idle inhibitor while the phone is near: the
-        // screen does not auto-lock/sleep on idle. A manual
-        // lock still asks for the password -- presence is not
-        // authentication, and the Settings row says so.
-        m_inhibit=new QProcess(this);
-        const QString inhibit=GlassTrusted::resolveForSpawn(
-            *m_inhibit,QStringLiteral("systemd-inhibit"));
-        if(!inhibit.isEmpty()) m_inhibit->start(inhibit,
-            {QStringLiteral("--what=idle"),
-             QStringLiteral("--who=Vision OS"),
-             QStringLiteral("--why=Phone nearby (Use watch/"
-                            "phone to unlock)"),
-             QStringLiteral("sleep"),QStringLiteral("infinity")});
-        if(!m_inhibit->waitForStarted(2000)){
-            m_inhibit->deleteLater(); m_inhibit=nullptr;
-            reachable=false; // could not hold it: say so
-        }
-    } else if(!reachable && m_inhibit){
-        m_inhibit->kill(); m_inhibit->deleteLater();
-        m_inhibit=nullptr;
-    }
-    setPhoneNearby(reachable);
-    return reachable;
+    startAsync(this,cli,{QStringLiteral("--list-available")},
+        [this](bool ok,const QString& out){
+            bool reachable=false;
+            if(ok){
+                for(const QString& line:out.split(
+                        QLatin1Char('\n'),Qt::SkipEmptyParts)){
+                    const QString t=line.trimmed();
+                    // "- Phone: <id> (paired and reachable)";
+                    // the "0 devices found" line is not one.
+                    if(t.contains(QLatin1Char(':'))
+                       && !t.startsWith(QLatin1String("0 ")))
+                        reachable=true;
+                }
+            }
+            if(reachable && !m_inhibit){
+                // Hold an idle inhibitor while the phone is
+                // near: no auto-lock/sleep on idle. A manual
+                // lock still asks for the password.
+                m_inhibit=new QProcess(this);
+                const QString inhibit=GlassTrusted::resolveForSpawn(
+                    *m_inhibit,QStringLiteral("systemd-inhibit"));
+                if(inhibit.isEmpty()){
+                    m_inhibit->deleteLater(); m_inhibit=nullptr;
+                    reachable=false; // could not hold it: say so
+                }else{
+                    connect(m_inhibit,&QProcess::errorOccurred,this,
+                        [this](QProcess::ProcessError err){
+                            if(err==QProcess::FailedToStart
+                                    && m_inhibit){
+                                m_inhibit->deleteLater();
+                                m_inhibit=nullptr;
+                                setPhoneNearby(false);
+                            }
+                        });
+                    m_inhibit->start(inhibit,
+                        {QStringLiteral("--what=idle"),
+                         QStringLiteral("--who=Vision OS"),
+                         QStringLiteral("--why=Phone nearby (Use "
+                                        "watch/phone to unlock)"),
+                         QStringLiteral("sleep"),
+                         QStringLiteral("infinity")});
+                }
+            }else if(!reachable && m_inhibit){
+                m_inhibit->kill(); m_inhibit->deleteLater();
+                m_inhibit=nullptr;
+            }
+            setPhoneNearby(reachable);
+        });
+    return m_phoneNearby;
 }
 // --- Dictation (pw-record -> whisper-cli -> wtype/clipboard) --
 void SystemController::setDictation(const QString& state,

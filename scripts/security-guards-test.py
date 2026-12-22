@@ -3985,6 +3985,25 @@ check("D192 GlassButton drag-off un-highlights, Space fires on key-up",
       and "Keys.onReleased" in _btn119
       and "event.isAutoRepeat" in _btn119
       and "root.enabled && area.pressed" not in _btn119)
+# --- D193 panel data layer async cached (panel rebuild
+# Dec 22): panel slices are cache reads, probes async,
+# >=60 s background + backoff, setters revert, display
+# modes no longer sync kscreen-doctor on the GUI thread,
+# present-watch bounds black-on-app-close.
+_sys193 = read("shell/src/systemcontroller.cpp")
+_hdr193 = read("shell/src/systemcontroller.h")
+_main193 = read("shell/src/main.cpp")
+check("D193 panel data async cached, no probe storm",
+      "PANEL DATA API" in _hdr193
+      and "wifiNetworks" in _hdr193
+      and "refreshPanelData" in _sys193
+      and "m_panelTimer.start(60000)" in _sys193
+      and "m_netTimer.start(60000)" in _sys193
+      and "panelSliceLanded" in _sys193
+      and "revert optimistic" in _sys193
+      and 'run(QStringLiteral("kscreen-doctor")' not in _sys193
+      and "presentWatchStep" in _main193
+      and "frameSwapped" in _main193)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
