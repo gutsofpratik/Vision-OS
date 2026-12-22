@@ -153,6 +153,22 @@ QtObject {
         }
     }
     onPausedChanged: spring._syncClock()
+    // Stop the clock before teardown: the clock is a child
+    // created from Theme's factory, and a frame tick landing
+    // while this spring is being destroyed called step() on
+    // a dangling reference (gen648 guest TypeError).
+    Component.onDestruction: {
+        if (spring._clock) {
+            spring._clock.running = false
+            spring._clock.spring = null
+            spring._clock = null
+        }
+        if (spring._deadClock) {
+            spring._deadClock.running = false
+            spring._deadClock.spring = null
+            spring._deadClock = null
+        }
+    }
     function _syncClock() {
         if (spring._running && !spring.paused) {
             if (!spring._clock)

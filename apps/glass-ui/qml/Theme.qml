@@ -524,7 +524,13 @@ QtObject {
     readonly property Component springClock: Component {
         FrameAnimation {
             property var spring: null
-            onTriggered: if (spring) spring.step(frameTime)
+            // Guard typeof: a spring destroyed while its clock
+            // is mid-teardown leaves a dangling var whose
+            // .step access threw TypeError at Theme.qml:527
+            // in the gen648 guest (glass-settings journal).
+            onTriggered: if (spring
+                             && typeof spring.step === "function")
+                             spring.step(frameTime)
         }
     }
     readonly property int springMs: reduceMotion ? 0 : 190
