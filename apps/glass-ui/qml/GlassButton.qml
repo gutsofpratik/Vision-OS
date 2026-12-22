@@ -20,7 +20,12 @@ Rectangle {
     readonly property bool _prominent: root.primary || root.danger
     readonly property bool _focused: root.activeFocus && root.enabled
                                      && Theme.keyboardNavigation
-    readonly property bool _pressed: root.enabled && area.pressed
+    // mac press grammar: drag off a held button un-highlights it
+    // (release outside already cancels); Space highlights on
+    // key-down and fires on key-up, Esc/focus-loss cancels.
+    property bool _spaceHeld: false
+    readonly property bool _pressed: root.enabled
+        && ((area.pressed && area.containsMouse) || root._spaceHeld)
     implicitWidth: text.implicitWidth + (root.small ? 24 : 30)
     implicitHeight: root.small ? Theme.buttonHSmall : Theme.buttonH
     radius: Theme.radiusButton
@@ -49,14 +54,30 @@ Rectangle {
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
     // One key handler for Space/Return/Enter (was three).
-    onActiveFocusChanged: if (root.activeFocus) Theme.noteFocusArrival()
+    onActiveFocusChanged: {
+        if (root.activeFocus) Theme.noteFocusArrival()
+        else root._spaceHeld = false // focus loss cancels a held Space
+    }
+    onEnabledChanged: if (!root.enabled) root._spaceHeld = false
     Keys.onPressed: event => {
         Theme.noteKeyboard()
         if (!root.enabled) return
-        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
-                || event.key === Qt.Key_Enter) {
-            root.clicked(); event.accepted = true
+        if (event.key === Qt.Key_Escape && root._spaceHeld) {
+            root._spaceHeld = false; event.accepted = true; return
         }
+        if (event.key === Qt.Key_Space) {
+            if (!event.isAutoRepeat) root._spaceHeld = true
+            event.accepted = true
+        } else if (event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter) {
+            if (!event.isAutoRepeat) root.clicked()
+            event.accepted = true
+        }
+    }
+    Keys.onReleased: event => {
+        if (event.key !== Qt.Key_Space || event.isAutoRepeat) return
+        if (root._spaceHeld && root.enabled) root.clicked()
+        root._spaceHeld = false; event.accepted = true
     }
     // Floating pill: same soft contact shadow as GlassGroup /
     // GlassCapsule (video Finder f-0232 pills float on the pure

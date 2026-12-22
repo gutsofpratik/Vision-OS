@@ -228,10 +228,29 @@ bool writeFileNoFollow(const QString& dst,
     }
     return true;
 }
-bool copyFileNoFollow(const QString& src, const QString& dst) {
+// Attachments are capped at 25 MB on add; every later copy /
+// encrypt / decrypt of a stored attachment path (hand-edited or
+// synced metadata, planted .enc) must enforce the same bound --
+// an unbounded readAll() of a huge file OOMs and a path symlinked
+// to /dev/zero never ends. Slack covers the .enc iv+tag overhead
+// on a max-size attachment. Regular files only, bounded read so
+// growth after the size check cannot run away.
+constexpr qint64 kMaxAttachmentBytes = 25 * 1024 * 1024;
+constexpr qint64 kMaxStoredAttachmentBytes =
+    kMaxAttachmentBytes + 4096;
+bool readBoundedAttachment(const QString& src, QByteArray& out) {
+    const QFileInfo info(src);
+    if (!info.isFile() || info.size() > kMaxStoredAttachmentBytes)
+        return false;
     QFile in(src);
     if (!in.open(QIODevice::ReadOnly)) return false;
-    return writeFileNoFollow(dst, in.readAll());
+    out = in.read(kMaxStoredAttachmentBytes + 1);
+    return out.size() <= kMaxStoredAttachmentBytes;
+}
+bool copyFileNoFollow(const QString& src, const QString& dst) {
+    QByteArray data;
+    if (!readBoundedAttachment(src, data)) return false;
+    return writeFileNoFollow(dst, data);
 }
 bool isPseudo(const QString& f) {
     return f == QStringLiteral("All Notes") || f == QStringLiteral("Pinned")
@@ -266,17 +285,16 @@ QByteArray unb64(const QVariant& v) {
 }
 // Encrypted attachment file layout: iv(12) | tag(16) | cipher.
 bool encryptFileTo(const QByteArray& key, const QString& src, const QString& dst) {
-    QFile in(src);
-    if (!in.open(QIODevice::ReadOnly)) return false;
+    QByteArray plain;
+    if (!readBoundedAttachment(src, plain)) return false;
     QByteArray iv, tag; bool ok = false;
-    const QByteArray cipher = notecrypto::encrypt(key, in.readAll(), iv, tag, ok);
+    const QByteArray cipher = notecrypto::encrypt(key, plain, iv, tag, ok);
     if (!ok) return false;
     return writeFileNoFollow(dst, iv + tag + cipher);
 }
 bool decryptFileTo(const QByteArray& key, const QString& src, const QString& dst) {
-    QFile in(src);
-    if (!in.open(QIODevice::ReadOnly)) return false;
-    const QByteArray raw = in.readAll();
+    QByteArray raw;
+    if (!readBoundedAttachment(src, raw)) return false;
     if (raw.size() < notecrypto::kIvBytes + 16) return false;
     bool ok = false;
     QByteArray plain = notecrypto::decrypt(
@@ -1883,7 +1901,7 @@ QVariantMap NotesBackend::addAttachment(const QString& id, const QString& url) {
     QFileInfo info(src);
     if (!info.isFile()) return {{QStringLiteral("ok"), false},
         {QStringLiteral("error"), QStringLiteral("That file could not be read.")}};
-    if (info.size() > 25 * 1024 * 1024) return {{QStringLiteral("ok"), false},
+    if (info.size() > kMaxAttachmentBytes) return {{QStringLiteral("ok"), false},
         {QStringLiteral("error"), QStringLiteral("Attachments are limited to 25 MB.")}};
     for (QVariant& v : m_notes) {
         QVariantMap m = v.toMap();

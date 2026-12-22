@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -25,10 +26,24 @@ QVariantList loadList(const QString& name) {
     return doc.array().toVariantList();
 }
 bool saveList(const QString& name, const QVariantList& list) {
-    QFile f(dataFile(name));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
-    return true;
+    // Atomic replace via QSaveFile, never QFile Truncate in
+    // place: truncating vault.json first meant a short write
+    // (full disk / size limit) destroyed the previous vault
+    // and still returned true, so persist() cleared the error
+    // and the truncated JSON loaded as an empty vault next
+    // launch. Size-check the write, cancel on shortfall, keep
+    // the previous file byte-exact (backend119; same shape as
+    // Reminders backend118 / Messages backend117).
+    QSaveFile f(dataFile(name));
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
+        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 } // namespace
@@ -54,11 +69,25 @@ bool PasswordsBackend::setPassphrase(const QString& pass) {
     if (pass.length() < 4) {
         m_error = QStringLiteral("Use at least 4 characters."); emit changed(); return false;
     }
-    QFile f(passFile());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // Same QSaveFile discipline as saveList: truncating the
+    // hash file in place and ignoring the write result meant
+    // a short write destroyed the previous passphrase, still
+    // returned true and unlocked -- and no passphrase could
+    // ever unlock again (backend119).
+    QSaveFile f(passFile());
+    if (!f.open(QIODevice::WriteOnly)) {
         m_error = QStringLiteral("Could not write the passphrase file."); emit changed(); return false;
     }
-    f.write(hashOf(pass).toLatin1()); f.close(); restrictFile(passFile());
+    const QByteArray bytes = hashOf(pass).toLatin1();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        m_error = QStringLiteral("Could not write the passphrase file."); emit changed(); return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!f.commit()) {
+        m_error = QStringLiteral("Could not write the passphrase file."); emit changed(); return false;
+    }
+    restrictFile(passFile());
     m_locked = false; m_error.clear(); emit changed(); return true;
 }
 bool PasswordsBackend::unlock(const QString& pass) {

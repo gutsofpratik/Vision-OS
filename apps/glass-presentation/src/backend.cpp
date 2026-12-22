@@ -41,12 +41,32 @@ QVariant PresentationBackend::saveDeck(const QString& path, const QVariantList& 
 }
 QVariant PresentationBackend::loadDeck(const QString& path) const {
     QString p = expandPath(path);
+    // Security batch117: this readAll()ed any path with no regular-file
+    // or size check -- a huge shared/downloaded deck OOMs the app, and
+    // a deck path symlinked to /dev/zero never finishes reading. Same
+    // 2 MB cap as the Writer/Code editors and Spreadsheet loadFile;
+    // regular files only, bounded read so a file growing after the
+    // size check still cannot run away.
+    constexpr qint64 kMaxDeckBytes = 2 * 1024 * 1024;
+    QFileInfo fi(p);
+    if (!fi.isFile())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("No readable file at ") + p}};
+    if (fi.size() > kMaxDeckBytes)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("That deck is over the 2 MB limit and was not opened.")}};
     QFile f(p);
     if (!f.open(QIODevice::ReadOnly))
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QStringLiteral("No readable file at ") + p}};
+    const QByteArray data = f.read(kMaxDeckBytes + 1);
+    if (data.size() > kMaxDeckBytes)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("That deck is over the 2 MB limit and was not opened.")}};
     QJsonParseError err;
-    QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
+    QJsonDocument doc = QJsonDocument::fromJson(data, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()
         || !doc.object().value(QStringLiteral("slides")).isArray())
         return QVariantMap{{QStringLiteral("ok"), false},

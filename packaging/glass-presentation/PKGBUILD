@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-presentation && makepkg -f   (glass-ui first)
 pkgname=glass-presentation
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Vision OS Presentation: Slides with present mode, saved as JSON"
 arch=('x86_64')
 url="https://openhorizonlab.org"

@@ -61,7 +61,20 @@ bool MessagesBackend::save() {
     if (!f.open(QIODevice::WriteOnly)) {
         m_error = QStringLiteral("Could not write ") + storagePath(); emit changed(); return false;
     }
-    f.write(QJsonDocument(QJsonObject{{QStringLiteral("conversations"), arr}}).toJson());
+    const QByteArray bytes =
+        QJsonDocument(QJsonObject{{QStringLiteral("conversations"), arr}}).toJson();
+    // A short write (full disk / size limit) must never rename
+    // the truncated temp over conversations.json and report
+    // success: cancel, keep the previous store byte-exact, and
+    // surface the error so callers roll their change back
+    // (backend117; same shape as Writer backend114).
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        m_error = QStringLiteral("Could not save ") + storagePath()
+            + QStringLiteral(" (the write came up short -- the disk may be full)"
+                             " -- the previous conversations were left unchanged");
+        emit changed(); return false;
+    }
     if (!f.commit()) {
         m_error = QStringLiteral("Could not save ") + storagePath(); emit changed(); return false;
     }

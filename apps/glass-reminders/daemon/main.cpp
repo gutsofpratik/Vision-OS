@@ -553,9 +553,15 @@ private:
             QDateTime::currentDateTime().toString(Qt::ISODate);
         QSaveFile f(statePath());
         if (f.open(QIODevice::WriteOnly)) {
-            f.write(QJsonDocument(QJsonObject::fromVariantMap(root))
-                        .toJson());
-            f.commit();
+            const QByteArray bytes =
+                QJsonDocument(QJsonObject::fromVariantMap(root)).toJson();
+            // Short write (full disk): never rename a truncated
+            // temp over the fired/snooze state -- cancel and keep
+            // the previous state byte-exact (backend118).
+            if (f.write(bytes) == bytes.size())
+                f.commit();
+            else
+                f.cancelWriting();
         }
     }
 

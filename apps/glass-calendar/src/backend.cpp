@@ -49,9 +49,17 @@ QVariantList loadList(const QString& name) {
 }
 bool saveList(const QString& name, const QVariantList& list) {
     // Atomic replace: a crash/power loss mid-write keeps the old file.
+    // A short write (full disk / size limit) must never commit the
+    // truncated temp over the previous store or claim success:
+    // size- and flush-check, cancel on shortfall (batch120).
     QSaveFile f(dataFile(name));
     if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
+    const QByteArray bytes =
+        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
@@ -2238,14 +2246,35 @@ QVariant CalendarBackend::importIcs(const QString& path) {
                            {QStringLiteral("error"), why}};
     };
     const QString src = expandUserPath(path);
+    // Security batch120: a shared/downloaded .ics is untrusted.
+    // readAll() with no regular-file or size check OOMs on a huge
+    // file and never returns on a path symlinked to /dev/zero.
+    // Regular files only, 16 MB cap (text-editor parity, far above
+    // any real single-calendar export), bounded read(cap+1) so a
+    // file growing after the size check cannot run away.
+    constexpr qint64 kMaxIcsBytes = 16LL * 1024 * 1024;
+    const QFileInfo fi(src);
+    if (fi.exists() && !fi.isFile())
+        return fail(QStringLiteral("%1 is not a regular file and "
+                                   "was not imported.")
+                        .arg(QFileInfo(src).fileName()));
+    if (fi.size() > kMaxIcsBytes)
+        return fail(QStringLiteral("%1 is over the 16 MB limit and "
+                                   "was not imported.")
+                        .arg(QFileInfo(src).fileName()));
     QFile f(src);
     if (!f.open(QIODevice::ReadOnly))
         return fail(QStringLiteral("Could not read %1: %2")
                         .arg(src, f.errorString()));
+    const QByteArray bytes = f.read(kMaxIcsBytes + 1);
+    if (bytes.size() > kMaxIcsBytes)
+        return fail(QStringLiteral("%1 is over the 16 MB limit and "
+                                   "was not imported.")
+                        .arg(QFileInfo(src).fileName()));
     ICal::Calendar cal;
     QString parseError;
     int skipped = 0;
-    if (!ICal::parse(QString::fromUtf8(f.readAll()), cal, parseError,
+    if (!ICal::parse(QString::fromUtf8(bytes), cal, parseError,
                      &skipped))
         return fail(QStringLiteral("%1 is not an iCalendar file: %2")
                         .arg(QFileInfo(src).fileName(), parseError));

@@ -133,6 +133,41 @@ QString saveTarget(const QString& full, bool& throughLink) {
         target = fi.absolutePath() + QLatin1Char('/') + target;
     return QDir::cleanPath(target);
 }
+// Bounded whole-file read for loadFile/diffAgainstDisk (security
+// batch118): regular files only, 16 MB cap, read(cap+1) so a file
+// growing after the size check cannot run away. Unbounded
+// readAll() hung forever on a symlink to /dev/zero and OOMed on
+// a huge shared/downloaded text file.
+constexpr qint64 kMaxTextFileBytes = 16 * 1024 * 1024;
+bool readTextFileBounded(const QString& full, QByteArray& bytes,
+                         QString& error) {
+    const QFileInfo info(full);
+    if (!info.isFile()) {
+        error = QStringLiteral("not a regular file — refusing to open it");
+        return false;
+    }
+    if (info.size() > kMaxTextFileBytes) {
+        error = QStringLiteral(
+            "this file is over the 16 MB limit and was not opened");
+        return false;
+    }
+    QFile f(full);
+    if (!f.open(QIODevice::ReadOnly)) {
+        error = QStringLiteral("could not open: ") + f.errorString();
+        return false;
+    }
+    bytes = f.read(kMaxTextFileBytes + 1);
+    if (bytes.size() > kMaxTextFileBytes) {
+        error = QStringLiteral(
+            "this file is over the 16 MB limit and was not opened");
+        return false;
+    }
+    if (f.error() != QFileDevice::NoError) {
+        error = QStringLiteral("read failed: ") + f.errorString();
+        return false;
+    }
+    return true;
+}
 } // namespace
 QVariant TextBackend::loadFile(const QString& path) {
     QString full = expand(path.trimmed());
@@ -143,12 +178,10 @@ QVariant TextBackend::loadFile(const QString& path) {
                 {QStringLiteral("path"), path},
                 {QStringLiteral("error"), e}});
     };
-    QFile f(full);
-    if (!f.open(QIODevice::ReadOnly))
-        return fail(QStringLiteral("could not open: ") + f.errorString());
-    QByteArray bytes = f.readAll();
-    if (f.error() != QFileDevice::NoError)
-        return fail(QStringLiteral("read failed: ") + f.errorString());
+    QByteArray bytes;
+    QString readError;
+    if (!readTextFileBounded(full, bytes, readError))
+        return fail(readError);
 
     // Sniff the BOM: UTF-16 only with one (without it, NUL bytes are
     // indistinguishable from binary and stay refused below).
@@ -1243,11 +1276,10 @@ QVariant TextBackend::diffAgainstDisk(const QString& path,
             {QStringLiteral("removed"), 0},
             {QStringLiteral("text"), QString()}});
     };
-    QFile f(expand(path.trimmed()));
-    if (!f.open(QIODevice::ReadOnly))
-        return fail(QStringLiteral("could not read the file on disk: ")
-                    + f.errorString());
-    QByteArray bytes = f.readAll();
+    QByteArray bytes;
+    QString readError;
+    if (!readTextFileBounded(expand(path.trimmed()), bytes, readError))
+        return fail(readError);
     // Same BOM rules as loadFile, without touching tab state.
     QStringConverter::Encoding encoding = QStringConverter::Utf8;
     int bomBytes = 0;

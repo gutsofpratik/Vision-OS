@@ -44,7 +44,19 @@ bool saveList(const QString& name, const QVariantList& list) {
     // Atomic replace: a crash/power loss mid-write keeps the old file.
     QSaveFile f(dataFile(name));
     if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
+    const QByteArray bytes =
+        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+    // A short write (full disk / size limit) must never rename
+    // the truncated temp over reminders.json (or the lists /
+    // smart-lists stores) and report success: cancel, keep the
+    // previous file byte-exact, and let persist() surface the
+    // error so addItem & friends report failure instead of a
+    // fake id (backend118; same shape as Writer backend114 /
+    // Messages backend117).
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        return false;
+    }
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }

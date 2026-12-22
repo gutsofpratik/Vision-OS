@@ -98,6 +98,15 @@ Rectangle {
         anchors.verticalCenterOffset: 2
         x: knob.x; color: Theme.knobShadow
         opacity: toggle.enabled ? Theme.knobShadowOpacity : 0
+        // Disabled fade (frontend118): shadow/knob grey out with
+        // the track instead of snapping while the track fades
+        // (GlassSlider frontend116 precedent, macOS grey fade).
+        Behavior on opacity {
+            NumberAnimation {
+                duration: toggle.reduceMotion
+                    ? Theme.reduceMotionColorMs : Theme.fadeMs
+            }
+        }
     }
     Rectangle {
         id: knob
@@ -105,6 +114,12 @@ Rectangle {
         height: Theme.toggleKnob
         radius: knob.height / 2
         color: toggle.enabled ? "white" : Theme.disabledCapsule
+        Behavior on color {
+            ColorAnimation {
+                duration: toggle.reduceMotion
+                    ? Theme.reduceMotionColorMs : Theme.fadeMs
+            }
+        }
         border.width: 1
         border.color: Theme.hairline
         anchors.verticalCenter: parent.verticalCenter

@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "astro.h"
+#include "bodylimit.h"
 #include "derived.h"
 #include "maptiles.h"
 #include "placeorder.h"
@@ -699,6 +700,7 @@ void WeatherBackend::searchPlaces(const QString& queryRaw) {
     q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
     url.setQuery(q);
     QNetworkReply* reply = m_net.get(requestFor(url));
+    weatherbody::guardReply(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, query, seq] {
         reply->deleteLater();
         if (seq != m_searchSeq) return; // a newer keystroke superseded us
@@ -786,6 +788,7 @@ void WeatherBackend::addPlace(const QString& name) {
     url.setQuery(q);
     beginRequest();
     QNetworkReply* reply = m_net.get(requestFor(url));
+    weatherbody::guardReply(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, query] {
         reply->deleteLater();
         endRequest();
@@ -996,6 +999,7 @@ void WeatherBackend::fetchForecastNow(int index) {
     url.setQuery(q);
     beginRequest();
     QNetworkReply* reply = m_net.get(requestFor(url));
+    weatherbody::guardReply(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, lat, lon] {
         reply->deleteLater();
         endRequest();
@@ -1743,6 +1747,7 @@ void WeatherBackend::fetchForecastNow(int index) {
         aqUrl.setQuery(aq);
         beginRequest();
         QNetworkReply* aqReply = m_net.get(requestFor(aqUrl));
+        weatherbody::guardReply(aqReply);
         connect(aqReply, &QNetworkReply::finished, this, [this, aqReply, lat, lon] {
             aqReply->deleteLater(); endRequest();
             if (aqReply->error() != QNetworkReply::NoError) {
@@ -2356,6 +2361,7 @@ void WeatherBackend::reverseGeocodeCurrent(double lat, double lon) {
                    QStringLiteral("en"));
     url.setQuery(q);
     QNetworkReply* reply = m_net.get(requestFor(url));
+    weatherbody::guardReply(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, lat, lon] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) return;
@@ -2423,6 +2429,7 @@ void WeatherBackend::fetchNwsAlerts(double lat, double lon) {
     req.setRawHeader("Accept", "application/geo+json");
     beginRequest();
     QNetworkReply* reply = m_net.get(req);
+    weatherbody::guardReply(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, lat, lon] {
         reply->deleteLater();
         endRequest();
@@ -2764,17 +2771,22 @@ void WeatherBackend::processMapQueue() {
             "OpenStreetMap tile client)"));
         req.setTransferTimeout(15000);
         QNetworkReply* reply = m_net.get(req);
+        weatherbody::guardReply(reply, weatherbody::kMaxTileBytes);
         connect(reply, &QNetworkReply::finished, this,
                 [this, reply, key] {
             reply->deleteLater();
             m_mapInFlight.remove(key);
             const int status = reply->attribute(
                 QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            const QByteArray body = reply->readAll();
+            // Error first (batch119): an aborted oversized tile
+            // has no readable body; never readAll() it.
+            const QByteArray body =
+                reply->error() == QNetworkReply::NoError
+                    ? reply->readAll() : QByteArray();
             bool stored = false;
             if (reply->error() == QNetworkReply::NoError
                 && status == 200 && body.size() > 0
-                && body.size() <= 2 * 1024 * 1024
+                && body.size() <= weatherbody::kMaxTileBytes
                 && weathermap::isPng(body)) {
                 const QString path =
                     mapCacheDir() + QLatin1Char('/') + key;

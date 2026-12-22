@@ -378,8 +378,15 @@ Item {
         }
         slider._setValue(v, true)
     }
-    // One key handler (was three).
+    // One key handler (was three). Focus ring must return for
+    // keyboard use after mouse use (frontend117, testing118):
+    // slider was the only keyboard-operable control missing the
+    // noteFocusArrival/noteKeyboard pair Toggle/Segmented have,
+    // so Theme.keyboardNavigation stayed false and the ring
+    // never showed while arrow-keying.
+    onActiveFocusChanged: if (slider.activeFocus) Theme.noteFocusArrival()
     Keys.onPressed: event => {
+        Theme.noteKeyboard()
         if (!slider.enabled) return // focus can outlive enabled
         if (event.key === Qt.Key_Left)
             slider._setValue(slider.value - slider._step, false)

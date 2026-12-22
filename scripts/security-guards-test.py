@@ -3794,5 +3794,197 @@ check("D180 dock running dot fade/scale, no pop",
       and "Theme.dockIndicatorOpacity * runEnter" in _dock114
       and "visible: win.indicators && cell.runningNow" not in _dock114)
 
+# --- D181 presentation deck load bounded (security batch117):
+# loadDeck readAll()ed any path, no regular-file/size check -- huge
+# deck OOMs, /dev/zero symlink never ends. Regular files only, 2 MB
+# by landing order over READY claims.
+_deck117 = read("apps/glass-presentation/src/backend.cpp")
+_load117 = _deck117[_deck117.index("PresentationBackend::loadDeck"):]
+check("D181 presentation loadDeck regular-file 2MB bounded read",
+      "kMaxDeckBytes = 2 * 1024 * 1024" in _load117
+      and "fi.isFile()" in _load117
+      and "f.read(kMaxDeckBytes + 1)" in _load117
+      and "f.readAll()" not in _load117
+      and "batch117 oversized deck refused" in read(
+          "apps/glass-presentation/tests/decklimit-test.cpp")
+      and "batch117 non-regular deck" in read(
+          "apps/glass-presentation/tests/decklimit-test.cpp"))
+
+# --- D182 text load bounded (security batch118): loadFile and
+# diffAgainstDisk readAll()ed any path -- a symlink to /dev/zero
+# hung the editor forever, a huge shared/downloaded text file
+# OOMed it. Regular files only, 16 MB cap, bounded read(cap+1).
+_text118 = read("apps/glass-text/src/backend.cpp")
+check("D182 text loadFile/diff regular-file 16MB bounded read",
+      "kMaxTextFileBytes = 16 * 1024 * 1024" in _text118
+      and "readTextFileBounded(full, bytes, readError)" in _text118
+      and "readTextFileBounded(expand(path.trimmed()), bytes, readError)"
+          in _text118
+      and "f.read(kMaxTextFileBytes + 1)" in _text118
+      and "/dev/zero" in read(
+          "apps/glass-text/tests/loadlimit-test.cpp"))
+
+# --- D183 weather response body caps (security batch119): all
+# 7 replies readAll()ed with timeout but no size cap; tiles
+# buffered fully before the 2 MB stored check. guardReply
+# bounds read buffer cap+1 + aborts past cap (16 MiB JSON,
+# 2 MiB tiles); renumber by landing order vs D181-D183 claims.
+_weather119 = read("apps/glass-weather/src/backend.cpp")
+_body119 = read("apps/glass-weather/src/bodylimit.h")
+check("D183 weather replies body-capped, oversized aborted",
+      "kMaxBodyBytes = 16 * 1024 * 1024" in _body119
+      and "kMaxTileBytes = 2 * 1024 * 1024" in _body119
+      and "setReadBufferSize(cap + 1)" in _body119
+      and "bytesAvailable() > cap" in _body119
+      and _weather119.count("weatherbody::guardReply(") == 7
+      and "guardReply(reply, weatherbody::kMaxTileBytes)" in _weather119
+      and "batch119 oversized weather reply aborted" in read(
+          "apps/glass-weather/tests/bodylimit-test.cpp"))
+
+# --- D184 calendar ics import bounded (security batch120):
+# importIcs readAll()ed any path -- huge shared .ics OOMs,
+# /dev/zero symlink never ends. Regular files only, 16 MB cap,
+# D181-D184 claims, never force.
+_cal120 = read("apps/glass-calendar/src/backend.cpp")
+_imp120 = _cal120[_cal120.index("CalendarBackend::importIcs"):_cal120.index("CalendarBackend::loadSyncState")]
+check("D184 calendar importIcs regular-file 16MB bounded read",
+      "kMaxIcsBytes = 16LL * 1024 * 1024" in _imp120
+      and "fi.isFile()" in _imp120
+      and "f.read(kMaxIcsBytes + 1)" in _imp120
+      and "f.readAll()" not in _imp120
+      and "batch120 oversized ics refused" in read(
+          "apps/glass-calendar/tests/importlimit-test.cpp")
+      and "batch120 non-regular ics refused" in read(
+          "apps/glass-calendar/tests/importlimit-test.cpp"))
+
+# --- D185 notes stored-attachment copy bounded (security
+# batch121): addAttachment capped 25 MB but duplicateNote /
+# encrypt / decrypt readAll()ed stored paths unbounded -- huge
+# file OOMs, /dev/zero symlink never ends. Regular files only,
+# 25 MB + .enc slack cap, bounded read; renumber by landing
+# order vs READY D181-D185.
+_notes121 = read("apps/glass-notes/src/backend.cpp")
+check("D185 notes attachment copy/encrypt/decrypt bounded",
+      "kMaxStoredAttachmentBytes" in _notes121
+      and "info.isFile()" in _notes121
+      and "in.read(kMaxStoredAttachmentBytes + 1)" in _notes121
+      and "writeFileNoFollow(dst, in.readAll())" not in _notes121
+      and "encrypt(key, in.readAll()" not in _notes121
+      and "batch121 oversized stored attachment" in read(
+          "apps/glass-notes/tests/attachlimit-test.cpp")
+      and "batch121 non-regular stored attachment" in read(
+          "apps/glass-notes/tests/attachlimit-test.cpp"))
+
+# --- D186 Messages short-write save (backend117 Dec 22):
+# save() size-checks the QSaveFile write and cancels on a
+# shortfall, so a full disk cannot rename a truncated temp
+# over conversations.json, clear the error, and defeat the
+# callers' rollback; D181/D182/D183 reserved by the READY
+# BE115/SEC117/BE116 pile, renumber by landing order.
+_msg117 = read("apps/glass-messages/src/backend.cpp")
+check("D186 messages save short-write cancels, never fake-ok",
+      "if (f.write(bytes) != bytes.size())" in _msg117
+      and "f.cancelWriting();" in _msg117
+      and "the write came up short" in _msg117
+      and "short-write send reports failure" in read(
+          "apps/glass-messages/tests/savefailure-test.cpp"))
+
+
+# --- D187 Reminders short-write save (backend118 Dec 22):
+# saveList size-checks the QSaveFile write and cancels on a
+# shortfall, so a full disk cannot rename a truncated temp
+# over reminders.json, clear persist()'s error, and hand
+# addItem a fake id; daemon saveState likewise keeps the
+# previous fired/snooze state. D181-D184 reserved by the
+# READY BE115/FE115/FE116/SEC118, SEC117, BE116,
+# BE117/SEC119 pile, renumber by landing order.
+_rem118 = read("apps/glass-reminders/src/backend.cpp")
+_remd118 = read("apps/glass-reminders/daemon/main.cpp")
+check("D187 reminders save short-write cancels, never fake-ok",
+      "if (f.write(bytes) != bytes.size())" in _rem118
+      and "f.cancelWriting();" in _rem118
+      and "f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());"
+          not in _rem118
+      and "if (f.write(bytes) == bytes.size())" in _remd118
+      and "f.cancelWriting();" in _remd118
+      and "short-write add reports failure" in read(
+          "apps/glass-reminders/tests/savefailure-test.cpp"))
+
+
+# --- D188 Passwords vault short-write save (backend119 Dec 22):
+# saveList + setPassphrase used QFile Truncate in place and
+# ignored f.write()'s result, so a full-disk save destroyed
+# vault.json / the passphrase hash and still reported success
+# (persist() cleared the error; the truncated vault loaded as
+# empty, and no passphrase unlocked again). Both writes are
+# QSaveFile size-checked and cancelled on shortfall, previous
+# files byte-exact, honest error. D181-D185 reserved by the
+# READY pile (BE115/FE115/FE116/SEC118, SEC117, BE116,
+# BE117/SEC119, BE118/FE117/SEC120), renumber by landing order.
+_pw119 = read("apps/glass-passwords/src/backend.cpp")
+check("D188 passwords vault short-write cancels, never fake-ok",
+      _pw119.count("f.write(bytes) != bytes.size() || !f.flush()") == 2
+      and _pw119.count("f.cancelWriting()") == 2
+      and "QIODevice::Truncate" not in _pw119
+      and "Could not write vault.json" in _pw119
+      and "savefailure" in read(
+          "apps/glass-passwords/tests/savefailure-test.cpp"))
+
+
+# --- D189 calendar saveList + daemon saveState short-write
+# (backend batch120): both ignored f.write() and committed the
+# truncated QSaveFile temp over events.json / alertd-state.json,
+# persist() cleared the error and addEvent returned a fake id;
+# next load moved the store aside as .corrupt-*. Size- and
+# flush-checked now, cancelWriting() on shortfall, previous
+# files byte-exact. Renumber by landing order vs READY D181-D186.
+_cal120 = read("apps/glass-calendar/src/backend.cpp")
+_cal120d = read("apps/glass-calendar/daemon/main.cpp")
+check("D189 calendar saveList/daemon short-write cancels, never fake-ok",
+      _cal120.count("f.write(bytes) != bytes.size() || !f.flush()") >= 1
+      and "f.cancelWriting()" in _cal120
+      and "f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());"
+          not in _cal120
+      and "f.write(bytes) != bytes.size() || !f.flush()" in _cal120d
+      and "f.cancelWriting()" in _cal120d
+      and "batch120" in read(
+          "apps/glass-calendar/tests/savefailure-test.cpp"))
+
+# --- D190 GlassSlider focus ring returns after mouse use
+# (frontend117 Dec 22, testing118 finding): slider carries the
+# same noteFocusArrival/noteKeyboard pair as Toggle/Segmented,
+# ring still gated on Theme.keyboardNavigation (mouse = no ring).
+# Renumber by landing order vs READY D181-D184 pile, never force.
+_slider117 = read("apps/glass-ui/qml/GlassSlider.qml")
+check("D190 slider focus ring returns for keyboard after mouse",
+      "onActiveFocusChanged: if (slider.activeFocus) Theme.noteFocusArrival()" in _slider117
+      and "Theme.noteKeyboard()" in _slider117
+      and "Theme.noteMouseFocus()" in _slider117
+      and "&& Theme.keyboardNavigation" in _slider117)
+
+# --- D191 GlassToggle disabled knob/shadow fade, no snap
+# (frontend118 Dec 22): track already faded fadeMs but knob
+# colour + knob shadow jumped one frame to ghost/0, unlike
+# GlassSlider (frontend116). Renumber by landing order vs
+# READY D181-D185 pile, never force.
+_tog118 = read("apps/glass-ui/qml/GlassToggle.qml")
+check("D191 toggle disabled knob/shadow fade, no snap",
+      _tog118.count("Theme.reduceMotionColorMs : Theme.fadeMs") >= 3
+      and "Behavior on opacity" in _tog118
+      and "color: toggle.enabled ? \"white\" : Theme.disabledCapsule"
+          in _tog118)
+
+# --- D192 GlassButton press grammar (frontend119, testing120):
+# drag-off a held button un-highlights (pressed requires
+# containsMouse); Space highlights on key-down, fires on key-up,
+# Esc/focus-loss cancels, auto-repeat never repeat-fires.
+_btn119 = read("apps/glass-ui/qml/GlassButton.qml")
+check("D192 GlassButton drag-off un-highlights, Space fires on key-up",
+      "area.pressed && area.containsMouse" in _btn119
+      and "property bool _spaceHeld" in _btn119
+      and "Keys.onReleased" in _btn119
+      and "event.isAutoRepeat" in _btn119
+      and "root.enabled && area.pressed" not in _btn119)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
