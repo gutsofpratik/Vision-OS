@@ -7,6 +7,7 @@
 #include <QFileSystemWatcher>
 #include <QTimer>
 #include <QGuiApplication>
+#include <QDir>
 #include <QQmlApplicationEngine>
 #include <QUrl>
 #include "glassscreenshot.h"
@@ -95,6 +96,36 @@ static void writeHeartbeat(int phase) {
     }
 }
 int main(int argc, char* argv[]) {
+    // Lane H Dec 22 gen649 VM measured: llvmpipe threads
+    // 36 s CPU + QSGRend 30 s + main 86 s in 5.5 min, RSS
+    // 512 MB, CC panel never mapped -- GL-on-CPU rendering
+    // of every layer-shell surface starves panel loads.
+    // On VM/software drivers use Qt's software RHI backend
+    // (raster 2D, no llvmpipe pool/textures); real GPUs
+    // keep GL. GLASS_CANVAS_BACKDROP=1 forces GL (QA),
+    // an explicit QT_QUICK_BACKEND always wins.
+    if (qgetenv("QT_QUICK_BACKEND").isEmpty()
+            && qgetenv("GLASS_CANVAS_BACKDROP") != "1") {
+        bool vm = qgetenv("LIBGL_ALWAYS_SOFTWARE") == "1";
+        static const QStringList vmDrivers{
+            QStringLiteral("vmwgfx"), QStringLiteral("bochs-drm"),
+            QStringLiteral("virtio-pci"),
+            QStringLiteral("simpledrm"),
+            QStringLiteral("vboxvideo"), QStringLiteral("qxl"),
+            QStringLiteral("cirrus")};
+        const QDir drm(QStringLiteral("/sys/class/drm"));
+        for (const QString& card : drm.entryList(
+                 {QStringLiteral("card[0-9]*")},
+                 QDir::Dirs | QDir::NoDotAndDotDot)) {
+            if (card.contains(QLatin1Char('-'))) continue;
+            const QString drv = QFileInfo(drm.filePath(
+                card + QStringLiteral("/device/driver")))
+                .symLinkTarget();
+            if (vmDrivers.contains(QFileInfo(drv).fileName()))
+                vm = true;
+        }
+        if (vm) qputenv("QT_QUICK_BACKEND", "software");
+    }
     QGuiApplication app(argc, argv);
     // The shell owns the session: closing/hiding the last QML
     // window (output unplug in a VM, surface teardown) must

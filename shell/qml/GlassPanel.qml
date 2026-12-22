@@ -85,7 +85,11 @@ Item {
     // material:false = no fill, no shadow, no rims (panel-less
     // CC/NC ghost defence). Shadow stack Loader-built: shadow:false panels (CC/NC
     // layout containers) carried four invisible rects each.
-    Loader { anchors.fill: parent; active: root.shadow && root.material
+    // Lane H: no 4-layer shadow stack on software/VM
+    // graphics (full-panel software overdraw per frame).
+    Loader { anchors.fill: parent
+             active: root.shadow && root.material
+                     && !ShellPrefs.softwareGlass()
         sourceComponent: Item {
             Rectangle { anchors.fill: parent
                 anchors.topMargin: root.clearPlate

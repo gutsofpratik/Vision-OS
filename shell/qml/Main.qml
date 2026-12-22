@@ -180,7 +180,10 @@ Item {
         // forever; fall back to the Clear preset instead.
         Theme.glassAlpha = isFinite(alpha) && alpha > 0
             ? Math.min(0.95, Math.max(0.1, alpha)) : 0.2
-        Theme.reduceMotion = asBool(
+        // Lane H: software/VM graphics also reduce motion
+        // (springs/cascades keep every surface repainting
+        // in software; panels must map instantly there).
+        Theme.reduceMotion = ShellPrefs.softwareGlass() || asBool(
             ShellPrefs.sharedGet("a11y/reduceMotion", ""),
             ShellPrefs.getString("a11y/reduce-motion", "0") === "1")
         Theme.reduceTransparency = asBool(
