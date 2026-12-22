@@ -108,14 +108,16 @@ static void watchInputMask(QQuickWindow* w) {
     // setMask can be dropped by the Wayland platform, leaving
     // the full transparent Overlay rect eating Vision/Files/
     // WiFi/Search/CC/clock clicks. Re-apply on every map
-    // (visible) and exposure so the input region is live on
-    // the actual surface.
+    // (visible) and visibility change so the input region
+    // is live on the actual surface.
     QObject::connect(w, &QWindow::visibleChanged, w,
                      [w](bool visible) {
                          if (visible) applyInputMask(w);
                      });
-    QObject::connect(w, &QWindow::exposureChanged, w,
-                     [w] { applyInputMask(w); });
+    QObject::connect(w, &QWindow::visibilityChanged, w,
+                     [w](QWindow::Visibility) {
+                         applyInputMask(w);
+                     });
     applyInputMask(w);
 }
 void SurfaceHost::configureWindow(QQuickWindow* w) {
