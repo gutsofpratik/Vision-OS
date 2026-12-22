@@ -3634,5 +3634,31 @@ check("D170 retention complete-only, gaps documented",
       and "set(pkgs) >= shipped" in pkgs_yml
       and "ns >= set(SHIPPED_NAMES)" in pkgs_yml)
 
+# --- D171 auto-update self-heal (Lane A Dec 22): install timer
+# in preset + force-enabled by scriptlet (masked respected),
+# mirrorlist with 0 active Server lines repaired at boot /
+# pre-pacman / scriptlet, failure surfaced in Settings+Store
+# with Retry. Updates must never silently stop.
+_au171 = read("shell/data/systemd/glass-auto-update")
+_inst171 = read("packaging/glass-shell/glass-shell.install")
+check("D171 auto-update self-heal preset+mirror+UI retry",
+      "enable glass-update-install.timer"
+      in read("shell/data/systemd/90-vision.preset")
+      and "heal_mirrorlist" in _au171
+      and "geo.mirror.pkgbuild.com" in _au171
+      and "mirrorlist has no active Server lines" in _au171
+      and "_repair_mirrorlist" in _inst171
+      and "masked" in _inst171
+      and "systemctl enable glass-update-install.timer" in _inst171
+      and "autoUpdateFailed" in read(
+          "apps/glass-settings/qml/Team1PersonalPane.qml")
+      and "retryAutoUpdate" in read(
+          "apps/glass-settings/src/settingsbackend.cpp")
+      and "autoUpdateFailed" in read("apps/glass-store/qml/Main.qml")
+      and "retryAutoUpdate" in read("apps/glass-store/src/backend.cpp")
+      and "/var/lib/glassos/auto-update-status" in read(
+          "apps/glass-store/src/backend.cpp"))
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
