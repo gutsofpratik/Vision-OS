@@ -5,3 +5,8 @@
 d /var/lib/pacman 0755 root root -
 d /var/lib/pacman/local 0755 root root -
 d /var/lib/pacman/sync 0755 root root -
+# 'z' adjusts an EXISTING directory's mode/owner; 'd' alone may
+# leave a shipped 2770 root:nobody dir untouched (Dec 22).
+z /var/lib/pacman 0755 root root -
+z /var/lib/pacman/local 0755 root root -
+z /var/lib/pacman/sync 0755 root root -

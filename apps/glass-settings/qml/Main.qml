@@ -131,9 +131,28 @@ GlassWindow {
         return v === "Always" ? "always"
              : v === "When scrolling" ? "scrolling" : "automatic"
     }
+    // Sidebar Software Update must land on the update subpage
+    // even when the Personal pane is still incubating async:
+    // the old one-shot dropped openSub and left the user on
+    // General (reproduced Xvfb Dec 22). Retry until the loader
+    // lands, unless the user navigates away first.
+    property bool pendingUpdateOpen: false
+    Timer { id: pendingUpdateTimer; interval: 200; repeat: true
+            running: win.pendingUpdateOpen
+            property int tries: 0
+            onTriggered: {
+                if (win.pane !== "General" || ++tries > 50) {
+                    win.pendingUpdateOpen = false; tries = 0; return }
+                if (personalLoader.item) {
+                    win.pendingUpdateOpen = false; tries = 0
+                    personalLoader.item.openSub(
+                        "update", qsTr("Software Update")) } } }
     function openUpdate() {
         win.goPane("General")
-        if (personalLoader.item) personalLoader.item.openSub("update", qsTr("Software Update"))
+        if (personalLoader.item)
+            personalLoader.item.openSub("update", qsTr("Software Update"))
+        else
+            win.pendingUpdateOpen = true
     }
     function openResult(label) {
         win.goPane(label.split(" › ")[0])
@@ -155,20 +174,10 @@ GlassWindow {
                     boundsBehavior: Flickable.StopAtBounds
                     flickDeceleration: 6000
                     maximumFlickVelocity: 1400
+                    // Native wheel+drag scroll (see Team1 panes).
+                    flickableDirection: Flickable.VerticalFlick
+                    pressDelay: 50
 
-                    // Direct wheel scroll, no flick momentum (see
-                    // Team1 panes): click-after-scroll must hit
-                    // the row under the pointer, not its neighbour.
-                    interactive: false
-                    WheelHandler { target: null
-                        onWheel: function(ev) {
-                            var maxY = Math.max(0,
-                                sideFlick.contentHeight - sideFlick.height)
-                            var d = ev.angleDelta.y !== 0
-                                ? ev.angleDelta.y / 2 : ev.pixelDelta.y
-                            sideFlick.contentY = Math.max(0,
-                                Math.min(maxY, sideFlick.contentY - d))
-                            ev.accepted = true } }
                     contentHeight: sideCol.y + sideCol.implicitHeight + 20
             Column { id: sideCol; anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: Theme.sidebarPad
@@ -236,7 +245,6 @@ GlassWindow {
                                     width: 10; height: 10
                                     color: Theme.text }
                         MouseArea { id: clearSearchArea
-                                    preventStealing: true
                                     anchors.fill: parent
                                     anchors.margins: -6
                                     hoverEnabled: true
@@ -300,7 +308,6 @@ GlassWindow {
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter }
                 MouseArea { id: profileArea; anchors.fill: parent
-                            preventStealing: true
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: win.goPane("Users") } }
@@ -344,7 +351,6 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead } }
                     MouseArea { id: updateArea; anchors.fill: parent
-                                preventStealing: true
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: win.openUpdate() } }
@@ -408,7 +414,6 @@ GlassWindow {
                                        font.weight: win.pane === item.modelData
                                                     ? Font.DemiBold : Font.Normal }
                                 MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
-                                            preventStealing: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: { win.goPane(item.modelData); search.text = "" } }
                                 Accessible.role: Accessible.ListItem
@@ -446,17 +451,10 @@ GlassWindow {
         // Search-to-row results replace the pane while searching.
         Flickable { id: resFlick; visible: search.text.length > 0
                     anchors.fill: parent; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickableDirection: Flickable.VerticalFlick
+                    pressDelay: 50
                     contentHeight: resCol.implicitHeight + 40
-                    interactive: false
-                    WheelHandler { target: null
-                        onWheel: function(ev) {
-                            var maxY = Math.max(0,
-                                resFlick.contentHeight - resFlick.height)
-                            var d = ev.angleDelta.y !== 0
-                                ? ev.angleDelta.y / 2 : ev.pixelDelta.y
-                            resFlick.contentY = Math.max(0,
-                                Math.min(maxY, resFlick.contentY - d))
-                            ev.accepted = true } }
                     // Tabbing results walked focus below the fold.
                     Connections { target: win
                         function onActiveFocusItemChanged() {
@@ -519,7 +517,6 @@ GlassWindow {
                                name: "chevron-right"; width: 13; height: 13
                                color: Theme.muted }
                         MouseArea { id: hitArea; anchors.fill: parent; hoverEnabled: true
-                                    preventStealing: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.openResult(hit.modelData) } } }
                 EmptyState { visible: win.searchHits.length === 0

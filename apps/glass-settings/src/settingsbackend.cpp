@@ -3062,12 +3062,13 @@ void SettingsBackend::checkSystemUpdates() {
         cu.clear();
     const QString pac = trustedExe(QStringLiteral("pacman"));
     if (cu.isEmpty() && pac.isEmpty()) {
-        m_sysChecked = true; m_sysUpdates.clear();
+        m_sysChecked = true; m_sysCheckFailed = true;
+        m_sysUpdates.clear();
         m_sysStatus = tr("checkupdates/pacman was not found in a trusted system directory — system updates cannot be checked, nothing invented.")
             + restartLatchNote();
         emit systemUpdateChanged(); return;
     }
-    m_sysBusy = true;
+    m_sysBusy = true; m_sysChecking = true; m_sysCheckFailed = false;
     m_sysStatus = cu.isEmpty()
         ? tr("Checking with pacman -Qu (existing sync database, may be stale)…")
         : tr("Checking Arch repositories (read-only)…");
@@ -3077,7 +3078,8 @@ void SettingsBackend::checkSystemUpdates() {
     // the local sync DB instead — labelled, never passed off fresh.
     auto finishCheck = [this](const CmdResult& r, bool none,
                               const QString& staleNote) {
-        m_sysBusy = false; m_sysChecked = true;
+        m_sysBusy = false; m_sysChecking = false;
+        m_sysCheckFailed = false; m_sysChecked = true;
         m_sysUpdates.clear();
         static const QRegularExpression re(
             QStringLiteral("^(\\S+)\\s+(\\S+)\\s+->\\s+(\\S+)"));
@@ -3102,10 +3104,55 @@ void SettingsBackend::checkSystemUpdates() {
             + staleNote + restartLatchNote();
         emit systemUpdateChanged();
     };
+    // Perms chicken-and-egg (Dec 22): /var/lib/pacman shipped
+    // 2770 root:nobody, so the user check fails "could not open
+    // database", no update is ever listed, Update Now never
+    // appears, and the perms heal inside the update never lands.
+    // When the failure is exactly that, re-check once as root
+    // (pkexec pacman -Qu, read-only): updates list honestly and
+    // applying them repairs the permissions. Any other failure
+    // keeps the plain failed-check state.
+    auto failCheck = [this, pac, finishCheck](const QString& error) {
+        const bool dbUnreadable =
+            error.contains(QStringLiteral("could not open database"),
+                           Qt::CaseInsensitive)
+            || error.contains(QStringLiteral("Permission denied"),
+                              Qt::CaseInsensitive);
+        if (dbUnreadable && !pac.isEmpty()
+                && !trustedExe(QStringLiteral("pkexec")).isEmpty()) {
+            m_sysStatus = tr("The pacman database is not readable by your account (permissions) — authorise once to check as administrator. Applying the update repairs the permissions.");
+            emit systemUpdateChanged();
+            run(QStringLiteral("pkexec"),
+                {pac, QStringLiteral("-Qu")}, 120000, tr("pkexec"),
+                [this, finishCheck, error](const CmdResult& rr) {
+                    const bool noneR = !rr.ok && rr.exitCode == 1
+                        && rr.out.trimmed().isEmpty()
+                        && rr.err.trimmed().isEmpty();
+                    if (rr.ok || noneR) {
+                        finishCheck(rr, noneR,
+                            tr(" (Checked as administrator: the pacman database permissions are broken for your account — applying the update repairs them.)"));
+                        return;
+                    }
+                    m_sysBusy = false; m_sysChecking = false;
+                    m_sysChecked = true; m_sysCheckFailed = true;
+                    m_sysUpdates.clear();
+                    m_sysStatus = tr("Update check failed: %1 Administrator check also failed: %2")
+                        .arg(error, rr.error) + restartLatchNote();
+                    emit systemUpdateChanged();
+                });
+            return;
+        }
+        m_sysBusy = false; m_sysChecking = false;
+        m_sysChecked = true; m_sysCheckFailed = true;
+        m_sysUpdates.clear();
+        m_sysStatus = tr("Update check failed: %1").arg(error)
+            + restartLatchNote();
+        emit systemUpdateChanged();
+    };
     run(cu.isEmpty() ? QStringLiteral("pacman") : QStringLiteral("checkupdates"),
         cu.isEmpty() ? QStringList{QStringLiteral("-Qu")} : QStringList{},
         120000, tr("pacman"),
-        [this, cu, pac, finishCheck](const CmdResult& r) {
+        [this, cu, pac, finishCheck, failCheck](const CmdResult& r) {
             // checkupdates exits 2 = no updates, pacman -Qu exits 1
             // = no updates; run() marks both !ok. Judge by the real
             // exit code — the old code searched the error TEXT for
@@ -3132,7 +3179,7 @@ void SettingsBackend::checkSystemUpdates() {
                     .value(0).left(160);
                 run(QStringLiteral("pacman"),
                     {QStringLiteral("-Qu")}, 30000, tr("pacman"),
-                    [this, finishCheck, firstLine](const CmdResult& r2) {
+                    [this, finishCheck, failCheck, firstLine](const CmdResult& r2) {
                         const bool none2 = !r2.ok && r2.exitCode == 1
                             && r2.out.trimmed().isEmpty()
                             && r2.err.trimmed().isEmpty();
@@ -3142,19 +3189,11 @@ void SettingsBackend::checkSystemUpdates() {
                                     .arg(firstLine));
                             return;
                         }
-                        m_sysBusy = false; m_sysChecked = true;
-                        m_sysUpdates.clear();
-                        m_sysStatus = tr("Update check failed: %1").arg(r2.error)
-                            + restartLatchNote();
-                        emit systemUpdateChanged();
+                        failCheck(r2.error);
                     });
                 return;
             }
-            m_sysBusy = false; m_sysChecked = true;
-            m_sysUpdates.clear();
-            m_sysStatus = tr("Update check failed: %1").arg(r.error)
-                + restartLatchNote();
-            emit systemUpdateChanged();
+            failCheck(r.error);
         });
 }
 // pacman apply-outcome parsing (security batch36): anchor to

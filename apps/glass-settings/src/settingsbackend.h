@@ -235,6 +235,10 @@ class SettingsBackend : public QObject {
     // read-only), snapshot-then-update apply (never blocked;
     // a missing/failed snapshot is said out loud). Never a fake count.
     Q_PROPERTY(bool systemUpdateBusy READ systemUpdateBusy NOTIFY systemUpdateChanged)
+    // One-button state machine (Pratik Dec 22): checking is its
+    // own state (neither button), distinct from applying.
+    Q_PROPERTY(bool systemUpdateChecking READ systemUpdateChecking NOTIFY systemUpdateChanged)
+    Q_PROPERTY(bool systemUpdateCheckFailed READ systemUpdateCheckFailed NOTIFY systemUpdateChanged)
     Q_PROPERTY(bool systemUpdateChecked READ systemUpdateChecked NOTIFY systemUpdateChanged)
     Q_PROPERTY(QString systemUpdateStatus READ systemUpdateStatus NOTIFY systemUpdateChanged)
     Q_PROPERTY(QVariantList systemUpdates READ systemUpdates NOTIFY systemUpdateChanged)
@@ -848,6 +852,8 @@ public:
     QString trashSize() const;
     QString defaultBrowser() const;
     bool systemUpdateBusy() const { return m_sysBusy; }
+    bool systemUpdateChecking() const { return m_sysChecking; }
+    bool systemUpdateCheckFailed() const { return m_sysCheckFailed; }
     bool systemUpdateChecked() const { return m_sysChecked; }
     QString systemUpdateStatus() const { return m_sysStatus; }
     QVariantList systemUpdates() const { return m_sysUpdates; }
@@ -1761,6 +1767,7 @@ private:
     QString m_displayError;
     QVariantList m_backlights, m_screens;
     bool m_sysBusy = false, m_sysChecked = false;
+    bool m_sysChecking = false, m_sysCheckFailed = false;
     QString m_sysStatus;
     QVariantList m_sysUpdates;
     bool m_powerBusy = false;

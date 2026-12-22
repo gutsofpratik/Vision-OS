@@ -246,6 +246,18 @@ if ! heal_mirrorlist; then
   exit 1
 fi
 
+# Perms heal (Dec 22): /var/lib/pacman shipped 2770 root:nobody,
+# breaking every user-side pacman read (Store installed list,
+# update checks) -- and the fix inside glass-store only lands if
+# an update lands. This root job runs regardless, so reset the
+# DB dirs to the Arch default 0755 root:root here too (00755:
+# plain 0755 leaves setgid behind). Never follow a symlink.
+for _dbd in /var/lib/pacman /var/lib/pacman/local /var/lib/pacman/sync; do
+  if [ -d "$_dbd" ] && [ ! -L "$_dbd" ]; then
+    chown root:root "$_dbd" 2>/dev/null || true
+    chmod 00755 "$_dbd" 2>/dev/null || true
+  fi
+done
 write_status running "$MODE started"
 log "starting automatic $MODE update (timeout ${TIMEOUT_SECS}s)"
 
