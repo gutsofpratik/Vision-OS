@@ -37,8 +37,13 @@ void WriterBackend::remember(const QString& path) {
     QJsonArray arr; for (const QString& r : m_recent) arr << r;
     QSaveFile f(recentPath());
     if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(QJsonObject{{QStringLiteral("recent"), arr}}).toJson());
-        f.commit();
+        const QByteArray bytes =
+            QJsonDocument(QJsonObject{{QStringLiteral("recent"), arr}})
+                .toJson();
+        // A short write (full disk) must not rename a truncated
+        // recents file over the good one (backend114).
+        if (f.write(bytes) == bytes.size()) f.commit();
+        else f.cancelWriting();
     }
     emit changed();
 }
@@ -74,7 +79,26 @@ QVariant WriterBackend::writeFile(const QString& path, const QString& text) {
     if (!f.open(QIODevice::WriteOnly))
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Could not write ") + p}};
-    f.write(text.toUtf8());
+    const QByteArray bytes = text.toUtf8();
+    // A short write (full disk / size limit) must never rename
+    // the truncated temp over the document and claim success:
+    // the original stays byte-exact and the pane shows the
+    // failure (backend114; same shape as Spreadsheet/Presentation).
+    if (f.write(bytes) != bytes.size()) {
+        QString osError = f.errorString();
+        if (osError.isEmpty()
+            || osError == QStringLiteral("Unknown error"))
+            osError = QStringLiteral(
+                "the write came up short — the disk may be full");
+        f.cancelWriting();
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), p},
+                {QStringLiteral("error"),
+                 QStringLiteral("Could not save ") + p
+                     + QStringLiteral(" (") + osError
+                     + QStringLiteral(") — the original file was "
+                                      "left unchanged.")}};
+    }
     if (!f.commit())
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Could not save ") + p}};

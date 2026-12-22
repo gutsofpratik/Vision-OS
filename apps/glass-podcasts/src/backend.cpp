@@ -16,6 +16,13 @@
 #include <QXmlStreamReader>
 
 namespace {
+// Security batch113: feed bodies are server-controlled. Cap the
+// download (16 MiB is far beyond a real RSS/Atom feed listing
+// 100 episodes) and bound the transfer, so a hostile or broken
+// feed cannot stream unbounded data into readAll() memory or
+// leave the fetch busy forever. Weather/CalDAV already set a
+// transfer timeout; Podcasts set neither.
+constexpr qint64 kMaxFeedBytes = 16 * 1024 * 1024;
 QString stripHtml(const QString& in) {
     QString s = in;
     s.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
@@ -177,20 +184,42 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
                   QStringLiteral("GlassOS Podcasts/0.1"));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(30000);
     QNetworkReply* reply = m_net.get(req);
+    connect(reply, &QNetworkReply::downloadProgress, reply,
+            [reply](qint64 received, qint64) {
+                if (received > kMaxFeedBytes) {
+                    reply->setProperty("glassFeedTooLarge", true);
+                    reply->abort();
+                }
+            });
     connect(reply, &QNetworkReply::finished, this, [this, reply, url, addIfNew] {
+        const bool tooLarge =
+            reply->property("glassFeedTooLarge").toBool();
+        const QByteArray body = tooLarge ? QByteArray()
+                                         : reply->readAll();
+        const QNetworkReply::NetworkError netError = reply->error();
+        const QString netErrorText = reply->errorString();
         reply->deleteLater();
         --m_pending;
-        if (reply->error() != QNetworkReply::NoError) {
+        if (tooLarge || body.size() > kMaxFeedBytes) {
+            m_error = QStringLiteral(
+                "That feed is too large to read safely (over "
+                "16 MiB), so nothing was added. Check the URL "
+                "is a podcast RSS feed, not an audio file.");
+            emit changed();
+            return;
+        }
+        if (netError != QNetworkReply::NoError) {
             m_error = QStringLiteral("Could not fetch that feed (")
-                + reply->errorString()
+                + netErrorText
                 + QStringLiteral("). Check the URL and your connection — "
                                  "nothing was added.");
             emit changed();
             return;
         }
         // Parse RSS 2.0 (channel/item) and, minimally, Atom (feed/entry).
-        QXmlStreamReader xml(reply->readAll());
+        QXmlStreamReader xml(body);
         QString feedTitle;
         QVariantList episodes;
         bool inItem = false;

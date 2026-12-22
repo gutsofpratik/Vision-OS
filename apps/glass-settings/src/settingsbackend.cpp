@@ -11399,8 +11399,22 @@ void SettingsBackend::setUserService(
 }
 
 // Helper scripts for the timer/service rows below live in the
-// user's data dir; the unit ExecStart points at the file, so no
-// shell quoting has to survive systemd's own substitution.
+// user's data dir; the unit ExecStart points at the file.
+// Batch112: that path comes from XDG_DATA_HOME/home and may
+// contain spaces, %, $, quotes or backslashes. Quoting alone
+// is not enough: systemd still expands %specifiers and
+// $variables inside quotes, and a raw quote/backslash breaks
+// the quoted string, so the service can never run (or runs a
+// different path) while the pane claims the row is on. Same
+// helper as personalinputbackend (batch109): quote it and
+// escape \\ \" %% $$ for systemd.
+static QString systemdQuotedPath(QString path) {
+    path.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
+        .replace(QLatin1Char('"'), QStringLiteral("\\\""))
+        .replace(QLatin1Char('%'), QStringLiteral("%%"))
+        .replace(QLatin1Char('$'), QStringLiteral("$$"));
+    return QLatin1Char('"') + path + QLatin1Char('"');
+}
 static QString visionScriptPath(const QString& name) {
     const QString data = qEnvironmentVariable("XDG_DATA_HOME");
     const QString base = data.isEmpty()
@@ -11531,8 +11545,8 @@ void SettingsBackend::setAskToJoinNetworks(const QString& mode) {
         "[Unit]\nDescription=Vision: ask to join Wi-Fi networks\n"
         "# vision-ask-join: %1\n\n"
         "[Service]\nType=oneshot\nTimeoutStartSec=70\n"
-        "ExecStart=/bin/sh \"%2\" %3\n")
-        .arg(mode, scriptPath,
+        "ExecStart=/bin/sh %2 %3\n")
+        .arg(mode, systemdQuotedPath(scriptPath),
              mode == QStringLiteral("Ask")
                  ? QStringLiteral("ask")
                  : QStringLiteral("notify"));
@@ -11647,10 +11661,10 @@ void SettingsBackend::setVpnDisconnectOnSwitch(bool on) {
         "[Unit]\nDescription=Vision: disconnect VPN when the "
         "session locks (user switching)\n"
         "After=graphical-session.target\n\n"
-        "[Service]\nExecStart=/bin/sh \"%1\"\n"
+        "[Service]\nExecStart=/bin/sh %1\n"
         "Restart=on-failure\nRestartSec=5\n\n"
         "[Install]\nWantedBy=default.target\n")
-        .arg(scriptPath);
+        .arg(systemdQuotedPath(scriptPath));
     m_networkBusy = true;
     m_networkError.clear();
     emit networkChanged();
@@ -11812,8 +11826,8 @@ void SettingsBackend::setAskToJoinHotspots(const QString& mode) {
         "[Unit]\nDescription=Vision: ask to join hotspots\n"
         "# vision-ask-hotspots: %1\n\n"
         "[Service]\nType=oneshot\nTimeoutStartSec=70\n"
-        "ExecStart=/bin/sh \"%2\" %3\n")
-        .arg(mode, scriptPath,
+        "ExecStart=/bin/sh %2 %3\n")
+        .arg(mode, systemdQuotedPath(scriptPath),
              mode == QStringLiteral("Automatic")
                  ? QStringLiteral("automatic")
                  : QStringLiteral("ask"));
@@ -11924,7 +11938,8 @@ void SettingsBackend::setVpnOverMetered(bool allow) {
         "[Unit]\nDescription=Vision: keep VPN off metered "
         "connections\n\n"
         "[Service]\nType=oneshot\nTimeoutStartSec=60\n"
-        "ExecStart=/bin/sh \"%1\"\n").arg(scriptPath);
+        "ExecStart=/bin/sh %1\n")
+        .arg(systemdQuotedPath(scriptPath));
     const QString timer = QStringLiteral(
         "[Unit]\nDescription=Vision: VPN metered check\n\n"
         "[Timer]\nOnBootSec=1min\nOnActiveSec=15s\n"
@@ -12094,8 +12109,9 @@ void SettingsBackend::setBtAudioAutoSwitch(bool on) {
         "connected devices\nAfter=pipewire-pulse.service "
         "pulseaudio.service\n\n"
         "[Service]\nType=oneshot\nRemainAfterExit=yes\n"
-        "ExecStart=/bin/sh \"%1\" on\n\n"
-        "[Install]\nWantedBy=default.target\n").arg(scriptPath);
+        "ExecStart=/bin/sh %1 on\n\n"
+        "[Install]\nWantedBy=default.target\n")
+        .arg(systemdQuotedPath(scriptPath));
     m_networkBusy = true;
     m_networkError.clear();
     emit networkChanged();
@@ -12257,7 +12273,8 @@ void SettingsBackend::setVideoStreamingOnBattery(bool on) {
         "[Unit]\nDescription=Vision: optimise video streaming "
         "on battery\n\n"
         "[Service]\nType=oneshot\nTimeoutStartSec=60\n"
-        "ExecStart=/bin/sh \"%1\"\n").arg(scriptPath);
+        "ExecStart=/bin/sh %1\n")
+        .arg(systemdQuotedPath(scriptPath));
     const QString timer = QStringLiteral(
         "[Unit]\nDescription=Vision: video-on-battery check\n\n"
         "[Timer]\nOnBootSec=2min\nOnActiveSec=20s\n"
@@ -16189,8 +16206,8 @@ void SettingsBackend::applyAppLimit() {
     }
     const QString service = QStringLiteral(
         "[Unit]\nDescription=Vision daily screen limit\n\n"
-        "[Service]\nType=oneshot\nExecStart=/bin/sh \"%1\"\n")
-        .arg(scriptPath);
+        "[Service]\nType=oneshot\nExecStart=/bin/sh %1\n")
+        .arg(systemdQuotedPath(scriptPath));
     const QString timer = marker + QStringLiteral(
         "[Unit]\nDescription=Vision daily screen limit\n\n"
         "[Timer]\nOnBootSec=1min\nOnUnitActiveSec=1min\n"
@@ -17203,8 +17220,8 @@ void SettingsBackend::applyCommLimits(bool on) {
     }
     const QString service = QStringLiteral(
         "[Unit]\nDescription=Vision communication limits\n\n"
-        "[Service]\nType=oneshot\nExecStart=/bin/sh \"%1\"\n")
-        .arg(scriptPath);
+        "[Service]\nType=oneshot\nExecStart=/bin/sh %1\n")
+        .arg(systemdQuotedPath(scriptPath));
     const QString timer = marker + QStringLiteral(
         "[Unit]\nDescription=Vision communication limits\n\n"
         "[Timer]\nOnBootSec=1min\nOnUnitActiveSec=1min\n"
@@ -17629,29 +17646,24 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
         "prev=\"\"\n"
         "set -f\n"
         "while true; do\n"
-        "  count=$(\"$pactl\" list short sinks 2>/dev/null"
-        " | \"$grep\" -ci bluez)\n"
-        "  if [ -n \"$prev\" ] && [ \"$prev\" -gt 0 ]"
-        " && [ \"$count\" -eq 0 ]; then\n"
-        "    for name in $(\"$busctl\" --user list 2>/dev/null"
-        " | \"$awk\" '{print $1}'"
-        " | \"$grep\" '^org\\.mpris\\.MediaPlayer2\\.'); do\n"
         "  if ! sinks=$(\"$pactl\" list short sinks); then\n"
         "    echo 'glass-bt-pause: pactl list failed,"
         " keeping previous sink count' >&2\n"
-        "    sleep 2; continue\n"
+        "    \"$sleep\" 2; continue\n"
         "  fi\n"
         "  count=$(printf '%s\\n' \"$sinks\""
-        " | grep -ci bluez)\n"
+        " | \"$grep\" -ci bluez)\n"
+        "  if [ -n \"$prev\" ] && [ \"$prev\" -gt 0 ]"
+        " && [ \"$count\" -eq 0 ]; then\n"
         "    if ! names=$(\"$busctl\" --user list); then\n"
         "      echo 'glass-bt-pause: busctl list failed,"
         " will retry pause' >&2\n"
-        "      sleep 2; continue\n"
+        "      \"$sleep\" 2; continue\n"
         "    fi\n"
         "    failed=0\n"
         "    for name in $(printf '%s\\n' \"$names\""
-        " | awk '{print $1}'"
-        " | grep '^org\\.mpris\\.MediaPlayer2\\.'); do\n"
+        " | \"$awk\" '{print $1}'"
+        " | \"$grep\" '^org\\.mpris\\.MediaPlayer2\\.'); do\n"
         "      \"$busctl\" --user call \"$name\""
         " /org/mpris/MediaPlayer2"
         " org.mpris.MediaPlayer2.Player Pause"
@@ -17660,7 +17672,7 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
         "    if [ \"$failed\" -ne 0 ]; then\n"
         "      echo 'glass-bt-pause: Pause failed,"
         " will retry' >&2\n"
-        "      sleep 2; continue\n"
+        "      \"$sleep\" 2; continue\n"
         "    fi\n"
         "  fi\n"
         "  prev=$count\n"
@@ -17680,10 +17692,11 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
         "Description=Vision: pause media on Bluetooth "
         "disconnect\n\n"
         "[Service]\n"
-        "ExecStart=/bin/sh \"%1\" \"%2\" \"%3\"\n"
+        "ExecStart=/bin/sh %1 \"%2\" \"%3\"\n"
         "Restart=on-failure\n\n"
         "[Install]\nWantedBy=default.target\n")
-        .arg(scriptPath, exeOr(QStringLiteral("pactl")),
+        .arg(systemdQuotedPath(scriptPath),
+             exeOr(QStringLiteral("pactl")),
              exeOr(QStringLiteral("busctl")));
     m_btBusy = true;
     m_btError.clear();

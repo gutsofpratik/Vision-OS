@@ -1369,24 +1369,42 @@ Window {
                                     cell.runningNow) } }
                     }
                     // Running dot: fixed size/place, never magnified.
-                    Rectangle {
+                    Rectangle { id: runDot
                         // Differentiate without colour: running is a
                         // bar, not just a dot. Sits in the edge gap
                         // beside the icon, never magnified.
+                        // Batch114: fade/scale in/out like the
+                        // app badge (112) instead of a one-frame
+                        // pop when an app starts/quits or the
+                        // indicators pref flips.
+                        readonly property bool shown:
+                            win.indicators && cell.runningNow
+                        property real runEnter: 0
+                        visible: opacity > 0.01
+                        opacity: Theme.dockIndicatorOpacity * runEnter
+                        scale: Theme.reduceMotion
+                            ? 1 : 0.6 + 0.4 * runEnter
+                        transformOrigin: Item.Center
+                        Behavior on runEnter { NumberAnimation {
+                            duration: runDot.shown
+                                ? Theme.popInMs : Theme.popOutMs
+                            easing.type: Easing.OutQuint } }
+                        onShownChanged: runEnter = shown ? 1 : 0
+                        Component.onCompleted:
+                            if (shown) runEnter = 1
                         width: win.vertical ? 5
                             : Theme.differentiateWithoutColour ? 14 : 5
                         height: win.vertical
                             ? (Theme.differentiateWithoutColour
                                ? 14 : 5) : 5
                         radius: 2.5
-                        color: Theme.chromeInk; opacity: Theme.dockIndicatorOpacity
+                        color: Theme.chromeInk
                         x: win.vertical
                            ? (win.dockLeft ? -5 : parent.width + 1)
                            : (parent.width - width) / 2
                         y: win.vertical
                            ? (parent.height - height) / 2
-                           : parent.height + 1
-                        visible: win.indicators && cell.runningNow }
+                           : parent.height + 1 }
                     // Dwell pause filling under the icon.
                     // Loader-built only on the dwell target cell:
                     // every other cell carried the rectangle and

@@ -229,11 +229,30 @@ QVariant SpreadsheetBackend::saveFile(const QString& path, const QVariantList& c
 
 QVariant SpreadsheetBackend::loadFile(const QString& path, int cols, int rows) const {
     QString p = expandPath(path);
+    // Security batch116: the grid is only 12x20, but this readAll()ed
+    // the whole file (and built a full CSV grid) before truncating --
+    // a huge shared/downloaded sheet OOMs the app, and a sheet path
+    // symlinked to /dev/zero never finishes reading. Same 2 MB cap
+    // as the Writer/Code editors; regular files only, bounded read
+    // so a file growing after the size check still cannot run away.
+    constexpr qint64 kMaxSheetBytes = 2 * 1024 * 1024;
+    QFileInfo fi(p);
+    if (!fi.isFile())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("No readable file at ") + p}};
+    if (fi.size() > kMaxSheetBytes)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("That sheet is over the 2 MB limit and was not opened.")}};
     QFile f(p);
     if (!f.open(QIODevice::ReadOnly))
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QStringLiteral("No readable file at ") + p}};
-    QByteArray data = f.readAll();
+    QByteArray data = f.read(kMaxSheetBytes + 1);
+    if (data.size() > kMaxSheetBytes)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("That sheet is over the 2 MB limit and was not opened.")}};
     QStringList flat(cols * rows, QString());
     if (p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
         QJsonParseError err;

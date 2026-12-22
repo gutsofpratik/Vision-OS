@@ -19,6 +19,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QThread>
 #include <cstdio>
 
@@ -580,8 +581,9 @@ int main(int argc, char* argv[]) {
                      + "/vision-os/glass-comm-limits.sh");
         const QString body = script.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(script.readAll()) : QString();
-        check(body.contains(QStringLiteral(
-                  "/bin/systemctl\" --user is-enabled"))
+        check(body.contains(QStringLiteral("systemctl='/"))
+                  && body.contains(QStringLiteral(
+                         "\"$systemctl\" --user is-enabled"))
                   && !body.contains(
                          QStringLiteral("if systemctl")),
               "comm-limits script: trusted systemctl, not bare");
@@ -679,9 +681,8 @@ int main(int argc, char* argv[]) {
     check(waitFor([&] { return !backend.networkBusy(); }),
           "batch86 vpn-disconnect settles");
     const QString vd = genScript("glass-vpn-disconnect-on-lock.sh");
-    check(vd.contains(QStringLiteral("awk='/"))
-              && vd.contains(QStringLiteral("nm='/"))
-              && !vd.contains(QStringLiteral("| awk ")),
+    check(vd.contains(QStringLiteral("nm='/"))
+              && !vd.contains(QStringLiteral("awk")),
           "batch86 vpn-disconnect script trusted tools only");
     backend.setVpnDisconnectOnSwitch(false);
     waitFor([&] { return !backend.networkBusy(); });
@@ -945,7 +946,11 @@ int main(int argc, char* argv[]) {
                          QStringLiteral("[ \"$idle\" = \"no\" ]"))
                   && script.contains(
                          QStringLiteral("[ \"$idle\" != \"yes\" ]"))
-                  && script.contains(QStringLiteral("exit $irc"))
+                  && script.contains(QStringLiteral(
+                         "if [ \"$rc\" -eq 0 ]; then"
+                         " rc=$irc; fi"))
+                  && script.contains(
+                         QStringLiteral("exit $rc"))
                   && !script.contains(
                          QStringLiteral("if [ \"$idle\" != "
                                         "\"yes\" ]; then")),
@@ -983,7 +988,7 @@ int main(int argc, char* argv[]) {
                   && script.contains(
                          QStringLiteral("dt_state="))
                   && script.contains(QStringLiteral(
-                         "mv \"$tmp\" \"$state\""))
+                         "\"$mv\" \"$tmp\" \"$state\""))
                   && !script.contains(
                          QStringLiteral(": > \"$state\""))
                   && !script.contains(QStringLiteral("\ntrue\n")),
@@ -1260,13 +1265,17 @@ int main(int argc, char* argv[]) {
             ? QString::fromUtf8(f.readAll()) : QString();
         check(!vb.isEmpty()
                   && vb.contains(QStringLiteral(
-                         "mkdir -p \"$dir\" || exit 1"))
+                         "\"$mkdir\" -p \"$dir\""
+                         " || exit 1"))
                   && vb.contains(QStringLiteral(
                          "cur=$($pp get) || exit 1"))
                   && vb.contains(QStringLiteral(
                          "$pp set power-saver || exit 1"))
                   && vb.contains(QStringLiteral(
-                         "$pp set \"$saved\" || exit 1"))
+                         "if $pp set \"$saved\"; then"))
+                  && vb.contains(QStringLiteral(
+                         "\"$rm\" -f \"$prev\""
+                         " || rc=1"))
                   && !vb.contains(QStringLiteral("\ntrue\n"))
                   && !vb.contains(QStringLiteral(
                          "set \"$(cat")),
@@ -1297,7 +1306,16 @@ int main(int argc, char* argv[]) {
                       "/vision-os/glass-bt-pause.sh"));
         const QString bp = f.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(f.readAll()) : QString();
-        check(!bp.isEmpty()
+        QProcess shn;
+        shn.start(QStringLiteral("/bin/sh"),
+                  {QStringLiteral("-n"),
+                   qEnvironmentVariable("XDG_DATA_HOME")
+                       + QStringLiteral(
+                             "/vision-os/glass-bt-pause.sh")});
+        const bool syntaxOk = shn.waitForFinished(5000)
+            && shn.exitStatus() == QProcess::NormalExit
+            && shn.exitCode() == 0;
+        check(syntaxOk && !bp.isEmpty()
                   && bp.contains(QStringLiteral(
                          "sinks=$(\"$pactl\" list short sinks)"))
                   && bp.contains(QStringLiteral(
@@ -1308,6 +1326,14 @@ int main(int argc, char* argv[]) {
                          "busctl list failed"))
                   && bp.contains(QStringLiteral(
                          "Pause failed"))
+                  && bp.contains(QStringLiteral(
+                         "| \"$grep\" -ci bluez"))
+                  && bp.contains(QStringLiteral(
+                         "| \"$awk\""))
+                  && bp.contains(QStringLiteral(
+                         "\"$sleep\" 2"))
+                  && !bp.contains(QStringLiteral("| grep "))
+                  && !bp.contains(QStringLiteral("| awk "))
                   && !bp.contains(QStringLiteral(
                          "2>/dev/null")),
               "batch98 bt-pause failures keep prev, "
@@ -1338,7 +1364,8 @@ int main(int argc, char* argv[]) {
         const QString script = f.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(f.readAll()) : QString();
         check(script.contains(QStringLiteral(
-                  "mkdir -p \"$state_dir\" || rc=1"))
+                  "\"$mkdir\" -p \"$state_dir\""
+                  " || rc=1"))
                   && script.contains(QStringLiteral(
                          "if [ -z \"$today\" ]"))
                   && script.contains(QStringLiteral(
@@ -1348,7 +1375,7 @@ int main(int argc, char* argv[]) {
                   && script.contains(QStringLiteral(
                          "write_state() {"))
                   && script.contains(QStringLiteral(
-                         "mv \"$tmp\" \"$file\""))
+                         "\"$mv\" \"$tmp\" \"$file\""))
                   && script.count(QStringLiteral(
                          "write_state || rc=1")) >= 2
                   && script.contains(QStringLiteral("exit $rc"))
@@ -1370,7 +1397,11 @@ int main(int argc, char* argv[]) {
     {
         // Batch100: the installed watcher must surface ss/add/
         // remove failures and keep failed ports tracked, never
-        // strip/orphan them under unit success.
+        // strip/orphan them under unit success. Phase 8
+        // turned the row off (script removed), so turn it
+        // back on to read the installed watcher.
+        backend.setSignedAutoAllow(true);
+        waitFor([&] { return !backend.wiredBusy(); });
         QFile sf(qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT")
                  + "/vision/signed-auto-allow.sh");
         const QString script = sf.open(QIODevice::ReadOnly)
@@ -1378,13 +1409,18 @@ int main(int argc, char* argv[]) {
         check(script.contains(
                   QStringLiteral("listeners=$(ss -tulnpH"))
                   && script.contains(QStringLiteral(
-                      "echo \"$pp\" >> \"$state\" || rc=1"))
+                      "echo \"$pp\" >> \"$kept\" || rc=1"))
+                  && script.contains(QStringLiteral(
+                      "sort -u \"$kept\""
+                      " > \"$state.tmp.$$\""))
                   && script.contains(QStringLiteral(
                       "mv \"$state.tmp.$$\" \"$state\""))
                   && !script.contains(QStringLiteral(
                       "sort -u \"$kept\" > \"$state\"")),
               "signed-auto-allow watcher failures surface, "
               "ports kept tracked");
+        backend.setSignedAutoAllow(false);
+        waitFor([&] { return !backend.wiredBusy(); });
     }
     }
     { // pile batch101
@@ -1410,7 +1446,7 @@ int main(int argc, char* argv[]) {
                   && !watch.contains(QStringLiteral("|| exit 0"))
                   && watch.indexOf(QStringLiteral("\"$ns\""))
                          < watch.indexOf(QStringLiteral(
-                               "mv \"$tmp\" \"$state\"")),
+                               "mv' \"$tmp\" \"$state\"")),
               "batch101 backup-watch script surfaces, state "
               "after notify");
         marker(QStringLiteral("snapper-fail"), false);
@@ -1451,7 +1487,8 @@ int main(int argc, char* argv[]) {
         marker(QStringLiteral("notify-fail"), true);
         personal.setWarrantyRemind(true);
         check(personal.error().contains(
-                  QStringLiteral("could not check")),
+                  QStringLiteral(
+                      "first warranty check failed")),
               "batch102 warranty first-check failure surfaces ("
                   + personal.error() + ")");
         check(!QFile::exists(state),
@@ -1463,9 +1500,11 @@ int main(int argc, char* argv[]) {
             ? QString::fromUtf8(sf.readAll()) : QString();
         check(script.contains(QStringLiteral(
                   "warranty-remind: notice failed"))
-                  && script.indexOf(QStringLiteral("\"$ns\""))
+                  && script.indexOf(
+                         QStringLiteral("notice failed"))
                          < script.indexOf(QStringLiteral(
-                               "mv \"$state.new\" \"$state\"")),
+                               "mv' \"$state.new\""
+                               " \"$state\"")),
               "batch102 warranty script records year after "
               "notify");
         marker(QStringLiteral("notify-fail"), false);
@@ -1555,6 +1594,109 @@ int main(int argc, char* argv[]) {
               "batch103 diagnostics off clean");
     }
 
+    }
+
+    { // batch112: quoted-but-unescaped ExecStart scriptPath.
+    // Nine settingsbackend units interpolated scriptPath (from
+    // XDG_DATA_HOME/home) inside ExecStart quotes raw: systemd
+    // still expands %specifiers and $variables inside quotes
+    // and a quote/backslash breaks the quoted string, so the
+    // service can never run (or runs a different path) while
+    // the pane claims the row is on. Plant every char class.
+    const QString planted = markers
+        + QStringLiteral("/../data %$\"x\\y");
+    qputenv("XDG_DATA_HOME", planted.toUtf8());
+    auto readUnit112 = [&](const char* name) {
+        QFile f(markers + QStringLiteral(
+                    "/../config/systemd/user/")
+                + QString::fromLatin1(name));
+        return f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    auto escaped112 = [](QString v) {
+        return v.replace(QLatin1Char('\\'),
+                         QStringLiteral("\\\\"))
+            .replace(QLatin1Char('"'),
+                     QStringLiteral("\\\""))
+            .replace(QLatin1Char('%'),
+                     QStringLiteral("%%"))
+            .replace(QLatin1Char('$'),
+                     QStringLiteral("$$"));
+    };
+    auto expect112 = [&](const char* unit, const QString& rel,
+                         const char* what) {
+        check(readUnit112(unit).contains(
+                  QStringLiteral("ExecStart=/bin/sh \"")
+                  + escaped112(planted + rel)
+                  + QLatin1Char('"')),
+              QString::fromLatin1(what));
+    };
+    backend.setAskToJoinNetworks(QStringLiteral("Notify"));
+    waitFor([&] { return !backend.networkBusy(); });
+    expect112("glass-ask-join.service",
+              QStringLiteral("/vision-os/glass-ask-join.sh"),
+              "batch112 ask-join ExecStart quoted+escaped");
+    backend.setAskToJoinNetworks(QStringLiteral("Off"));
+    waitFor([&] { return !backend.networkBusy(); });
+    backend.setVpnDisconnectOnSwitch(true);
+    waitFor([&] { return !backend.networkBusy(); });
+    expect112("glass-vpn-disconnect-on-lock.service",
+              QStringLiteral(
+                  "/vision-os/glass-vpn-disconnect-on-lock.sh"),
+              "batch112 vpn-disconnect ExecStart quoted+escaped");
+    backend.setVpnDisconnectOnSwitch(false);
+    waitFor([&] { return !backend.networkBusy(); });
+    backend.setAskToJoinHotspots(QStringLiteral("Ask"));
+    waitFor([&] { return !backend.networkBusy(); });
+    expect112("glass-ask-hotspots.service",
+              QStringLiteral("/vision-os/glass-ask-hotspots.sh"),
+              "batch112 ask-hotspots ExecStart quoted+escaped");
+    backend.setAskToJoinHotspots(QStringLiteral("Never"));
+    waitFor([&] { return !backend.networkBusy(); });
+    backend.setVpnOverMetered(false);
+    waitFor([&] { return !backend.networkBusy(); });
+    expect112("glass-vpn-metered.service",
+              QStringLiteral("/vision-os/glass-vpn-metered.sh"),
+              "batch112 vpn-metered ExecStart quoted+escaped");
+    backend.setVpnOverMetered(true);
+    waitFor([&] { return !backend.networkBusy(); });
+    backend.setBtAudioAutoSwitch(true);
+    waitFor([&] { return !backend.networkBusy(); });
+    expect112("glass-bt-audio-autoswitch.service",
+              QStringLiteral("/vision-os/glass-bt-autoswitch.sh"),
+              "batch112 bt-audio ExecStart quoted+escaped");
+    backend.setBtAudioAutoSwitch(false);
+    waitFor([&] { return !backend.networkBusy(); });
+    backend.setVideoStreamingOnBattery(true);
+    waitFor([&] { return !backend.networkBusy(); });
+    expect112("glass-video-battery.service",
+              QStringLiteral("/vision-os/glass-video-battery.sh"),
+              "batch112 video-battery ExecStart quoted+escaped");
+    backend.setVideoStreamingOnBattery(false);
+    waitFor([&] { return !backend.networkBusy(); });
+    backend.setAppLimit(QStringLiteral("2 hours"));
+    waitFor([&] { return !backend.wiredBusy(); });
+    expect112("glass-app-limit.service",
+              QStringLiteral("/vision/app-limit.sh"),
+              "batch112 app-limit ExecStart quoted+escaped");
+    backend.setAppLimit(QStringLiteral("Off"));
+    waitFor([&] { return !backend.wiredBusy(); });
+    backend.setCommLimits(true);
+    waitFor([&] { return !backend.wiredBusy(); });
+    expect112("glass-comm-limits.service",
+              QStringLiteral("/vision-os/glass-comm-limits.sh"),
+              "batch112 comm-limits ExecStart quoted+escaped");
+    backend.setCommLimits(false);
+    waitFor([&] { return !backend.wiredBusy(); });
+    backend.setBtPauseOnDisconnect(true);
+    waitFor([&] { return !backend.bluetoothBusy(); });
+    expect112("glass-bt-pause.service",
+              QStringLiteral("/vision-os/glass-bt-pause.sh"),
+              "batch112 bt-pause ExecStart quoted+escaped");
+    backend.setBtPauseOnDisconnect(false);
+    waitFor([&] { return !backend.bluetoothBusy(); });
+    qputenv("XDG_DATA_HOME",
+            (markers + QStringLiteral("/../data")).toUtf8());
     }
 
     std::printf("%d/%d checks passed\n", checks - failures, checks);

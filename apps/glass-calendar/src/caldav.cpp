@@ -13,6 +13,14 @@ namespace {
 const char* kDavNs = "DAV:";
 const char* kCalNs = "urn:ietf:params:xml:ns:caldav";
 const char* kAppleNs = "http://apple.com/ns/ical/";
+// Response body cap (security batch114): the server is
+// user-configured and sync runs unattended, so a hostile or
+// broken server must not stream an unbounded body into memory
+// (the 30 s transfer timeout alone still admits gigabytes on a
+// fast link). 64 MiB is far above any real multistatus /
+// calendar-data REPORT; past it the reply aborts and sync fails
+// honestly instead of OOMing Calendar.
+constexpr qint64 kMaxBodyBytes = 64LL * 1024 * 1024;
 
 QString localName(const QStringView& n) { return n.toString(); }
 
@@ -146,6 +154,14 @@ void CalDavClient::requestAttempt(const QByteArray& method, const QUrl& url,
     reply->setProperty("glassAuthUser", stripAuth ? QString() : m_user);
     reply->setProperty("glassAuthPassword",
                        stripAuth ? QString() : m_password);
+    connect(reply, &QNetworkReply::downloadProgress, reply,
+            [reply](qint64 received, qint64) {
+                if (received > kMaxBodyBytes
+                    && !reply->property("glassBodyTooLarge").toBool()) {
+                    reply->setProperty("glassBodyTooLarge", true);
+                    reply->abort();
+                }
+            });
     connect(reply, &QNetworkReply::sslErrors, reply,
             [reply](const QList<QSslError>& errors) {
                 // Never ignore: record the first problem and abort so
@@ -162,7 +178,14 @@ void CalDavClient::requestAttempt(const QByteArray& method, const QUrl& url,
         r.attempts = attempt;
         r.status = reply->attribute(
                         QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        r.body = reply->readAll();
+        const bool tooLarge =
+            reply->property("glassBodyTooLarge").toBool();
+        // Never retain an oversized body; the size recheck covers
+        // replies whose progress signal never fired.
+        r.body = tooLarge ? QByteArray() : reply->readAll();
+        const bool bodyTooLarge = tooLarge
+            || r.body.size() > kMaxBodyBytes;
+        if (bodyTooLarge) r.body.clear();
         r.etag = normalizeEtag(QString::fromLatin1(
             reply->rawHeader("ETag")));
         const QString ssl = reply->property("glassSslError").toString();
@@ -174,6 +197,18 @@ void CalDavClient::requestAttempt(const QByteArray& method, const QUrl& url,
             reply->rawHeader("WWW-Authenticate"));
         reply->deleteLater();
 
+        if (bodyTooLarge) {
+            // Not a redirect/retry candidate: re-asking would
+            // stream the same oversized body again.
+            r.error = QStringLiteral(
+                "The server at %1 sent a response too large to "
+                "sync (over %2 MiB). Nothing was changed — check "
+                "the server address.")
+                          .arg(url.host())
+                          .arg(kMaxBodyBytes / (1024 * 1024));
+            if (cb) cb(r);
+            return;
+        }
         const bool readOnlyVerb = method == "GET" || method == "PROPFIND"
             || method == "REPORT" || method == "HEAD"
             || method == "OPTIONS";

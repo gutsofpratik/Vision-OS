@@ -18,6 +18,7 @@
 // failures (429/502/503/504, offline-class network errors) retry
 // with backoff + jitter, honouring Retry-After, but only when the
 // request is safe to repeat: read-only verbs, or PUT/DELETE carrying
+// (response bodies are capped at 64 MiB, security batch114).
 // an If-Match / If-None-Match precondition. 401/403/412 never retry.
 class CalDavClient : public QObject {
     Q_OBJECT

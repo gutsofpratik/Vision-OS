@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-books && makepkg -f   (glass-ui first)
 pkgname=glass-books
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Vision OS Books: Local library from your Books folder, with a text reader"
 arch=('x86_64')
 url="https://openhorizonlab.org"

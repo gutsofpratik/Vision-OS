@@ -3660,5 +3660,139 @@ check("D171 auto-update self-heal preset+mirror+UI retry",
           "apps/glass-store/src/backend.cpp"))
 
 
+# --- D172 backend batch112: settings script-unit ExecStart
+# escaping. Nine settingsbackend units (ask-join,
+# vpn-disconnect, ask-hotspots, vpn-metered, bt-audio,
+# video-battery, app-limit, comm-limits, bt-pause)
+# interpolated scriptPath (XDG_DATA_HOME/home) inside
+# ExecStart quotes raw: systemd expands %specifiers and
+# $variables inside quotes and a quote/backslash breaks the
+# string, so the service could never run while the pane
+# claimed on. All nine must go through systemdQuotedPath
+# (quotes + \\/\"/%%/$$ escapes, batch109 helper);
+# landing order over pile D161-D166 claims, never force.
+_sb167 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt167 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D172 settings script-unit ExecStart quoted+escaped",
+      _sb167.count("systemdQuotedPath(scriptPath)") == 9
+      and _tt167.count("batch112 ") == 9
+      and "ExecStart quoted+escaped" in _tt167)
+
+# --- D173 podcasts feed download bounded (security batch113):
+# fetch() readAll()ed a server-controlled body with no size cap
+# and no transfer timeout, so a hostile/broken feed could grow
+# Podcasts unbounded in memory / leave it busy forever.
+_pod113 = read("apps/glass-podcasts/src/backend.cpp")
+check("D173 podcasts feed size cap + transfer timeout",
+      "kMaxFeedBytes = 16 * 1024 * 1024" in _pod113
+      and "setTransferTimeout(30000)" in _pod113
+      and "downloadProgress" in _pod113
+      and "body.size() > kMaxFeedBytes" in _pod113
+      and "batch113 oversized feed honest too-large error" in read(
+              "apps/glass-podcasts/tests/feedlimit-test.cpp"))
+
+# --- D174 CalDAV response body cap (security batch114): the
+# user-configured server syncs unattended; unbounded readAll
+# let a hostile/broken server OOM Calendar inside the 30 s
+# transfer timeout. Cap 64 MiB, abort past it, honest error,
+# body discarded, never retried/redirected.
+_caldav114 = read("apps/glass-calendar/src/caldav.cpp")
+check("D174 caldav body capped, oversized discarded",
+      "kMaxBodyBytes = 64LL * 1024 * 1024" in _caldav114
+      and "glassBodyTooLarge" in _caldav114
+      and "downloadProgress" in _caldav114
+      and "too large to" in _caldav114
+      and "bodylimit-test" in read(
+          "apps/glass-calendar/tests/run-bodylimit-test.sh"))
+
+# --- D175 Books reader symlink containment (security batch115):
+# readBook's lexical cleanPath prefix check let a symlink inside
+# ~/Books (book file or subfolder) pointing outside disclose
+# files the check appears to exclude. Canonical target must sit
+# under the canonical Books folder; the judged path is opened.
+_books115 = read("apps/glass-books/src/backend.cpp")
+check("D175 books readBook canonical containment, no symlink escape",
+      "canonicalFilePath" in _books115
+      and "canonFolder" in _books115
+      and "clean = canon" in _books115
+      and "batch115 symlinked book escaping" in read(
+          "apps/glass-books/tests/readbook-test.cpp")
+      and "batch115 symlinked folder escaping" in read(
+          "apps/glass-books/tests/readbook-test.cpp"))
+
+# --- D176 bt-pause template coherent (backend113): the
+# generated watcher interleaved the pre-batch98 count/for
+# fragment with the batch98 sinks/names fragment (sh -n
+# syntax error, watcher never ran) and ran bare grep/awk/
+# sleep. Single loop: sinks checked before count, prev kept
+# on pactl/busctl/Pause failure, trusted helpers only.
+_bt = settings[settings.index("setBtPauseOnDisconnect"):]
+check("D176 bt-pause single coherent loop, trusted helpers",
+      _bt.index('sinks=$(\\"$pactl\\"')
+      < _bt.index('count=$(printf')
+      < _bt.index('names=$(\\"$busctl\\"')
+      and '| \\"$grep\\" -ci bluez' in _bt
+      and '| \\"$awk\\"' in _bt
+      and '\\"$sleep\\" 2' in _bt
+      and '"    sleep 2; continue' not in _bt
+      and '| grep -ci bluez' not in _bt
+      and 'list short sinks 2>/dev/null' not in _bt)
+
+# --- D177 banner close badge morphs, no hover pop
+# (frontend113 Dec 22): hover-only x badge fades/scales with
+# pop tokens, visible gated on opacity, click gated until
+# mostly shown; settled badge unchanged.
+_notif113 = read("shell/qml/NotificationCard.qml")
+check("D177 banner close badge fade/scale, click gated",
+      "property real closeEnter" in _notif113
+      and "visible: opacity > 0.01" in _notif113
+      and "Theme.popInMs" in _notif113
+      and "Theme.popOutMs" in _notif113
+      and "enabled: badge.opacity > 0.5" in _notif113
+      and "visible: root.bannerMode" not in _notif113)
+
+# --- D178 Writer short-write save (backend114 Dec 22):
+# writeFile ignored f.write()'s result, so a full-disk save
+# renamed the truncated QSaveFile temp over the document and
+# reported ok -- original destroyed, success claimed. The
+# write must be size-checked and cancelled on shortfall
+# (original byte-exact, honest error); remember() likewise
+# never commits a truncated recents file.
+_writer114 = read("apps/glass-writer/src/backend.cpp")
+check("D178 writer save short-write cancels, never fake-ok",
+      "f.write(bytes) != bytes.size()" in _writer114
+      and "f.cancelWriting()" in _writer114
+      and "left unchanged" in _writer114
+      and "f.write(bytes) == bytes.size()) f.commit()" in _writer114
+      and "f.write(text.toUtf8());" not in _writer114
+      and "savefailure" in read(
+          "apps/glass-writer/tests/savefailure-test.cpp"))
+
+# --- D179 spreadsheet load bounded (security batch116): grid is
+# 12x20 but loadFile readAll()ed the whole file and built a full
+# CSV grid before truncating -- huge sheet OOMs, /dev/zero symlink
+# never ends. Regular files only, 2 MB cap (Writer/Code parity),
+_sheet116 = read("apps/glass-spreadsheet/src/backend.cpp")
+_load116 = _sheet116[_sheet116.index("SpreadsheetBackend::loadFile"):]
+check("D179 spreadsheet loadFile regular-file 2MB bounded read",
+      "kMaxSheetBytes = 2 * 1024 * 1024" in _load116
+      and "fi.isFile()" in _load116
+      and "f.read(kMaxSheetBytes + 1)" in _load116
+      and "f.readAll()" not in _load116
+      and "batch116 oversized sheet refused" in read(
+          "apps/glass-spreadsheet/tests/loadlimit-test.cpp")
+      and "batch116 non-regular sheet" in read(
+          "apps/glass-spreadsheet/tests/loadlimit-test.cpp"))
+
+# --- D180 Dock running dot morphs, no start/quit pop
+# (frontend114 Dec 22): running indicator fades/scales with
+# pop tokens, visible gated on opacity, settled dot keeps
+# dockIndicatorOpacity; renumber by landing order vs D180/113.
+_dock114 = read("shell/qml/Dock.qml")
+check("D180 dock running dot fade/scale, no pop",
+      "property real runEnter" in _dock114
+      and "Theme.dockIndicatorOpacity * runEnter" in _dock114
+      and "visible: win.indicators && cell.runningNow" not in _dock114)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -53,6 +53,22 @@ QVariantMap BooksBackend::readBook(const QString& path) const {
     if (!clean.startsWith(QDir::cleanPath(folder()) + QLatin1Char('/')))
         return {{QStringLiteral("ok"), false},
                 {QStringLiteral("text"), QStringLiteral("That file is outside your Books folder.")}};
+    // Security batch115: the lexical prefix check above does not
+    // stop a symlink inside ~/Books (a book file, or a subfolder)
+    // pointing outside it -- the reader would happily disclose
+    // e.g. a credential file renamed evil.txt by the link. Judge
+    // the canonical target against the canonical Books folder,
+    // and open the canonical path that was judged.
+    const QString canon = QFileInfo(clean).canonicalFilePath();
+    if (!canon.isEmpty()) {
+        QString canonFolder = QFileInfo(folder()).canonicalFilePath();
+        if (canonFolder.isEmpty())
+            canonFolder = QDir::cleanPath(folder());
+        if (!canon.startsWith(canonFolder + QLatin1Char('/')))
+            return {{QStringLiteral("ok"), false},
+                    {QStringLiteral("text"), QStringLiteral("That file is outside your Books folder.")}};
+        clean = canon;
+    }
     QFileInfo fi(clean);
     QString suf = fi.suffix().toLower();
     if (suf != QStringLiteral("txt") && suf != QStringLiteral("md"))

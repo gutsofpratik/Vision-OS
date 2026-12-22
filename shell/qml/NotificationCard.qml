@@ -276,14 +276,29 @@ Rectangle {
                         root.dwellStart(mouse.x, mouse.y) }
                 onClicked: root.cardClicked() }
     // Banner close: hover-only × badge overlapping the corner
-    // (mac grammar), never a resting Close pill.
-    Rectangle { z: 3; width: 22; height: 22; radius: 11
+    // (mac grammar), never a resting Close pill. Batch113: it
+    // popped in/out in one frame on hover enter/leave while
+    // every other badge/pill morphs; fade/scale it with the
+    // shared pop tokens (scale Reduce-Motion-gated), settled
+    // badge identical, click gated until mostly shown so a
+    // fading-out badge cannot swallow a card click.
+    Rectangle { id: badge; z: 3; width: 22; height: 22; radius: 11
         x: -6; y: -6
-        visible: root.bannerMode
-                 && (cardHover.hovered || root.qaBannerHover)
+        readonly property bool shown: root.bannerMode
+            && (cardHover.hovered || root.qaBannerHover)
+        property real closeEnter: 0
+        opacity: closeEnter
+        scale: Theme.reduceMotion ? 1 : 0.6 + 0.4 * closeEnter
+        visible: opacity > 0.01
+        Behavior on closeEnter { NumberAnimation {
+            duration: badge.shown ? Theme.popInMs : Theme.popOutMs
+            easing.type: Easing.OutQuint } }
+        Component.onCompleted: closeEnter = shown ? 1 : 0
+        onShownChanged: closeEnter = shown ? 1 : 0
         color: Theme.glassStrong
         border.color: Theme.hairline; border.width: 1
         Accessible.role: Accessible.Button
+        Accessible.ignored: badge.opacity <= 0.5
         Accessible.name: "Close: " + (root.item.summary
                                        || "notification")
         Accessible.onPressAction: root.closeClicked()
@@ -291,6 +306,7 @@ Rectangle {
             width: 11; height: 11; color: Theme.text
             haloColor: root.badgeHalo }
         MouseArea { anchors.fill: parent; anchors.margins: -6
+            enabled: badge.opacity > 0.5
             onClicked: root.closeClicked() } }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
           anchors.top: parent.top; anchors.margins: 12; spacing: 10
