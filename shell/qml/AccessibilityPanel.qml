@@ -224,14 +224,18 @@ Window {
         backdropSurface: "accessibility"
         backdropAnchor: "top-right"
         swipePages: win.open
-        opacity: win.open ? 1 : 0
-        scale: win.open ? 1 : 0.96
+        // VM: paint opacity 1 the frame the surface maps;
+        // no opacity Behavior, no scale/translate entrance
+        // (software backend). Hardware keeps the fade+spring.
+        opacity: Theme.softwareGlass ? 1 : (win.open ? 1 : 0)
+        scale: Theme.softwareGlass || win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
-        transform: Translate { y: win.open ? 0 : -14
+        transform: Translate { y: Theme.softwareGlass || win.open ? 0 : -14
             Behavior on y { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
-        Behavior on opacity { NumberAnimation {
+        Behavior on opacity { enabled: !Theme.softwareGlass
+            NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion

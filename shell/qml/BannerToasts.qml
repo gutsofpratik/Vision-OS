@@ -95,25 +95,39 @@ Window {
                                                 win.trackRects() } }
     // Per-card refraction: toast cards bend at their own edges
     // (effect reads glass-rects-banners.json, Clear study).
+    property string _lastRectKey: ""
     function publishRects() {
-        if (!toastList) return // signal can precede delegate creation
+        if (!toastList) return false
         var out = Theme.glassRects(toastList, 22)
+        var key = JSON.stringify(out.map(function(r) {
+            return r.map(function(v) {
+                return Math.round(v * 2) / 2 }) }))
+            + "|" + (win.bannerCount > 0)
+        if (key === win._lastRectKey) return false
+        win._lastRectKey = key
         ShellPrefs.publishGlassRects("banners", out,
                                      win.bannerCount > 0)
+        return true
     }
     property int rectTrackTicks: 0
+    property int _rectUnchanged: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            win._rectUnchanged = 0
                             rectTimer.restart() }
     // Track slide-in/displaced/exit springs; the last banner's
     // exit keeps its backdrop (claim=false once empty, so it
     // cannot steal identity from a panel opened meanwhile),
     // then the final empty publish releases the marker.
     Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (win.bannerCount === 0)
-                                   ShellPrefs.publishGlassRects(
-                                       "banners", []) } } }
+            onTriggered: {
+                if (win.publishRects()) win._rectUnchanged = 0
+                else if (++win._rectUnchanged >= 2
+                         && win.bannerCount > 0) { stop(); return }
+                if (--win.rectTrackTicks <= 0) { stop()
+                    if (win.bannerCount === 0) {
+                        win._lastRectKey = "[]|false"
+                        ShellPrefs.publishGlassRects(
+                            "banners", []) } } } }
     onHeightChanged: win.trackRects()
     Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.

@@ -174,6 +174,7 @@ Rectangle {
     Loader { anchors.fill: parent
         active: root.visible && root.floating
                 && root.backdropSurface !== ""
+                && !Theme.softwareGlass
                 && !Theme.reduceTransparency
         sourceComponent: GlassBackdrop { anchors.fill: parent
             surface: root.backdropSurface

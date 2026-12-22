@@ -117,5 +117,37 @@ check("appsmodel no prewarmDockApps",
 cmake = read("shell/CMakeLists.txt")
 check("cmake no PanelHost", "PanelHost" not in cmake)
 
+# gen664 panel gate: VM opacity-1 paint, NC plate, Dock
+# imperative shown booleans, rect unchanged-stop.
+for name in ("NotificationCentre", "Launcher",
+             "WidgetsPanel", "AccessibilityPanel"):
+    s2 = read(f"shell/qml/{name}.qml")
+    check(f"{name} VM opacity 1",
+          "Theme.softwareGlass ? 1" in s2)
+    check(f"{name} no VM opacity behavior",
+          "Behavior on opacity { enabled: !Theme.softwareGlass"
+          in s2)
+nc = read("shell/qml/NotificationCentre.qml")
+check("NC real plate", 'backdropSurface: "notifications"' in nc
+      and "material: false" not in nc)
+check("NC per-card backdrop VM-gated",
+      "active: !Theme.softwareGlass" in nc)
+check("launcher deferred prepare",
+      "prepareTimer" in read("shell/qml/Launcher.qml")
+      and "onOpenChanged: { if (win.open) win.prepare()" not in
+      read("shell/qml/Launcher.qml"))
+check("launcher lazy icons",
+      "iconsReady" in read("shell/qml/Launcher.qml")
+      and "cacheBuffer: 0" in read("shell/qml/Launcher.qml"))
+check("dock imperative shown",
+      "visible: win.contextShown" in dock
+      and "visible: win.stackShown" in dock
+      and "contextPanel.opacity" not in dock
+      and "stackPanel.opacity" not in dock)
+for name in ("Dock", "MenuBar", "BannerToasts", "StageStrip"):
+    check(f"{name} rect unchanged-stop",
+          "_rectUnchanged" in read(f"shell/qml/{name}.qml")
+          and "_lastRectKey" in read(f"shell/qml/{name}.qml"))
+
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

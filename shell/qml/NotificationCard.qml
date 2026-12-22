@@ -171,12 +171,15 @@ Rectangle {
                 radius: Math.max(0, root.radius - _inset)
                 color: Theme.pieceShadow; opacity: modelData } } }
     property string backdropSurface: "notifications"
-    GlassBackdrop { anchors.fill: parent
-        visible: !root.captionClassic
-                 && Theme.captionStyle !== "Transparent background"
-                 && !Theme.reduceTransparency
-        surface: root.backdropSurface; anchorKind: "top-right"
-        radius: root.radius }
+    // No per-card backdrop Canvas on VM (NC plate carries
+    // the glass; banner cards keep veil+edge there).
+    Loader { anchors.fill: parent
+        active: !Theme.softwareGlass && !root.captionClassic
+                && Theme.captionStyle !== "Transparent background"
+                && !Theme.reduceTransparency
+        sourceComponent: GlassBackdrop { anchors.fill: parent
+            surface: root.backdropSurface
+            anchorKind: "top-right"; radius: root.radius } }
     Rectangle { anchors.fill: parent; radius: root.radius
         visible: !root.captionClassic
                  && Theme.captionStyle !== "Transparent background"

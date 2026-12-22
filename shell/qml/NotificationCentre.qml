@@ -158,10 +158,18 @@ Window {
                     y: -card.height + [6, 4, 2][index]
                     radius: Math.max(0, card.radius - _inset)
                     color: Theme.pieceShadow; opacity: modelData } } }
-        GlassBackdrop { anchors.fill: parent
-            visible: !Theme.reduceTransparency
-            surface: "notifications"; anchorKind: "top-right"
-            radius: 20 }
+        // No per-card backdrop Canvas on VM: one plate
+        // backdrop (root GlassPanel) carries the glass;
+        // cards keep their veil+edge. Instantiating a
+        // GlassBackdrop per card on software graphics was
+        // pure GUI-thread cost (canvas already stood down).
+        Loader { anchors.fill: parent
+            active: !Theme.softwareGlass
+                    && !Theme.reduceTransparency
+            sourceComponent: GlassBackdrop {
+                anchors.fill: parent
+                surface: "notifications"
+                anchorKind: "top-right"; radius: 20 } }
         Rectangle { anchors.fill: parent; radius: 20
             visible: !Theme.reduceTransparency
             color: Theme.glass }
@@ -217,16 +225,27 @@ Window {
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
                 onClicked: ShellState.closePanel("notifications") }
-    GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
+    // Real clear plate (was material:false transparent
+    // container, no plate at all): GlassPanel material +
+    // self-resolving backdrop like Launcher/Accessibility,
+    // so NC paints a plate even where per-card canvases
+    // stand down (VM veil-only Clear).
+    GlassPanel { id: panel; radius: Theme.radiusControlCard
+        backdropSurface: "notifications"
+        backdropAnchor: "top-right"; shadow: false
         swipePages: win.open
-        opacity: win.open ? 1 : 0
-        scale: win.open ? 1 : 0.96
+        // VM: paint opacity 1 the frame the surface maps;
+        // no opacity Behavior, no scale/translate entrance
+        // (software backend). Hardware keeps the fade+spring.
+        opacity: Theme.softwareGlass ? 1 : (win.open ? 1 : 0)
+        scale: Theme.softwareGlass || win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
-        transform: Translate { y: win.open ? 0 : -14
+        transform: Translate { y: Theme.softwareGlass || win.open ? 0 : -14
             Behavior on y { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
-        Behavior on opacity { NumberAnimation {
+        Behavior on opacity { enabled: !Theme.softwareGlass
+            NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion

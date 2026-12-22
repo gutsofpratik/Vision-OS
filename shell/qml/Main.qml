@@ -238,6 +238,7 @@ Item {
         // Lane H: software/VM graphics also reduce motion
         // (springs/cascades keep every surface repainting
         // in software; panels must map instantly there).
+        Theme.softwareGlass = ShellPrefs.softwareGlass()
         Theme.reduceMotion = ShellPrefs.softwareGlass() || asBool(
             ShellPrefs.sharedGet("a11y/reduceMotion", ""),
             ShellPrefs.getString("a11y/reduce-motion", "0") === "1")

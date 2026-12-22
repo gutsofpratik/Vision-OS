@@ -152,6 +152,12 @@ Window {
     // Dropdown refraction rects (glass-rects-menubar.json). The
     // 28px strip publishes nothing and the effect renders no glass
     // for it: fully transparent bar, text on wallpaper.
+    property string _lastRectKey: ""
+    // True only on actual geometry change (0.5px quantised):
+    // rect timer stops once settled instead of spinning
+    // 16x33ms identical publishes; publish->resize loop
+    // cannot sustain itself. Closed-menu exit still ticks
+    // to the final empty publish below.
     function publishRects() {
         var out = []
         // Exit fade counts: closing used to publish empty at
@@ -174,10 +180,18 @@ Window {
                           / submenuPanel.width])
             }
         }
+        var key = JSON.stringify(out.map(function(r) {
+            return r.map(function(v) {
+                return Math.round(v * 2) / 2 }) }))
+        if (key === win._lastRectKey) return false
+        win._lastRectKey = key
         ShellPrefs.publishGlassRects("menubar", out)
+        return true
     }
     property int rectTrackTicks: 0
+    property int _rectUnchanged: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            win._rectUnchanged = 0
                             // Publish NOW: waiting for the first
                             // 33ms tick left the KWin glass rect
                             // (dark blur) trailing behind a snapped
@@ -185,11 +199,15 @@ Window {
                             win.publishRects()
                             rectTimer.restart() }
     Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (win.openMenu === "")
-                                   ShellPrefs.publishGlassRects(
-                                       "menubar", []) } } }
+            onTriggered: {
+                if (win.publishRects()) win._rectUnchanged = 0
+                else if (++win._rectUnchanged >= 2
+                         && win.openMenu !== "") { stop(); return }
+                if (--win.rectTrackTicks <= 0) { stop()
+                    if (win.openMenu === "") {
+                        win._lastRectKey = "[]"
+                        ShellPrefs.publishGlassRects(
+                            "menubar", []) } } } }
     onHeightChanged: win.trackRects()
     property string confirmAction: ""
     // Lock-first power actions (security batch25 P1-A): logout,

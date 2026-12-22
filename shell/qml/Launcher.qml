@@ -306,6 +306,14 @@ Window {
                   function onCountChanged() {
                       win.appEntries = win.qaEntries()
                           || Apps.entries() } }
+    // Deferred prepare (gen664): prepare() ran synchronously
+    // in onOpenChanged, before the surface mapped/first
+    // frame -- Apps rescan + entry rebuild + grid delegate
+    // creation blocked the plate's first paint on VM.
+    // Light state now, heavy work after first frame(s).
+    property bool iconsReady: false
+    Timer { id: prepareTimer; interval: 34
+            onTriggered: if (win.open) win.prepare() }
     function prepare() {
         win.primed = true
         // QA only (batch67): qa/launcher-category seeds the
@@ -328,13 +336,21 @@ Window {
         // installed/removed/edited apps still land immediately.
         Apps.reloadIfChanged()
         win.appEntries = win.qaEntries() || Apps.entries()
+        win.iconsReady = true // icons decode after first frame
         win.status = ""
         field.clear()
         grid.currentIndex = -1 // no default plate (video)
         field.forceActiveFocus()
     }
-    onOpenChanged: { if (win.open) win.prepare()
-                      }
+    onOpenChanged: {
+        if (win.open) {
+            win.status = ""; field.clear()
+            grid.currentIndex = -1
+            prepareTimer.restart()
+        } else {
+            prepareTimer.stop(); win.iconsReady = false
+        }
+    }
     // prepare() can run before the surface is mapped; re-assert focus
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) {
@@ -342,14 +358,18 @@ Window {
     GlassPanel { id: panel; objectName: "launcherPanel"
         backdropSurface: "launcher"; backdropAnchor: "centre"
         swipePages: win.open
-        opacity: win.open ? 1 : 0
-        scale: win.open ? 1 : 0.96
+        // VM: paint opacity 1 the frame the surface maps;
+        // no opacity Behavior, no scale/translate entrance
+        // (software backend). Hardware keeps the fade+spring.
+        opacity: Theme.softwareGlass ? 1 : (win.open ? 1 : 0)
+        scale: Theme.softwareGlass || win.open ? 1 : 0.96
         transformOrigin: Item.Center
-        transform: Translate { y: win.open ? 0 : -14
+        transform: Translate { y: Theme.softwareGlass || win.open ? 0 : -14
             Behavior on y { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
-        Behavior on opacity { NumberAnimation {
+        Behavior on opacity { enabled: !Theme.softwareGlass
+            NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
@@ -560,6 +580,7 @@ Window {
                     keyNavigationEnabled: false
                     highlightFollowsCurrentItem: false
                     boundsBehavior: Flickable.StopAtBounds
+                    cacheBuffer: 0 // lazy delegates: visible only
                     model: win.visibleEntries()
                     // Filtering can invalidate the selection after the
                     // field's onTextChanged already ran (model binding
@@ -658,10 +679,13 @@ Window {
                                              || Theme.light }
                                 Image { id: iconImg; anchors.centerIn: parent
                                     width: 60; height: 60
-                                    source: cell.modelData.icon
+                                    // Lazy: no icon decode until
+                                    // deferred prepare lands.
+                                    source: win.iconsReady
+                                            && cell.modelData.icon
                                             ? "file://" + cell.modelData.icon : ""
-                                    sourceSize.width: 144
-                                    sourceSize.height: 144
+                                    sourceSize.width: 120
+                                    sourceSize.height: 120
                                     asynchronous: true
                                     visible: status === Image.Ready }
                                 Text { anchors.centerIn: parent

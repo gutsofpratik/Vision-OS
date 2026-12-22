@@ -416,15 +416,20 @@ Window {
         color: "transparent"; borderColor: "transparent"
         shadow: false; material: false
         swipePages: win.open
-        opacity: win.open ? win.dimOpacity : 0
+        // VM paints opacity 1 when shown (dim pref is a
+        // hardware nicety; dim+fade on software read as
+        // never-mapped). No opacity Behavior on VM.
+        opacity: Theme.softwareGlass ? 1
+                 : (win.open ? win.dimOpacity : 0)
         HoverHandler { onHoveredChanged: win.panelHovered = hovered }
-        scale: win.open ? 1 : 0.96
+        scale: Theme.softwareGlass || win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
-        transform: Translate { y: win.open ? 0 : -14
+        transform: Translate { y: Theme.softwareGlass || win.open ? 0 : -14
             Behavior on y { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
-        Behavior on opacity { NumberAnimation {
+        Behavior on opacity { enabled: !Theme.softwareGlass
+            NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion

@@ -10,6 +10,14 @@ QtObject {
     // Mirrored from GlassUI Theme (POLISH8): shell must honour the same
     // Reduce-Motion + motion/grid tokens until it imports GlassUI.
     property bool reduceMotion: false
+    // Software/VM graphics (ShellPrefs.softwareGlass, set in
+    // Main.applyShared): panels paint opacity 1 instantly
+    // there -- a 0-duration opacity Behavior on the software
+    // backend can leave a mapped panel at opacity 0 (gen663
+    // class: state toggled, highlight persisted, no surface
+    // content). Entrance is transform-only on hardware,
+    // none on VM.
+    property bool softwareGlass: false
     property bool reduceTransparency: false
     // Settings > Accessibility > Display (shared a11y/*, applied in
     // Main.qml): increaseContrast strengthens text/hairlines/glass,

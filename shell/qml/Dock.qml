@@ -60,17 +60,26 @@ Window {
     // the band above the plate with no panel over it (black
     // trail behind the Dock right-click dialog, Pratik VM
     // Dec 20; the snap fix 30906e9 left this close path).
-    readonly property real dockThickness: win.contextName !== ""
-            || win.stackOpen
-            || contextPanel.opacity > 0.01
-            || stackPanel.opacity > 0.01
+    // Imperative shown booleans (gen664): thickness and
+    // publishRects keyed to opacity>0.01 kept the surface
+    // expanded / rect published through the exit fade and
+    // could stick if the fade never advanced (VM software
+    // backend). contextShown/stackShown flip in
+    // open/close, visible follows them directly.
+    property bool contextShown: false
+    property bool stackShown: false
+    readonly property bool tooltipShown: win.hoverLabel !== ""
+        && (win.tipReady || win.hoverLarge)
+        && win.contextName === ""
+    readonly property real dockThickness: win.contextShown
+            || win.stackShown
             ? Math.max(244, (win.vertical
                              ? Math.max(contextPanel.width,
                                         stackPanel.width)
                              : Math.max(contextPanel.height,
                                         stackPanel.height))
                             + win.iconSize + 54 * win.uiScale)
-            : win.vertical && tooltip.opacity > 0.01
+            : win.vertical && win.tooltipShown
               ? Math.max(112 * win.uiScale,
                          tooltip.width + win.iconSize
                          + 30 * win.uiScale)
@@ -88,6 +97,12 @@ Window {
     // panel while shown) so Clear glass lives only on the plate,
     // wallpaper colour straight through everywhere else. Auto-hide
     // publishes the slid-out plate as-is: glass follows the sliver.
+    property string _lastRectKey: ""
+    // Returns true only when geometry actually changed
+    // (0.5px quantised, matching ShellPrefs): rect timer
+    // stops after unchanged ticks instead of spinning
+    // 16x33ms re-publishing identical rects, and a
+    // publish->resize->publish loop cannot sustain itself.
     function publishRects() {
         var out = []
         // Opposite corners: auto-hide slide, tooltip/context
@@ -97,14 +112,14 @@ Window {
         var pq = plate.mapToItem(null, plate.width, plate.height)
         out.push([pp.x, pp.y, pq.x - pp.x, pq.y - pp.y,
                   plate.radius * (pq.x - pp.x) / plate.width])
-        if (tooltip.opacity > 0.01) {
+        if (win.tooltipShown) {
             var tp = tooltip.mapToItem(null, 0, 0)
             var tq = tooltip.mapToItem(null, tooltip.width,
                                        tooltip.height)
             out.push([tp.x, tp.y, tq.x - tp.x, tq.y - tp.y,
                       tooltip.radius * (tq.x - tp.x) / tooltip.width])
         }
-        if (contextPanel.opacity > 0.01) {
+        if (win.contextShown) {
             var cp = contextPanel.mapToItem(null, 0, 0)
             var cq = contextPanel.mapToItem(null, contextPanel.width,
                                             contextPanel.height)
@@ -112,7 +127,7 @@ Window {
                       contextPanel.radius * (cq.x - cp.x)
                       / contextPanel.width])
         }
-        if (stackPanel.opacity > 0.01) {
+        if (win.stackShown) {
             var sp = stackPanel.mapToItem(null, 0, 0)
             var sq = stackPanel.mapToItem(null, stackPanel.width,
                                           stackPanel.height)
@@ -120,7 +135,13 @@ Window {
                       stackPanel.radius * (sq.x - sp.x)
                       / stackPanel.width])
         }
+        var key = JSON.stringify(out.map(function(r) {
+            return r.map(function(v) {
+                return Math.round(v * 2) / 2 }) }))
+        if (key === win._lastRectKey) return false
+        win._lastRectKey = key
         ShellPrefs.publishGlassRects("dock", out)
+        return true
     }
     // In-scene glass backdrop (GlassBackdrop): blurred +
     // refracted wallpaper inside the plate, video f-0010
@@ -186,12 +207,19 @@ Window {
           ? (win.bdScreenH - win.height) / 2
           : win.bdScreenH - win.height
     property int rectTrackTicks: 0
+    property int _rectUnchanged: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                            win.publishRects() // now, not in 33ms
-                            rectTimer.restart() }
+                            win._rectUnchanged = 0
+                            // Publish now, not in 33ms; only
+                            // keep ticking while geometry moves.
+                            if (win.publishRects())
+                                rectTimer.restart()
+                            else rectTimer.stop() }
     Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { win.publishRects()
-                           if (--win.rectTrackTicks <= 0) stop() } }
+            onTriggered: {
+                if (win.publishRects()) win._rectUnchanged = 0
+                else if (++win._rectUnchanged >= 2) { stop(); return }
+                if (--win.rectTrackTicks <= 0) stop() } }
     onWidthChanged: win.trackRects()
     onHeightChanged: win.trackRects()
     onContextNameChanged: { win.trackRects()
@@ -372,7 +400,9 @@ Window {
     property bool stackOpen: false
     property var stackItems: []
     property real stackPanelCentre: 0
-    function closeStack() { win.stackOpen = false }
+    function closeStack() { win.stackShown = false
+                            win.stackOpen = false
+                            win.trackRects() }
     function activateStack(name) {
         win.closeContext()
         if (name === "Trash") { win.closeStack(); Apps.openTrash(); return }
@@ -381,6 +411,7 @@ Window {
         if (win.stackItems.length === 0) { Apps.openDownloads(); return }
         win.stackPanelCentre = win.stackCentreFor(0)
         win.hoverLabel = ""; win.hoverStack = ""
+        win.stackShown = true
         win.stackOpen = true
         win.trackRects()
     }
@@ -576,9 +607,11 @@ Window {
         win.hoverLabel = ""; win.hoverStack = ""
         if (win.contextKind === "trash") Apps.refreshTrash()
         win.rebuildContext()
+        win.contextShown = true
         win.contextName = name
     }
     function closeContext() {
+        win.contextShown = false
         win.contextName = ""; win.contextConfirmEmpty = false
         win.contextMessage = ""; win.contextHighlight = -1
         win.typeBuffer = ""
@@ -847,10 +880,8 @@ Window {
     // z above the plate (declared after, would cover the
     // batch100 shadow strip where it falls on the plate top);
     // context/stack clear the label, so no panel overlap.
-    Rectangle { id: tooltip; z: 1; visible: opacity > 0.01
-        opacity: win.hoverLabel !== ""
-                 && (win.tipReady || win.hoverLarge)
-                 && win.contextName === "" ? 1 : 0
+    Rectangle { id: tooltip; z: 1; visible: win.tooltipShown
+        opacity: 1
         scale: 1
         transformOrigin: win.vertical
                          ? (win.dockLeft ? Item.Left : Item.Right)
@@ -1637,9 +1668,11 @@ Window {
         backdropScreenH: win.bdScreenH
         backdropPlateX: win.bdSurfaceX + contextPanel.x
         backdropPlateY: win.bdSurfaceY + contextPanel.y
-        visible: opacity > 0.01
-        opacity: win.contextName !== "" ? 1 : 0
-        scale: win.contextName !== "" ? 1 : 0.96
+        visible: win.contextShown
+        opacity: Theme.softwareGlass ? 1
+                 : (win.contextName !== "" ? 1 : 0)
+        scale: Theme.softwareGlass || win.contextName !== ""
+               ? 1 : 0.96
         transformOrigin: win.vertical
                          ? (win.dockLeft ? Item.Left : Item.Right)
                          : Item.Bottom
@@ -1753,9 +1786,10 @@ Window {
         backdropScreenH: win.bdScreenH
         backdropPlateX: win.bdSurfaceX + stackPanel.x
         backdropPlateY: win.bdSurfaceY + stackPanel.y
-        visible: opacity > 0.01
-        opacity: win.stackOpen ? 1 : 0
-        scale: win.stackOpen ? 1 : 0.96
+        visible: win.stackShown
+        opacity: Theme.softwareGlass ? 1
+                 : (win.stackOpen ? 1 : 0)
+        scale: Theme.softwareGlass || win.stackOpen ? 1 : 0.96
         transformOrigin: win.vertical
                          ? (win.dockLeft ? Item.Left : Item.Right)
                          : Item.Bottom

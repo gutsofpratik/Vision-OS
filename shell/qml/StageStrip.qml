@@ -171,28 +171,43 @@ Window {
     // exit spring and height changes (Theme.rectTrackMs
     // grammar), releasing with an empty publish once the
     // exit fade is actually done.
+    property string _lastRectKey: ""
     function publishStageRects() {
-        if (!win.stageOn && stageStrip.opacity <= 0.01) return
+        if (!win.stageOn && stageStrip.opacity <= 0.01)
+            return false
         var p = stageStrip.mapToItem(null, 0, 0)
         var q = stageStrip.mapToItem(null, stageStrip.width,
                                      stageStrip.height)
-        ShellPrefs.publishGlassRects("stage",
-            [[p.x, p.y, q.x - p.x, q.y - p.y,
+        var out = [[p.x, p.y, q.x - p.x, q.y - p.y,
               stageStrip.radius * (q.x - p.x)
-              / stageStrip.width]], false)
+              / stageStrip.width]]
+        var key = JSON.stringify(out.map(function(r) {
+            return r.map(function(v) {
+                return Math.round(v * 2) / 2 }) }))
+        if (key === win._lastRectKey) return false
+        win._lastRectKey = key
+        ShellPrefs.publishGlassRects("stage", out, false)
+        return true
     }
     property int stageRectTicks: 0
+    property int _rectUnchanged: 0
     function trackStageRects() {
         win.stageRectTicks = Theme.rectTrackTicks
+        win._rectUnchanged = 0
         stageRectTimer.restart() }
     Timer { id: stageRectTimer; interval: Theme.rectTrackMs
             repeat: true
-            onTriggered: { win.publishStageRects()
-                           if (--win.stageRectTicks <= 0) { stop()
-                               if (!win.stageOn
-                                       || ShellState.locked)
-                                   ShellPrefs.publishGlassRects(
-                                       "stage", [], false) } } }
+            onTriggered: {
+                if (win.publishStageRects())
+                    win._rectUnchanged = 0
+                else if (++win._rectUnchanged >= 2
+                         && win.stageOn
+                         && !ShellState.locked) { stop(); return }
+                if (--win.stageRectTicks <= 0) { stop()
+                    if (!win.stageOn || ShellState.locked) {
+                        win._lastRectKey = "[]"
+                        ShellPrefs.publishGlassRects(
+                            "stage", [], false) } } } }
     onStageOnChanged: { win.publishStageRects()
                         win.trackStageRects() }
     Connections { target: ShellState
