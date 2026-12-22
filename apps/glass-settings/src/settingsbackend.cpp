@@ -8120,6 +8120,72 @@ void SettingsBackend::readWired(std::function<void()> done) {
                       .arg(lastDate).arg(lastCount);
         }
     }
+    // Automatic-update status (Lane A Dec 22): glass-auto-update
+    // writes state/time/detail to /var/lib/glassos/
+    // auto-update-status on every run. Surface a failure
+    // honestly instead of the daily install dying silently;
+    // absent file = no run recorded yet, stated as such.
+    {
+        QString statusPath = qEnvironmentVariable(
+            "GLASS_AUTO_UPDATE_STATUS");
+        if (statusPath.isEmpty())
+            statusPath = QStringLiteral(
+                "/var/lib/glassos/auto-update-status");
+        QFile statusFile(statusPath);
+        QString state, when, detail;
+        if (statusFile.open(QIODevice::ReadOnly)) {
+            const QString text = QString::fromUtf8(
+                statusFile.read(8192));
+            for (const QString& line :
+                 text.split(QLatin1Char('\n'))) {
+                if (line.startsWith(QStringLiteral("state=")))
+                    state = line.mid(6).trimmed();
+                else if (line.startsWith(QStringLiteral("time=")))
+                    when = line.mid(5).trimmed();
+                else if (line.startsWith(QStringLiteral("detail=")))
+                    detail = line.mid(7).trimmed();
+            }
+        }
+        // The file is root-written but still untrusted text in
+        // the UI: strip controls, cap length.
+        auto clean = [](QString s) {
+            for (QChar& c : s)
+                if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+                    c = QLatin1Char(' ');
+            return s.left(200).trimmed();
+        };
+        state = clean(state); when = clean(when);
+        detail = clean(detail);
+        m_autoUpdateFailed = state == QStringLiteral("failed");
+        if (state.isEmpty()) {
+            m_autoUpdateStatus =
+                tr("No automatic update run recorded yet");
+        } else if (m_autoUpdateFailed) {
+            m_autoUpdateStatus = tr(
+                "Automatic update failed%1: %2. "
+                "Use Retry to run it now.")
+                .arg(when.isEmpty()
+                         ? QString()
+                         : tr(" at %1").arg(when),
+                     detail.isEmpty()
+                         ? tr("no detail recorded") : detail);
+        } else if (state == QStringLiteral("success")) {
+            m_autoUpdateStatus = tr("Last automatic update %1%2")
+                .arg(detail.isEmpty() ? tr("finished") : detail,
+                     when.isEmpty()
+                         ? QString()
+                         : tr(" at %1").arg(when));
+        } else {
+            m_autoUpdateStatus = tr("Automatic update %1%2%3")
+                .arg(state,
+                     detail.isEmpty()
+                         ? QString()
+                         : tr(": %1").arg(detail),
+                     when.isEmpty()
+                         ? QString()
+                         : tr(" (%1)").arg(when));
+        }
+    }
     emit wiredChanged();
     // Async tool state: timedatectl, pactl, lpoptions, user units.
     auto errors = std::make_shared<QStringList>();
@@ -13873,6 +13939,36 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
                             "updates")
                        : tr("Automatic install of system "
                             "updates"));
+}
+
+void SettingsBackend::retryAutoUpdate() {
+    if (m_wiredBusy) return;
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        wiredFail(tr("systemctl is not installed, so the "
+                     "automatic update cannot be retried."));
+        return;
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    // --no-block: the oneshot install can run for an hour;
+    // Settings only queues it and re-reads the status file.
+    run(QStringLiteral("pkexec"),
+        {systemctl, QStringLiteral("start"),
+         QStringLiteral("--no-block"),
+         QStringLiteral("glass-update-install.service")},
+        120000, kPkexecHint,
+        [this](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            emit wiredChanged();
+        });
+    });
 }
 
 void SettingsBackend::setBetaUpdates(const QString& label) {

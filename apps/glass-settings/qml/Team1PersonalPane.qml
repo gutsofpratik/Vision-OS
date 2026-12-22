@@ -566,6 +566,8 @@ Flickable {
             if (k === "backupEncryption")
                 return Backend.diskEncryption
             if (k === "updateHistory") return Backend.updateHistory
+            if (k === "autoUpdateStatus")
+                return Backend.autoUpdateStatus
             if (k === "warrantyCoverage")
                 return PersonalInput.warrantyCoverage
             if (k === "warrantyCheck")
@@ -1930,6 +1932,29 @@ Flickable {
                        text: Backend.osName + " · " + Backend.kernel
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize } }
+            // Failed automatic install banner (Lane A Dec 22):
+            // the status file failure is shown with a real Retry,
+            // never left silent in the journal.
+            Rectangle { visible: Backend.autoUpdateFailed
+                width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: autoFailText.implicitHeight + 28
+                Text { id: autoFailText
+                       anchors.left: parent.left; anchors.leftMargin: 14
+                       anchors.right: autoRetryBtn.left
+                       anchors.rightMargin: 12
+                       anchors.verticalCenter: parent.verticalCenter
+                       wrapMode: Text.WordWrap
+                       text: Backend.autoUpdateStatus
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                GlassButton { id: autoRetryBtn
+                              anchors.right: parent.right
+                              anchors.rightMargin: 14
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Retry")
+                              enabled: !Backend.wiredBusy
+                              onClicked: Backend.retryAutoUpdate() } }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: 48
@@ -1980,6 +2005,7 @@ Flickable {
                        ["Install app updates automatically", "Daily user timer updates Flatpak apps (flatpak update --user)", "realToggle", "updateInstallApps", "", ""],
                        ["Install security responses automatically", "Daily system timer installs firmware security updates (fwupd) · system packages are covered by Install system updates · administrator approval may be asked", "realToggle", "updateSecurityResponses", "", ""],
                        ["Beta updates", "Arch testing repositories (core-testing/extra-testing) in pacman.conf · pre-release packages, applies on the next update · administrator approval may be asked", "realPicker", "betaUpdates", ["Off", "Arch testing repositories"], ""],
+                       ["Automatic update status", "Last daily automatic install, from the system status file", "realInfo", "autoUpdateStatus", "", ""],
                        ["Update history", "From the pacman log on this computer", "realInfo", "updateHistory", "", ""]] }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1

@@ -367,6 +367,13 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString betaUpdates READ betaUpdates
                NOTIFY wiredChanged)
     Q_PROPERTY(QString updateHistory READ updateHistory NOTIFY wiredChanged)
+    // Last automatic-update run, from the status file the
+    // glass-auto-update script writes (Lane A Dec 22): a failed
+    // daily install must be visible here, never silent.
+    Q_PROPERTY(QString autoUpdateStatus READ autoUpdateStatus
+               NOTIFY wiredChanged)
+    Q_PROPERTY(bool autoUpdateFailed READ autoUpdateFailed
+               NOTIFY wiredChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY wiredChanged)
     // Settings history (Advanced): every prefSet/sharedSet change
     // recorded locally (key, old/new, time; slider drags coalesce;
@@ -1090,6 +1097,8 @@ public:
     }
     QString betaUpdates() const { return m_betaUpdates; }
     QString updateHistory() const { return m_updateHistory; }
+    QString autoUpdateStatus() const { return m_autoUpdateStatus; }
+    bool autoUpdateFailed() const { return m_autoUpdateFailed; }
     QString exportStatus() const { return m_exportStatus; }
     QString settingsHistorySummary() const;
     QString diagnosticsSummary() const;
@@ -1128,6 +1137,9 @@ public:
     // label: Off | Arch testing repositories (pacman.conf
     // core-testing/extra-testing, one pkexec, re-read confirms).
     Q_INVOKABLE void setBetaUpdates(const QString& label);
+    // Retry a failed automatic install now (pkexec systemctl
+    // start --no-block glass-update-install.service).
+    Q_INVOKABLE void retryAutoUpdate();
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE void undoLastSettingChange();
@@ -1825,6 +1837,8 @@ private:
     bool m_updateSecurityResponses = false;
     QString m_betaUpdates = QStringLiteral("Off");
     QString m_updateHistory = QStringLiteral("Not read yet");
+    QString m_autoUpdateStatus;
+    bool m_autoUpdateFailed = false;
     double m_keyRate = 0.48, m_keyDelay = 0.5;
     bool m_tpTap = false, m_tpNatural = false, m_mouseNatural = false;
     double m_tpSpeed = 0.5, m_mouseSpeed = 0.5, m_mouseScroll = 0.29;
