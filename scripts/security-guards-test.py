@@ -716,10 +716,10 @@ check("D15 startup heartbeat ticker bounded + GUI handover",
       and "guiTicks >= 3" in shell_main)
 shell_main_qml = read("shell/qml/Main.qml")
 check("D15 overlay panels lazy-load on first open",
-      shell_main_qml.count("asynchronous: true") >= 6
+      shell_main_qml.count("PanelHost {") == 6
       and "SearchOverlay {}" not in shell_main_qml
       and "ControlCentre {}" not in shell_main_qml
-      and "SurfaceHost.configure(item)" in shell_main_qml)
+      and "active: host.open" in read("shell/qml/PanelHost.qml"))
 check("D15 Apps scan/icon index off GUI thread",
       "scanApps" in apps
       and "buildIconIndex()" in apps
@@ -2237,8 +2237,8 @@ check("D105 greeter watchdog v3 tty stand-down, no X11 stage",
 # transparent, lag/crash): fresh SDDM login clears stale lock
 # marker in supervisor (once per session, crash-into-lock
 # untouched), Main watchdog force-unlocks+logs if no lock
-# surface presents in 8s, lazy panels map only after
-# layer-shell configure (first click), Dock Clear fallback
+# surface presents in 8s, PanelHost panels map only
+# after layer-shell configure (first click), Dock Clear fallback
 # veil when neither effect nor backdrop paints.
 _main106 = read("shell/qml/Main.qml")
 _sup106 = read("profile/airootfs/usr/local/bin/glass-session-shell")
@@ -2249,15 +2249,17 @@ check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
       and "invisible lock: no lock surface presented" in _main106
       and "lockSurfacePresented" in _main106
       and "force-unlocking" in _main106
-      and all("surfaceConfigured" in read(f) for f in (
+      and all("property bool entered: false" in read(f)
+              and "visible: entered && open" in read(f)
+              and "surfaceConfigured" not in read(f) for f in (
           "shell/qml/SearchOverlay.qml",
           "shell/qml/Launcher.qml",
           "shell/qml/ControlCentre.qml",
           "shell/qml/NotificationCentre.qml",
           "shell/qml/WidgetsPanel.qml",
           "shell/qml/AccessibilityPanel.qml"))
-      and 'setProperty("surfaceConfigured", true)' in read(
-          "shell/src/surfacehost.cpp")
+      and "item.entered = true" in read(
+          "shell/qml/PanelHost.qml")
       and "backdropPainted" in read("shell/qml/Dock.qml")
       and "effectPaintingDock || plate.backdropPainted" in read(
           "shell/qml/Dock.qml"))

@@ -89,18 +89,19 @@ Window {
             // itself consumes on visible (emoji/look-up handoff).
             if (root.searchText !== "")
                 ShellState.pendingSearchText = root.searchText
-            ShellState.searchOpen = true }
+            ShellState.showPanel("search") }
         else if (root.surface === "launcher")
-            ShellState.launcherOpen = true
+            ShellState.showPanel("launcher")
         else if (root.surface === "nc")
-            ShellState.notificationsOpen = true
+            ShellState.showPanel("notifications")
         // Banners show themselves from the seeded store
         // (GLASS_QA_NOTIFICATIONS=1); nothing to open.
         else if (root.surface === "widgets")
-            ShellState.widgetsOpen = true
+            ShellState.showPanel("widgets")
         else if (root.surface === "accessibility")
-            ShellState.accessibilityOpen = true
+            ShellState.showPanel("accessibility")
         else if (root.surface === "lock") ShellState.locked = true
+        if (win.entered !== undefined) win.entered = true
         win.visible = true
         // No injected backdrop rectangle (batch4: the stretched
         // wallpaper inset read as a broken hard-edged panel).

@@ -35,7 +35,7 @@ Window {
             "customize/desktop-dock-show-widgets-on-desktop", "")
         win.enabledPref = v === "" || v === undefined || v === null
             ? true : (v === true || v === "true" || v === 1 || v === "1")
-        if (!win.enabledPref) ShellState.widgetsOpen = false
+        if (!win.enabledPref) ShellState.closePanel("widgets")
         var dim = String(ShellPrefs.sharedGet(
             "customize/desktop-dock-dim-widgets-on-desktop",
             "Automatically"))
@@ -44,58 +44,10 @@ Window {
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
-    property bool surfaceConfigured: false
-
-    // Focus retry + outside-click dismiss (bug hunt Dec 22:
-    // dead Vision/CC/WiFi/clock clicks): requestActivate()
-    // in onVisibleChanged can fire before the layer surface
-    // is mapped/exposed and KWin drops it, leaving Escape/
-    // typing with the app behind. Retry on Exposed and on
-    // the first swapped frames of each open (bounded).
-    // Losing activation while open = outside click (mac
-    // grammar): dismiss after a short delay so the menu-bar
-    // click that toggles this panel -- focus loss lands
-    // before its click handler -- cannot close-then-reopen.
-    property int _focusRetries: 0
-    // Never-activated guard (Lane A Dec 22): layer-shell
-    // OnDemand activation is not guaranteed (requestActivate
-    // before map is dropped; KWin may activate+deactivate on
-    // the opening menubar click release). Dismissing on ANY
-    // focus loss closed panels 200ms after opening -- flash/
-    // not viewable, dead CC/Search/clock. Only a panel that
-    // WAS active, past a 600ms open grace, can outside-click
-    // dismiss; a never-activated panel closes via menubar
-    // toggle, Esc, or its in-surface click-away.
-    property bool _wasActive: false
-    property double _openedAtMs: 0
-    function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 10)
-            return
-        ++win._focusRetries
-        win.requestActivate()
-    }
-    Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active
-                             && win._wasActive
-                             && Date.now() - win._openedAtMs > 600)
-                             ShellState.widgetsOpen = false }
-    Connections { target: win
-        function onOpenChanged() {
-            if (win.open) { win._focusRetries = 0
-                                win._wasActive = win.active
-                                win._openedAtMs = Date.now() }
-            else dismissTimer.stop() }
-        function onVisibilityChanged() {
-            if (win.visibility === Window.Exposed)
-                win._retryFocus() }
-        function onFrameSwapped() { win._retryFocus() }
-        function onActiveChanged() {
-            if (win.active) { win._wasActive = true
-                              dismissTimer.stop() }
-            else if (win.open && win._wasActive
-                     && Date.now() - win._openedAtMs > 600)
-                dismissTimer.restart() } }
-    visible: surfaceConfigured && (open || panel.opacity > 0.01)
+    // PanelHost flips entered after layer-shell configure;
+    // the surface maps only then, and is destroyed on close.
+    property bool entered: false
+    visible: entered && open
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372
     // Cap by screen (NC grammar): fixed 720 overflowed
@@ -177,31 +129,8 @@ Window {
     }
     onOpenChanged: { if (win.open) { win.refreshClock()
                                      win.refreshWeather() }
-                     win.publishRects(); win.trackRects() }
+                      }
 
-    // Per-card refraction: publish floating card rects so the
-    // effect bends at each card edge, not the window edge
-    // (effect reads glass-rects-widgets.json, Clear study).
-    function publishRects() {
-        if (!win.open && !win.visible) return
-        var out = Theme.glassRects(panel, 22)
-        ShellPrefs.publishGlassRects("widgets", out, win.open)
-    }
-    property int rectTrackTicks: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                             rectTimer.restart() }
-    // Bounded tracking through the entrance/exit springs (see
-    // Theme.rectTrackMs): rects follow the panel geometry frame
-    // by frame, then the final empty publish releases identity
-    // once the exit fade is actually done -- closing used to
-    // drop the backdrop instantly under a still-visible panel.
-    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { if (win.open || win.visible)
-                               win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (!win.open)
-                                   ShellPrefs.publishGlassRects(
-                                       "widgets", []) } } }
 
     function defaults() {
         return [{ id: "clock", title: "Clock", visible: true, large: false },
@@ -298,8 +227,6 @@ Window {
         win.flipOverride = null
         win.flipOffsets = out
         if (Object.keys(out).length > 0) flipTimer.restart()
-        // FLIP springs move every card; rects track them home.
-        if (win.open) win.trackRects()
     }
     function mutate(id, fn) {
         var before = win.captureFlip()
@@ -482,12 +409,12 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
-                onClicked: ShellState.widgetsOpen = false }
+                onClicked: ShellState.closePanel("widgets") }
     GlassPanel { id: panel; radius: Theme.radiusControlCard
         color: "transparent"; borderColor: "transparent"
         shadow: false; material: false
         swipePages: win.open
-        opacity: win.open ? win.dimOpacity : 0
+        opacity: win.entered ? win.dimOpacity : 0
         HoverHandler { onHoveredChanged: win.panelHovered = hovered }
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
@@ -1213,7 +1140,7 @@ Window {
                    // Esc used to close straight out of jiggle mode).
                    if (win.dragId !== "") win.endDrag(false)
                    else if (win.editing) win.editing = false
-                   else ShellState.widgetsOpen = false } }
+                   else ShellState.closePanel("widgets") } }
     // Keyboard scrolling (same grammar as Notification
     // Centre): the panel holds focus while open, but only
     // Escape worked and a long widget list was mouse-only.

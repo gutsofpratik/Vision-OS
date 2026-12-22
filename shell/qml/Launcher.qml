@@ -10,59 +10,10 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "launcher"; property bool open: ShellState.launcherOpen
-    property bool surfaceConfigured: false
-
-    // Focus retry + outside-click dismiss (bug hunt Dec 22:
-    // dead Vision/CC/WiFi/clock clicks): requestActivate()
-    // in onVisibleChanged can fire before the layer surface
-    // is mapped/exposed and KWin drops it, leaving Escape/
-    // typing with the app behind. Retry on Exposed and on
-    // the first swapped frames of each open (bounded).
-    // Losing activation while open = outside click (mac
-    // grammar): dismiss after a short delay so the menu-bar
-    // click that toggles this panel -- focus loss lands
-    // before its click handler -- cannot close-then-reopen.
-    property int _focusRetries: 0
-    // Never-activated guard (Lane A Dec 22): layer-shell
-    // OnDemand activation is not guaranteed (requestActivate
-    // before map is dropped; KWin may activate+deactivate on
-    // the opening menubar click release). Dismissing on ANY
-    // focus loss closed panels 200ms after opening -- flash/
-    // not viewable, dead CC/Search/clock. Only a panel that
-    // WAS active, past a 600ms open grace, can outside-click
-    // dismiss; a never-activated panel closes via menubar
-    // toggle, Esc, or its in-surface click-away.
-    property bool _wasActive: false
-    property double _openedAtMs: 0
-    function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 10)
-            return
-        ++win._focusRetries
-        win.requestActivate()
-        field.forceActiveFocus()
-    }
-    Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active
-                             && win._wasActive
-                             && Date.now() - win._openedAtMs > 600)
-                             ShellState.launcherOpen = false }
-    Connections { target: win
-        function onOpenChanged() {
-            if (win.open) { win._focusRetries = 0
-                                win._wasActive = win.active
-                                win._openedAtMs = Date.now() }
-            else dismissTimer.stop() }
-        function onVisibilityChanged() {
-            if (win.visibility === Window.Exposed)
-                win._retryFocus() }
-        function onFrameSwapped() { win._retryFocus() }
-        function onActiveChanged() {
-            if (win.active) { win._wasActive = true
-                              dismissTimer.stop() }
-            else if (win.open && win._wasActive
-                     && Date.now() - win._openedAtMs > 600)
-                dismissTimer.restart() } }
-    visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
+    // PanelHost flips entered after layer-shell configure;
+    // the surface maps only then, and is destroyed on close.
+    property bool entered: false
+    visible: entered && open; color: "transparent"
     flags: Qt.FramelessWindowHint; width: 896
     // Panel height fits the app count (batch18 vs f-0208): the
     // fixed 648 left the bottom ~30-40% bare glass under the
@@ -120,25 +71,8 @@ Window {
     property bool primed: true
     Timer { id: primeTimer; interval: 500
             onTriggered: win.primed = true }
-    // First-open prewarm (delay round 2): appEntries was empty
-    // until the first prepare(), so the first open paid the
-    // .desktop scan + every GridView cell/icon delegate. Load
-    // entries at idle (staggered after the menu prewarm) while
-    // the window is hidden; the identity cache above keeps
-    // those cells across the first real open. Never while
-    // locked; one shot once entries exist.
-    // Capped tries (bug hunt Dec 22): uncapped, an empty scan
-    // rescanned applications dirs every 900 ms forever.
-    property int _prewarmTries: 0
-    Timer { id: prewarmTimer; interval: 900; repeat: true
-            running: !ShellState.locked
-        onTriggered: {
-            if (ShellState.locked) return
-            if (++win._prewarmTries > 10) { stop(); return }
-            if (win.appEntries.length === 0 && !win.open) {
-                Apps.reloadIfChanged()
-                win.appEntries = win.qaEntries() || Apps.entries() }
-            if (win.appEntries.length > 0) stop() } }
+    // Entries load on open (prepare()); no idle prewarm
+    // (panel rebuild Dec 22).
     // Filter cache: the model binding re-evaluates per
     // keystroke and a fresh array recreates every GridView
     // delegate even when the result set is unchanged. Same
@@ -244,7 +178,7 @@ Window {
     // the GridView recreated every cell delegate on EVERY
     // open, not just the first. Same content + query +
     // category + sort now returns the identical array, so
-    // prewarmed/warm cells survive opens. The content hash
+    // warm cells survive opens. The content hash
     // (execs) plus the apps-sort pref keep install/uninstall
     // and sort changes honest; cache fields live in a plain
     // JS object (filterCache lesson: no binding loops).
@@ -324,7 +258,7 @@ Window {
     }
     onCategoryChanged: { grid.currentIndex = -1
         if (win.category !== "") win.tokenLabel = win.category
-        win.trackRects() }
+         }
     function launchEntry(a) {
         if (!a) return
         // QA entries carry no exec and a synthetic index: launching by
@@ -397,42 +331,8 @@ Window {
         grid.currentIndex = -1 // no default plate (video)
         field.forceActiveFocus()
     }
-    // Per-rect refraction (glass-rects-launcher.json): plate +
-    // search capsule, same recipe as Search, own rect file.
-    function publishRects() {
-        if (!win.open && !win.visible) return
-        var out = []
-        // Opposite corners too: mapToItem carries the entrance
-        // scale/translate, panel.width does not.
-        var pp = panel.mapToItem(null, 0, 0)
-        var pq = panel.mapToItem(null, panel.width, panel.height)
-        out.push([pp.x, pp.y, pq.x - pp.x, pq.y - pp.y,
-                  panel.radius * (pq.x - pp.x) / panel.width])
-        var fp = field.mapToItem(null, 0, 0)
-        var fq = field.mapToItem(null, field.width, field.height)
-        out.push([fp.x, fp.y, fq.x - fp.x, fq.y - fp.y,
-                  (fq.y - fp.y) / 2])
-        ShellPrefs.publishGlassRects("launcher", out, win.open)
-    }
-    property int rectTrackTicks: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                             rectTimer.restart() }
-    // Bounded tracking through the entrance/exit springs (see
-    // Theme.rectTrackMs): rects follow the panel geometry frame
-    // by frame, then the final empty publish releases identity
-    // once the exit fade is actually done -- closing used to
-    // drop the backdrop instantly under a still-visible panel.
-    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { if (win.open || win.visible)
-                               win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (!win.open)
-                                   ShellPrefs.publishGlassRects(
-                                       "launcher", []) } } }
     onOpenChanged: { if (win.open) win.prepare()
-                     win.publishRects(); win.trackRects() }
-    onHeightChanged: win.trackRects()
-    onWidthChanged: win.trackRects()
+                      }
     // prepare() can run before the surface is mapped; re-assert focus
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) {
@@ -440,7 +340,7 @@ Window {
     GlassPanel { id: panel; objectName: "launcherPanel"
         backdropSurface: "launcher"; backdropAnchor: "centre"
         swipePages: win.open
-        opacity: win.open ? 1 : 0
+        opacity: win.entered ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Center
         transform: Translate { y: win.open ? 0 : -14

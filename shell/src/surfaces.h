@@ -37,25 +37,4 @@ inline KeyboardMode keyboardModeFor(QStringView name, bool menuOpen) {
     return KeyboardMode::OnDemand;
 }
 
-// Input-region top inset (px) for top-anchored Overlay panels.
-// Root cause of "Control Centre / Search icon dabane par khulta
-// hi nahi" (Pratik, Dec 20 2026 VMware): these surfaces anchor
-// to the top edge on LayerOverlay, ABOVE the LayerTop menu bar,
-// with their content padded 40-45px inside the surface and no
-// input region -- so the transparent top strip of any mapped
-// panel (open, exiting, or stuck invisible) swallowed every
-// click on the Search / Control Centre / clock icons beneath
-// it, and toggle-close by icon was impossible while a panel
-// was open. Excluding the 28px menu-bar strip from the input
-// region (QWindow::setMask in main.cpp) lets icon clicks reach
-// the bar; panel content starts at >=40px, so nothing
-// clickable or painted is cut. Launcher is centred, lock /
-// wallpaper / menubar / dock own their full surface: inset 0.
-inline int inputMaskTopInset(QStringView name) {
-    if (name == u"search" || name == u"notifications"
-        || name == u"widgets" || name == u"controlcentre"
-        || name == u"accessibility" || name == u"banners")
-        return 28;
-    return 0;
-}
 } // namespace ShellSurfaces

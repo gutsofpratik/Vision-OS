@@ -761,9 +761,19 @@ public:
     // ephemeral (tmpfs home) and the installer owns first
     // impressions there.
     static QString welcomeMarkerPath() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
         return QStandardPaths::writableLocation(
                    QStandardPaths::GenericStateLocation)
                + QStringLiteral("/glass/welcome-done");
+#else
+        // Qt < 6.5 has no GenericStateLocation; XDG state dir
+        // by hand (same path Qt 6.5+ resolves on Linux).
+        QString state = qEnvironmentVariable("XDG_STATE_HOME");
+        if (state.isEmpty())
+            state = QDir::homePath()
+                + QStringLiteral("/.local/state");
+        return state + QStringLiteral("/glass/welcome-done");
+#endif
     }
     Q_INVOKABLE bool welcomeDone() const {
         if (QFileInfo::exists(QStringLiteral("/run/archiso/bootmnt"))

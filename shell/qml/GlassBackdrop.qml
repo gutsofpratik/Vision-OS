@@ -28,28 +28,36 @@ Item {
     id: root
     // Wallpaper file:// URL ("" = resolve from surface, below).
     property string source: ""
-    // Self-resolving mode (every shell glass surface, Dec 20
-    // batch4: CC/Search/Launcher/NC stripes were SHARP through
-    // the veil -- only the Dock had blur+refraction). Set
-    // surface to the glass-rects stem (controlcentre, search,
-    // launcher, notifications, widgets, menubar, wallpaper)
-    // and anchorKind to the layer-shell placement from
-    // main.cpp; the backdrop then resolves the live wallpaper,
-    // screen size and its own plate position, and stands down
-    // while the KWin effect heartbeat for that surface is
-    // fresh (compositor paints the same recipe cross-window,
-    // app windows included -- one blur, never double).
+    // Self-resolving mode: set surface to the surface stem
+    // (controlcentre, search, launcher, notifications,
+    // widgets, menubar, dock, wallpaper) and anchorKind to
+    // the layer-shell placement; the backdrop resolves the
+    // live wallpaper, screen size and its own plate position.
+    // Panel rebuild Dec 22 2026: panels NEVER stand down for
+    // the KWin effect -- shell Canvas/veil is their only
+    // glass, no heartbeat dependency, no rect publishing.
+    // Only core surfaces (Dock/menu bar/stage/banners, kept
+    // intact) still stand down while the effect paints them,
+    // so their blur never doubles.
     // QA proof overrides ride ShellPrefs qa/* strings (same
     // precedent as qa/icon-dir): qa/wallpaper, qa/screen
     // ("1600x1000"), qa/surface-offset-<surface> ("x,y" where
     // the harness composites the surface). Inert in sessions.
-    // Lane H: software/VM graphics -> no Canvas at all
-    // (see ShellPrefs.softwareGlass). Veil-only panels map
-    // instantly; KWin effect blur is unaffected.
+    // Software/VM graphics (llvmpipe/vmwgfx/bochs): no
+    // Canvas at all (ShellPrefs.softwareGlass) -- the
+    // multi-tap software paint starved the GUI thread and
+    // panels never mapped (gen647/648). Panels map instantly
+    // on the Clear veil: truly clear, wallpaper colour
+    // through, no white veil, no black. Hardware GPUs get
+    // the full Canvas clear+blur+rim recipe.
     readonly property bool canvasEnabled:
         !ShellPrefs.softwareGlass()
     property string surface: ""
     property string anchorKind: ""
+    readonly property bool coreSurface:
+        surface === "dock" || surface === "menubar"
+        || surface === "stage" || surface === "banners"
+        || surface === "wallpaper"
     property string liveSource: ""
     property bool effectPainting: false
     readonly property string effSource: root.source !== ""
@@ -60,13 +68,12 @@ Item {
         var qa = ShellPrefs.getString("qa/wallpaper", "")
         var src = qa !== "" ? qa
             : ShellPrefs.wallpaperSource(false, Theme.light, "")
-        var painting = qa !== "" ? false
+        var painting = qa !== "" || !root.coreSurface ? false
             : ShellPrefs.glassEffectActive(root.surface)
-        // Repaint only on a real change: this runs every 4 s per
-        // backdrop instance (CC alone carries ~15), and the old
-        // unconditional schedule() re-ran the full multi-tap blur
-        // paint for every pill on every tick -- a periodic freeze
-        // while a panel sat open (optimisation lane Dec 20).
+        // Repaint only on a real change. Event-driven only
+        // (visible / prefs / appearance): the old 1.5 s poll
+        // per backdrop instance (~15 in CC) was a probe storm
+        // on the GUI thread -- deleted in the panel rebuild.
         if (src === root.liveSource
                 && painting === root.effectPainting)
             return
@@ -76,11 +83,6 @@ Item {
     }
     readonly property bool winVisible: root.Window.window
         ? root.Window.window.visible : true
-    Timer { interval: 1500; repeat: true
-            running: root.canvasEnabled
-                     && root.surface !== "" && root.winVisible
-            triggeredOnStart: true
-            onTriggered: root.refreshLive() }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       root.refreshLive() } }

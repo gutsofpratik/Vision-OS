@@ -59,7 +59,7 @@ Window {
             ? "file://" + root.wallpaper : ""
         dock.backdropScreenW = root.width
         dock.backdropScreenH = root.height
-        ShellState.controlCentreOpen = true
+        ShellState.showPanel("controlcentre"); cc.entered = true
         menuBar.width = root.width
         menuBar.visible = true
         dock.visible = true

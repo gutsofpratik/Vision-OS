@@ -194,10 +194,10 @@ Window {
                     // dismiss the toast and show the centre, where
                     // the item still lives.
                     if (Notifications.invokeDefaultAction(slot.bannerId)) {
-                        ShellState.notificationsOpen = false
+                        ShellState.closePanel("notifications")
                     } else {
                         Notifications.dismissBanner(slot.bannerId)
-                        ShellState.notificationsOpen = true
+                        ShellState.showPanel("notifications")
                     }
                 }
                 onActionClicked: key =>

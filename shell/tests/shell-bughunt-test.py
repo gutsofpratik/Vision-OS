@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Shell bug-hunt guards (VM evidence Dec 22, gen638.1):
+"""Shell bug-hunt guards (VM evidence Dec 22, gen638.1;
+panel sections updated for the Dec 22 19:28 panel rebuild):
 panel/menu click blacks screen + shell restarts, dead
 Vision/CC/WiFi/clock clicks, RSS leak, greeter watchdog
 firing every ~6 s after login. Static pins for the fixes:
-watchdog stand-down, panel focus retry + outside-click
-dismiss, async CC setters/network poll, NC/Widgets height
-cap, WiFi icon -> CC wifi view, CC unavailable fade,
-prewarm timers gated on !locked."""
+watchdog stand-down, ONE PanelHost on-demand lifecycle,
+async CC setters/network poll, NC/Widgets height cap,
+WiFi icon -> CC wifi view, CC unavailable fade, no prewarm."""
 import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -30,33 +30,41 @@ check("wd session check before greeter probe",
 check("wd tty keeps timer (no stop in tty branch)",
       '*"Type=tty"*) exit 0 ;;' in wd)
 
-# 2. Panel focus retry on Exposed/frameSwapped + outside-
-# click dismiss onActiveChanged, every overlay panel.
+# 2. Panel rebuild: ONE PanelHost creates each panel on
+# open and destroys it on close; per-panel focus-retry /
+# dismissTimer / surfaceConfigured layers are deleted.
 panels = {
-    "ControlCentre": "controlCentreOpen",
-    "NotificationCentre": "notificationsOpen",
-    "WidgetsPanel": "widgetsOpen",
-    "SearchOverlay": "searchOpen",
-    "Launcher": "launcherOpen",
-    "AccessibilityPanel": "accessibilityOpen",
+    "ControlCentre": "controlcentre",
+    "NotificationCentre": "notifications",
+    "WidgetsPanel": "widgets",
+    "SearchOverlay": "search",
+    "Launcher": "launcher",
+    "AccessibilityPanel": "accessibility",
 }
-for name, prop in panels.items():
+host = read("shell/qml/PanelHost.qml")
+check("host on-demand", "active: host.open" in host
+      and "asynchronous: false" in host)
+check("host configure before map",
+      host.index("SurfaceHost.configure(item)")
+      < host.index("item.entered = true"))
+check("host outside-click central",
+      'closePanel(host.panelId, "outside")' in host)
+for name, pid in panels.items():
     s = read(f"shell/qml/{name}.qml")
-    check(f"{name} focus retry fn", "_retryFocus" in s)
-    check(f"{name} retry on Exposed",
-          "Window.Exposed" in s and "onVisibilityChanged" in s)
-    check(f"{name} retry on frameSwapped",
-          "onFrameSwapped" in s)
-    check(f"{name} retry bounded", "_focusRetries >= 10" in s)
-    check(f"{name} outside-click dismiss",
-          "onActiveChanged" in s and "dismissTimer" in s
-          and f"ShellState.{prop} = false" in s)
-    check(f"{name} dismiss delay vs menubar toggle",
-          "interval: 200" in s)
+    check(f"{name} entered gate",
+          "property bool entered: false" in s
+          and "visible: entered && open" in s)
+    check(f"{name} old layers deleted",
+          "surfaceConfigured" not in s
+          and "dismissTimer" not in s
+          and "_focusRetries" not in s)
+    check(f"{name} click-away closes",
+          f'ShellState.closePanel("{pid}")' in s
+          or "ShellState.closeOverlays()" in s)
 for name in ("SearchOverlay", "Launcher"):
     s = read(f"shell/qml/{name}.qml")
-    check(f"{name} retry refocuses field",
-          s.count("field.forceActiveFocus()") >= 2)
+    check(f"{name} field focus on visible",
+          "field.forceActiveFocus()" in s)
 
 # 3. Async CC setters + network poll: no synchronous run()
 # (waitForFinished) in setters or the network chain.
@@ -98,7 +106,7 @@ check("wifi icon opens wifi view",
       menu.count('openControlCentre("wifi")') >= 3)
 check("CC consumes pending view",
       "applyPendingView" in cc and "pendingCcView" in cc)
-check("CC pending cancels dismiss",
+check("CC pending view consumed",
       "onPendingCcViewChanged" in cc)
 
 # 6. CC unavailable opacity = menuDisabledOpacity.
@@ -112,12 +120,12 @@ check("slider unavailable fade",
 check("no stale 0.85/0.88 unavailable opacity",
       ": 0.85" not in cc and ": 0.88" not in cc)
 
-# 7. Prewarm timers gated !locked via running binding.
+# 7. No prewarm anywhere in the panel/menu/dock path.
 for name in ("Main", "Dock", "MenuBar", "Launcher",
              "SearchOverlay"):
     s = read(f"shell/qml/{name}.qml")
-    check(f"{name} prewarm gated !locked",
-          "running: !ShellState.locked" in s)
+    check(f"{name} no prewarm timer", "prewarmTimer" not in s
+          and "prewarmDockApps" not in s)
 
 # Packaging: pkgrel bumped + SRCINFO in sync.
 pkg = read("packaging/glass-shell/PKGBUILD")
@@ -128,13 +136,12 @@ check("SRCINFO pkgrel sync",
       rel is not None and f"pkgrel = {rel.group(1)}" in srcinfo)
 
 
-# 8. Lane A2 Dec 22: never-activated guard + transparency.
-for name, prop in panels.items():
-    s = read(f"shell/qml/{name}.qml")
-    check(f"{name} wasActive guard", "_wasActive" in s
-          and "_openedAtMs" in s and "> 600" in s)
-    check(f"{name} dismiss needs wasActive",
-          "win.open && win._wasActive" in s)
+# 8. Panel rebuild state machine + transparency.
+state8 = read("shell/qml/ShellState.qml")
+check("state one openPanel", 'property string openPanel: ""' in state8)
+check("state outside race guard", "_outsideClosedMs" in state8
+      and "< 350" in state8)
+check("host wasActive guard", "_wasActive" in host)
 menu = read("shell/qml/MenuBar.qml")
 check("menubar wasActive guard", "_menuWasActive" in menu
       and "_menuOpenedAtMs" in menu)
@@ -156,12 +163,9 @@ check("heartbeat freshness 2.5s", "< 2500" in prefs
       and "< 15000" not in prefs)
 eff = read("effects/kwin-glass/src/glasseffect.cpp")
 check("effect heartbeat 1s", "nowMs - lastMs >= 1000" in eff)
-host = read("shell/src/surfacehost.cpp")
-# gen644.1: QWindow has no exposureChanged signal (build
-# fail); visibilityChanged is the map/unmap reapply hook.
-check("mask reapply on map", "visibleChanged" in host
-      and "visibilityChanged" in host
-      and "exposureChanged" not in host)
+host_cpp = read("shell/src/surfacehost.cpp")
+check("no input mask", "setMask" not in host_cpp
+      and "inputMask" not in host_cpp)
 # gen644 Lane B: effect stands down on VM/software GL (black
 # capture + KWin hang, heartbeat stood Canvas down); backdrop
 # first-paint stagger is always-on, not startup-only.
@@ -171,7 +175,7 @@ check("effect VM stand-down", "m_vmRenderer" in eff
 check("backdrop stagger always", "_backdropSlotAtMs" in theme
       and "_backdropStaggerUntil" not in theme)
 bd = read("shell/qml/GlassBackdrop.qml")
-check("backdrop poll 1.5s", "interval: 1500" in bd)
+check("backdrop no poll", "interval: 1500" not in bd)
 check("paint storm cap", "Paint-storm cap" in bd)
 # Lane H gen647: Canvas backdrop gated off on software/VM
 # graphics, loadImage visible-only + unload on hide, no
@@ -185,7 +189,7 @@ check("backdrop load visible-only", "function loadImages" in bd
       and "function releaseImages" in bd
       and "unloadImage" in bd)
 main_qml = read("shell/qml/Main.qml")
-check("no prewarm software", "!ShellPrefs.softwareGlass()" in main_qml)
+check("main PanelHosts", main_qml.count("PanelHost {") == 6)
 check("dock running poll 15s", "interval: 15000; repeat: true // Lane H" in dock)
 main_cpp = read("shell/src/main.cpp")
 check("software RHI on VM", 'qputenv("QT_QUICK_BACKEND", "software")' in main_cpp

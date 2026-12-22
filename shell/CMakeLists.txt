@@ -42,7 +42,7 @@ qt_add_qml_module(glass-shell
         src/notificationserver.h src/shellprefs.h src/trustedtool.h src/focusedapp.h src/mpris.h src/trayhost.h
         src/locksurfaces.h src/surfacehost.h
     QML_FILES
-        qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml qml/GlassBackdrop.qml
+        qml/Main.qml qml/PanelHost.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml qml/GlassBackdrop.qml
         qml/Wallpaper.qml qml/StageStrip.qml qml/MenuBar.qml qml/Dock.qml qml/SearchOverlay.qml qml/TextFieldLike.qml
         qml/Launcher.qml qml/ControlCentre.qml qml/ToggleTile.qml
         qml/SliderLike.qml qml/LockScreen.qml qml/PillButton.qml

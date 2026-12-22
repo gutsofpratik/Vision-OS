@@ -36,59 +36,10 @@ Window {
     id: win
     objectName: "accessibility"
     property bool open: ShellState.accessibilityOpen
-    property bool surfaceConfigured: false
-
-    // Focus retry + outside-click dismiss (bug hunt Dec 22:
-    // dead Vision/CC/WiFi/clock clicks): requestActivate()
-    // in onVisibleChanged can fire before the layer surface
-    // is mapped/exposed and KWin drops it, leaving Escape/
-    // typing with the app behind. Retry on Exposed and on
-    // the first swapped frames of each open (bounded).
-    // Losing activation while open = outside click (mac
-    // grammar): dismiss after a short delay so the menu-bar
-    // click that toggles this panel -- focus loss lands
-    // before its click handler -- cannot close-then-reopen.
-    property int _focusRetries: 0
-    // Never-activated guard (Lane A Dec 22): layer-shell
-    // OnDemand activation is not guaranteed (requestActivate
-    // before map is dropped; KWin may activate+deactivate on
-    // the opening menubar click release). Dismissing on ANY
-    // focus loss closed panels 200ms after opening -- flash/
-    // not viewable, dead CC/Search/clock. Only a panel that
-    // WAS active, past a 600ms open grace, can outside-click
-    // dismiss; a never-activated panel closes via menubar
-    // toggle, Esc, or its in-surface click-away.
-    property bool _wasActive: false
-    property double _openedAtMs: 0
-    function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 10)
-            return
-        ++win._focusRetries
-        win.requestActivate()
-        if (win.typeToSpeak) field.forceActiveFocus()
-    }
-    Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active
-                             && win._wasActive
-                             && Date.now() - win._openedAtMs > 600)
-                             ShellState.accessibilityOpen = false }
-    Connections { target: win
-        function onOpenChanged() {
-            if (win.open) { win._focusRetries = 0
-                                win._wasActive = win.active
-                                win._openedAtMs = Date.now() }
-            else dismissTimer.stop() }
-        function onVisibilityChanged() {
-            if (win.visibility === Window.Exposed)
-                win._retryFocus() }
-        function onFrameSwapped() { win._retryFocus() }
-        function onActiveChanged() {
-            if (win.active) { win._wasActive = true
-                              dismissTimer.stop() }
-            else if (win.open && win._wasActive
-                     && Date.now() - win._openedAtMs > 600)
-                dismissTimer.restart() } }
-    visible: surfaceConfigured && (open || panel.opacity > 0.01)
+    // PanelHost flips entered after layer-shell configure;
+    // the surface maps only then, and is destroyed on close.
+    property bool entered: false
+    visible: entered && open
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 356
     // Cap by screen (Search/Menu grammar): every shortcut
@@ -246,38 +197,11 @@ Window {
     onSwitchControlChanged: if (!switchControl) {
         scanIndex = -1; scanHold = false }
     onOpenChanged: { if (!open) scanHold = false
-                     win.publishRects(); win.trackRects() }
+                      }
     // Height springs as rows appear (Type to speak, status,
     // shortcut checks) and under the screen cap; rects were
     // only tracked on open/close, so the bend sat at the old
     // height for the whole resize (Search/CC grammar).
-    onHeightChanged: if (win.open || win.visible)
-                         win.trackRects()
-    // Per-rect refraction: the panel plate bends at its own edge
-    // (effect reads glass-rects-accessibility.json, Clear study).
-    function publishRects() {
-        if (!win.open && !win.visible) return
-        var p = panel.mapToItem(null, 0, 0)
-        var q = panel.mapToItem(null, panel.width, panel.height)
-        ShellPrefs.publishGlassRects("accessibility",
-            [[p.x, p.y, q.x - p.x, q.y - p.y,
-              panel.radius * (q.x - p.x) / panel.width]], win.open)
-    }
-    property int rectTrackTicks: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                             rectTimer.restart() }
-    // Bounded tracking through the entrance/exit springs (see
-    // Theme.rectTrackMs): rects follow the panel geometry frame
-    // by frame, then the final empty publish releases identity
-    // once the exit fade is actually done -- closing used to
-    // drop the backdrop instantly under a still-visible panel.
-    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { if (win.open || win.visible)
-                               win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (!win.open)
-                                   ShellPrefs.publishGlassRects(
-                                       "accessibility", []) } } }
     function speak() {
         if (field.text.trim() === "") return
         win.status = System.speakTyped(field.text) ? ""
@@ -293,12 +217,12 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
-                onClicked: ShellState.accessibilityOpen = false }
+                onClicked: ShellState.closePanel("accessibility") }
     GlassPanel { id: panel; radius: Theme.radiusControlCard
         backdropSurface: "accessibility"
         backdropAnchor: "top-right"
         swipePages: win.open
-        opacity: win.open ? 1 : 0
+        opacity: win.entered ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
@@ -457,7 +381,7 @@ Window {
                    font.pixelSize: Theme.callout }
             PillButton { id: settingsButton; label: "Accessibility Settings…"
                 onClicked: {
-                    ShellState.accessibilityOpen = false
+                    ShellState.closePanel("accessibility")
                     Apps.launchExec(
                         "glass-settings --pane=Accessibility") } }
         }
@@ -469,7 +393,7 @@ Window {
             anchors.bottomMargin: 16 }
     }
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: ShellState.accessibilityOpen = false }
+               onActivated: ShellState.closePanel("accessibility") }
     // Keyboard scrolling (NC/Widgets grammar) for the capped
     // column; off while the type-to-speak field holds focus,
     // where Up/Down belong to the field.

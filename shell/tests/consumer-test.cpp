@@ -1796,25 +1796,6 @@ int main(int argc, char** argv) {
                    "panel takes keys on demand");
     }
 
-    // Input-region top inset (surfaces.h): top-anchored Overlay
-    // panels exclude the 28px menu-bar strip so their
-    // transparent top can never swallow Search/CC/clock icon
-    // clicks (Pratik Dec 20 2026); centred/full surfaces keep
-    // their whole input region.
-    {
-        using ShellSurfaces::inputMaskTopInset;
-        for (const char16_t* panel :
-             {u"search", u"notifications", u"widgets",
-              u"controlcentre", u"accessibility", u"banners"})
-            expect(inputMaskTopInset(panel) == 28,
-                   "top panel masks out the menu-bar strip");
-        for (const char16_t* full :
-             {u"menubar", u"dock", u"wallpaper", u"lock",
-              u"launcher", u"stage"})
-            expect(inputMaskTopInset(full) == 0,
-                   "full/centred surface keeps its input region");
-    }
-
     // Fail-closed lock (lockstate.h): marker round-trip, stale
     // session ignored, restart-into-lock decision, guard cover
     // decision, multi-output coverage incl. hotplug while locked.

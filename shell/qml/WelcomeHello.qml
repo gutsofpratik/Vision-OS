@@ -18,7 +18,8 @@ Window {
     id: win
     objectName: "welcome"
     color: "#0d0d0f"
-    visible: true
+    property bool entered: false
+    visible: entered
     flags: Qt.FramelessWindowHint
     property bool finished: false
     readonly property bool reduceMotion: Theme.reduceMotion

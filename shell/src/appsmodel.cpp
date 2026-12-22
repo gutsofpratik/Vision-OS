@@ -22,7 +22,6 @@
 #include <cstring>
 #include <cstdio>
 #include <thread>
-#include <sched.h>
 #include <signal.h>
 #include <limits.h>
 #include <cstdlib>
@@ -826,44 +825,6 @@ bool AppsModel::emptyTrash(){
 bool AppsModel::launch(int row) {
     if(row<0||row>=m_apps.size()) return false;
     return launchExec(m_apps[row].exec,m_apps[row].terminal);
-}
-void AppsModel::prewarmDockApps() {
-    if (m_prewarmed) return;
-    m_prewarmed = true;
-    QStringList paths;
-    QSet<QString> seen;
-    auto addProgram = [&](const QString& prog) {
-        if (prog.isEmpty() || seen.contains(prog)) return;
-        seen.insert(prog);
-        const QString path = prog.contains(QLatin1Char('/'))
-            ? prog : QStandardPaths::findExecutable(prog);
-        if (!path.isEmpty()) paths << path;
-    };
-    for (int i : m_pinnedIndices) addProgram(m_apps[i].bin);
-    for (const QString& exec : m_dockRecentExecs)
-        addProgram(QProcess::splitCommand(exec).value(0));
-    // Every first-party app loads the GlassUI QML plugin; warm
-    // it too (first candidate that exists wins).
-    for (const QString& lib : {
-             QStringLiteral("/usr/lib/qt6/qml/GlassUI/libglass-ui.so"),
-             QStringLiteral("/usr/lib/qt/qml/GlassUI/libglass-ui.so")})
-        if (QFile::exists(lib)) { paths << lib; break; }
-    if (paths.isEmpty()) return;
-    std::thread([paths] {
-        // Idle-class priority for THIS thread only: never
-        // compete with the shell or a launching app for CPU/IO.
-        struct sched_param sp {};
-        sched_setscheduler(0, SCHED_IDLE, &sp);
-        for (const QString& path : paths) {
-            const int fd = ::open(path.toUtf8().constData(),
-                                  O_RDONLY | O_CLOEXEC);
-            if (fd < 0) continue;
-            struct stat st {};
-            if (::fstat(fd, &st) == 0 && st.st_size > 0)
-                ::readahead(fd, 0, static_cast<size_t>(st.st_size));
-            ::close(fd);
-        }
-    }).detach();
 }
 // Only the bins the Dock actually shows matter: stop scanning
 // /proc as soon as every wanted comm has been seen.

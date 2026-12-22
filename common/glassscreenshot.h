@@ -22,10 +22,14 @@ inline void glassInstallScreenshotHook(QQmlApplicationEngine& engine) {
     QObject::connect(timer, &QTimer::timeout, &engine, [&engine, path] {
         // Stage 1: force-show (shell surfaces); stage 2 grabs after settle.
         for (QObject* root : engine.rootObjects()) {
+            // Recursive: PanelHost panels are Loader items
+            // below the root, not direct children (Dec 22
+            // panel rebuild) -- direct-children only missed
+            // every panel surface in QA shots.
             QList<QQuickWindow*> ws;
             if (auto* w = qobject_cast<QQuickWindow*>(root)) ws << w;
-            for (QObject* c : root->children())
-                if (auto* w = qobject_cast<QQuickWindow*>(c)) ws << w;
+            for (auto* w : root->findChildren<QQuickWindow*>())
+                if (!ws.contains(w)) ws << w;
             for (QQuickWindow* w : ws) {
                 if (w->width() <= 0) w->setWidth(1280);
                 if (w->height() <= 0) w->setHeight(800);
@@ -38,8 +42,8 @@ inline void glassInstallScreenshotHook(QQmlApplicationEngine& engine) {
         for (QObject* root : engine.rootObjects()) {
             QList<QQuickWindow*> windows;
             if (auto* w = qobject_cast<QQuickWindow*>(root)) windows << w;
-            for (QObject* child : root->children())
-                if (auto* w = qobject_cast<QQuickWindow*>(child)) windows << w;
+            for (auto* w : root->findChildren<QQuickWindow*>())
+                if (!windows.contains(w)) windows << w;
             for (QQuickWindow* w : windows) {
                 QString out = path;
                 if (windows.size() > 1 && !w->objectName().isEmpty())

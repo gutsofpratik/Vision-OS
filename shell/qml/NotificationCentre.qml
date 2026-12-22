@@ -13,58 +13,10 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "notifications"; property bool open: ShellState.notificationsOpen
-    property bool surfaceConfigured: false
-
-    // Focus retry + outside-click dismiss (bug hunt Dec 22:
-    // dead Vision/CC/WiFi/clock clicks): requestActivate()
-    // in onVisibleChanged can fire before the layer surface
-    // is mapped/exposed and KWin drops it, leaving Escape/
-    // typing with the app behind. Retry on Exposed and on
-    // the first swapped frames of each open (bounded).
-    // Losing activation while open = outside click (mac
-    // grammar): dismiss after a short delay so the menu-bar
-    // click that toggles this panel -- focus loss lands
-    // before its click handler -- cannot close-then-reopen.
-    property int _focusRetries: 0
-    // Never-activated guard (Lane A Dec 22): layer-shell
-    // OnDemand activation is not guaranteed (requestActivate
-    // before map is dropped; KWin may activate+deactivate on
-    // the opening menubar click release). Dismissing on ANY
-    // focus loss closed panels 200ms after opening -- flash/
-    // not viewable, dead CC/Search/clock. Only a panel that
-    // WAS active, past a 600ms open grace, can outside-click
-    // dismiss; a never-activated panel closes via menubar
-    // toggle, Esc, or its in-surface click-away.
-    property bool _wasActive: false
-    property double _openedAtMs: 0
-    function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 10)
-            return
-        ++win._focusRetries
-        win.requestActivate()
-    }
-    Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active
-                             && win._wasActive
-                             && Date.now() - win._openedAtMs > 600)
-                             ShellState.notificationsOpen = false }
-    Connections { target: win
-        function onOpenChanged() {
-            if (win.open) { win._focusRetries = 0
-                                win._wasActive = win.active
-                                win._openedAtMs = Date.now() }
-            else dismissTimer.stop() }
-        function onVisibilityChanged() {
-            if (win.visibility === Window.Exposed)
-                win._retryFocus() }
-        function onFrameSwapped() { win._retryFocus() }
-        function onActiveChanged() {
-            if (win.active) { win._wasActive = true
-                              dismissTimer.stop() }
-            else if (win.open && win._wasActive
-                     && Date.now() - win._openedAtMs > 600)
-                dismissTimer.restart() } }
-    visible: surfaceConfigured && (open || panel.opacity > 0.01)
+    // PanelHost flips entered after layer-shell configure;
+    // the surface maps only then, and is destroyed on close.
+    property bool entered: false
+    visible: entered && open
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372
     // Cap by screen (Accessibility/Search grammar): fixed
@@ -149,7 +101,7 @@ Window {
         win.rebuildQueued = true
         Qt.callLater(function() {
             win.rebuildQueued = false
-            if (win.open) { win.rebuild(); win.trackRects() }
+            if (win.open) { win.rebuild();  }
             else win.groupsDirty = true
         })
     }
@@ -158,34 +110,11 @@ Window {
                       if (win.open) win.queueRebuild()
                       else win.groupsDirty = true } }
 
-    // Per-card refraction: publish floating card rects so the
-    // effect bends at each card edge, not the window edge
-    // (effect reads glass-rects-notifications.json, Clear study).
-    function publishRects() {
-        if (!win.open && !win.visible) return
-        var out = Theme.glassRects(panel, 22)
-        ShellPrefs.publishGlassRects("notifications", out, win.open)
-    }
-    property int rectTrackTicks: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                             rectTimer.restart() }
-    // Bounded tracking through the entrance/exit springs (see
-    // Theme.rectTrackMs): rects follow the panel geometry frame
-    // by frame, then the final empty publish releases identity
-    // once the exit fade is actually done -- closing used to
-    // drop the backdrop instantly under a still-visible panel.
-    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { if (win.open || win.visible)
-                               win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (!win.open)
-                                   ShellPrefs.publishGlassRects(
-                                       "notifications", []) } } }
     onOpenChanged: if (win.open) {
                        if (win.groupsDirty) {
                            win.groupsDirty = false; win.rebuild() }
-                       win.publishRects(); win.trackRects() }
-                   else { win.publishRects(); win.trackRects() }
+                        }
+                   else {  }
     Component.onCompleted: win.rebuild()
     // Shared mini widget card (WidgetsPanel card grammar at
     // NC scale): the four merged cards below were four inline
@@ -285,10 +214,10 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
-                onClicked: ShellState.notificationsOpen = false }
+                onClicked: ShellState.closePanel("notifications") }
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
-        opacity: win.open ? 1 : 0
+        opacity: win.entered ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
@@ -358,8 +287,8 @@ Window {
                     accessibleName:
                         "Calendar. Press to edit widgets."
                     onActivated: {
-                        ShellState.notificationsOpen = false
-                        ShellState.widgetsOpen = true } }
+                        ShellState.closePanel("notifications")
+                        ShellState.showPanel("widgets") } }
             }
             Row { id: ncWeatherRow
                 width: parent.width; spacing: 8
@@ -431,7 +360,7 @@ Window {
                                             // Default action opens the app;
                                             // no default = stay in centre.
                                             if (Notifications.invokeDefaultAction(modelData.id))
-                                                ShellState.notificationsOpen = false
+                                                ShellState.closePanel("notifications")
                                         }
                                         onActionClicked: key =>
                                             Notifications.invokeAction(modelData.id, key)
@@ -467,8 +396,8 @@ Window {
                              anchors.horizontalCenter: parent.horizontalCenter
                              accessibleName: "Edit Widgets"
                              onClicked: {
-                                 ShellState.notificationsOpen = false
-                                 ShellState.widgetsOpen = true } }
+                                 ShellState.closePanel("notifications")
+                                 ShellState.showPanel("widgets") } }
                 Text { Accessible.role: Accessible.StaticText
                        Accessible.name: Notifications.snoozedCount > 0
                            ? Notifications.snoozedCount
@@ -501,7 +430,7 @@ Window {
                                               flick.contentY + dy))
     }
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: ShellState.notificationsOpen = false }
+               onActivated: ShellState.closePanel("notifications") }
     Shortcut { sequence: "Down"; enabled: win.open
                onActivated: win.scrollBy(56) }
     Shortcut { sequence: "Up"; enabled: win.open

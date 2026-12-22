@@ -14,59 +14,10 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "search"; property bool open: ShellState.searchOpen
-    property bool surfaceConfigured: false
-
-    // Focus retry + outside-click dismiss (bug hunt Dec 22:
-    // dead Vision/CC/WiFi/clock clicks): requestActivate()
-    // in onVisibleChanged can fire before the layer surface
-    // is mapped/exposed and KWin drops it, leaving Escape/
-    // typing with the app behind. Retry on Exposed and on
-    // the first swapped frames of each open (bounded).
-    // Losing activation while open = outside click (mac
-    // grammar): dismiss after a short delay so the menu-bar
-    // click that toggles this panel -- focus loss lands
-    // before its click handler -- cannot close-then-reopen.
-    property int _focusRetries: 0
-    // Never-activated guard (Lane A Dec 22): layer-shell
-    // OnDemand activation is not guaranteed (requestActivate
-    // before map is dropped; KWin may activate+deactivate on
-    // the opening menubar click release). Dismissing on ANY
-    // focus loss closed panels 200ms after opening -- flash/
-    // not viewable, dead CC/Search/clock. Only a panel that
-    // WAS active, past a 600ms open grace, can outside-click
-    // dismiss; a never-activated panel closes via menubar
-    // toggle, Esc, or its in-surface click-away.
-    property bool _wasActive: false
-    property double _openedAtMs: 0
-    function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 10)
-            return
-        ++win._focusRetries
-        win.requestActivate()
-        field.forceActiveFocus()
-    }
-    Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active
-                             && win._wasActive
-                             && Date.now() - win._openedAtMs > 600)
-                             ShellState.searchOpen = false }
-    Connections { target: win
-        function onOpenChanged() {
-            if (win.open) { win._focusRetries = 0
-                                win._wasActive = win.active
-                                win._openedAtMs = Date.now() }
-            else dismissTimer.stop() }
-        function onVisibilityChanged() {
-            if (win.visibility === Window.Exposed)
-                win._retryFocus() }
-        function onFrameSwapped() { win._retryFocus() }
-        function onActiveChanged() {
-            if (win.active) { win._wasActive = true
-                              dismissTimer.stop() }
-            else if (win.open && win._wasActive
-                     && Date.now() - win._openedAtMs > 600)
-                dismissTimer.restart() } }
-    visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
+    // PanelHost flips entered after layer-shell configure;
+    // the surface maps only then, and is destroyed on close.
+    property bool entered: false
+    visible: entered && open; color: "transparent"
     flags: Qt.FramelessWindowHint; width: 512
     // Resting state (video f-0055): floating capsule + 4 circular
     // chips, group ~500 wide top-centre, no panel, no results.
@@ -88,7 +39,7 @@ Window {
     onExpandedChanged: {
         if (win.expanded) win.collapsing = false
         else if (win.open) { win.collapsing = true
-                             win.trackRects() } }
+                              } }
     // Batch50: expanded panel is double Theme.glass (dark
     // 0.30 Clear x2) yet its muted lines -- section headers,
     // row detail, kind tag, quick-key, empty text, fallback
@@ -136,77 +87,12 @@ Window {
                      // waiting for settle left the first frames
                      // with offset/no per-rect glass, and closing
                      // dropped it under the exit fade.
-                     win.publishRects(); win.trackRects() }
-    // Per-rect refraction: panel plate + search capsule bend at
-    // their own edges (effect reads glass-rects-search.json).
-    function publishRects() {
-        if (!win.open && !win.visible) return
-        var out = []
-        // Opposite corners too: mapToItem carries the entrance
-        // scale/translate, width does not. Resting rects are the
-        // capsule + chips; expanded adds the results card.
-        var fp = field.mapToItem(null, 0, 0)
-        var fq = field.mapToItem(null, field.width, field.height)
-        out.push([fp.x, fp.y, fq.x - fp.x, fq.y - fp.y,
-                  (fq.y - fp.y) / 2])
-        for (var i = 0; i < chipRepeater.count; ++i) {
-            var chip = chipRepeater.itemAt(i)
-            if (chip && chip.opacity > 0.05) {
-                var cp = chip.mapToItem(null, 0, 0)
-                var cq = chip.mapToItem(null, chip.width, chip.height)
-                out.push([cp.x, cp.y, cq.x - cp.x, cq.y - cp.y,
-                          (cq.x - cp.x) / 2]) } }
-        // Height, not expanded: the card springs shut on
-        // collapse (batch106), so its refraction rect must
-        // ride the shrink instead of dropping under the
-        // still-fading panel.
-        if (resultsCard.height > 1) {
-            var rp = resultsCard.mapToItem(null, 0, 0)
-            var rq = resultsCard.mapToItem(null, resultsCard.width,
-                                           resultsCard.height)
-            out.push([rp.x, rp.y, rq.x - rp.x, rq.y - rp.y, 22]) }
-        ShellPrefs.publishGlassRects("search", out, win.open)
-    }
-    property int rectTrackTicks: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                             rectTimer.restart() }
-    // Bounded tracking through the entrance/exit springs (see
-    // Theme.rectTrackMs): rects follow the panel geometry frame
-    // by frame, then the final empty publish releases identity
-    // once the exit fade is actually done -- closing used to
-    // drop the backdrop instantly under a still-visible panel.
-    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { if (win.open || win.visible)
-                               win.publishRects()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (!win.open)
-                                   ShellPrefs.publishGlassRects(
-                                       "search", []) } } }
-    onHeightChanged: win.trackRects()
+                      }
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 400
             onTriggered: win.primed = true }
-    // First-open prewarm (delay round 2): appEntries was empty
-    // until the first show, so first open paid the .desktop
-    // scan/icon resolve before the first keystroke could rank
-    // anything. Load at idle (staggered after menu/launcher);
-    // Apps.entries() is C++-cached, so the onVisibleChanged
-    // refresh stays cheap and current. Never while locked.
-    // Capped tries (bug hunt Dec 22): with zero app entries
-    // (scan failure / empty dirs) the uncapped timer rescanned
-    // the applications dirs every 1.3 s forever -- a permanent
-    // wakeup + stat walk on VM disks. First real open still
-    // loads entries via onVisibleChanged.
-    property int _prewarmTries: 0
-    Timer { id: prewarmTimer; interval: 1300; repeat: true
-            running: !ShellState.locked
-        onTriggered: {
-            if (ShellState.locked) return
-            if (++win._prewarmTries > 10) { stop(); return }
-            if (win.appEntries.length === 0 && !win.open) {
-                Apps.reloadIfChanged()
-                win.appEntries = win.qaEntries() || Apps.entries() }
-            if (win.appEntries.length > 0) stop() } }
+    // Entries load on open (onVisibleChanged); Apps.entries()
+    // is C++-cached. No idle prewarm (panel rebuild Dec 22).
     property var appEntries: []
     property var results: []
     property int sectionCount: 0
@@ -912,11 +798,11 @@ Window {
     }
     function doAction(id) {
         if (id === "lock") ShellState.requestLock()
-        else if (id === "launcher") { ShellState.closeOverlays(); ShellState.launcherOpen = true }
+        else if (id === "launcher") { ShellState.closeOverlays(); ShellState.showPanel("launcher") }
         else if (id === "controls") {
-            ShellState.closeOverlays(); ShellState.controlCentreOpen = true; System.refresh()
+            ShellState.closeOverlays(); ShellState.showPanel("controlcentre"); System.refresh()
         } else if (id === "accessibility") {
-            ShellState.closeOverlays(); ShellState.accessibilityOpen = true
+            ShellState.closeOverlays(); ShellState.showPanel("accessibility")
         } else if (id === "settings") win.launchSettings()
         else if (id === "files" || id === "terminal") {
             var entry = win.hasApp(id === "files" ? "glass-files" : "glass-terminal")
@@ -998,7 +884,7 @@ Window {
         color: "transparent"
         borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
-        opacity: win.open ? 1 : 0
+        opacity: win.entered ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Top
         transform: Translate { y: win.open ? 0 : -14
@@ -1123,7 +1009,7 @@ Window {
                         && (win.expanded || win.collapsing)
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
-                onWidthChanged: { win.trackRects()
+                onWidthChanged: { 
                     if (!win.expanded && win.collapsing
                             && Math.abs(width
                                 - (292 + 204 * (1 - win.morph))) < 0.5)
@@ -1381,8 +1267,7 @@ Window {
                    Behavior on height { enabled: !Theme.reduceMotion
                        SpringAnimation { spring: Theme.springPanel
                        damping: Theme.springDamping; epsilon: 0.25 } }
-                   onHeightChanged: win.trackRects()
-                   radius: 20; color: "transparent"
+                                  radius: 20; color: "transparent"
                    border.color: "transparent"; border.width: 0
                 Item { anchors.fill: parent; anchors.margins: 8
                 // Sliding selection pill behind the rows (own item:

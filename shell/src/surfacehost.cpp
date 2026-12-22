@@ -3,27 +3,17 @@
 #include "surfaces.h"
 #include <QDebug>
 #include <QQuickWindow>
-#include <QRegion>
 #ifdef GLASS_HAVE_LAYER_SHELL
 #include <LayerShellQt/Window>
 #endif
 void SurfaceHost::configure(QObject* window) {
-    if (auto* w = qobject_cast<QQuickWindow*>(window)) {
+    // PanelHost calls this on the click that created the
+    // panel, before flipping entered (the visible binding):
+    // anchors/layer/keyboard are set before the surface can
+    // map, so first click presents. No input mask, no
+    // configured-flag gate (panel rebuild Dec 22 2026).
+    if (auto* w = qobject_cast<QQuickWindow*>(window))
         configureWindow(w);
-        // Panel first-click (Pratik Dec 21 23:20 IST): lazy
-        // panels are created by the click that opens them, so
-        // their QML visible binding used to map the window
-        // BEFORE this layer-shell configure ran -- KWin saw an
-        // unanchored toplevel and the panel never appeared on
-        // that first click. Panels now stay unmapped until
-        // surfaceConfigured flips here, after anchors/layer/
-        // keyboard/mask are set, then map correctly at once.
-        if (w->property("surfaceConfigured").isValid())
-            w->setProperty("surfaceConfigured", true);
-        if (w->isVisible()
-            && w->property("open").toBool())
-            w->requestActivate();
-    }
 }
 // Apply the surfaces.h keyboard policy to one window. Called at
 // configure time (menu closed) and again whenever the menu bar /
@@ -76,52 +66,7 @@ void SurfaceHost::watchMenuKeyboard(QQuickWindow* w, const char* signal,
     auto* watcher = new MenuKeyboardWatcher(w, property);
     QObject::connect(w, signal, watcher, SLOT(changed()));
 }
-// Input region for top-anchored Overlay panels (surfaces.h
-// inputMaskTopInset): exclude the 28px menu-bar strip so the
-// transparent top of a mapped panel can never swallow Search /
-// Control Centre / clock icon clicks (Pratik Dec 20 2026: icons
-// dead while a panel surface was mapped over the bar). On
-// Wayland QWindow::setMask becomes the wl_surface input region;
-// panel content is padded >=40px, so no painted/clickable pixel
-// is cut. Re-applied on resize (CC width/height spring between
-// views, banners grow with the toast stack).
-static void applyInputMask(QQuickWindow* w) {
-    const int inset
-        = ShellSurfaces::inputMaskTopInset(w->objectName());
-    if (inset <= 0) return;
-    if (w->width() > 0 && w->height() > inset)
-        w->setMask(QRegion(0, inset, w->width(),
-                           w->height() - inset));
-}
-static void watchInputMask(QQuickWindow* w) {
-    if (ShellSurfaces::inputMaskTopInset(w->objectName()) <= 0)
-        return;
-    if (w->property("_glassMaskWatched").toBool()) return;
-    w->setProperty("_glassMaskWatched", true);
-    QObject::connect(w, &QQuickWindow::widthChanged, w,
-                     [w] { applyInputMask(w); });
-    QObject::connect(w, &QQuickWindow::heightChanged, w,
-                     [w] { applyInputMask(w); });
-    // Lane A Dec 22 (invisible overlay swallowing menubar
-    // clicks): mask was only set at configure/resize, i.e.
-    // possibly before the wl_surface existed -- a pre-map
-    // setMask can be dropped by the Wayland platform, leaving
-    // the full transparent Overlay rect eating Vision/Files/
-    // WiFi/Search/CC/clock clicks. Re-apply on every map
-    // (visible) and visibility so the input region is live on
-    // the actual surface.
-    QObject::connect(w, &QWindow::visibleChanged, w,
-                     [w](bool visible) {
-                         if (visible) applyInputMask(w);
-                     });
-    QObject::connect(w, &QWindow::visibilityChanged, w,
-                     [w](QWindow::Visibility) { applyInputMask(w); });
-    applyInputMask(w);
-}
 void SurfaceHost::configureWindow(QQuickWindow* w) {
-    // Mask first, unconditionally: it must also hold in the
-    // plain-window fallback (same stacking, same dead icons).
-    watchInputMask(w);
     const QString name = w->objectName();
 #ifndef GLASS_HAVE_LAYER_SHELL
     // Compile/test fallback only (no Qt6 LayerShellQt on this distro):

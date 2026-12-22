@@ -3,27 +3,40 @@ import QtQuick
 // Self-import: without it Theme resolves to GlassUI's Theme in
 // the linter (no mouseSwipePages there); ours is GlassShell's.
 import GlassShell
+// Panel state, rebuilt Dec 22 2026 (Pratik: "pura hata ke
+// phirse banao"). One open panel at a time, named by id.
+// PanelHost creates the surface on open and destroys it on
+// close; this singleton only owns WHICH panel is open.
+//
+// Outside-click race, handled once here instead of in six
+// per-panel dismissTimers: clicking the menu-bar icon of an
+// open panel first deactivates the panel (PanelHost reports
+// closePanel(id, "outside")), then the icon's click handler
+// calls togglePanel(id). Without a guard that reopens what
+// the click meant to close. togglePanel therefore consumes
+// a toggle that lands within 350 ms of an outside close of
+// the same panel. Every other close (Esc, click-away inside
+// the surface, picking an item) leaves toggling untouched.
 QtObject {
-    property bool searchOpen: false
-    property bool launcherOpen: false
-    property bool controlCentreOpen: false
-    property bool notificationsOpen: false
-    property bool widgetsOpen: false
-    property bool accessibilityOpen: false
+    property string openPanel: ""
+    // Compatibility views for MenuBar/Dock/QA bindings.
+    readonly property bool searchOpen: openPanel === "search"
+    readonly property bool launcherOpen: openPanel === "launcher"
+    readonly property bool controlCentreOpen:
+        openPanel === "controlcentre"
+    readonly property bool notificationsOpen:
+        openPanel === "notifications"
+    readonly property bool widgetsOpen: openPanel === "widgets"
+    readonly property bool accessibilityOpen:
+        openPanel === "accessibility"
     property bool locked: false
-    // Lock is the central invariant, not each caller's job: some
-    // lock paths closed overlays first and some did not, so a
-    // panel could stay open under (same layer as) the lock
-    // surface and reappear, still focused, after unlock. Locking
-    // now always closes every panel and drops any half-finished
-    // swipe; toggles below refuse to OPEN while locked (closing
-    // stays allowed, so Escape paths never wedge).
+    // Lock is the central invariant: locking closes every
+    // panel; opening while locked is refused (closing stays
+    // allowed, so Escape paths never wedge).
     onLockedChanged: if (locked) { closeOverlays(); swipeAccum = 0 }
     // The only user/logind lock entry. Without PAM there is no
     // honest unlock, so locking is refused outright instead of
     // showing a click-to-unlock fallback anyone could use.
-    // (qa/surface=lock in Main.qml sets locked directly for
-    // screenshot capture only; it cannot unlock either.)
     function requestLock() {
         if (!System.authAvailable) return false
         closeOverlays(); locked = true; return true
@@ -38,15 +51,38 @@ QtObject {
     function openControlCentre(view) {
         if (locked) return
         pendingCcView = view || ""
-        if (!controlCentreOpen) toggleControlCentre()
+        if (openPanel !== "controlcentre")
+            togglePanel("controlcentre")
     }
-    function toggleSearch() { if (locked && !searchOpen) return; searchOpen = !searchOpen; if (searchOpen) { launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleLauncher() { if (locked && !launcherOpen) return; launcherOpen = !launcherOpen; if (launcherOpen) { searchOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleControlCentre() { if (locked && !controlCentreOpen) return; controlCentreOpen = !controlCentreOpen; if (controlCentreOpen) { searchOpen = false; launcherOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleNotifications() { if (locked && !notificationsOpen) return; notificationsOpen = !notificationsOpen; if (notificationsOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleWidgets() { if (locked && !widgetsOpen) return; widgetsOpen = !widgetsOpen; if (widgetsOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; accessibilityOpen = false } }
-    function toggleAccessibility() { if (locked && !accessibilityOpen) return; accessibilityOpen = !accessibilityOpen; if (accessibilityOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false } }
-    function closeOverlays() { searchOpen = launcherOpen = controlCentreOpen = notificationsOpen = widgetsOpen = accessibilityOpen = false }
+    function isOpen(id) { return openPanel === id }
+    function showPanel(id) { if (!locked) openPanel = id }
+    property string _outsideClosedId: ""
+    property double _outsideClosedMs: 0
+    function togglePanel(id) {
+        if (openPanel === id) { openPanel = ""; return }
+        if (locked) return
+        if (id === _outsideClosedId
+                && Date.now() - _outsideClosedMs < 350) {
+            _outsideClosedId = ""
+            return
+        }
+        openPanel = id
+    }
+    function closePanel(id, reason) {
+        if (openPanel !== id) return
+        if (reason === "outside") {
+            _outsideClosedId = id
+            _outsideClosedMs = Date.now()
+        }
+        openPanel = ""
+    }
+    function toggleSearch() { togglePanel("search") }
+    function toggleLauncher() { togglePanel("launcher") }
+    function toggleControlCentre() { togglePanel("controlcentre") }
+    function toggleNotifications() { togglePanel("notifications") }
+    function toggleWidgets() { togglePanel("widgets") }
+    function toggleAccessibility() { togglePanel("accessibility") }
+    function closeOverlays() { openPanel = "" }
     // Settings > Mouse > Swipe between pages (Theme.mouseSwipePages,
     // shared customize/*): horizontal scrolling inside an open
     // panel pages to the neighbouring panel. WheelHandlers in the
@@ -71,19 +107,10 @@ QtObject {
         var dir = swipeAccum > 0 ? 1 : -1
         swipeAccum = 0
         swipeCooldownUntil = now + 600
-        // No array alloc per wheel tick (trackpad momentum
-        // fires these in bursts).
-        var at = searchOpen ? 0 : launcherOpen ? 1
-            : controlCentreOpen ? 2 : notificationsOpen ? 3
-            : widgetsOpen ? 4 : accessibilityOpen ? 5 : -1
+        var order = ["search", "launcher", "controlcentre",
+                     "notifications", "widgets", "accessibility"]
+        var at = order.indexOf(openPanel)
         if (at < 0) return
-        var next = (at + dir + 6) % 6
-        closeOverlays()
-        if (next === 0) searchOpen = true
-        else if (next === 1) launcherOpen = true
-        else if (next === 2) controlCentreOpen = true
-        else if (next === 3) notificationsOpen = true
-        else if (next === 4) widgetsOpen = true
-        else accessibilityOpen = true
+        openPanel = order[(at + dir + order.length) % order.length]
     }
 }

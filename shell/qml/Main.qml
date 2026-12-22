@@ -8,87 +8,23 @@ Item {
     StageStrip { id: stageStripSurface }
     MenuBar { id: menuBar }
     Dock { id: dock }
-    // Lazy overlay panels (Dec 20 23:20 lane A, startup
-    // crash-loop): Search/Launcher/ControlCentre/
-    // Notifications/Widgets/Accessibility are ~6,000 lines
-    // of QML that engine.load() used to instantiate (plus
-    // their backdrop canvases) before the first frame or
-    // heartbeat tick -- on a cold slow VM that alone could
-    // outlast the supervisor deadline, restart, and repeat
-    // forever. Each panel now loads on first open
-    // (asynchronous incubation spreads creation across
-    // frames, heartbeat keeps ticking), stays loaded after
-    // (item !== null latch, panel state preserved), and is
-    // layer-configured on creation via SurfaceHost -- the
-    // same pattern as the per-output lock surfaces below.
+    // Panels (rebuilt Dec 22 2026, Pratik: "pura hata ke
+    // phirse banao"): ONE PanelHost per panel. The surface
+    // is created on the click that opens it and destroyed
+    // on close -- no prewarm, no keep-alive latch holding
+    // delegates/backdrop canvases in RAM at idle, no
+    // per-panel dismiss/focus layers. PanelHost.qml owns
+    // the whole lifecycle; ShellState owns which is open.
     // BannerToasts stays eager: banners must show on arrival.
-    // An idle timer prewarms panels one by one well after
-    // the desktop settles, so first open is still primed.
-    Loader { id: searchLoader; asynchronous: true
-        property bool prewarm: false
-        active: ShellState.searchOpen || prewarm || item !== null
-        source: "SearchOverlay.qml"
-        onLoaded: SurfaceHost.configure(item) }
-    Loader { id: launcherLoader; asynchronous: true
-        property bool prewarm: false
-        active: ShellState.launcherOpen || prewarm || item !== null
-        source: "Launcher.qml"
-        onLoaded: SurfaceHost.configure(item) }
-    Loader { id: controlCentreLoader; asynchronous: true
-        property bool prewarm: false
-        active: ShellState.controlCentreOpen || prewarm
-            || item !== null
-        source: "ControlCentre.qml"
-        onLoaded: SurfaceHost.configure(item) }
-    Loader { id: notificationsLoader; asynchronous: true
-        property bool prewarm: false
-        active: ShellState.notificationsOpen || prewarm
-            || item !== null
-        source: "NotificationCentre.qml"
-        onLoaded: SurfaceHost.configure(item) }
-    Loader { id: widgetsLoader; asynchronous: true
-        property bool prewarm: false
-        active: ShellState.widgetsOpen || prewarm || item !== null
-        source: "WidgetsPanel.qml"
-        onLoaded: SurfaceHost.configure(item) }
-    Loader { id: accessibilityLoader; asynchronous: true
-        property bool prewarm: false
-        active: ShellState.accessibilityOpen || prewarm
-            || item !== null
-        source: "AccessibilityPanel.qml"
-        onLoaded: SurfaceHost.configure(item) }
-    // Idle prewarm: one panel every 6 s starting 20 s after
-    // load, never while locked (lock surfaces own the
-    // machine then; the tick retries after unlock). Async
-    // incubation means this never freezes the GUI thread.
-    // Lane F Dec 22: first prewarm at 45 s, then 20 s apart
-    // (was 8 s / 4 s). On a starved VM the shell is still
-    // painting first frames / answering first clicks at 8 s;
-    // async panel incubation + backdrop paints then competed
-    // with the GUI thread and the watchdog killed the shell
-    // mid-open. Prewarm is an optimisation, never urgent.
-    Timer { interval: 45000; repeat: true
-            // Lane H: no panel prewarm on software/VM
-            // graphics -- hidden Search/CC delegates +
-            // icons held RSS/CPU before first click and
-            // starved the very opens prewarm meant to
-            // speed up (gen647). First open loads async.
-            running: !ShellState.locked
-                     && !ShellPrefs.softwareGlass()
-        property int step: 0
-        onTriggered: {
-            if (ShellState.locked) return
-            // Only Search + CC prewarm (Pratik VMware Dec 21
-            // 23:20 lag/crash): prewarming all six panels held
-            // ~6k lines QML + backdrop canvases in RAM and
-            // spiked CPU after every login on VM-class GPUs.
-            // The rest load async on first open.
-            var loaders = [searchLoader, controlCentreLoader]
-            if (step >= loaders.length) { stop(); return }
-            interval = 20000
-            loaders[step++].prewarm = true
-            if (step >= loaders.length) stop()
-        } }
+    PanelHost { panelId: "search"; source: "SearchOverlay.qml" }
+    PanelHost { panelId: "launcher"; source: "Launcher.qml" }
+    PanelHost { panelId: "controlcentre"
+                source: "ControlCentre.qml" }
+    PanelHost { panelId: "notifications"
+                source: "NotificationCentre.qml" }
+    PanelHost { panelId: "widgets"; source: "WidgetsPanel.qml" }
+    PanelHost { panelId: "accessibility"
+                source: "AccessibilityPanel.qml" }
     // First-run hello: once per installed user (marker in
     // state, written on finish only). Never while locked --
     // the lock owns the machine then; it appears after
@@ -96,7 +32,8 @@ Item {
     Loader { id: welcomeLoader; asynchronous: true
         active: !ShellPrefs.welcomeDone() && !ShellState.locked
         source: "WelcomeHello.qml"
-        onLoaded: SurfaceHost.configure(item) }
+        onLoaded: { SurfaceHost.configure(item)
+                    item.entered = true } }
     BannerToasts {}
     // Invisible-lock watchdog (Pratik Dec 21 23:20 IST):
     // locked=true with no lock surface presented is the worst
@@ -107,7 +44,8 @@ Item {
     // never a dead desktop. (Fresh-login stale markers are
     // cleared by the supervisor before the shell starts;
     // this covers every other path into the state.)
-    Timer { interval: 1000; repeat: true; running: true
+    Timer { interval: 1000; repeat: true
+            running: ShellState.locked
         property int lockedSecs: 0
         onTriggered: {
             if (!ShellState.locked) { lockedSecs = 0; return }
@@ -331,11 +269,13 @@ Item {
         var surface = ShellPrefs.getString("qa/surface", "")
         // QA surface opens never punch through a recovered lock.
         if (ShellState.locked) surface = surface === "lock" ? surface : ""
-        if (surface === "search") ShellState.searchOpen = true
-        else if (surface === "launcher") ShellState.launcherOpen = true
-        else if (surface === "controlcentre") ShellState.controlCentreOpen = true
-        else if (surface === "notifications") ShellState.notificationsOpen = true
-        else if (surface === "widgets") ShellState.widgetsOpen = true
+        if (surface === "search") ShellState.showPanel("search")
+        else if (surface === "launcher") ShellState.showPanel("launcher")
+        else if (surface === "controlcentre") ShellState.showPanel("controlcentre")
+        else if (surface === "notifications") ShellState.showPanel("notifications")
+        else if (surface === "widgets") ShellState.showPanel("widgets")
+        else if (surface === "accessibility")
+            ShellState.showPanel("accessibility")
         else if (surface === "lock") ShellState.locked = true
         var menu = ShellState.locked ? ""
             : ShellPrefs.getString("qa/menu", "")

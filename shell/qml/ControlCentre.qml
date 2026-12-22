@@ -32,58 +32,10 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
-    property bool surfaceConfigured: false
-
-    // Focus retry + outside-click dismiss (bug hunt Dec 22:
-    // dead Vision/CC/WiFi/clock clicks): requestActivate()
-    // in onVisibleChanged can fire before the layer surface
-    // is mapped/exposed and KWin drops it, leaving Escape/
-    // typing with the app behind. Retry on Exposed and on
-    // the first swapped frames of each open (bounded).
-    // Losing activation while open = outside click (mac
-    // grammar): dismiss after a short delay so the menu-bar
-    // click that toggles this panel -- focus loss lands
-    // before its click handler -- cannot close-then-reopen.
-    property int _focusRetries: 0
-    // Never-activated guard (Lane A Dec 22): layer-shell
-    // OnDemand activation is not guaranteed (requestActivate
-    // before map is dropped; KWin may activate+deactivate on
-    // the opening menubar click release). Dismissing on ANY
-    // focus loss closed panels 200ms after opening -- flash/
-    // not viewable, dead CC/Search/clock. Only a panel that
-    // WAS active, past a 600ms open grace, can outside-click
-    // dismiss; a never-activated panel closes via menubar
-    // toggle, Esc, or its in-surface click-away.
-    property bool _wasActive: false
-    property double _openedAtMs: 0
-    function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 10)
-            return
-        ++win._focusRetries
-        win.requestActivate()
-    }
-    Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active
-                             && win._wasActive
-                             && Date.now() - win._openedAtMs > 600)
-                             ShellState.controlCentreOpen = false }
-    Connections { target: win
-        function onOpenChanged() {
-            if (win.open) { win._focusRetries = 0
-                                win._wasActive = win.active
-                                win._openedAtMs = Date.now() }
-            else dismissTimer.stop() }
-        function onVisibilityChanged() {
-            if (win.visibility === Window.Exposed)
-                win._retryFocus() }
-        function onFrameSwapped() { win._retryFocus() }
-        function onActiveChanged() {
-            if (win.active) { win._wasActive = true
-                              dismissTimer.stop() }
-            else if (win.open && win._wasActive
-                     && Date.now() - win._openedAtMs > 600)
-                dismissTimer.restart() } }
-    visible: surfaceConfigured && (open || panel.opacity > 0.01); color: "transparent"
+    // PanelHost flips entered after layer-shell configure;
+    // the surface maps only then, and is destroyed on close.
+    property bool entered: false
+    visible: entered && open; color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
     width: win.view === "add" ? 640 : 339
@@ -110,8 +62,8 @@ Window {
     // light -- Clear violation); light Clear white whisper +
     // dark ink; milky white ONLY light+Tinted, charcoal
     // firms ONLY dark+Tinted. Blur/refraction: in-scene
-    // GlassBackdrop per pill (CcGlass), standing down while
-    // the KWin effect heartbeat for controlcentre is fresh.
+    // GlassBackdrop per pill (CcGlass) -- shell Canvas only,
+    // no KWin effect dependency (panel rebuild Dec 22).
     readonly property bool ccSolid: Theme.reduceTransparency
                                     || Theme.increaseContrast
     readonly property bool ccMilky: Theme.light
@@ -201,32 +153,14 @@ Window {
         // change -- hold/right-click detail, back, Esc, edit/add.
         win.status = ""
         win.nightShiftOn = System.nightShiftEnabled()
-        win.trackRects(); if (win.open) {
+        if (win.open) {
         if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
         else detailCascadeAnim.restart() } }
-    // Publish pill rects for per-pill refraction (effect reads
-    // glass-rects-controlcentre.json). Walk visible glassPill items.
-    function publishPills() {
-        if (!win.open && !win.visible) return
-        var out = Theme.glassRects(panel, 20)
-        ShellPrefs.publishGlassRects("controlcentre", out, win.open)
-    }
-    property int rectTrackTicks: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
-                            pillTimer.restart() }
-    Timer { id: pillTimer; interval: Theme.rectTrackMs; repeat: true
-            onTriggered: { if (win.open || win.visible)
-                               win.publishPills()
-                           if (--win.rectTrackTicks <= 0) { stop()
-                               if (!win.open)
-                                   ShellPrefs.publishGlassRects(
-                                       "controlcentre", []) } } }
     onOpenChanged: { win.nightShiftOn = System.nightShiftEnabled()
-                     win.publishPills(); win.trackRects() }
+                      }
     // Menu-bar Wi-Fi icon lands here on the Wi-Fi detail
     // (ShellState.pendingCcView): consume on open, and
-    // immediately when already open -- also cancelling the
-    // outside-click dismiss the menu-bar click just armed.
+    // immediately when already open.
     function applyPendingView() {
         if (ShellState.pendingCcView === "") return
         win.view = ShellState.pendingCcView
@@ -235,9 +169,7 @@ Window {
     Connections { target: ShellState
         function onPendingCcViewChanged() {
             if (ShellState.pendingCcView === "") return
-            dismissTimer.stop()
             if (win.open) win.applyPendingView() } }
-    onHeightChanged: win.trackRects()
     property bool showNearby: true
     property bool showStage: true
     property bool showMirror: true
@@ -1044,10 +976,10 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
-                onClicked: ShellState.controlCentreOpen = false }
+                onClicked: ShellState.closePanel("controlcentre") }
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
-        opacity: win.open ? 1 : 0
+        opacity: win.entered ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
@@ -2186,7 +2118,7 @@ Window {
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: if (win.view === "add") win.view = "edit"
                             else if (win.view !== "main") win.view = "main"
-                            else ShellState.controlCentreOpen = false }
+                            else ShellState.closePanel("controlcentre") }
     Component.onCompleted: {
         Theme.light = ShellPrefs.appearanceLight()
         win.loadPrefs()

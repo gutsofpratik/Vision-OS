@@ -77,12 +77,6 @@ public:
     // until the user chooses that Search row.
     Q_INVOKABLE bool openWebSearch(const QString& term) const;
     Q_INVOKABLE bool launch(int row);
-    // Idle launch prewarm (delay round 3): page-cache warm the
-    // pinned Dock binaries + GlassUI plugin on a niced thread,
-    // once, so the first click after login is not a cold disk
-    // read of the app + its QML module inside the VM. No
-    // process is started; nothing is executed.
-    Q_INVOKABLE void prewarmDockApps();
     Q_INVOKABLE bool launchExec(const QString& exec, bool terminal=false);
     // Dock stacks: open the real location in Files (trash:// for Trash,
     // the Downloads folder path for Downloads), never bare Files home.
@@ -145,7 +139,6 @@ private:
         bool isDir = false;
     };
     QVector<AppEntry> m_apps;
-    bool m_prewarmed = false;
     // Persistent settings + deferred sync: recordRecent used to
     // QSettings::sync() (fsync-class write) on the click path,
     // stalling the shell GUI thread right as the app spawned.
