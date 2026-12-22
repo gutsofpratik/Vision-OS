@@ -56,6 +56,19 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QVariantList lanes READ lanes NOTIFY changed)
     Q_PROPERTY(QString jobOutput READ jobOutput NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // Update-button state machine (Dec 22): QML must not guess
+    // "checking" from busy -- a refresh/search is not a check,
+    // and the gap between chained check stages is still
+    // checking. Partial flags: last check incomplete -> retry
+    // (Check) only, never Update on a half-known list.
+    Q_PROPERTY(bool checkingUpdates READ checkingUpdates NOTIFY changed)
+    Q_PROPERTY(bool checkingSystem READ checkingSystem NOTIFY changed)
+    Q_PROPERTY(bool systemPartial READ systemPartial NOTIFY changed)
+    // Header busy cluster: Cancel only for cancellable long
+    // jobs (install/update/uninstall), never routine loading;
+    // busyLabel is the human job ("Checking for updates…").
+    Q_PROPERTY(bool cancellable READ cancellable NOTIFY changed)
+    Q_PROPERTY(QString busyLabel READ busyLabel NOTIFY changed)
     Q_PROPERTY(int progress READ progress NOTIFY changed)
     Q_PROPERTY(bool flatpakAvailable READ flatpakAvailable NOTIFY changed)
     Q_PROPERTY(bool pacmanAvailable READ pacmanAvailable NOTIFY changed)
@@ -103,6 +116,11 @@ public:
     QVariantList lanes() const;
     QString jobOutput() const { return m_output; }
     bool busy() const { return m_busy; }
+    bool checkingUpdates() const;
+    bool checkingSystem() const;
+    bool systemPartial() const { return m_systemPartial; }
+    bool cancellable() const;
+    QString busyLabel() const;
     int progress() const { return m_progress; }
     bool flatpakAvailable() const { return !m_exe.isEmpty(); }
     bool pacmanAvailable() const { return !m_pacman.isEmpty(); }
@@ -210,6 +228,11 @@ private:
              const QString& exe = QString(), const QStringList& env = {});
     QString m_exe, m_pacman, m_aur, m_status, m_output, m_parseOutput, m_job, m_jobExe;
     QString m_chainQuery; bool m_appendStage = false;
+    // Verbatim first line of a failed Arch stage whose Flatpak
+    // fallback still ran: appended to the completion status so
+    // e.g. a pacman DB permission error is never swallowed
+    // behind a Flatpak-only success (Dec 22).
+    QString m_stageErrorNote;
     QVariantList m_installed, m_updates, m_results, m_remotes;
     QVariantList m_familyShared;
     QVariantList m_systemUpdates;
@@ -241,6 +264,12 @@ private:
     // After a search/category chain finishes: category-matching rows
     // first (when browsing) + honest metadata coverage in the status.
     void finishResults(bool cache = true);
+    // Stamp installed:true on rows matching the installed list
+    // (appId, appstreamId, or exact name, case-insensitive).
+    // Discover/catalogue rows hardcoded installed:false and
+    // Flatpak search rows carried no flag at all, so Explore
+    // offered Get for apps already on the machine (Dec 22).
+    QVariantList markInstalled(const QVariantList& rows) const;
     AppStreamIndex m_appStream;
     QStringList m_pendingCategoryCats; // AppStream cats being browsed
     void noteReboot(const QVariantList& rows);

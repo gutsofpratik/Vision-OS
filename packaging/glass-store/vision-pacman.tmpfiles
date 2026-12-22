@@ -1,0 +1,7 @@
+# pacman DB must be world-readable (Arch default 0755
+# root:root): Store runs as the user and reads it for the
+# installed list, search and update checks. It shipped 2770
+# root:nobody, breaking all three (bug hunt Dec 22).
+d /var/lib/pacman 0755 root root -
+d /var/lib/pacman/local 0755 root root -
+d /var/lib/pacman/sync 0755 root root -

@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkInformation>
+#include <QSet>
 
 static bool safeId(const QString& v) {
     static const QRegularExpression safe(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._+@-]*$"));
@@ -853,6 +854,11 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // An Arch stage failing must not hide Flatpak results.
             if (m_job.startsWith(QStringLiteral("arch ")) && !m_exe.isEmpty()
                 && !m_chainQuery.isNull()) {
+                m_stageErrorNote = QStringLiteral(
+                    " Arch stage failed (exit %1): %2")
+                    .arg(code)
+                    .arg(out.trimmed().split(QLatin1Char('\n'),
+                         Qt::SkipEmptyParts).value(0).left(200));
                 const QString q = m_chainQuery; m_chainQuery = QString();
                 // Start the Flatpak stage from empty: appending to a
                 // previous/cached list would pass stale rows off as
@@ -965,10 +971,15 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 }
             }
             if (restartNote.isEmpty()) restartNote = latchNote;
-            m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4%5%6")
+            const QString firstErr = out.trimmed().split(
+                QLatin1Char('\n'), Qt::SkipEmptyParts).value(0).left(200);
+            m_status = QStringLiteral("%1 failed%2 (exit %3)%4 — exact output below.%5%6%7")
                            .arg(m_job)
                            .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                           .arg(code).arg(queueNote).arg(restartNote)
+                           .arg(code)
+                           .arg(firstErr.isEmpty() ? QString()
+                                : QStringLiteral(": ") + firstErr)
+                           .arg(queueNote).arg(restartNote)
                            .arg(timeoutNote);
             m_progress = -1; emit changed(); return;
         }
@@ -1013,11 +1024,18 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 emit changed(); return;
             }
             m_status = QStringLiteral("%1 installed Arch package(s).").arg(m_installed.size());
+            m_results = markInstalled(m_results);
         } else if (m_job == QStringLiteral("installed list")) {
             const QVariantList rows = enrichRows(parseRows(out, 3));
             if (m_appendStage) m_installed += rows; else m_installed = rows;
             m_appendStage = false;
             m_status = QStringLiteral("%1 installed app(s) — Arch + Flatpak.").arg(m_installed.size());
+            if (!m_stageErrorNote.isEmpty()) {
+                m_status += m_stageErrorNote
+                    + QStringLiteral(" Arch installed list may be missing.");
+                m_stageErrorNote.clear();
+            }
+            m_results = markInstalled(m_results);
             m_output.clear();
         } else if (m_job.startsWith(QStringLiteral("arch search"))
                    || m_job.startsWith(QStringLiteral("arch category"))
@@ -1045,6 +1063,11 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 : m_results.isEmpty()
                 ? QStringLiteral("No matches in Arch repositories or your remotes. Try a shorter search.")
                 : QStringLiteral("%1 real result(s) — Arch + Flatpak, dry-run before believing any size.").arg(m_results.size());
+            if (!m_stageErrorNote.isEmpty()) {
+                m_status += m_stageErrorNote
+                    + QStringLiteral(" Arch results may be missing.");
+                m_stageErrorNote.clear();
+            }
             m_output.clear();
             finishResults();
         } else if (m_job == QStringLiteral("arch update check")) {
@@ -2630,6 +2653,7 @@ QVariantList StoreBackend::enrichRows(const QVariantList& rows) {
     return m_appStream.enrichAll(rows);
 }
 void StoreBackend::finishResults(bool cache) {
+    m_results = markInstalled(m_results);
     m_resultsFromCache = false; // rows on screen just came from a real search
     if (!m_pendingCategoryCats.isEmpty() && m_results.size() > 1) {
         // Stable partition: AppStream category matches first.
@@ -2656,9 +2680,94 @@ void StoreBackend::finishResults(bool cache) {
                                    "catalogues may be stale or missing.");
     if (cache) saveResultsCache();
 }
+QVariantList StoreBackend::markInstalled(const QVariantList& rows) const {
+    if (m_installed.isEmpty() || rows.isEmpty()) return rows;
+    QSet<QString> ids, names;
+    for (const QVariant& v : m_installed) {
+        const QVariantMap m = v.toMap();
+        const QString id = m.value(QStringLiteral("appId")).toString().toLower();
+        const QString nm = m.value(QStringLiteral("name")).toString().toLower();
+        if (!id.isEmpty()) ids.insert(id);
+        // Arch installed rows: name == package name. Flatpak:
+        // name is the display name. Both are exact-match keys;
+        // a catalogue row for the same app carries one of them.
+        if (!nm.isEmpty()) names.insert(nm);
+    }
+    QVariantList out;
+    out.reserve(rows.size());
+    for (const QVariant& v : rows) {
+        QVariantMap m = v.toMap();
+        if (!m.value(QStringLiteral("installed")).toBool()) {
+            const QString id = m.value(QStringLiteral("appId")).toString().toLower();
+            const QString asid = m.value(QStringLiteral("appstreamId")).toString().toLower();
+            const QString nm = m.value(QStringLiteral("name")).toString().toLower();
+            // appstreamId may carry a .desktop suffix the
+            // installed Flatpak id lacks (and vice versa).
+            QString asBase = asid;
+            if (asBase.endsWith(QStringLiteral(".desktop")))
+                asBase.chop(8);
+            if (ids.contains(id) || ids.contains(asid)
+                    || ids.contains(asBase) || names.contains(nm)
+                    || names.contains(id))
+                m[QStringLiteral("installed")] = true;
+        }
+        out.append(m);
+    }
+    return out;
+}
+bool StoreBackend::checkingUpdates() const {
+    if (m_pendingUpdateCheck) return true;
+    return (m_busy || m_chainPending)
+        && (m_job == QStringLiteral("arch update check")
+            || m_job == QStringLiteral("update check"));
+}
+bool StoreBackend::checkingSystem() const {
+    if (m_pendingSystemCheck) return true;
+    return (m_busy || m_chainPending)
+        && (m_job == QStringLiteral("system update check")
+            || m_job == QStringLiteral("aur update check"));
+}
+bool StoreBackend::cancellable() const {
+    if (!m_busy) return false;
+    // cancel() refuses Arch/system pacman transactions
+    // mid-flight; routine reads (refresh/search/checks/detail)
+    // finish on their own and must not show a corner cross.
+    if (m_job.startsWith(QStringLiteral("Arch "))
+            || m_job.startsWith(QStringLiteral("system update apply")))
+        return false; // pacman transaction: cancel() refuses
+    return m_job.contains(QStringLiteral("install of"))
+        || m_job.contains(QStringLiteral("update of"))
+        || m_job.contains(QStringLiteral("uninstall of"))
+        || m_job.startsWith(QStringLiteral("Flatpak update"))
+        || m_job.startsWith(QStringLiteral("AUR install"));
+}
+QString StoreBackend::busyLabel() const {
+    if (!m_busy && !m_chainPending) return QString();
+    if (checkingUpdates() || checkingSystem())
+        return QStringLiteral("Checking for updates\u2026");
+    if (m_job == QStringLiteral("arch installed")
+            || m_job == QStringLiteral("installed list"))
+        return QStringLiteral("Loading installed apps\u2026");
+    if (m_job.startsWith(QStringLiteral("search"))
+            || m_job.startsWith(QStringLiteral("category"))
+            || m_job.contains(QStringLiteral("search"))
+            || m_job.contains(QStringLiteral("category")))
+        return QStringLiteral("Searching\u2026");
+    if (m_job.contains(QStringLiteral("install")))
+        return QStringLiteral("Installing\u2026");
+    if (m_job.contains(QStringLiteral("update")))
+        return QStringLiteral("Updating\u2026");
+    if (m_job.contains(QStringLiteral("uninstall"))
+            || m_job.contains(QStringLiteral("remove")))
+        return QStringLiteral("Removing\u2026");
+    return QStringLiteral("Working\u2026");
+}
 QVariantList StoreBackend::discoverRows() {
     m_appStream.load(); // lazy, once
-    return m_appStream.catalogRows(24);
+    // Catalogue rows hardcode installed:false; cross-check the
+    // real installed list every read so Explore excludes apps
+    // already on the machine once refresh lands (Dec 22).
+    return markInstalled(m_appStream.catalogRows(24));
 }
 void StoreBackend::refreshAppStream() {
     m_appStream.load(true);

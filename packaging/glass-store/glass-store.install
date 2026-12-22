@@ -1,0 +1,34 @@
+# /var/lib/pacman shipped 2770 root:nobody on installed systems
+# (bug hunt Dec 22): user `pacman -Q/-Ss/-Qu` failed "could not
+# open database", so Store's installed list was empty, Explore
+# could not exclude installed apps, and update checks errored.
+# Arch default is 0755 root:root for the DB root and its
+# local/ + sync/ dirs. Fix on install AND upgrade so existing
+# systems heal with this package; the tmpfiles.d entry shipped
+# alongside keeps it fixed at every boot, and the ISO profile
+# copy covers live mode / fresh installs.
+# Args are for the test harness only (destroot prefix); with a
+# destroot, ownership is left alone (no root chown in tests).
+_fix_pacman_db_perms() {
+  destroot="${1:-}"
+  rc=0
+  for d in var/lib/pacman var/lib/pacman/local var/lib/pacman/sync; do
+    p="$destroot/$d"
+    # Never follow a planted symlink from a root scriptlet.
+    [ -L "$p" ] && { echo "glass-store: $p is a symlink; leaving pacman DB perms alone" >&2; continue; }
+    [ -d "$p" ] || continue
+    if [ -z "$destroot" ]; then
+      chown root:root "$p" 2>/dev/null || rc=1
+    fi
+    # 00755, not 0755: plain 0755 leaves setgid (2755) behind.
+    chmod 00755 "$p" 2>/dev/null || rc=1
+  done
+  if [ "$rc" -ne 0 ]; then
+    echo "glass-store: WARNING could not reset /var/lib/pacman permissions to 0755 root:root; Store reads may fail until fixed" >&2
+  fi
+  # Never fail the transaction over this: a green update with
+  # a warning beats a wedged Syu; tmpfiles retries at boot.
+  return 0
+}
+post_install() { _fix_pacman_db_perms; }
+post_upgrade() { _fix_pacman_db_perms; }

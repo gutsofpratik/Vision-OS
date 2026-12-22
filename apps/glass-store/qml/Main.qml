@@ -29,6 +29,10 @@ GlassWindow {
     property var pendingInstall: null // app awaiting install confirm
     property string sortMode: "name"
     property bool discoverSeeded: false
+    // True only for an explicit sidebar search: browse pages
+    // (Discover/categories) exclude already-installed apps;
+    // search still shows them, pill disabled (Dec 22).
+    property bool searching: false
     Connections { target: Store
         function onChanged() {
             // Discover is the local catalogue first: it must load
@@ -80,15 +84,20 @@ GlassWindow {
         // search/category result lands — never zero rows/Get
         // (batch5: seeded search returns nothing without a
         // remote/pacman, catalogue is local and real).
-        const rows = (win.page === "discover"
+        let rows = (win.page === "discover"
                       && Store.results.length === 0
                       ? Store.discoverRows : Store.results).slice()
+        if (!win.searching)
+            rows = rows.filter(r => !r.installed)
         if (win.sortMode === "version")
             rows.sort((a, b) => String(b.version).localeCompare(String(a.version)))
         else
             rows.sort((a, b) => String(a.name).localeCompare(String(b.name)))
         return rows
     }
+    readonly property int rawResultCount: (win.page === "discover"
+        && Store.results.length === 0
+        ? Store.discoverRows : Store.results).length
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
@@ -170,6 +179,7 @@ GlassWindow {
                     + "guessing a source.")
     }
     function openCategory(id, name) {
+        win.searching = false
         win.page = id; win.currentCategory = name; win.detailApp = null
         Store.browseCategory(name)
     }
@@ -361,6 +371,7 @@ GlassWindow {
                             onAccepted: { win.page = "discover"
                                           win.currentCategory = ""
                                           win.detailApp = null
+                                          win.searching = true
                                           Store.search(query.text) } }
                 Text { visible: query.text.length === 0
                        anchors.left: parent.left; anchors.leftMargin: 30
@@ -422,6 +433,8 @@ GlassWindow {
                             win.openCategory(sideItem.modelData.id,
                                              sideItem.modelData.cat)
                         else {
+                            if (sideItem.modelData.id === "discover")
+                                win.searching = false
                             win.page = sideItem.modelData.id
                             if (sideItem.modelData.id === "updates")
                                 Store.checkUpdates()
@@ -459,8 +472,16 @@ GlassWindow {
             Row { width: parent.width; spacing: 12
                 GlassTitle { title: win.pageTitle; size: Theme.largeTitle
                              subtitle: win.pageSubtitle
-                             width: parent.width - (Store.busy ? 210 : 0) }
-                Rectangle { visible: Store.busy; width: 120; height: 6; radius: 3
+                             width: parent.width
+                                    - (busyCluster.visible
+                                       ? busyCluster.implicitWidth + 12 : 0) }
+                Row { id: busyCluster; visible: Store.busy; spacing: 10
+                      anchors.verticalCenter: parent.verticalCenter
+                Text { text: Store.busyLabel; color: Theme.muted
+                       anchors.verticalCenter: parent.verticalCenter
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                Rectangle { width: 90; height: 6; radius: 3
                             Accessible.role: Accessible.ProgressBar
                             Accessible.name: qsTr("Store activity")
                             Accessible.description: Store.progress >= 0
@@ -468,18 +489,32 @@ GlassWindow {
                                 : qsTr("Working")
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.off; clip: true
-                    Rectangle { height: parent.height; radius: 3; color: Theme.accent
+                    Rectangle { id: busyFill; height: parent.height
+                                radius: 3; color: Theme.accent
                                 Behavior on width { NumberAnimation {
                                     duration: Theme.reduceMotion ? 0
                                               : Theme.fadeMs
                                     easing.type: Easing.OutCubic } }
                                 width: Store.progress >= 0
                                        ? parent.width * Store.progress / 100
-                                       : parent.width * 0.35 } }
-                GlassGroup { visible: Store.busy
+                                       : parent.width * 0.35
+                                x: Store.progress >= 0 ? 0 : busySlide.x
+                        // Indeterminate: sliding segment, never a
+                        // static 35% bar that reads as stuck.
+                        Item { id: busySlide
+                            SequentialAnimation on x {
+                                running: Store.busy
+                                         && Store.progress < 0
+                                         && !Theme.reduceMotion
+                                loops: Animation.Infinite
+                                NumberAnimation { from: -32; to: 90
+                                                  duration: 1100
+                                                  easing.type: Easing.InOutCubic }
+                                PauseAnimation { duration: 150 } } } } }
+                GlassGroup { visible: Store.cancellable
                              anchors.verticalCenter: parent.verticalCenter
                     GlassIconButton { icon: "x"; label: qsTr("Cancel")
-                                      onClicked: Store.cancel() } } }
+                                      onClicked: Store.cancel() } } } }
             Text { width: parent.width; elide: Text.ElideRight
                    visible: !win.browsePage
                             || Store.status.indexOf("failed") >= 0
@@ -579,7 +614,8 @@ GlassWindow {
                             required property var modelData
                             label: catBtn.modelData.name; enabled: !Store.busy
                             primary: win.currentCategory === catBtn.modelData.name
-                            onClicked: { win.currentCategory = catBtn.modelData.name
+                            onClicked: { win.searching = false
+                                         win.currentCategory = catBtn.modelData.name
                                          win.detailApp = null
                                          Store.browseCategory(catBtn.modelData.name) } } } }
 
@@ -592,7 +628,7 @@ GlassWindow {
                         delegate: GlassButton { id: recentBtn
                             required property string modelData
                             label: recentBtn.modelData; enabled: !Store.busy
-                            onClicked: Store.search(recentBtn.modelData) } }
+                            onClicked: { win.searching = true; Store.search(recentBtn.modelData) } } }
                     GlassButton { label: qsTr("Clear")
                                   onClicked: Store.clearRecentSearches() } }
                 // ---------- Results (Discover + categories) ----------
@@ -682,9 +718,12 @@ GlassWindow {
                                        font.pixelSize: Theme.callout } }
                             GetPill { anchors.right: parent.right
                                       anchors.rightMargin: 8; y: 19
-                                      label: Store.connectivityKnown && !Store.online
+                                      label: row.modelData.installed
+                                             ? qsTr("Installed")
+                                             : Store.connectivityKnown && !Store.online
                                              ? qsTr("Queue") : qsTr("Get")
                                       enabled: !Store.busy
+                                          && !row.modelData.installed
                                           && win.installable(row.modelData)
                                       onClicked: win.askInstall(row.modelData) }
                             Rectangle {
@@ -705,10 +744,12 @@ GlassWindow {
                         EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
                                      visible: win.displayResults.length === 0
                                               && !Store.busy
-                                              && (win.page === "categories"
-                                                  || win.page === "discover")
+                                              && win.browsePage
                                      icon: "store"
-                                     title: win.page === "categories"
+                                     title: win.rawResultCount > 0
+                                            && win.displayResults.length === 0
+                                            ? qsTr("Everything here is already installed")
+                                            : win.page === "categories"
                                             && !win.currentCategory
                                             ? qsTr("Pick a category")
                                             : win.currentCategory
@@ -716,7 +757,10 @@ GlassWindow {
                                               && win.page !== "discover"
                                               ? qsTr("No apps found")
                                               : qsTr("Find an app")
-                                     detail: win.currentCategory
+                                     detail: win.rawResultCount > 0
+                                             && win.displayResults.length === 0
+                                             ? qsTr("Apps already on this computer live under Installed — Discover only shows apps you don't have yet.")
+                                             : win.currentCategory
                                              && win.browsePage
                                              && win.page !== "discover"
                                              ? qsTr("Nothing in %1 matched. Try a search in the sidebar instead.").arg(win.currentCategory)
@@ -840,8 +884,11 @@ GlassWindow {
                            text: win.installNote(win.detailApp) }
                     Row { spacing: 8
                         GetPill { enabled: !Store.busy
+                                && !(win.detailApp || {}).installed
                                 && win.installable(win.detailApp)
-                            label: Store.connectivityKnown && !Store.online
+                            label: (win.detailApp || {}).installed
+                                   ? qsTr("Installed")
+                                   : Store.connectivityKnown && !Store.online
                                    ? qsTr("Queue") : qsTr("Get")
                             onClicked: win.askInstall(win.detailApp) }
                         GlassButton { label: qsTr("Permissions")
@@ -1094,12 +1141,27 @@ GlassWindow {
                                             anchors.leftMargin: 14
                                             anchors.right: parent.right; height: 1
                                             color: Theme.separator } } } }
+                    // One button at a time (Dec 22): checking ->
+                    // neither; Flatpak updates exist -> Update
+                    // All only; otherwise (none / Arch-only /
+                    // partial failure) -> Check only.
                     Row { spacing: 8
+                        Text { visible: Store.checkingUpdates
+                               text: qsTr("Checking for updates…")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               anchors.verticalCenter: parent.verticalCenter }
                         GlassButton { label: qsTr("Check for Updates")
+                                      visible: !Store.checkingUpdates
+                                          && (Store.updatesPartial
+                                              || Store.updates.filter(r => r.source === "Flatpak").length === 0)
                                       enabled: !Store.busy
                                       onClicked: Store.checkUpdates() }
                         GlassButton { label: qsTr("Update All Flatpak"); primary: true
-                                      enabled: !Store.busy && Store.updates.length > 0
+                                      visible: !Store.checkingUpdates
+                                          && !Store.updatesPartial
+                                          && Store.updates.filter(r => r.source === "Flatpak").length > 0
+                                      enabled: !Store.busy
                                       onClicked: Store.applyUpdates() } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
@@ -1189,11 +1251,28 @@ GlassWindow {
                                    text: Store.systemUpdates.length > 0
                                        ? qsTr("A restart will be recommended after this update (kernel or core libraries). It is never forced — restart when convenient.")
                                        : qsTr("Restart recommended now — the kernel or core libraries were updated. It is never forced; restart when convenient.") }
+                            // One button at a time (Dec 22):
+                            // checking -> neither; Arch updates
+                            // exist -> Update Now only; none /
+                            // AUR-only / partial failure ->
+                            // Check only.
                             Row { spacing: 8
+                                Text { visible: Store.checkingSystem
+                                       text: qsTr("Checking for updates…")
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       anchors.verticalCenter: parent.verticalCenter }
                                 GlassButton { label: qsTr("Check for Updates")
+                                              visible: !Store.checkingSystem
+                                                  && (Store.systemPartial
+                                                      || Store.systemUpdates.filter(r => (r.source || "Arch") === "Arch").length === 0)
                                               enabled: !Store.busy && Store.pacmanAvailable
                                               onClicked: Store.checkSystemUpdates() }
                                 GlassButton { primary: true
+                                              visible: !Store.checkingSystem
+                                                  && !Store.systemPartial
+                                                  && Store.systemUpdates.filter(r => (r.source || "Arch") === "Arch").length > 0
                                               enabled: !Store.busy && Store.pacmanAvailable
                                               label: qsTr("Update Now")
                                               onClicked: Store.applySystemUpdate(true) } } } }
