@@ -784,30 +784,35 @@ bool GlassEffect::ensureShaders()
         || !KWin::ShaderManager::instance()) {
         return false; // no context yet; retry next paint, don't latch
     }
-    // Software-GL auto-degrade (Pratik VMware Dec 21 23:20 IST
-    // heavy lag + crashing): llvmpipe/softpipe run the full
-    // Kawase+displacement chain on CPU every damaged frame.
-    // Tier A (lowPower: blur only, no displacement) keeps the
-    // Clear glass look at a fraction of the cost; vmwgfx caps
-    // capture size + displaced surfaces instead.
+    // VM/software-GL stand-down (gen644, Pratik Dec 22
+    // Control/Search/WiFi dead, transparency broken for the
+    // 100th time): on llvmpipe/vmwgfx the backdrop capture
+    // composites BLACK (QEMU gen644 Dock plate opaque black
+    // while the effect heartbeat was fresh, so the shell's
+    // clear Canvas backdrop stood down and the veil sat on
+    // black) and the Kawase chain hangs KWin's main thread
+    // on every panel open (kwin_wayland_drm main-thread-hang
+    // warnings; shell supervisor then kills/restarts the
+    // shell = black screen, dead clicks). Tier A blur-only
+    // still captured+composited black. So: no composite, no
+    // heartbeat, no repaint expansion on these renderers --
+    // the in-scene Canvas clear+blur backdrop is the glass
+    // in VMs. Real GPUs keep the compositor lens.
     if (const GLubyte *r = glGetString(GL_RENDERER)) {
         const QString renderer = QString::fromLatin1(
             reinterpret_cast<const char *>(r)).toLower();
         if (renderer.contains(QStringLiteral("llvmpipe"))
             || renderer.contains(QStringLiteral("softpipe"))
             || renderer.contains(QStringLiteral("swrast"))
-            || renderer.contains(QStringLiteral("swiftshader"))) {
-            if (!m_overrides.lowPower) {
-                m_overrides.lowPower = true;
-                qCInfo(lcGlass) << "software renderer" << renderer
-                                << "- glass Tier A (blur only)";
-            }
-        } else if (renderer.contains(QStringLiteral("vmwgfx"))
-                   || renderer.contains(QStringLiteral("svga"))) {
-            m_maxCapturePixels = std::min(m_maxCapturePixels, 900000);
-            m_maxDisplaced = std::min(m_maxDisplaced, 2);
-            qCInfo(lcGlass) << "VMware renderer" << renderer
-                            << "- capture/displaced caps applied";
+            || renderer.contains(QStringLiteral("swiftshader"))
+            || renderer.contains(QStringLiteral("vmwgfx"))
+            || renderer.contains(QStringLiteral("svga"))) {
+            m_vmRenderer = true;
+            m_overrides.lowPower = true;
+            qCInfo(lcGlass) << "VM/software renderer" << renderer
+                            << "- glass effect stands down, shell Canvas backdrop paints";
+            m_shadersLoaded = true; // detected; drawWindow gates on m_vmRenderer
+            return true;
         }
     }
     const QByteArray vert = shaderSource(QStringLiteral("glass.vert"));
@@ -852,7 +857,7 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
     // guarantees drawWindow a non-empty device region in which to
     // lazily compile them. Gating expansion on m_shadersLoaded was a
     // second chicken-and-egg for static surfaces.
-    if (!m_surfaces.isEmpty()) {
+    if (!m_surfaces.isEmpty() && !m_vmRenderer) {
         // Repaint expansion: the backdrop under a glass surface must be
         // repainted (and recaptured) whenever a frame happens, or the
         // composite would sample last frame's final pixels — including
@@ -1038,7 +1043,7 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
     // FlipX outputs stay gated out until their axis swap is handled
     // and VM-verified -- plain painting there, never a wrong bend.
     const auto transformKind = viewport.transform().kind();
-    if (it != m_surfaces.cend() && ensureShaders()
+    if (it != m_surfaces.cend() && ensureShaders() && !m_vmRenderer
         && renderTarget.framebuffer()
         && (transformKind == KWin::OutputTransform::Normal
             || transformKind == KWin::OutputTransform::FlipY)

@@ -159,6 +159,17 @@ private:
     std::unique_ptr<KWin::GLShader> m_composite;
     bool m_shadersLoaded = false;
     bool m_shadersFailed = false; // latched: log once, stay inactive
+    // VM/software GL (llvmpipe/softpipe/swrast/swiftshader/
+    // vmwgfx/svga): backdrop capture composites BLACK and the
+    // Kawase chain hangs KWin's main thread (gen644 QEMU:
+    // Dock plate opaque black, heartbeat fresh so the shell's
+    // clear Canvas backdrop stood down, kwin main-thread-hang
+    // warnings; Pratik VMware Dec 22 panels dead/black).
+    // Stand down entirely on these renderers -- no composite,
+    // no heartbeat, no repaint expansion -- so the in-scene
+    // Canvas clear+blur backdrop paints instead. Real GPUs
+    // keep the compositor lens.
+    bool m_vmRenderer = false;
 
     std::vector<std::unique_ptr<Target>> m_targetPool;
     quint64 m_poolClock = 0;

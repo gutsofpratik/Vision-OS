@@ -157,8 +157,19 @@ check("heartbeat freshness 2.5s", "< 2500" in prefs
 eff = read("effects/kwin-glass/src/glasseffect.cpp")
 check("effect heartbeat 1s", "nowMs - lastMs >= 1000" in eff)
 host = read("shell/src/surfacehost.cpp")
+# gen644.1: QWindow has no exposureChanged signal (build
+# fail); visibilityChanged is the map/unmap reapply hook.
 check("mask reapply on map", "visibleChanged" in host
-      and "exposureChanged" in host)
+      and "visibilityChanged" in host
+      and "exposureChanged" not in host)
+# gen644 Lane B: effect stands down on VM/software GL (black
+# capture + KWin hang, heartbeat stood Canvas down); backdrop
+# first-paint stagger is always-on, not startup-only.
+check("effect VM stand-down", "m_vmRenderer" in eff
+      and "vmwgfx" in eff and "llvmpipe" in eff
+      and "ensureShaders() && !m_vmRenderer" in eff)
+check("backdrop stagger always", "_backdropSlotAtMs" in theme
+      and "_backdropStaggerUntil" not in theme)
 bd = read("shell/qml/GlassBackdrop.qml")
 check("backdrop poll 1.5s", "interval: 1500" in bd)
 check("paint storm cap", "Paint-storm cap" in bd)
