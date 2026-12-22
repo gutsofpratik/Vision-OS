@@ -358,7 +358,12 @@ ContentSniff::Sniffed FilesModel::sniffedFor(
     return result;
 }
 bool FilesModel::isImageEntry(const QFileInfo& fi) const {
-    if (fi.isDir()) return false;
+    // Regular files only: a symlink to a FIFO/device/socket named
+    // "*.png" is listed (its target type is not a file), and
+    // handing it to the QML Image loader blocks the pixmap-reader
+    // thread on open() forever -- thumbnails stall and the app
+    // cannot exit (verified gallery hang, Dec 22). Drawn icon instead.
+    if (!fi.isFile()) return false;
     if (isImageSuffix(fi.suffix())) return true;
     return ContentSniff::isGenericKind(nameKindOf(fi))
         && sniffedFor(fi).kind == QStringLiteral("Image");
@@ -578,7 +583,7 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
                                    : fi.lastModified()));
     case SuffixRole: return fi.suffix();
     case IsImageRole:
-        return v ? (!v->isDir && isImageSuffix(fi.suffix()))
+        return v ? (!v->isDir && !v->isSymlink && isImageSuffix(fi.suffix()))
                  : isImageEntry(fi);
     case TagsRole:
         return v ? QStringList() : readTags(fi.absoluteFilePath());
@@ -1690,7 +1695,7 @@ QVariantMap FilesModel::entryForRow(int row) const {
     m[QStringLiteral("path")] = fi.absoluteFilePath();
     m[QStringLiteral("isDir")] = v ? v->isDir : fi.isDir();
     m[QStringLiteral("isImage")] =
-        v ? (!v->isDir && isImageSuffix(fi.suffix()))
+        v ? (!v->isDir && !v->isSymlink && isImageSuffix(fi.suffix()))
           : isImageEntry(fi);
     m[QStringLiteral("displayName")] =
         v ? fi.fileName() : displayNameFor(fi);
@@ -2077,7 +2082,7 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
             m[QStringLiteral("suffix")] =
                 QFileInfo(name).suffix();
             m[QStringLiteral("isImage")] =
-                !e.isDir && isImageSuffix(QFileInfo(name).suffix());
+                !e.isDir && !e.isSymlink && isImageSuffix(QFileInfo(name).suffix());
             m[QStringLiteral("tags")] = QStringList();
             m[QStringLiteral("kind")] =
                 e.isSymlink ? tr("Alias")
@@ -2486,7 +2491,7 @@ QVariantMap FilesModel::infoMap(int row) const {
         m[QStringLiteral("path")] = fi.absoluteFilePath();
         m[QStringLiteral("isDir")] = v->isDir;
         m[QStringLiteral("isImage")] =
-            !v->isDir && isImageSuffix(fi.suffix());
+            !v->isDir && !v->isSymlink && isImageSuffix(fi.suffix());
         m[QStringLiteral("displayName")] = fi.fileName();
         m[QStringLiteral("suffix")] = fi.suffix();
         m[QStringLiteral("kind")] =
@@ -3286,6 +3291,9 @@ QString FilesModel::previewText(const QString& path) const {
         }
         return {};
     }
+    // Regular files only (see isImageEntry): opening a FIFO/device
+    // symlink here blocks the UI thread in open() forever.
+    if (!QFileInfo(path).isFile()) return {};
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     const QByteArray head = f.read(65536);
@@ -3987,6 +3995,9 @@ bool FilesModel::compressPathsAs(const QStringList& paths,
         }
         usedArcNames.insert(arcName);
         if (!fi.isDir()) {
+            if (!fi.isFile()) {
+                emit error(tr("Could not read %1.").arg(fi.fileName())); return false;
+            }
             QFile f(pth);
             if (!f.open(QIODevice::ReadOnly)) {
                 emit error(tr("Could not read %1.").arg(fi.fileName())); return false;
@@ -4001,6 +4012,8 @@ bool FilesModel::compressPathsAs(const QStringList& paths,
                 const QString rel = arcName + QLatin1Char('/')
                     + QDir(pth).relativeFilePath(k.absoluteFilePath());
                 if (k.isDir()) entries.append({rel + QLatin1Char('/'), {}, true});
+                else if (!k.isFile()) {
+                    emit error(tr("Could not read %1.").arg(k.fileName())); return false; }
                 else { QFile f(k.absoluteFilePath());
                     if (!f.open(QIODevice::ReadOnly)) {
                         emit error(tr("Could not read %1.").arg(k.fileName())); return false; }
@@ -4709,6 +4722,10 @@ QVariantMap FilesModel::checksumPath(const QString& path) const {
         m[QStringLiteral("error")] =
             tr("That item is no longer inside %1.")
                 .arg(QFileInfo(archive).fileName());
+        return m;
+    }
+    if (!QFileInfo(path).isFile()) {
+        m[QStringLiteral("error")] = tr("Could not read %1.").arg(QFileInfo(path).fileName());
         return m;
     }
     QFile f(path);

@@ -2109,7 +2109,12 @@ GlassWindow {
                     Image { id: qlImg; anchors.fill: parent
                         visible: quickLook.info.isImage === true
                         source: visible ? win.activeModel.fileUrl(quickLook.info.path) : ""
-                        asynchronous: true; fillMode: Image.PreserveAspectFit }
+                        asynchronous: true; cache: false
+                        fillMode: Image.PreserveAspectFit
+                        // Cap decode like every other preview: an
+                        // uncapped Quick Look rasterised huge
+                        // photos/SVGs at native size.
+                        sourceSize.width: 1600; sourceSize.height: 1200 }
                     FileIcon { anchors.centerIn: parent
                         visible: (quickLook.info.isImage !== true
                                   || qlImg.status === Image.Error)

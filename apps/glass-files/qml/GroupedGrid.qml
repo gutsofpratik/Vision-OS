@@ -10,7 +10,11 @@ import GlassUI
 // the model's groupSections() and refresh on every reload,
 // regroup, resort, filter change, tag edit and in-place reorder.
 // Honest limit: grouped cells are all instantiated (no
-// virtualisation); the ungrouped GridView stays virtualised.
+// virtualisation), so above kGroupedCellCap the view falls back
+// to the virtualised GridView (rows stay in group order, headers
+// are dropped) -- instantiating every cell of a 3,000-item folder
+// froze Files for 30s+ on open (verified Dec 22), which read as
+// the explorer crashing. Small folders keep real headers.
 Item {
     id: root
     required property var view
@@ -24,7 +28,9 @@ Item {
     property int imageFillMode: Image.PreserveAspectFit
     property int sourceWidth: 192
     property int sourceHeight: 112
+    readonly property int groupedCellCap: 800
     readonly property bool grouped: view.model.groupBy !== "none"
+                                    && view.model.count <= groupedCellCap
     property var sections: []
     property int sectionsRevision: 0
     function refreshSections() {
@@ -32,6 +38,7 @@ Item {
         sections = grouped ? view.model.groupSections() : []
     }
     onViewChanged: refreshSections()
+    onGroupedChanged: refreshSections()
     Component.onCompleted: refreshSections()
     Connections { target: root.view.model as QtObject
         function onGroupChanged() { root.refreshSections() }

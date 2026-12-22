@@ -73,5 +73,13 @@ TestCase {
         verify(loader.item.sections.length === 0, "sections cleared")
         fakeModel.groupBy = "kind"; fakeModel.groupChanged(); wait(300)
         verify(loader.item.sections.length === 3, "sections back")
+        // Large folder: grouped cells are all instantiated, so
+        // past the cap the grid must fall back (virtualised
+        // GridView in the owning view) instead of freezing.
+        fakeModel.count = 5000; fakeModel.pathChanged(); wait(300)
+        verify(!loader.item.grouped, "grouped off past cell cap")
+        verify(loader.item.sections.length === 0, "sections cleared past cap")
+        fakeModel.count = 5; fakeModel.pathChanged(); wait(300)
+        verify(loader.item.grouped, "grouped back under cap")
     }
 }
