@@ -159,7 +159,7 @@ jobs:
           for name in $SHIPPED; do
             st=$(cat "/tmp/build-status/$name" 2>/dev/null || echo lost)
             if [ "$st" = ok ]; then built=$((built+1)); echo "ok $name";
-            else failed="$failed $name($st)"; echo "::group::build log $name"; cat "/tmp/build-logs/$name.log" 2>/dev/null; echo "::endgroup::"; fi
+            else failed="$failed $name($st)"; echo "::group::build log $name"; cat "/tmp/build-logs/$name.log" 2>/dev/null; echo "::endgroup::"; tail -n 30 "/tmp/build-logs/$name.log" 2>/dev/null | while IFS= read -r line; do echo "::error::$name: $line"; done; fi
           done
           ccache --show-stats 2>/dev/null | head -5 || true
           set -- $SHIPPED; expected=$#
