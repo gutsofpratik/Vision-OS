@@ -1198,10 +1198,33 @@ Window {
                                 // to ~38-46 px every hover frame.
                                 sourceSize.width: 128; sourceSize.height: 128
                                 asynchronous: true }
-                        Rectangle {
+                        Rectangle { id: appBadge
                             readonly property int badge:
                                 win.badgeFor(cell.modelData.name)
-                            visible: badge > 0
+                            // Batch112: fade/scale in/out like
+                            // CC/Widgets edit badges (109/111)
+                            // instead of a one-frame pop when
+                            // the count crosses 0. shownBadge
+                            // retains the last count so the
+                            // exit fade never reads "0".
+                            property int shownBadge: 0
+                            property real enter: 0
+                            visible: opacity > 0.01
+                            opacity: enter
+                            scale: Theme.reduceMotion
+                                ? 1 : 0.6 + 0.4 * enter
+                            transformOrigin: Item.Center
+                            Behavior on enter { NumberAnimation {
+                                duration: appBadge.badge > 0
+                                    ? Theme.popInMs
+                                    : Theme.popOutMs
+                                easing.type: Easing.OutQuint } }
+                            onBadgeChanged: {
+                                if (badge > 0) shownBadge = badge
+                                enter = badge > 0 ? 1 : 0 }
+                            Component.onCompleted: {
+                                if (badge > 0) {
+                                    shownBadge = badge; enter = 1 } }
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.rightMargin: -3
@@ -1213,8 +1236,9 @@ Window {
                             border.width: 1
                             Text { id: appBadgeText
                                    anchors.centerIn: parent
-                                   text: parent.badge > 99 ? "99+"
-                                         : parent.badge
+                                   text: parent.shownBadge > 99
+                                         ? "99+"
+                                         : parent.shownBadge
                                    color: "white"
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption

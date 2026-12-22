@@ -9,7 +9,9 @@ import os
 import stat
 import subprocess
 import sys
+import fcntl
 import tempfile
+import threading
 import time
 
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
@@ -36,6 +38,8 @@ def make_env(tmp, pacman_body):
         "GLASS_PACMAN": fake,
         "GLASS_SNAPPER": os.path.join(tmp, "no-snapper"),
         "GLASS_AUTO_UPDATE_TIMEOUT": "3",
+        "GLASS_AUTO_UPDATE_RETRY_SECS": "1",
+        "GLASS_AUTO_UPDATE_MAX_WAIT": "2",
     })
     return env
 
@@ -107,13 +111,55 @@ with tempfile.TemporaryDirectory() as tmp:
           r.returncode in (124, 137) and elapsed < 15
           and not os.path.exists(env["GLASS_DB_LOCK"]))
 
-# 6. Units: script-backed, no boot-time Persistent catch-up.
+# 6. Own-lock contention (download vs install timers share
+#    OnBootSec=20min): the loser must WAIT and then run, not
+#    exit 0 and skip its mode for 24h (OnUnitInactiveSec).
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "echo fake-pacman-ran; exit 0\n")
+    env["GLASS_AUTO_UPDATE_MAX_WAIT"] = "10"
+    lockf = open(env["GLASS_AUTO_UPDATE_LOCK"], "w")
+    fcntl.flock(lockf, fcntl.LOCK_EX)
+    threading.Timer(2.5, lambda: (fcntl.flock(lockf, fcntl.LOCK_UN),
+                                   lockf.close())).start()
+    start = time.time()
+    r = run(env)
+    check("own-lock loser waits then runs",
+          r.returncode == 0 and "fake-pacman-ran" in r.stdout
+          and "waits" in r.stdout and time.time() - start >= 2)
+    spath = os.path.join(tmp, "status/auto-update-status")
+    status = open(spath).read() if os.path.exists(spath) else ""
+    check("waited run status success", "state=success" in status)
+
+# 7. Manual pacman yield is also a wait, not a 24h skip:
+#    when the manual run ends, the automatic install runs.
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "echo fake-pacman-ran; exit 0\n")
+    env["GLASS_AUTO_UPDATE_MAX_WAIT"] = "10"
+    open(env["GLASS_DB_LOCK"], "w").close()
+    holder = subprocess.Popen(
+        ["bash", "-c",
+         'exec -a pacman sleep 10 < "$1"', "x", env["GLASS_DB_LOCK"]])
+    threading.Timer(2.5, holder.kill).start()
+    try:
+        r = run(env)
+        check("manual yield waits then runs",
+              r.returncode == 0 and "fake-pacman-ran" in r.stdout
+              and "waits" in r.stdout)
+    finally:
+        holder.kill()
+        holder.wait()
+
+# 8. Units: script-backed, no boot-time Persistent catch-up.
 units = os.path.join(ROOT, "shell/data/systemd")
 svc = open(os.path.join(units, "glass-update-install.service")).read()
 timer = open(os.path.join(units, "glass-update-install.timer")).read()
 check("install service script-backed",
       "ExecStart=/usr/lib/glassos/glass-auto-update install" in svc
       and "pacman -Syu" not in svc)
+dl = open(os.path.join(units, "glass-update-download.service")).read()
+check("unit timeout covers wait+snapshot+pacman budget",
+      "TimeoutStartSec=11400" in svc
+      and "TimeoutStartSec=11400" in dl)
 check("timer not boot catch-up",
       "OnBootSec=20min" in timer and "Persistent=true" not in timer)
 rm = open(os.path.join(units, "glass-remove-installer.service")).read()

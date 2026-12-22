@@ -219,6 +219,16 @@ jobs:
         # publish+deploy, leaving the previous consistent repo
         # live, which is safer than deploying a repo that 404s
         # older manifests.
+        # NOTE (Dec 22, gen641-643 404s): retained generations
+        # need not be CONTIGUOUS. A run that fails before
+        # publish (641: shell compile fail) never becomes a
+        # generation at all -- no DB/manifest ever pointed at
+        # it, so its files 404ing is harmless. Only COMPLETE
+        # generations (every shipped package present) are
+        # retained/prune-kept below; a partial generation from
+        # a died-midway attach is likewise never what a live
+        # DB references. Do not "fix" a gap by retaining
+        # partial generations.
         env:
           GH_TOKEN: ${{ github.token }}
           RETAIN_GENERATIONS: "10"
@@ -277,6 +287,17 @@ jobs:
                              if set(pkgs) >= shipped), reverse=True)
           keep = complete[:retain]
           print(f"current={current} retained generations={keep}")
+          # Gaps are expected (failed runs never publish; see
+          # step note) -- log them so a 404 probe of a skipped
+          # generation is not misread as a retention break.
+          if keep:
+              have = {v[3] for v in keep} | {current[3]}
+              gaps = [g for g in range(min(have), max(have) + 1)
+                      if g not in have]
+              if gaps:
+                  print(f"note: generations {gaps} not retained "
+                        "(never published complete; no DB/manifest "
+                        "ever pointed at them)")
           sigs = {a["name"]: a for a in assets if a["name"].endswith(".sig")}
           for v in keep:
               for name, a in sorted(by_ver[v].items()):

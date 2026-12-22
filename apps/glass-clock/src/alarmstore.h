@@ -63,6 +63,7 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QVariantMap>
+#include <unistd.h>
 
 namespace GlassAlarm {
 
@@ -274,9 +275,35 @@ inline QString trustedClockTool(const QString& name) {
     }
     return QString();
 }
+// Security batch111: pin the session runtime/bus (shell/store
+// batch90/91 twin). Clock/alarmd helpers kept inherited
+// XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS verbatim and never
+// scrubbed DBUS_SYSTEM_BUS_ADDRESS -- a planted value steered
+// paplay/pw-play audio and systemctl --user / systemd-run
+// helpers at a fake session runtime/bus, and system-bus calls
+// at a fake system bus. logind always creates /run/user/<uid>
+// with the user bus at <runtime>/bus, so pin exactly that;
+// absent canonical dir = no logind session to trust, remove
+// both fail-closed (playback/helpers then fail honestly,
+// never reach a planted bus).
+inline void pinClockSessionBusEnv(QProcessEnvironment& env) {
+    const QString runtime = QStringLiteral("/run/user/%1")
+        .arg(static_cast<qulonglong>(getuid()));
+    if (QFileInfo(runtime).isDir()) {
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), runtime);
+        env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"),
+                   QStringLiteral("unix:path=") + runtime
+                       + QStringLiteral("/bus"));
+    } else {
+        env.remove(QStringLiteral("XDG_RUNTIME_DIR"));
+        env.remove(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"));
+    }
+}
+
 // Child env for players/helpers: fixed trusted PATH, loader and
-// shell hooks stripped, session env (XDG_RUNTIME_DIR, bus, audio)
-// kept so playback and --user helpers still reach the session.
+// shell hooks stripped, session runtime/bus pinned to the
+// canonical logind session (batch111) so playback and --user
+// helpers still reach the real session, never a planted one.
 inline QProcessEnvironment scrubbedClockEnvironment() {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
@@ -306,8 +333,10 @@ inline QProcessEnvironment scrubbedClockEnvironment() {
                             "VK_LAYER_PATH",
                             "GLIBC_TUNABLES", "FONTCONFIG_FILE",
                             "FONTCONFIG_PATH", "SSL_CERT_FILE",
-                            "SSL_CERT_DIR"})
+                            "SSL_CERT_DIR",
+                            "DBUS_SYSTEM_BUS_ADDRESS"})
         env.remove(QLatin1String(key));
+    pinClockSessionBusEnv(env);
     env.insert(QStringLiteral("PATH"), QStringLiteral(
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
         "/sbin:/bin"));

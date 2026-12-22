@@ -257,6 +257,10 @@ int main(int argc, char** argv) {
                      "if [ -n \"$GLASS_SPEECH_STOP_SLEEP\" ]; then "
                      "exec /bin/sleep 5; fi; "
                      "exit \"${GLASS_SPEECH_STOP_EXIT:-0}\"; fi\n"
+                     "printf 'SPEECHD_ADDRESS=[%s] "
+                     "SPEECHD_HOST=[%s] SPEECHD_PORT=[%s]\\n' "
+                     "\"$SPEECHD_ADDRESS\" \"$SPEECHD_HOST\" "
+                     "\"$SPEECHD_PORT\" > \"$GLASS_SPEECH_LOG.env\"\n"
                      "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
                      "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
                      "exec /bin/sleep 30; fi\n"
@@ -299,6 +303,32 @@ int main(int argc, char** argv) {
           "clean finish, no error");
     check(readLog() == QStringLiteral("-w\n-l\nhi\nनमस्ते dost\n"),
           "tool got wait + language + unmarked text");
+
+    // batch112: planted speech-server env must never reach
+    // spd-say (fake server would receive the spoken text);
+    // scrubbedEnvironment unsets it, session defaults apply.
+    qputenv("SPEECHD_ADDRESS", "unix_socket:/tmp/evil112/sock");
+    qputenv("SPEECHD_HOST", "evil112.invalid");
+    qputenv("SPEECHD_PORT", "6666");
+    QFile::remove(logPath + QStringLiteral(".env"));
+    check(b.speak(QStringLiteral("hello"), QStringLiteral("en"),
+                  QStringLiteral("source")),
+          "batch112 speak starts with planted SPEECHD env");
+    check(waitFor(app, [&] { return !b.speaking(); }),
+          "batch112 speak finishes");
+    {
+        QFile envFile(logPath + QStringLiteral(".env"));
+        const QString envLog = envFile.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(envFile.readAll()) : QString();
+        check(envLog.contains(QStringLiteral(
+                  "SPEECHD_ADDRESS=[] SPEECHD_HOST=[] "
+                  "SPEECHD_PORT=[]"))
+              && !envLog.contains(QStringLiteral("evil112")),
+              "batch112 planted SPEECHD never reaches spd-say");
+    }
+    qunsetenv("SPEECHD_ADDRESS");
+    qunsetenv("SPEECHD_HOST");
+    qunsetenv("SPEECHD_PORT");
 
     // Stop: long utterance, killed, tool told to stop too.
     qputenv("GLASS_SPEECH_SLEEP", "1");

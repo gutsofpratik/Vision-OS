@@ -6,6 +6,10 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/glassos/glass-auto-update install
-TimeoutStartSec=3900
+# Budget: wait-retry up to 7200s (other mode/manual
+# pacman) + snapshot 120s + pacman timeout 3600s +
+# kill-after/cleanup margin. A shorter cap would
+# systemd-kill a waited run mid-transaction.
+TimeoutStartSec=11400
 Nice=10
 IOSchedulingClass=idle

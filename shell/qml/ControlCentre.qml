@@ -576,16 +576,34 @@ Window {
         id: minusBadge
         property string editKey: ""
         property string editName: ""
-        visible: win.editing && minusBadge.editKey !== ""
+        // Batch109: badges popped in/out in one frame on
+        // Edit/Done while the panel height springs and rows
+        // cascade (video 01:59 edit mode grows in). Same
+        // popIn/popOut fade+scale as the menus; settled
+        // edit/main states identical, clicks/tab gated to
+        // editing so the exit fade is inert scenery.
+        visible: opacity > 0.01
+        opacity: win.editing && minusBadge.editKey !== "" ? 1 : 0
+        scale: win.editing && minusBadge.editKey !== "" ? 1 : 0.6
+        transformOrigin: Item.Center
+        Behavior on opacity { NumberAnimation {
+            duration: win.editing ? Theme.popInMs
+                                  : Theme.popOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: win.editing
+                              ? Theme.popInMs : Theme.popOutMs
+                              easing.type: Easing.OutQuint } }
         z: 5; width: 21; height: 21; radius: 11
         x: -6; y: -6
         color: win.ccGlass
         border.color: activeFocus ? Theme.focusRing : win.ccBorder
         border.width: activeFocus ? 1 : 1
-        activeFocusOnTab: Theme.keyboardNavigation && visible
+        activeFocusOnTab: Theme.keyboardNavigation && win.editing
         Accessible.role: Accessible.Button
         Accessible.name: "Remove " + minusBadge.editName
-        Accessible.onPressAction: win.setShown(minusBadge.editKey, false)
+        Accessible.onPressAction: if (win.editing)
+            win.setShown(minusBadge.editKey, false)
         Keys.onSpacePressed: win.setShown(minusBadge.editKey, false)
         Keys.onReturnPressed: win.setShown(minusBadge.editKey, false)
         Keys.onEnterPressed: win.setShown(minusBadge.editKey, false)
@@ -598,6 +616,7 @@ Window {
             width: 12; height: 12; color: win.ccInk
             haloColor: win.ccHalo }
         MouseArea { anchors.fill: parent; anchors.margins: -6
+            enabled: win.editing
             onClicked: win.setShown(parent.editKey, false) }
     }
 

@@ -16,6 +16,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QElapsedTimer>
+#include <QThread>
 #include <cstdio>
 #include <pwd.h>
 #include <unistd.h>
@@ -130,7 +132,19 @@ int main(int argc, char* argv[]) {
         home + "/.mozilla-away", home + "/.mozilla");
     QDir(home + "/.config/chromium-away").rename(
         home + "/.config/chromium-away", home + "/.config/chromium");
+    // refresh() is async by design (worker snapshot, queued
+    // apply; the no-profile fail() above re-read cards as
+    // off): pump the event loop until the snapshot lands
+    // instead of asserting on the pre-refresh state.
     b.refresh();
+    {
+        QElapsedTimer wait;
+        wait.start();
+        while (!b.autofillCards() && wait.elapsed() < 10000) {
+            app.processEvents();
+            QThread::msleep(10);
+        }
+    }
     check(b.autofillCards(), "cards: restored profiles read on");
 
     // Live captions: service + script, then honest absence.
@@ -303,6 +317,42 @@ int main(int argc, char* argv[]) {
     check(!b.familyLocationSharing() && b.error().isEmpty()
               && !QFile::exists(sharedFile),
           "family location off again: clean, file removed");
+
+    // Batch109: script paths come from XDG_DATA_HOME/home,
+    // which may contain spaces (and %/$ systemd would expand).
+    // An unquoted ExecStart splits at the space, so the timer
+    // service can never run while the first direct run succeeds
+    // and the pane claims sharing/reporting on. Units must
+    // carry the quoted, escaped path.
+    {
+        const QString spaced = home + "/My Data %$x";
+        qputenv("XDG_DATA_HOME", spaced.toUtf8());
+        auto escaped = [](QString v) {
+            return v.replace("%", "%%").replace("$", "$$");
+        };
+        b.setFamilyLocationSharing(true);
+        check(b.familyLocationSharing() && b.error().isEmpty()
+              && readFile(cfg + "/systemd/user/"
+                          "glass-family-location.service")
+                     .contains("ExecStart=\""
+                         + escaped(spaced
+                             + "/vision-os/glass-family-location.sh")
+                         + "\""),
+              "family location spaced XDG: ExecStart quoted+escaped");
+        b.setFamilyLocationSharing(false);
+        b.setDiagnosticsReport(true);
+        check(b.diagnosticsReport() && b.error().isEmpty()
+              && readFile(cfg + "/systemd/user/"
+                          "glass-diagnostics.service")
+                     .contains("ExecStart=\""
+                         + escaped(spaced
+                             + "/vision-os/glass-diagnostics.sh")
+                         + "\""),
+              "diagnostics spaced XDG: ExecStart quoted+escaped");
+        b.setDiagnosticsReport(false);
+        qputenv("XDG_DATA_HOME",
+                (cfg + "/../data").toUtf8());
+    }
 
     // Account checks: absent vdirsyncer writes nothing.
     const QString davConfig = cfg + "/vdirsyncer/config";
@@ -574,10 +624,35 @@ int main(int argc, char* argv[]) {
           "autotz off again: clean after failures ("
               + b.error() + ")");
     QFile::remove(bin + "/flatpak");
+    // Removing the stub only proves absence when the box has
+    // no system flatpak: trustedExe then falls through to the
+    // trusted dirs, and a real flatpak there must share
+    // honestly (backend107 box had /usr/bin/flatpak, this
+    // check read that success as a failure). Assert the
+    // exact branch the environment dictates, never either.
+    bool systemFlatpak = false;
+    for (const QString& dir :
+         {QStringLiteral("/usr/local/sbin"),
+          QStringLiteral("/usr/local/bin"),
+          QStringLiteral("/usr/sbin"), QStringLiteral("/usr/bin"),
+          QStringLiteral("/sbin"), QStringLiteral("/bin")})
+        systemFlatpak = systemFlatpak
+            || QFileInfo(dir + "/flatpak").isExecutable();
     b.setFamilyPurchaseSharing(true);
-    check(!b.familyPurchaseSharing()
-              && b.error().contains("Flatpak is not installed"),
-          "purchase sharing: no flatpak fails honestly");
+    if (systemFlatpak) {
+        const bool shared = b.familyPurchaseSharing()
+            && b.error().isEmpty()
+            && QFile::exists(purchasesFile);
+        b.setFamilyPurchaseSharing(false);
+        check(shared && !b.familyPurchaseSharing(),
+              "purchase sharing: system flatpak shares "
+              "honestly (" + b.error() + ")");
+    } else {
+        check(!b.familyPurchaseSharing()
+                  && b.error().contains(
+                         "Flatpak is not installed"),
+              "purchase sharing: no flatpak fails honestly");
+    }
 
     // fn modifier: keyd managed config via pkexec stub.
     check(b.fnKeyAction() == "Function",
@@ -1019,6 +1094,17 @@ int main(int argc, char* argv[]) {
         "  list) printf 'org.example.App\\tExample App\\t1.2\\n' ;;\n"
         "  remotes) printf 'flathub\\thttps://dl.flathub.org/repo/\\n' ;;\n"
         "esac\nexit 0\n";
+    // Establish the first-on precondition explicitly: an
+    // earlier check on a box with a real system flatpak can
+    // leave sharing on with a shared file present, which
+    // would make this a re-on (previous file kept) instead
+    // of the first write this check is about.
+    installFlatpak(goodFlatpak);
+    b.setFamilyPurchaseSharing(false);
+    check(!b.familyPurchaseSharing()
+              && !QFile::exists(purchasesFile),
+          "purchase flatpak-fail precondition: off, no file ("
+              + b.error() + ")");
     installFlatpak("#!/bin/sh\necho flatpak-boom >&2; exit 1\n");
     b.setFamilyPurchaseSharing(true);
     check(!b.familyPurchaseSharing()

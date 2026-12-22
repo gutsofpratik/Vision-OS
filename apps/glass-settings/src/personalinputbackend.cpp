@@ -1666,6 +1666,19 @@ static QString userUnit(const QString& name, const QString& ext) {
     return configDir() + QStringLiteral("/systemd/user/") + name
         + QLatin1Char('.') + ext;
 }
+// Batch109: a script path comes from XDG_DATA_HOME/home and
+// may contain spaces; an unquoted ExecStart splits there, so
+// the timer service can never run while the first direct run
+// succeeds and the pane claims the row is on. Quote it for
+// systemd and escape its expansions (%% literal %, $$
+// literal $, \" and \\ inside the quoted string).
+static QString systemdQuotedPath(QString path) {
+    path.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
+        .replace(QLatin1Char('"'), QStringLiteral("\\\""))
+        .replace(QLatin1Char('%'), QStringLiteral("%%"))
+        .replace(QLatin1Char('$'), QStringLiteral("$$"));
+    return QLatin1Char('"') + path + QLatin1Char('"');
+}
 static QString visionScriptPath(const QString& name) {
     QString data = qEnvironmentVariable("XDG_DATA_HOME");
     if (data.isEmpty())
@@ -4823,7 +4836,7 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
         if (onError.isEmpty()
             && !runTool(QStringLiteral("/bin/sh"),
                         {scriptPath}, seedOut))
-            onError = tr("Deleted-backup notifications are on, but Settings could not check which snapshots are kept (deleted-backup check failed), so deletions may not be reported until the hourly check succeeds.");
+            onError = tr("Deleted-backup notifications are on, but the first deleted-backup check failed: Settings could not check which snapshots are kept, so deletions may not be reported until the hourly check succeeds.");
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-backup-watch.timer"),
                    {backupWatchUnit(QStringLiteral("service")),
@@ -6822,7 +6835,7 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
         const QString service = QStringLiteral(
             "[Unit]\nDescription=Vision warranty reminder\n\n"
             "[Service]\nType=oneshot\nExecStart=%1\n")
-            .arg(scriptPath);
+            .arg(systemdQuotedPath(scriptPath));
         const QString timer = QStringLiteral(
             "[Unit]\nDescription=Vision warranty reminder "
             "monthly\n\n[Timer]\nOnCalendar=monthly\n"
@@ -7774,7 +7787,8 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
                        QStringLiteral(
                            "[Unit]\nDescription=Vision diagnostics "
                            "report\n\n[Service]\nType=oneshot\n"
-                           "ExecStart=%1\n").arg(scriptPath),
+                           "ExecStart=%1\n")
+                               .arg(systemdQuotedPath(scriptPath)),
                        error)
             || !writeText(timer,
                           QStringLiteral(
@@ -7995,7 +8009,8 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
                        QStringLiteral(
                            "[Unit]\nDescription=Vision family "
                            "location\n\n[Service]\nType=oneshot\n"
-                           "ExecStart=%1\n").arg(scriptPath),
+                           "ExecStart=%1\n")
+                               .arg(systemdQuotedPath(scriptPath)),
                        error)
             || !writeText(timer,
                           QStringLiteral(

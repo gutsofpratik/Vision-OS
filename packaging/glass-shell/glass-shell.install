@@ -272,5 +272,43 @@ _migrate_auto_update() {
   fi
   return 0
 }
+# Restart-needed marker (Dec 22, "gen644 nothing changed"):
+# an in-session Syu replaces QML/binaries on disk but the
+# running shell/apps keep the old code in memory until
+# relogin, so the update legitimately looks like a no-op.
+# post_upgrade drops /run/glassos/restart-needed (tmpfs:
+# cleared by reboot; the shell ignores a marker older than
+# its own start, so a relogin stays silent) and the running
+# shell banners "log out or restart to apply". NEVER
+# force-kill or restart the session from a scriptlet: the
+# user chooses when. A marker failure warns and never fails
+# the transaction. Args: $1 = new version (pacman), $2 =
+# destroot (test harness only).
+_mark_restart_needed() {
+  ver="${1:-unknown}"
+  destroot="${2:-}"
+  case "$ver" in ''|*[!0-9A-Za-z.:_-]*) ver="unknown" ;; esac
+  dir="$destroot/run/glassos"
+  marker="$dir/restart-needed"
+  if [ -L "$dir" ] || [ -d "$marker" ] || [ -L "$marker" ]; then
+    echo "glass-shell: WARNING $marker is not a plain file path; restart-needed marker not written" >&2
+    return 0
+  fi
+  if ! mkdir -p "$dir" 2>/dev/null; then
+    echo "glass-shell: WARNING could not create $dir; restart-needed marker not written" >&2
+    return 0
+  fi
+  tmp="$dir/.restart-needed-$$"
+  rm -f "$tmp" 2>/dev/null
+  if ( set -C; printf '%s\n' "$ver" > "$tmp" ) 2>/dev/null \
+      && chmod 644 "$tmp" 2>/dev/null \
+      && mv -f "$tmp" "$marker" 2>/dev/null; then
+    echo "glass-shell: update installed; log out or restart to apply (running session keeps the old version until then)"
+  else
+    rm -f "$tmp" 2>/dev/null
+    echo "glass-shell: WARNING could not write $marker; log out or restart to apply this update" >&2
+  fi
+  return 0
+}
 post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; return $rc; }
-post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; return $rc; }
+post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; _mark_restart_needed "$1"; return $rc; }

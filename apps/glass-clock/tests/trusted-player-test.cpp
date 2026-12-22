@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QProcess>
 #include <cstdio>
+#include <unistd.h>
 
 static int checks = 0, failures = 0;
 static void expect(bool cond, const char* what) {
@@ -119,7 +120,11 @@ int main(int argc, char** argv) {
     qputenv("GIO_EXTRA_MODULES", "/tmp/evil-gio");
     qputenv("SPA_PLUGIN_DIR", "/tmp/evil-spa");
     qputenv("VK_LAYER_PATH", "/tmp/evil-vk");
-    qputenv("XDG_RUNTIME_DIR", "/run/user/1000");
+    // batch111: planted session runtime/bus + system bus must
+    // never reach the child; canonical logind pin or absent.
+    qputenv("XDG_RUNTIME_DIR", "/tmp/evil111/runtime");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/tmp/evil111/bus");
+    qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/tmp/evil111/sys");
     const QProcessEnvironment env = GlassAlarm::scrubbedClockEnvironment();
     expect(env.value(QStringLiteral("PATH"))
                == QStringLiteral("/usr/local/sbin:/usr/local/bin:"
@@ -137,9 +142,24 @@ int main(int argc, char** argv) {
                && !env.contains(QStringLiteral("SPA_PLUGIN_DIR"))
                && !env.contains(QStringLiteral("VK_LAYER_PATH")),
            "clock trusted env scrubs module loader env");
-    expect(env.value(QStringLiteral("XDG_RUNTIME_DIR"))
-               == QStringLiteral("/run/user/1000"),
-           "session env kept for audio/bus");
+    const QString canonRuntime = QStringLiteral("/run/user/%1")
+        .arg(static_cast<qulonglong>(getuid()));
+    if (QFileInfo(canonRuntime).isDir()) {
+        expect(env.value(QStringLiteral("XDG_RUNTIME_DIR"))
+                   == canonRuntime
+               && env.value(QStringLiteral(
+                      "DBUS_SESSION_BUS_ADDRESS"))
+                   == QStringLiteral("unix:path=") + canonRuntime
+                          + QStringLiteral("/bus"),
+               "batch111 session runtime/bus pinned canonical");
+    } else {
+        expect(!env.contains(QStringLiteral("XDG_RUNTIME_DIR"))
+               && !env.contains(QStringLiteral(
+                      "DBUS_SESSION_BUS_ADDRESS")),
+               "batch111 no logind session: runtime/bus removed");
+    }
+    expect(!env.contains(QStringLiteral("DBUS_SYSTEM_BUS_ADDRESS")),
+           "batch111 planted system bus scrubbed");
     qunsetenv("LD_PRELOAD");
     qunsetenv("BASH_ENV");
     qunsetenv("QT_PLUGIN_PATH");
@@ -149,6 +169,9 @@ int main(int argc, char** argv) {
     qunsetenv("GIO_EXTRA_MODULES");
     qunsetenv("SPA_PLUGIN_DIR");
     qunsetenv("VK_LAYER_PATH");
+    qunsetenv("XDG_RUNTIME_DIR");
+    qunsetenv("DBUS_SESSION_BUS_ADDRESS");
+    qunsetenv("DBUS_SYSTEM_BUS_ADDRESS");
 
     qputenv("PATH", origPath);
     QDir(base).removeRecursively();

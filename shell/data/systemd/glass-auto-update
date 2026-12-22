@@ -8,8 +8,13 @@
 # Rules:
 #  - A stale db.lck (no pacman process, nobody holding the
 #    file) is removed; a live lock is NEVER touched.
-#  - If a manual pacman is running, auto-update yields
-#    (skips this run) instead of fighting for the lock.
+#  - If a manual pacman (or the other auto-update mode:
+#    download and install timers share OnBootSec=20min) is
+#    running, auto-update yields instead of fighting for
+#    the lock -- but it WAITS and retries (bounded), it
+#    does not exit: exiting 0 made the timer's
+#    OnUnitInactiveSec=24h skip that mode for a whole day,
+#    so install could lose to download and never install.
 #  - Hard timeout: a hung download cannot hold the lock
 #    forever; on failure/timeout our own stale lock is
 #    cleaned so the next manual update works.
@@ -29,6 +34,10 @@ OWN_LOCK="${GLASS_AUTO_UPDATE_LOCK:-/run/glass-auto-update.lock}"
 TIMEOUT_SECS="${GLASS_AUTO_UPDATE_TIMEOUT:-3600}"
 PACMAN="${GLASS_PACMAN:-/usr/bin/pacman}"
 SNAPPER="${GLASS_SNAPPER:-/usr/bin/snapper}"
+RETRY_SECS="${GLASS_AUTO_UPDATE_RETRY_SECS:-60}"
+MAX_WAIT="${GLASS_AUTO_UPDATE_MAX_WAIT:-7200}"
+case "$RETRY_SECS" in ''|*[!0-9]*|0) RETRY_SECS=60 ;; esac
+case "$MAX_WAIT" in ''|*[!0-9]*) MAX_WAIT=7200 ;; esac
 
 log() { echo "glass-auto-update: $*"; }
 
@@ -100,26 +109,40 @@ case "$MODE" in
   *) log "unknown mode: $MODE"; exit 2 ;;
 esac
 
-# One auto-update at a time; a second trigger just skips.
+# One auto-update at a time, and yield to a manual pacman
+# instead of queueing on its lock -- but wait and retry
+# (bounded by MAX_WAIT) rather than exiting: the timers
+# reschedule OnUnitInactiveSec=24h after this unit goes
+# inactive, so an exit here skipped download/install for
+# a whole day whenever the two modes (same OnBootSec) or
+# a manual pacman overlapped. The unit TimeoutStartSec
+# budget covers MAX_WAIT + snapshot + pacman timeout.
 exec 9>"$OWN_LOCK" || exit 0
-if ! flock -n 9; then
-  log "another automatic update is already running; skipping"
-  exit 0
-fi
-
-# Yield to a manual pacman instead of queueing on its lock:
-# the user is updating right now, this run has nothing to add.
-if pacman_running; then
-  log "manual pacman is running; automatic update yields"
-  write_status skipped "manual pacman running"
-  exit 0
-fi
-
-if ! clean_stale_lock; then
-  log "database lock held; automatic update yields"
-  write_status skipped "database lock held"
-  exit 0
-fi
+waited=0
+while :; do
+  reason=""
+  if flock -n 9; then
+    if pacman_running; then
+      reason="manual pacman running"
+    elif clean_stale_lock; then
+      break
+    else
+      reason="database lock held"
+    fi
+    flock -u 9
+  else
+    reason="another automatic update running"
+  fi
+  if [ "$waited" -ge "$MAX_WAIT" ]; then
+    log "$reason for ${MAX_WAIT}s; automatic $MODE update yields"
+    write_status skipped "$reason"
+    exit 0
+  fi
+  log "$reason; automatic $MODE update waits and retries"
+  write_status waiting "$reason"
+  sleep "$RETRY_SECS"
+  waited=$((waited + RETRY_SECS))
+done
 
 write_status running "$MODE started"
 log "starting automatic $MODE update (timeout ${TIMEOUT_SECS}s)"

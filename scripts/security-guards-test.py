@@ -116,7 +116,7 @@ for qml in (ROOT / "shell/qml").glob("*.qml"):
 # Pin its exact shape so no other Main unlock can hide here.
 _main_m1 = read("shell/qml/Main.qml")
 check("M1 only LockScreen (PAM success) unlocks",
-      unlocks == ["LockScreen.qml", "Main.qml"]
+      sorted(unlocks) == ["LockScreen.qml", "Main.qml"]
       and _main_m1.count("locked = false") == 1
       and "invisible lock: no lock surface presented" in _main_m1
       and "lockSurfacePresented" in _main_m1,
@@ -2270,7 +2270,10 @@ check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
 _au106 = read("shell/data/systemd/glass-auto-update")
 check("D107 auto-update lock safety + installer live-only",
       "clean_stale_lock" in _au106
-      and "manual pacman is running; automatic update yields" in _au106
+      # BE110/D165: contention waits bounded, then yields --
+      # the old immediate-yield string is superseded.
+      and "manual pacman running" in _au106
+      and "automatic $MODE update yields" in _au106
       and "timeout --signal=TERM" in _au106
       and "auto-update-status" in _au106
       and "ExecStart=/usr/lib/glassos/glass-auto-update install" in read(
@@ -3453,6 +3456,183 @@ for _rel105 in ("shell/src/trustedtool.h",
           all(f'"{k}"' in _t105 for k in (
               "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
               "JDK_JAVA_OPTIONS", "PYTHONBREAKPOINT")))
+
+# --- D161 backend batch107: backup-watch seed failure reads
+# as the first deleted-backup check (state kept, hourly retry
+# named); purchase flatpak-fail check establishes its off /
+# no-file precondition so a real system flatpak earlier in
+# the suite cannot turn it into a re-on.
+_pi161 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_pw161 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D161 backup-watch first-check honest + purchase precondition",
+      "the first deleted-backup check failed" in _pi161
+      and "until the hourly check succeeds" in _pi161
+      and "purchase flatpak-fail precondition: off, no file"
+          in _pw161)
+
+# --- D162 trustedexe stale-snapshot + M1 guard order (security
+# batch108): pile blocks qputenv then checked the const toolEnv
+# snapshot from before those plants, so scrub checks were vacuous
+# and kept-key checks (LANG/GTK_THEME/XDG dirs/XCURSOR_PATH, all
+# intended kept/sanitized) failed; batch90 also still expected
+# DBUS_SESSION_BUS_ADDRESS kept/not-hook, superseded by batch91
+# canonical pin + hook. Each pile block must refresh toolEnv.
+_te108 = read("apps/glass-store/tests/trustedexe_test.cpp")
+check("D162 trustedexe refreshes toolEnv, M1 sorted",
+      _te108.count("toolEnv = sanitizedToolEnv();") >= 10
+      and "sorted(unlocks) ==" in read(
+          "scripts/security-guards-test.py")
+      and "session-bus address is legit, kept" not in _te108)
+
+# --- D163 backend batch108: pending-wired last two FAILs
+# judged test-side. Cards: refresh() is async (worker
+# snapshot + queued apply), the check asserted before the
+# snapshot landed. Purchase: removing the flatpak stub only
+# proves absence with no system flatpak in the trusted dirs;
+# a real one must share honestly. Both branches asserted
+# exactly; no product code change.
+_pw162 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D163 cards refresh pumped + purchase flatpak branch",
+      "pump the event loop until the snapshot lands" in _pw162
+      and "system flatpak shares" in _pw162
+      and "no flatpak fails honestly" in _pw162)
+
+# --- D164 backend batch109: script-unit ExecStart quoting.
+# visionScriptPath/warrantyScriptPath derive from
+# XDG_DATA_HOME/home, which may contain spaces; the warranty,
+# diagnostics and family-location units interpolated the path
+# unquoted, so systemd split it and the timer service could
+# never run while the first direct run succeeded and the pane
+# claimed on. All three must go through systemdQuotedPath
+# (quotes + %%/$$ escapes); spaced-XDG checks in the harness.
+_pi163 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_pw163 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D164 script-unit ExecStart quoted+escaped",
+      _pi163.count("systemdQuotedPath(scriptPath)") == 3
+      and "spaced XDG: ExecStart quoted+escaped" in _pw163)
+
+# --- D165 auto-update wait-retry (backend batch110):
+# download+install timers share OnBootSec=20min and
+# reschedule OnUnitInactiveSec=24h, so flock/manual-pacman
+# contention exiting 0 skipped that mode for a whole day
+# (install could lose to download and never install).
+# Contention now waits/retries bounded (MAX_WAIT 7200),
+# status waiting->skipped only after the bound, and every
+# TimeoutStartSec site (packaged x2 + Settings-generated)
+# covers wait+snapshot+pacman so a waited run is never
+# systemd-killed mid-transaction.
+_au110 = read("shell/data/systemd/glass-auto-update")
+check("D165 auto-update contention waits, never 24h-skips",
+      "GLASS_AUTO_UPDATE_MAX_WAIT:-7200" in _au110
+      and 'write_status waiting "$reason"' in _au110
+      and "another automatic update running" in _au110
+      and "another automatic update is already running; skipping"
+          not in _au110
+      and "TimeoutStartSec=11400" in read(
+          "shell/data/systemd/glass-update-install.service")
+      and "TimeoutStartSec=11400" in read(
+          "shell/data/systemd/glass-update-download.service")
+      and "TimeoutStartSec=11400" in read(
+          "apps/glass-settings/src/settingsbackend.cpp")
+      and "own-lock loser waits then runs" in read(
+          "shell/tests/auto-update-test.py")
+      and "manual yield waits then runs" in read(
+          "shell/tests/auto-update-test.py"))
+
+# --- D166 clock session-bus pin (security batch111): clock/
+# alarmd scrubbedClockEnvironment kept inherited XDG_RUNTIME_DIR/
+# DBUS_SESSION_BUS_ADDRESS verbatim and never scrubbed
+# DBUS_SYSTEM_BUS_ADDRESS (shell/store batch90/91 twin gap) --
+# planted values steered paplay/pw-play + systemctl --user
+# helpers at a fake session, system-bus calls at a fake bus.
+# Pin canonical /run/user/<uid> + /bus, fail-closed removal
+# when absent, system bus scrubbed. Renumber by landing
+# Landed D166 by landing order, never force.
+_clock111 = read("apps/glass-clock/src/alarmstore.h")
+_ctest111 = read("apps/glass-clock/tests/trusted-player-test.cpp")
+check("D166 clock pins session runtime/bus, scrubs system bus",
+      "pinClockSessionBusEnv" in _clock111
+      and "pinClockSessionBusEnv(env)" in _clock111
+      and '"/run/user/%1"' in _clock111
+      and '"DBUS_SYSTEM_BUS_ADDRESS"' in _clock111
+      and "batch111 session runtime/bus pinned canonical"
+          in _ctest111
+      and "batch111 planted system bus scrubbed" in _ctest111
+      and "/run/user/1000" not in _ctest111)
+
+# --- D167 trusted-tools runner heredocs terminated (backend
+# batch111): the batch93/101/102 stub heredocs lost their EOF
+# terminators in the pile landing, so the runner swallowed
+# chmod + the test invocation into the last stub file and
+# exited 0 having run zero checks -- a fake green. Every
+# heredoc opener needs its terminator and the invocation
+# must stay reachable after the last stub.
+_tt166 = read("apps/glass-settings/tests/"
+              "run-trusted-tools-test.sh")
+_open166 = _tt166.count("<<EOF") + _tt166.count("<<'EOF'")
+_close166 = sum(1 for _l166 in _tt166.splitlines()
+                if _l166 == "EOF")
+check("D167 trusted-tools runner heredocs terminated, "
+      "invocation reachable",
+      _open166 == _close166 and _open166 > 0
+      and 'QT_QPA_PLATFORM=offscreen "$work/trusted-tools-test"'
+          in _tt166.splitlines()[-1])
+
+# --- D168 Photos/Translate speech-server env scrubbed
+# (security batch112): batch100 scrubbed SPEECHD_ADDRESS/HOST/
+# PORT at shell/Settings/Store sites, but Photos (audio
+# descriptions) + Translate (Listen) launch spd-say through
+# their own scrubbedEnvironment() copies, which passed the
+# planted values through -- spoken text steered to a fake
+# speech server. Unset = session speech-dispatcher defaults.
+# Landed D168 by landing order.
+def _scrub112(rel):
+    _t = read(rel)
+    _i = _t.index("scrubbedEnvironment()")
+    return _t[_i:_t.index("return env;", _i)]
+
+
+check("D168 photos/translate scrub speech-server env",
+      all(all(f'"{k}"' in _scrub112(f) for k in (
+              "SPEECHD_ADDRESS", "SPEECHD_HOST", "SPEECHD_PORT"))
+          for f in ("apps/glass-photos/src/backend.cpp",
+                    "apps/glass-translate/src/backend.cpp"))
+      and "evil112" in read(
+          "apps/glass-translate/tests/translate-test.cpp")
+      and "batch112 planted SPEECHD never reaches spd-say"
+          in read("apps/glass-translate/tests/translate-test.cpp"))
+
+# --- D169 restart-needed marker (packaging Dec 22): in-session
+# Syu replaced files on disk while the running shell kept old
+# QML in memory ("nothing changed"). post_upgrade writes
+# /run/glassos/restart-needed; the shell banners once when the
+# marker is newer than its own start. Never force-kill/restart
+# the session from a scriptlet.
+_shell_install169 = read("packaging/glass-shell/glass-shell.install")
+_notif169 = read("shell/src/notificationserver.cpp")
+check("D169 restart-needed marker, shell banners, no force-kill",
+      "_mark_restart_needed" in _shell_install169
+      and "run/glassos" in _shell_install169
+      and "restart-needed" in _shell_install169
+      and '_mark_restart_needed "$1"' in _shell_install169
+      and "killall" not in _shell_install169
+      and "pkill" not in _shell_install169
+      and "checkRestartMarker" in _notif169
+      and "m_shellStartMs" in _notif169
+      and "Log out or restart to apply" in _notif169
+      and "GLASS_SHELL_RESTART_MARKER" in _notif169)
+
+# --- D170 retention gaps are complete-only by design
+# (packaging Dec 22): generations 641-643 404 because those
+# runs never published complete (641 shell compile fail); no
+# DB/manifest ever pointed at them. Retain/prune must keep
+# only COMPLETE generations and say so, never retain partials
+# to fake contiguity.
+check("D170 retention complete-only, gaps documented",
+      "need not be CONTIGUOUS" in pkgs_yml
+      and "never published complete" in pkgs_yml
+      and "set(pkgs) >= shipped" in pkgs_yml
+      and "ns >= set(SHIPPED_NAMES)" in pkgs_yml)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

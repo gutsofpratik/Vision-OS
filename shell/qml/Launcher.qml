@@ -189,6 +189,20 @@ Window {
     // chip row; picking one filters the grid and the header
     // field carries the category as a token.
     property string category: ""
+    // Batch108: picking a category slammed three things in
+    // one frame -- chip row vanished (visible: category),
+    // token popped in, field width snapped narrower and
+    // the grid jumped up 36px (reverse on token clear).
+    // chipsShown is the single morph driver (1 = all-view
+    // chips, 0 = category token): chip row height/opacity,
+    // token width/opacity, field x/width and grid y/height
+    // all ride it, settled states identical to before.
+    // tokenLabel retains the picked name through the clear
+    // fade (category itself empties at once for filtering).
+    property string tokenLabel: ""
+    property real chipsShown: win.category === "" ? 1 : 0
+    Behavior on chipsShown { NumberAnimation {
+        duration: Theme.springMs; easing.type: Easing.OutQuint } }
     readonly property var categoryNames: ["Utilities",
         "Productivity & Finance", "Entertainment", "Creativity",
         "Social", "Other"]
@@ -308,7 +322,9 @@ Window {
                      exec: "", index: i, icon: dir + "/" + a[1] } })
         return win.qaCache
     }
-    onCategoryChanged: grid.currentIndex = -1
+    onCategoryChanged: { grid.currentIndex = -1
+        if (win.category !== "") win.tokenLabel = win.category
+        win.trackRects() }
     function launchEntry(a) {
         if (!a) return
         // QA entries carry no exec and a synthetic index: launching by
@@ -447,29 +463,43 @@ Window {
         // wallpaper colour (video Applications panel, f-0208);
         // legibility comes from the panel blur backdrop.
         Column { anchors.fill: parent; anchors.margins: 28; spacing: 14
-            Row { width: parent.width; spacing: 10
+            // Anchored, not a Row (batch108): a Row drops the
+            // token's spacing slot the frame it hides, which
+            // snapped the field/sort button by 10px mid-morph.
+            Item { width: parent.width; height: 44
                 // Video header glyph (f-0208): the App Store
                 // "A" -- MacTahoe repo glyph (store =
                 // software-store-symbolic), not a plain bold
                 // text "A" (batch18) and no in-house redraw.
                 Item { width: 22; height: 22
+                    anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     GlassUI.GlassIcon { anchors.centerIn: parent
                         name: "store"; width: 20; height: 20
                         color: Theme.text
                         haloColor: win.panelHalo } }
                 // Category token inside the header field area.
-                Rectangle { visible: win.category !== ""
+                Rectangle { id: categoryToken
+                    visible: win.chipsShown < 0.99
+                    enabled: win.category !== ""
+                    opacity: 1 - win.chipsShown; clip: true
+                    x: 32
                     anchors.verticalCenter: parent.verticalCenter
-                    width: tokenText.implicitWidth + 34; height: 30
+                    width: (tokenText.implicitWidth + 34)
+                           * (1 - win.chipsShown); height: 30
                     radius: 15; color: Theme.selection
                     border.color: Theme.hairline; border.width: 1
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Category " + win.category
+                    Accessible.name: "Category " + win.tokenLabel
                         + ". Press to clear."
                     Accessible.onPressAction: win.category = ""
-                    Text { id: tokenText; anchors.centerIn: parent
-                        text: win.category; color: Theme.text
+                    // Left-anchored (17 = settled centre pad):
+                    // label stays put while token width morphs.
+                    Text { id: tokenText
+                        anchors.left: parent.left
+                        anchors.leftMargin: 17
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: win.tokenLabel; color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.bold: true }
@@ -483,9 +513,11 @@ Window {
                         onClicked: win.category = "" } }
             TextFieldLike { id: field; height: 44; bare: true
                 showIcon: false; placeholderHalo: true
+                x: 32 + (tokenText.implicitWidth + 44)
+                        * (1 - win.chipsShown)
                 width: parent.width - 72
-                       - (win.category !== ""
-                          ? tokenText.implicitWidth + 44 : 0)
+                       - (tokenText.implicitWidth + 44)
+                         * (1 - win.chipsShown)
                 // Video f-0207/f-0208: header placeholder is
                 // "Applications" (the mode name), not "Search";
                 // typing still filters the grid.
@@ -508,6 +540,7 @@ Window {
                 // not a dead control.
                 Rectangle { id: sortButton
                     width: 30; height: 30; radius: 15
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     color: sortHover.hovered ? Theme.cardHover
                         : Qt.rgba(Theme.card.r, Theme.card.g,
@@ -539,8 +572,13 @@ Window {
             // Category chips (all-view only; token replaces
             // them): video f-0208 six frosted pills dividing
             // the full panel width, not centred text chips.
+            Item { id: chipGrid; width: parent.width
+                   height: parent.height - 88 - 4 * win.chipsShown
             Row { id: chipRow; spacing: 4; width: parent.width
-                visible: win.category === ""
+                height: 22 * win.chipsShown; clip: true
+                opacity: win.chipsShown
+                visible: win.chipsShown > 0.01
+                enabled: win.category === ""
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
@@ -582,9 +620,9 @@ Window {
                         MouseArea { anchors.fill: parent
                             onClicked: win.category =
                                 catChip.modelData } } } }
-            Item { width: parent.width
-                   height: parent.height - 88
-                           - (win.category === "" ? 40 : 0)
+            Item { id: gridWrap; width: parent.width
+                   y: 36 * win.chipsShown
+                   height: chipGrid.height - 36 * win.chipsShown
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
                 Rectangle { id: selPlate; radius: 16
@@ -791,6 +829,7 @@ Window {
                     styleColor: win.panelHalo
                     font.weight: win.panelMutedWeight
                     font.pixelSize: Theme.fontSize }
+            }
             }
             Text { text: win.status; visible: win.status !== ""
                    Accessible.role: Accessible.StaticText

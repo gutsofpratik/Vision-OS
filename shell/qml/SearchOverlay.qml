@@ -76,6 +76,19 @@ Window {
     // not the resting state -- no panel/chips invented at rest.
     readonly property bool expanded: win.results.length > 0
         || win.mode !== "" || field.text.trim() !== ""
+    // Batch107: field width sprang open (Behavior enabled
+    // only while expanded) but snapped 496->292 in one frame
+    // on clear, while chips faded and the window height
+    // sprang -- the return morph (video f-0218) slammed.
+    // collapsing keeps the width Behavior alive through the
+    // spring back to rest; it is NOT set on open (the liquid
+    // morph drives width then, a spring would chase it) and
+    // clears on re-expand or once settled (field handler).
+    property bool collapsing: false
+    onExpandedChanged: {
+        if (win.expanded) win.collapsing = false
+        else if (win.open) { win.collapsing = true
+                             win.trackRects() } }
     // Batch50: expanded panel is double Theme.glass (dark
     // 0.30 Clear x2) yet its muted lines -- section headers,
     // row detail, kind tag, quick-key, empty text, fallback
@@ -143,7 +156,11 @@ Window {
                 var cq = chip.mapToItem(null, chip.width, chip.height)
                 out.push([cp.x, cp.y, cq.x - cp.x, cq.y - cp.y,
                           (cq.x - cp.x) / 2]) } }
-        if (win.expanded) {
+        // Height, not expanded: the card springs shut on
+        // collapse (batch106), so its refraction rect must
+        // ride the shrink instead of dropping under the
+        // still-fading panel.
+        if (resultsCard.height > 1) {
             var rp = resultsCard.mapToItem(null, 0, 0)
             var rq = resultsCard.mapToItem(null, resultsCard.width,
                                            resultsCard.height)
@@ -996,7 +1013,21 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
         anchors.topMargin: 180 // group floats in the upper third (video)
-        Rectangle { id: expandedBg; visible: win.expanded
+        // Batch106: the expanded panel popped in/out in one
+        // frame (visible: expanded) while the field width
+        // and window height sprang -- the video morph
+        // (f-0218 capsule+chips -> f-0220 one glass panel)
+        // grows as a single piece. Fade with the panel
+        // timings and stay visible through the fade; the
+        // height itself now springs via resultsCard below,
+        // so bg, shadow and hairline ride the same growth.
+        // Settled expanded/resting identical to before.
+        Rectangle { id: expandedBg; visible: opacity > 0.01
+            opacity: win.expanded ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: win.expanded ? Theme.panelInMs
+                                       : Theme.panelOutMs
+                easing.type: Easing.OutQuint } }
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top
             height: morphRow.height + resultsCard.height
@@ -1088,9 +1119,15 @@ Window {
                 fill: Theme.glass; bare: win.expanded
                 width: win.expanded ? morphRow.width
                        : 292 + 204 * (1 - win.morph)
-                Behavior on width { enabled: !Theme.reduceMotion && win.expanded
+                Behavior on width { enabled: !Theme.reduceMotion
+                        && (win.expanded || win.collapsing)
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
+                onWidthChanged: { win.trackRects()
+                    if (!win.expanded && win.collapsing
+                            && Math.abs(width
+                                - (292 + 204 * (1 - win.morph))) < 0.5)
+                        win.collapsing = false }
                 // Video f-0055/f-0212 wording (batch18).
                 placeholder: "Spotlight Search"
                 fontSize: 18 // capsule type at video scale
@@ -1326,11 +1363,25 @@ Window {
                         onClicked: chip.activate() } } }
             }
             Rectangle { id: resultsCard; width: parent.width
-                   visible: win.expanded
+                   // Batch106: height was instant, so results
+                   // slammed to full height under a springing
+                   // window/field. Same panel spring as the
+                   // window height: typing retargets mid-
+                   // flight with velocity kept, collapse
+                   // springs shut. Clip so rows never spill
+                   // past the shrinking card; enabled gate so
+                   // no click/dwell lands during collapse.
+                   visible: height > 1
+                   enabled: win.expanded
+                   clip: true
                    height: win.expanded
                        ? Math.min(356, Math.max(62,
                              win.results.length * 46 + 16
                              + win.sectionCount * 24)) : 0
+                   Behavior on height { enabled: !Theme.reduceMotion
+                       SpringAnimation { spring: Theme.springPanel
+                       damping: Theme.springDamping; epsilon: 0.25 } }
+                   onHeightChanged: win.trackRects()
                    radius: 20; color: "transparent"
                    border.color: "transparent"; border.width: 0
                 Item { anchors.fill: parent; anchors.margins: 8
@@ -1640,6 +1691,9 @@ Window {
             field.text = ShellState.pendingSearchText
             ShellState.pendingSearchText = "" }
         win.rebuild()
+        // Batch107: the clear above is a reopen, not a
+        // collapse -- the liquid morph owns width on open.
+        win.collapsing = false
         field.forceActiveFocus()
     }
 }

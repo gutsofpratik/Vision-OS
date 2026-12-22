@@ -13830,7 +13830,11 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
     // snapshot first, exactly like Background security updates
     // but daily. Both are full pacman runs -- Arch has no
     // partial/security-only channel, the rows say so.
-    // Script-backed, never raw pacman (Pratik VM Dec 21
+    // TimeoutStartSec=11400 matches the packaged units:
+    // wait-retry 7200 + snapshot 120 + pacman 3600 + margin
+    // (backend batch110; a waited run must not be killed
+    // mid-transaction). Script-backed, never raw pacman
+    // (Pratik VM Dec 21
     // 23:10 IST): glass-auto-update yields to a manual
     // pacman, cleans stale db.lck, hard-times-out, and
     // writes visible status. Raw -Syu here held the lock
@@ -13841,7 +13845,7 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         "Wants=network-online.target\n\n"
         "[Service]\nType=oneshot\n"
         "ExecStart=/usr/lib/glassos/glass-auto-update %2\n"
-        "TimeoutStartSec=3900\nNice=10\n"
+        "TimeoutStartSec=11400\nNice=10\n"
         "IOSchedulingClass=idle\n")
         .arg(download ? QStringLiteral("download")
                       : QStringLiteral("install"),

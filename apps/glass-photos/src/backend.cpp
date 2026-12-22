@@ -106,7 +106,15 @@ QProcessEnvironment scrubbedEnvironment() {
                             "VK_LAYER_PATH",
                             "GLIBC_TUNABLES", "FONTCONFIG_FILE",
                             "FONTCONFIG_PATH", "SSL_CERT_FILE",
-                            "SSL_CERT_DIR"})
+                            "SSL_CERT_DIR",
+                            // batch112: spd-say speech-server
+                            // steering (batch100 shell/Settings/
+                            // Store twin) -- a planted address
+                            // steered spoken text to a fake
+                            // speech server; unset = session
+                            // speech-dispatcher defaults.
+                            "SPEECHD_ADDRESS", "SPEECHD_HOST",
+                            "SPEECHD_PORT"})
         env.remove(QLatin1String(key));
     env.insert(QStringLiteral("PATH"), QStringLiteral(
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"

@@ -72,6 +72,7 @@ static QString stripMarkup(QString s) {
 }
 
 NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
+    m_shellStartMs = QDateTime::currentMSecsSinceEpoch();
     // Legacy migration: pre-shared-store Focus toggle lived in the
     // shell's own QSettings; honour it as manual Do Not Disturb.
     {
@@ -124,6 +125,33 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
         m_serviceError = QStringLiteral("another notification daemon already owns the service");
     } else {
         m_registered = true;
+    }
+
+    // Restart-needed marker watcher (see header note): watch
+    // the directory (the marker may not exist yet) and the
+    // file itself once present; check once now for a marker
+    // written during shell startup.
+    {
+        const QString marker = qEnvironmentVariable(
+            "GLASS_SHELL_RESTART_MARKER",
+            QStringLiteral("/run/glassos/restart-needed"));
+        const QString dir = QFileInfo(marker).absolutePath();
+        // /run/glassos does not exist until the first
+        // post_upgrade creates it (and the shell cannot create
+        // it: /run is root-owned), so watch the parent too and
+        // re-arm dir/file watches in checkRestartMarker().
+        m_restartWatcher.addPath(QFileInfo(dir).absolutePath());
+        if (QFileInfo::exists(dir))
+            m_restartWatcher.addPath(dir);
+        if (QFileInfo::exists(marker))
+            m_restartWatcher.addPath(marker);
+        connect(&m_restartWatcher,
+                &QFileSystemWatcher::directoryChanged, this,
+                [this](const QString&) { checkRestartMarker(); });
+        connect(&m_restartWatcher,
+                &QFileSystemWatcher::fileChanged, this,
+                [this](const QString&) { checkRestartMarker(); });
+        checkRestartMarker();
     }
 
     m_codeClearTimer.setSingleShot(true);
@@ -1029,6 +1057,54 @@ void NotificationServer::checkLoginItems() {
     // Forget removed entries so a re-add banners again.
     for (const QString& f : QSet<QString>(m_knownAutostart))
         if (!now.contains(f)) m_knownAutostart.remove(f);
+}
+void NotificationServer::checkRestartMarker() {
+    const QString marker = qEnvironmentVariable(
+        "GLASS_SHELL_RESTART_MARKER",
+        QStringLiteral("/run/glassos/restart-needed"));
+    const QString dir = QFileInfo(marker).absolutePath();
+    // Re-arm: the scriptlet's atomic mv replaces the file
+    // (dropping the file watch) and may have just created
+    // the directory.
+    if (QFileInfo::exists(dir)
+            && !m_restartWatcher.directories().contains(dir))
+        m_restartWatcher.addPath(dir);
+    const QFileInfo fi(marker);
+    if (!fi.isFile() || fi.isSymLink())
+        return;
+    if (!m_restartWatcher.files().contains(marker))
+        m_restartWatcher.addPath(marker);
+    const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
+    // Older than this shell: a relogin already applied the
+    // update (this shell loaded the new code). Already
+    // bannered for this exact marker write: stay silent.
+    if (mtime <= m_shellStartMs || mtime == m_restartMarkerShownMs)
+        return;
+    m_restartMarkerShownMs = mtime;
+    QString version;
+    QFile f(marker);
+    if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+        version = QString::fromUtf8(f.readLine()).trimmed().left(32);
+    for (const QChar c : version) {
+        if (!c.isLetterOrNumber() && c != QLatin1Char('.')
+                && c != QLatin1Char(':') && c != QLatin1Char('_')
+                && c != QLatin1Char('-')) {
+            version.clear();
+            break;
+        }
+    }
+    QVariantMap hints;
+    hints.insert(QStringLiteral("x-vision-time-sensitive"), true);
+    notify(QStringLiteral("Vision"), 0, QString(),
+           QStringLiteral("Update installed"),
+           (version.isEmpty() || version == QLatin1String("unknown")
+                ? QStringLiteral("Log out or restart to apply it. ")
+                : QStringLiteral("Version ") + version
+                      + QStringLiteral(" is installed. Log out or "
+                                       "restart to apply it. "))
+               + QStringLiteral("Running apps keep the old version "
+                                "until then."),
+           {}, hints, 0); // persistent banner until dismissed
 }
 void NotificationServer::scheduleTick() {
     // Deadline-driven wakeups instead of a 1 s tick forever:

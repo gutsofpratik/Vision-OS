@@ -193,25 +193,34 @@ printf '#!/bin/sh\nexit 0\n' > "$work/bin/loginctl"
 # powerprofilesctl; pp-set-fails makes `set` fail so the
 # restore path must surface it and keep the record.
 cat > "$work/bin/powerprofilesctl" <<EOF
+#!/bin/sh
 case "\$1" in
   get) echo balanced ;;
   set) [ -e "$work/markers/pp-set-fails" ] && {
          echo "Failed to set profile" >&2; exit 1; } ;;
 esac
+exit 0
+EOF
 # batch101: deleted-backup watcher seed (snapper list +
 # notify-send), marker-controlled failure.
 cat > "$work/bin/snapper" <<EOF
+#!/bin/sh
 if [ -e "$work/markers/snapper-fail" ]; then
   echo "snapper: root config broken" >&2; exit 1
 fi
 printf 'root,1,2026\nroot,2,2026\n'
+exit 0
+EOF
+# batch101+102: notify-send, marker-controlled failure,
+# every notice logged.
 cat > "$work/bin/notify-send" <<EOF
-if [ -e "$work/markers/notify-fail" ]; then exit 1; fi
-# batch102: warranty reminder first check (notify-send),
-# marker-controlled failure, every notice logged.
+#!/bin/sh
 if [ -e "$work/markers/notify-fail" ]; then
   echo "notify-send: no daemon" >&2; exit 1
+fi
 echo notice >> "$work/markers/notify-log"
+exit 0
+EOF
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \

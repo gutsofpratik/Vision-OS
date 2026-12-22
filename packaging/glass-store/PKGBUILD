@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-store && makepkg -f   (glass-ui first)
 pkgname=glass-store
 pkgver=0.1.0
-pkgrel=81
+pkgrel=82
 pkgdesc="Vision OS Store: Install apps with a pre-install dry run"
 arch=('x86_64')
 url="https://openhorizonlab.org"

@@ -45,6 +45,15 @@ class NotificationAdaptor;
 // "when the display is sleeping" row allows them.
 // Login items: a new ~/.config/autostart entry posts a banner
 // when Settings > Login Items > Notify is on (default).
+// Restart-needed: glass-shell's post_upgrade writes
+// /run/glassos/restart-needed when an update lands inside a
+// running session (old QML stays in memory until relogin, so
+// the update looks like "nothing changed"). A marker newer
+// than this shell's start banners once, persistently, "log
+// out or restart to apply"; an older marker (relogin already
+// applied it, reboot clears /run) stays silent. The session
+// is never force-restarted. GLASS_SHELL_RESTART_MARKER
+// overrides the path for the harness.
 // Verification-code AutoFill (Settings > AutoFill & Passwords >
 // Verification codes + Passwords & Keys > AutoFill verification
 // codes, shared customize/*): a notification whose text carries
@@ -196,6 +205,7 @@ private:
     void setSharingActive(bool active);
     void pullSharingBanners();
     void checkLoginItems();
+    void checkRestartMarker();
     bool breakthrough(const Item& it) const;
     void speakAnnouncement(const Item& it) const;
     // AutoFill verification codes: apply the shared-store policy
@@ -267,6 +277,9 @@ private:
     mutable QHash<QString, AppPolicy> m_policyCache;
     QFileSystemWatcher m_autostartWatcher;
     QSet<QString> m_knownAutostart;
+    QFileSystemWatcher m_restartWatcher;
+    qint64 m_shellStartMs = 0;
+    qint64 m_restartMarkerShownMs = 0;
     QFileSystemWatcher m_focusWatcher;
     bool m_registered = false;
     QString m_serviceError;

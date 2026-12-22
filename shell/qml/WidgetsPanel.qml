@@ -237,12 +237,32 @@ Window {
     property var shownCache: []
     property var hiddenCache: []
     function refreshLayoutCaches() {
-        win.shownCache = win.layout.filter(
+        // Batch111: assigning a fresh array here recreated
+        // every card delegate on each Edit/Done toggle
+        // (onEditingChanged), so edit chrome popped in one
+        // frame and focus/jiggle phase reset. Keep the
+        // cached identity when the contents are unchanged;
+        // only a real layout change (add/remove/resize/
+        // reorder, battery card entering in edit mode)
+        // replaces the model.
+        var nextShown = win.layout.filter(
             function(w) { return w.visible
                 && (w.id !== "battery" || System.battery >= 0
                     || win.editing) })
-        win.hiddenCache = win.layout.filter(
+        var nextHidden = win.layout.filter(
             function(w) { return !w.visible })
+        function sameList(a, b) {
+            if (a.length !== b.length) return false
+            for (var i = 0; i < a.length; i++)
+                if (a[i].id !== b[i].id
+                        || !!a[i].large !== !!b[i].large
+                        || !!a[i].visible !== !!b[i].visible)
+                    return false
+            return true }
+        if (!sameList(win.shownCache, nextShown))
+            win.shownCache = nextShown
+        if (!sameList(win.hiddenCache, nextHidden))
+            win.hiddenCache = nextHidden
     }
     function saveLayout() {
         ShellPrefs.setString("widgets/layout", JSON.stringify(win.layout))
@@ -933,7 +953,40 @@ Window {
                                 // widget from the panel, persisted;
                                 // re-add from "Removed widgets" below.
                                 Rectangle { id: removeBadge
-                                    visible: win.editing
+                                    // Batch111: fade/scale in/out
+                                    // like CC edit badges
+                                    // (batch109), no one-frame
+                                    // pop on Edit/Done; clicks/
+                                    // tab gated to editing so
+                                    // the exit fade is inert.
+                                    visible: opacity > 0.01
+                                    // Enter driver, not a plain
+                                    // editing binding: entering
+                                    // edit mode can recreate
+                                    // every delegate (the
+                                    // battery card joins shown()
+                                    // only while editing on a
+                                    // battery-less machine), so
+                                    // the fade must also run
+                                    // from creation.
+                                    property real enter: 0
+                                    opacity: enter
+                                    scale: Theme.reduceMotion
+                                        ? 1 : 0.6 + 0.4 * enter
+                                    transformOrigin: Item.Center
+                                    Behavior on enter {
+                                        NumberAnimation {
+                                            duration: win.editing
+                                                ? Theme.popInMs
+                                                : Theme.popOutMs
+                                            easing.type:
+                                                Easing.OutQuint } }
+                                    Component.onCompleted:
+                                        enter = win.editing ? 1 : 0
+                                    Connections { target: win
+                                        function onEditingChanged() {
+                                            removeBadge.enter =
+                                                win.editing ? 1 : 0 } }
                                     anchors.left: parent.left
                                     anchors.top: parent.top
                                     anchors.leftMargin: -6
@@ -947,7 +1000,9 @@ Window {
                                                   ? 1 : 1
                                     activeFocusOnTab:
                                         Theme.keyboardNavigation
+                                        && win.editing
                                     function activate() {
+                                        if (!win.editing) return
                                         win.mutate(card.modelData.id,
                                             function(w) {
                                                 w.visible = false })
@@ -979,12 +1034,40 @@ Window {
                                         color: Theme.text }
                                     MouseArea { anchors.fill: parent
                                         anchors.margins: -6
+                                        enabled: win.editing
                                         onClicked:
                                             removeBadge.activate() } }
                                 // Drag grip (edit mode): drag vertically
                                 // to reorder; drop persists the layout.
                                 Item { id: grip
-                                    visible: win.editing
+                                    // Batch111: same fade/scale
+                                    // as the remove badge.
+                                    visible: opacity > 0.01
+                                    // Enter driver, not a plain
+                                    // editing binding: entering
+                                    // edit mode can recreate
+                                    // every delegate (the
+                                    // battery card joins shown()
+                                    // only while editing on a
+                                    // battery-less machine), so
+                                    // the fade must also run
+                                    // from creation.
+                                    property real enter: 0
+                                    opacity: enter
+                                    scale: Theme.reduceMotion
+                                        ? 1 : 0.6 + 0.4 * enter
+                                    transformOrigin: Item.Center
+                                    Behavior on enter {
+                                        NumberAnimation {
+                                            duration: win.editing
+                                                ? Theme.popInMs
+                                                : Theme.popOutMs
+                                            easing.type:
+                                                Easing.OutQuint } }
+                                    Connections { target: win
+                                        function onEditingChanged() {
+                                            grip.enter =
+                                                win.editing ? 1 : 0 } }
                                     anchors.right: parent.right
                                     anchors.top: parent.top
                                     anchors.rightMargin: 8
@@ -992,6 +1075,7 @@ Window {
                                     width: 34; height: 26
                                     activeFocusOnTab:
                                         Theme.keyboardNavigation
+                                        && win.editing
                                     // Keyboard/Accessible press cannot
                                     // drag: it moves the widget one
                                     // slot down (a no-op at the end);
@@ -999,6 +1083,7 @@ Window {
                                     // way. Ring drawn as an outline
                                     // since the grip has no plate.
                                     function activate() {
+                                        if (!win.editing) return
                                         if (card.index
                                                 >= win.shown().length - 1)
                                             return // already last
@@ -1006,6 +1091,8 @@ Window {
                                             card.modelData.id
                                         win.move(card.modelData.id, 1) }
                                     Component.onCompleted: {
+                                        grip.enter =
+                                            win.editing ? 1 : 0
                                         if (win.pendingGripFocus
                                                 === card.modelData.id) {
                                             win.pendingGripFocus = ""
@@ -1037,6 +1124,7 @@ Window {
                                     MouseArea { id: gripArea
                                         anchors.fill: parent
                                         anchors.margins: -6
+                                        enabled: win.editing
                                         preventStealing: true
                                         cursorShape: Qt.SizeVerCursor
                                         property real startY: 0

@@ -123,7 +123,11 @@ int main() {
     qputenv("QML2_IMPORT_PATH", "/tmp/evil74/qml2");
     qputenv("QT_QPA_PLATFORM_PLUGIN_PATH", "/tmp/evil74/qpa");
     qputenv("GLIBC_TUNABLES", "glibc.malloc.check=3");
-    const QProcessEnvironment toolEnv = sanitizedToolEnv();
+    // Non-const (batch108): pile blocks below qputenv new
+    // plants and must refresh toolEnv = sanitizedToolEnv()
+    // before checking it -- checking this first snapshot made
+    // scrub checks vacuous and kept-key checks fail.
+    QProcessEnvironment toolEnv = sanitizedToolEnv();
     CHECK(toolEnv.value(QStringLiteral("PATH"))
               .startsWith(trustedPath() + QLatin1Char(':')));
     CHECK(!toolEnv.contains(QStringLiteral("LD_PRELOAD")));
@@ -197,6 +201,7 @@ int main() {
                           "SRCDEST", "SRCPKGDEST", "LOGDEST",
                           "BUILDDIR", "GNUPGHOME", "GPGKEY"})
         qputenv(k, "/tmp/evil82");
+    toolEnv = sanitizedToolEnv();
     for (const char* k : {"GIT_ASKPASS", "GIT_SSH_VARIANT",
                           "GIT_EXEC_PATH", "GIT_TEMPLATE_DIR",
                           "GIT_DIR", "GIT_WORK_TREE",
@@ -306,15 +311,18 @@ int main() {
     { // pile batch90
     // system-bus env redirect (batch90): planted value must
     // not steer nmcli metered probe / flatpak system ops at
-    // a fake bus; session-bus address is legit, kept.
+    // a fake bus. Session-bus: batch91 supersedes batch90's
+    // kept-verbatim -- canonical /run/user/<uid>/bus pin, or
+    // absent fail-closed, never the planted value.
     qputenv("DBUS_SYSTEM_BUS_ADDRESS",
             "unix:path=/tmp/evil90/fake-bus");
     qputenv("DBUS_SESSION_BUS_ADDRESS",
-            "unix:path=/run/user/1000/bus");
+            "unix:path=/tmp/evil90/fake-session-bus");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(
         QStringLiteral("DBUS_SYSTEM_BUS_ADDRESS")));
     CHECK(toolEnv.value(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"))
-          == QStringLiteral("unix:path=/run/user/1000/bus"));
+          != QStringLiteral("unix:path=/tmp/evil90/fake-session-bus"));
     applyCallerEnv(callerEnv, {QStringLiteral(
                         "DBUS_SYSTEM_BUS_ADDRESS="
                         "unix:path=/tmp/evil90/fake-bus")});
@@ -322,7 +330,7 @@ int main() {
         QStringLiteral("DBUS_SYSTEM_BUS_ADDRESS")));
     CHECK(isHookEnvKey(
         QStringLiteral("DBUS_SYSTEM_BUS_ADDRESS")));
-    CHECK(!isHookEnvKey(
+    CHECK(isHookEnvKey(
         QStringLiteral("DBUS_SESSION_BUS_ADDRESS")));
     }
     { // pile batch91
@@ -481,6 +489,7 @@ int main() {
     qputenv("LOCPATH", "/tmp/evil96/locales");
     qputenv("NLSPATH", "/tmp/evil96/catalogs/%N");
     qputenv("LANG", "en_US.UTF-8");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("LOCPATH")));
     CHECK(!toolEnv.contains(QStringLiteral("NLSPATH")));
     CHECK(toolEnv.value(QStringLiteral("LANG"))
@@ -507,6 +516,7 @@ int main() {
     qputenv("GDK_PIXBUF_MODULEDIR", "/tmp/evil97/loaders");
     qputenv("GSETTINGS_SCHEMA_DIR", "/tmp/evil97/schemas");
     qputenv("GTK_THEME", "Adwaita-dark");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("GIO_MODULE_DIR")));
     CHECK(!toolEnv.contains(QStringLiteral("GIO_EXTRA_MODULES")));
     CHECK(!toolEnv.contains(QStringLiteral("GTK_PATH")));
@@ -537,6 +547,7 @@ int main() {
             "/tmp/evil98:/usr/share:"
             "/var/lib/flatpak/exports/share");
     qputenv("XDG_CONFIG_DIRS", "/tmp/evil98:/etc/xdg");
+    toolEnv = sanitizedToolEnv();
     CHECK(toolEnv.value(QStringLiteral("XDG_DATA_DIRS"))
           == QStringLiteral("/usr/share:/var/lib/flatpak/"
                             "exports/share"));
@@ -550,6 +561,7 @@ int main() {
     { // pile batch99
     // per-app trusted env scrubs browser command env (batch99)
     qputenv("BROWSER", "/tmp/evil99/browser");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("BROWSER")));
     applyCallerEnv(callerEnv, {
                     QStringLiteral("BROWSER=/tmp/evil99")});
@@ -562,6 +574,7 @@ int main() {
     qputenv("SPEECHD_ADDRESS", "unix_socket:/tmp/evil100/sock");
     qputenv("SPEECHD_HOST", "evil100.invalid");
     qputenv("SPEECHD_PORT", "6666");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("AT_SPI_BUS_ADDRESS")));
     CHECK(!toolEnv.contains(QStringLiteral("SPEECHD_ADDRESS")));
     CHECK(!toolEnv.contains(QStringLiteral("SPEECHD_HOST")));
@@ -581,6 +594,7 @@ int main() {
     qputenv("LOCPATH", "/tmp/evil101/locales");
     qputenv("NLSPATH", "/tmp/evil101/%N.cat");
     qputenv("LANG", "en_US.UTF-8");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("LOCPATH")));
     CHECK(!toolEnv.contains(QStringLiteral("NLSPATH")));
     CHECK(toolEnv.value(QStringLiteral("LANG"))
@@ -601,6 +615,7 @@ int main() {
     qputenv("CHARSETALIASDIR", "/tmp/evil102/alias");
     qputenv("LANG", "en_US.UTF-8");
     qputenv("XCURSOR_PATH", "/tmp/cursors");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("GCONV_PATH")));
     CHECK(!toolEnv.contains(QStringLiteral("CHARSETALIASDIR")));
     CHECK(toolEnv.value(QStringLiteral("LANG"))
@@ -627,6 +642,7 @@ int main() {
     qputenv("PYTHONSTARTUP", "/tmp/evil104/startup.py");
     qputenv("PERL5LIB", "/tmp/evil104/perl");
     qputenv("RUBYLIB", "/tmp/evil104/ruby");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(QStringLiteral("PYTHONPATH")));
     CHECK(!toolEnv.contains(QStringLiteral("PYTHONHOME")));
     CHECK(!toolEnv.contains(
@@ -648,6 +664,7 @@ int main() {
     qputenv("JDK_JAVA_OPTIONS",
             "-javaagent:/tmp/evil105.jar");
     qputenv("PYTHONBREAKPOINT", "evil105.hook");
+    toolEnv = sanitizedToolEnv();
     CHECK(!toolEnv.contains(
         QStringLiteral("JAVA_TOOL_OPTIONS")));
     CHECK(!toolEnv.contains(QStringLiteral("_JAVA_OPTIONS")));
