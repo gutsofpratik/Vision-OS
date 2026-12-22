@@ -23,7 +23,7 @@ static void applyKeyboard(QQuickWindow* w, bool menuOpen) {
 #ifdef GLASS_HAVE_LAYER_SHELL
     using LS = LayerShellQt::Window;
     auto* ls = LS::get(w);
-    qWarning() << "glass-shell: configure surface" << name
+    qWarning() << "glass-shell: configure surface" << w->objectName()
                << w->width() << "x" << w->height()
                << "layerShell=" << (ls != nullptr);
     if (!ls) return;
