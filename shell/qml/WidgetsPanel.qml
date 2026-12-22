@@ -570,6 +570,41 @@ Window {
                                 Component.onCompleted:
                                     win.enteredIds[card.modelData.id] = true
                                 radius: 22; color: Theme.card
+                                // Batch86: widget cards float on
+                                // wallpaper (no outer container)
+                                // but cast no shadow -- flat
+                                // pasted-on in both modes, same
+                                // unwired pieceShadow class as
+                                // the NC mini-cards (video
+                                // f-0060/f-0090 floating pieces
+                                // cast a soft underside shadow).
+                                // Three layers clipped below the
+                                // card edge (batch85 recipe); the
+                                // shadow rides drag/jiggle/enter
+                                // with the card, interior never
+                                // greyed.
+                                Item { z: -1; clip: true
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.bottom
+                                    height: Theme.pieceShadowOffsetY + 4
+                                    Repeater {
+                                        model: Theme.pieceShadowOpacities
+                                        Rectangle {
+                                            required property var modelData
+                                            required property int index
+                                            readonly property int _inset:
+                                                [10, 6, 2][index]
+                                            x: _inset
+                                            width: parent.width
+                                                   - _inset * 2
+                                            height: card.height
+                                            y: -card.height
+                                               + [6, 4, 2][index]
+                                            radius: Math.max(0,
+                                                card.radius - _inset)
+                                            color: Theme.pieceShadow
+                                            opacity: modelData } } }
                                 GlassBackdrop { anchors.fill: parent
                                     visible: !Theme.reduceTransparency
                                     surface: "widgets"

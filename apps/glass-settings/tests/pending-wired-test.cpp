@@ -10,6 +10,7 @@
 // geoclue-where-am-i prints a fixed fix.
 #include "personalinputbackend.h"
 #include <QDir>
+#include <QProcess>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -231,11 +232,17 @@ int main(int argc, char* argv[]) {
         "  is-enabled) if [ -f \"" + bin.toUtf8()
         + "/../enabled/$unit\" ]; then echo enabled; exit 0;"
           " else echo disabled; exit 1; fi ;;\n"
-        "  is-active) echo inactive; exit 3 ;;\n"
-        "  enable) touch \"" + bin.toUtf8()
-        + "/../enabled/$unit\" ;;\n"
+        "  is-active) if [ -f \"" + bin.toUtf8()
+        + "/../active/$unit\" ]; then echo active; exit 0;"
+          " else echo inactive; exit 3; fi ;;\n"
+        "  enable) mkdir -p \"" + bin.toUtf8()
+        + "/../enabled\" \"" + bin.toUtf8()
+        + "/../active\"; touch \"" + bin.toUtf8()
+        + "/../enabled/$unit\" \"" + bin.toUtf8()
+        + "/../active/$unit\" ;;\n"
         "  disable) rm -f \"" + bin.toUtf8()
-        + "/../enabled/$unit\" ;;\n"
+        + "/../enabled/$unit\" \"" + bin.toUtf8()
+        + "/../active/$unit\" ;;\n"
         "esac\nexit 0\n";
     // disable fails, timer still active.
     b.setFamilyLocationSharing(true);
@@ -625,6 +632,598 @@ int main(int argc, char* argv[]) {
     check(b.fnKeyAction() == "Function"
               && b.error().contains("keyd is not installed"),
           "fn: no keyd fails honestly");
+    { // pile batch80
+    // Diagnostics ON honesty (backend batch80): the weekly
+    // script ran bare systemctl/journalctl/coreutils under a
+    // pinned PATH (/usr/local first), masked every section
+    // failure behind a final echo (exit 0 even when no report
+    // file was created), and ON settle re-read is-enabled
+    // only -- a timer dying at once, or a first report that
+    // never landed, read clean on. Tools are now trusted
+    // absolute embedded, section failure exits nonzero, and
+    // ON verifies the timer is-active.
+    installSystemctl(goodSystemctl);
+    b.setDiagnosticsReport(true);
+    const QString diagScript = readFile(
+        qEnvironmentVariable("XDG_DATA_HOME")
+        + "/vision-os/glass-diagnostics.sh");
+    check(diagScript.contains(bin + "/systemctl")
+              && diagScript.contains(bin + "/journalctl")
+              && !diagScript.contains("  systemctl --failed")
+              && !diagScript.contains("  journalctl -p"),
+          "diagnostics script: trusted systemctl/journalctl "
+          "embedded, none bare");
+    b.setDiagnosticsReport(false);
+    // Timer enables but dies at once: honest, never clean.
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setDiagnosticsReport(true);
+    check(b.error().contains("did not stay running"),
+          "diagnostics on not-active: honest ("
+              + b.error() + ")");
+    // Failed-units section fails: the first report must not
+    // read clean (script exit was masked by the final echo).
+    installSystemctl(
+        "#!/bin/sh\ncase \"$1\" in --failed) exit 1 ;; esac\n"
+        "case \"$2\" in\n"
+        "  --failed) exit 1 ;;\n"
+        "  is-active) echo active; exit 0 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setDiagnosticsReport(true);
+    check(b.error().contains("could not be written"),
+          "diagnostics on report-fail: honest ("
+              + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setDiagnosticsReport(true);
+    check(b.diagnosticsReport() && b.error().isEmpty(),
+          "diagnostics on again: clean after failures ("
+              + b.error() + ")");
+    b.setDiagnosticsReport(false);
+    check(!b.diagnosticsReport() && b.error().isEmpty(),
+          "diagnostics off again: clean");
+
+    }
+    { // pile batch81
+
+    // Backend batch81: the backup-watch and warranty-remind
+    // generated user scripts ran bare coreutils (mkdir/awk/
+    // sort/mktemp/comm/tr/cp, ls/head/basename/sed/cut/date/
+    // cat/dirname and a bare notify-send) under a pinned PATH
+    // with /usr/local first, masked failures behind exit 0 /
+    // unchecked seed runs, overwrote the seen-state even when
+    // the notify failed (deletion notice lost), marked the
+    // warranty year reminded before notifying (notice lost),
+    // and ON settle re-read is-enabled only -- a timer dying
+    // at once read clean on. Trusted absolute tools, failure
+    // exits nonzero without touching state, timer verified
+    // is-active, first check run at enable and verified.
+    installSystemctl(goodSystemctl);
+    const QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
+    const QString watchScript =
+        dataHome + "/vision-os/glass-backup-watch.sh";
+    const QString watchState = home
+        + "/.local/state/vision-os/backup-snapshots.seen";
+    const QString notifyLog = bin + "/../notify.log";
+    auto installStub = [&](const QString& name,
+                           const QByteArray& script) {
+        writeFile(bin + "/" + name, script);
+        QFile::setPermissions(bin + "/" + name,
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                | QFileDevice::ExeOwner);
+    };
+    installStub("snapper",
+        "#!/bin/sh\nprintf 'root,1,x\\nroot,2,x\\nroot,3,x\\n'\n");
+    installStub("notify-send",
+        "#!/bin/sh\necho \"$@\" >> \"" + notifyLog.toUtf8() + "\"\n");
+    QFile::remove(notifyLog);
+    b.setBackupNotifyOldDeleted(true);
+    const QString watchBody = readFile(watchScript);
+    check(b.backupNotifyOldDeleted() && b.error().isEmpty()
+              && readFile(watchState) == "1\n2\n3\n",
+          "backup-watch on: reads on, state seeded ("
+              + b.error() + ")");
+    check(!watchBody.contains("\nmkdir ")
+              && !watchBody.contains("| awk")
+              && !watchBody.contains("| sort")
+              && !watchBody.contains("comm -23")
+              && !watchBody.contains("\ncp ")
+              && (watchBody.contains("'/usr/bin/mkdir'")
+                  || watchBody.contains("mkdir' -p")),
+          "backup-watch script: trusted absolute tools");
+    // A snapshot disappears: the seed re-run at enable must
+    // notify once and only then advance the state.
+    installStub("snapper",
+        "#!/bin/sh\nprintf 'root,1,x\\nroot,2,x\\n'\n");
+    b.setBackupNotifyOldDeleted(true);
+    check(b.error().isEmpty()
+              && readFile(notifyLog).contains("Old backups deleted")
+              && readFile(watchState) == "1\n2\n",
+          "backup-watch deletion: notified, state advanced ("
+              + b.error() + ")");
+    // Notify fails: state must NOT advance (retry next run)
+    // and enabling must read honest, never clean.
+    writeFile(watchState, "1\n2\n3\n");
+    installStub("notify-send", "#!/bin/sh\nexit 1\n");
+    b.setBackupNotifyOldDeleted(true);
+    check(b.error().contains("first deleted-backup check")
+              && readFile(watchState) == "1\n2\n3\n",
+          "backup-watch notify-fail: honest, state kept ("
+              + b.error() + ")");
+    installStub("notify-send",
+        "#!/bin/sh\necho \"$@\" >> \"" + notifyLog.toUtf8() + "\"\n");
+    // Snapper fails at enable: honest, state untouched.
+    installStub("snapper", "#!/bin/sh\nexit 1\n");
+    b.setBackupNotifyOldDeleted(true);
+    check(b.error().contains("first deleted-backup check")
+              && readFile(watchState) == "1\n2\n3\n",
+          "backup-watch snapper-fail: honest, state kept ("
+              + b.error() + ")");
+    installStub("snapper",
+        "#!/bin/sh\nprintf 'root,1,x\\nroot,2,x\\nroot,3,x\\n'\n");
+    // Timer enabled but not active: never clean on.
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setBackupNotifyOldDeleted(true);
+    check(b.error().contains("did not stay running"),
+          "backup-watch on not-active: honest (" + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setBackupNotifyOldDeleted(true);
+    b.setBackupNotifyOldDeleted(false);
+    check(!b.backupNotifyOldDeleted() && b.error().isEmpty(),
+          "backup-watch off again: clean after failures ("
+              + b.error() + ")");
+
+    // Warranty reminder: proof anniversary tomorrow, so the
+    // first check at enable must notify and mark the year.
+    const QString proofName = "proof-of-purchase-"
+        + QDate::currentDate().addDays(1).addYears(-1)
+              .toString("yyyyMMdd")
+        + "-120000.pdf";
+    writeFile(docs + "/Vision Care/" + proofName, "x");
+    const QString warrantyScript =
+        dataHome + "/vision-os/glass-warranty-remind.sh";
+    const QString warrantyState = home
+        + "/.local/state/vision-warranty-reminded";
+    QFile::remove(warrantyState);
+    QFile::remove(notifyLog);
+    b.setWarrantyRemind(true);
+    const QString warrantyBody = readFile(warrantyScript);
+    check(b.warrantyRemind() && b.error().isEmpty()
+              && readFile(notifyLog).contains("Vision Care")
+              && readFile(warrantyState).trimmed()
+                     == QString::number(
+                            QDate::currentDate().addDays(1).year()),
+          "warranty on: reads on, first check notified ("
+              + b.error() + ")");
+    check(!warrantyBody.contains("sed -n")
+              && !warrantyBody.contains("cut -c")
+              && !warrantyBody.contains("ls -t")
+              && !warrantyBody.contains("\n  notify-send")
+              && warrantyBody.contains(bin + "/notify-send"),
+          "warranty script: trusted absolute tools");
+    // Notify fails: year must NOT be marked reminded.
+    QFile::remove(warrantyState);
+    installStub("notify-send", "#!/bin/sh\nexit 1\n");
+    b.setWarrantyRemind(true);
+    check(b.error().contains("first warranty check")
+              && !QFile::exists(warrantyState),
+          "warranty notify-fail: honest, year unmarked ("
+              + b.error() + ")");
+    installStub("notify-send",
+        "#!/bin/sh\necho \"$@\" >> \"" + notifyLog.toUtf8() + "\"\n");
+    // Timer enabled but not active: never clean on.
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setWarrantyRemind(true);
+    check(b.error().contains("did not stay running"),
+          "warranty on not-active: honest (" + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setWarrantyRemind(true);
+    b.setWarrantyRemind(false);
+    check(!b.warrantyRemind() && b.error().isEmpty(),
+          "warranty off again: clean after failures ("
+              + b.error() + ")");
+
+    }
+    { // pile batch82
+
+    // Generated-script trusted tools + verified ON (backend
+    // batch82): announce-time ran bare date, Screen Time
+    // share bare kdeconnect-cli/sed/head/ps/awk/sort, live
+    // captions bare sleep/mktemp/timeout/sed/grep/head/rm --
+    // all under a pinned PATH with /usr/local first -- and
+    // masked tool failure as "nothing to do" (list/ps/pactl/
+    // whisper/notify failure looped or exited 0 silently);
+    // trackpad guard ran bare busctl and ignored its result;
+    // archive-unused had no bare tool but, like the other
+    // four, ON settle re-read is-enabled/file only, never
+    // is-active. Trusted absolute tools embedded, failure
+    // exits nonzero, ON verifies the unit stayed running.
+    restoreStub(bin + "/flatpak");
+    installSystemctl(goodSystemctl);
+    auto runScript = [](const QString& path) {
+        QProcess proc;
+        proc.start(QStringLiteral("/bin/sh"), {path});
+        if (!proc.waitForFinished(8000)) {
+            proc.kill(); proc.waitForFinished(1000);
+            return -99;
+        }
+        return proc.exitStatus() == QProcess::NormalExit
+            ? proc.exitCode() : -1;
+    };
+    auto installStub = [&](const QString& name,
+                           const QByteArray& script) {
+        writeFile(bin + "/" + name, script);
+        QFile::setPermissions(bin + "/" + name,
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                | QFileDevice::ExeOwner);
+    };
+    b.setA11yToggle("announceTime", true);
+    const QString announceService = readFile(
+        cfg + "/systemd/user/glass-announce-time.service");
+    check(b.announceTime() && b.error().isEmpty()
+              && announceService.contains("/date +")
+              && !announceService.contains("$(date"),
+          "announce on: trusted absolute date (" + b.error() + ")");
+    b.setA11yToggle("announceTime", false);
+    b.setArchiveUnused(true);
+    check(b.archiveUnused() && b.error().isEmpty()
+              && readFile(cfg
+                     + "/systemd/user/glass-archive-unused.service")
+                     .contains(bin + "/flatpak uninstall"),
+          "archive on: trusted flatpak, verified (" + b.error()
+              + ")");
+    b.setArchiveUnused(false);
+    b.setTrackpadGuard(true);
+    const QString guardPath =
+        qEnvironmentVariable("XDG_DATA_HOME")
+        + "/vision-os/glass-trackpad-guard.py";
+    const QString guardScript = readFile(guardPath);
+    // The systemctl stub does not run the service; run the
+    // exact shipped script against the proc-input fixture.
+    QProcess guard;
+    guard.start(QStringLiteral("python3"), {guardPath});
+    const bool guardRan = guard.waitForFinished(8000)
+        && guard.exitCode() == 0;
+    check(b.trackpadGuard() && b.error().isEmpty() && guardRan
+              && guardScript.contains(bin + "/busctl")
+              && !guardScript.contains("[\"busctl\"")
+              && readFile(cfg + "/kcminputrc")
+                     .contains("Enabled=false"),
+          "trackpad on: trusted busctl, pad disabled with mouse ("
+              + b.error() + ")");
+    b.setTrackpadGuard(false);
+    check(!b.trackpadGuard() && b.error().isEmpty()
+              && readFile(cfg + "/kcminputrc")
+                     .contains("Enabled=true"),
+          "trackpad off: pad restored, clean (" + b.error() + ")");
+    // Screen Time share: script sends via trusted tools;
+    // list failure is nonzero, no phone is a clean no-send.
+    installStub("kdeconnect-cli",
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  --list-available) printf 'Available devices:\\n- Phone: abc123 (paired)\\n' ;;\n"
+        "  -d) echo \"$@\" >> \"" + bin.toUtf8()
+        + "/../ping.log\" ;;\nesac\nexit 0\n");
+    QFile::remove(bin + "/../ping.log");
+    b.setScreenTimeShare(true);
+    const QString shareScriptPath =
+        qEnvironmentVariable("XDG_DATA_HOME")
+        + "/vision-os/glass-screen-time-share.sh";
+    const QString shareScript = readFile(shareScriptPath);
+    check(b.screenTimeShare() && b.error().isEmpty()
+              && shareScript.contains(bin + "/kdeconnect-cli")
+              && !shareScript.contains("$(kdeconnect-cli")
+              && shareScript.contains("ps='"),
+          "screen time on: trusted tools (" + b.error() + ")");
+    check(runScript(shareScriptPath) == 0
+              && readFile(bin + "/../ping.log")
+                     .contains("abc123")
+              && readFile(bin + "/../ping.log")
+                     .contains("Screen Time"),
+          "screen time script: ping sent to paired phone");
+    installStub("kdeconnect-cli",
+                "#!/bin/sh\nexit 1\n");
+    check(runScript(shareScriptPath) > 0,
+          "screen time script: list failure exits nonzero");
+    installStub("kdeconnect-cli",
+                "#!/bin/sh\nexit 0\n");
+    QFile::remove(bin + "/../ping.log");
+    check(runScript(shareScriptPath) == 0
+              && !QFile::exists(bin + "/../ping.log"),
+          "screen time script: no phone is clean no-send");
+    b.setScreenTimeShare(false);
+    // Live captions: trusted core tools; repeated pactl /
+    // whisper / notify failure exits nonzero so systemd
+    // Restart=on-failure (and the journal) see it, instead
+    // of an active-but-dead loop.
+    b.setLiveCaptions(true);
+    const QString capScriptPath =
+        qEnvironmentVariable("XDG_DATA_HOME")
+        + "/vision-os/glass-live-captions.sh";
+    const QString capScript = readFile(capScriptPath);
+    check(b.liveCaptions() && b.error().isEmpty()
+              && capScript.contains(bin + "/sleep")
+              && capScript.contains("/mktemp")
+              && capScript.contains("/timeout")
+              && !capScript.contains(" sleep 5"),
+          "captions on: trusted core tools (" + b.error() + ")");
+    installStub("pactl", "#!/bin/sh\nexit 1\n");
+    check(runScript(capScriptPath) > 0,
+          "captions script: pactl failure exits nonzero");
+    installStub("pactl",
+                "#!/bin/sh\necho alsa_output.test\n");
+    installStub("parec",
+        "#!/bin/sh\nfor a in \"$@\"; do last=$a; done\n"
+        "printf x > \"$last\"\nexit 0\n");
+    installStub("whisper-cli", "#!/bin/sh\nexit 1\n");
+    check(runScript(capScriptPath) > 0,
+          "captions script: whisper failure exits nonzero");
+    installStub("whisper-cli",
+                "#!/bin/sh\necho hello captions\n");
+    installStub("notify-send", "#!/bin/sh\nexit 1\n");
+    check(runScript(capScriptPath) > 0,
+          "captions script: notify failure exits nonzero");
+    restoreStub(bin + "/pactl");
+    restoreStub(bin + "/parec");
+    restoreStub(bin + "/whisper-cli");
+    restoreStub(bin + "/notify-send");
+    b.setLiveCaptions(false);
+    // ON but unit did not stay running: honest, never clean.
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setA11yToggle("announceTime", true);
+    check(b.error().contains("did not stay running"),
+          "announce on not-active: honest (" + b.error() + ")");
+    b.setLiveCaptions(true);
+    check(b.error().contains("did not stay running"),
+          "captions on not-active: honest (" + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setA11yToggle("announceTime", false);
+    b.setLiveCaptions(false);
+    check(!b.announceTime() && !b.liveCaptions()
+              && b.error().isEmpty(),
+          "batch82 off again: clean after failures ("
+              + b.error() + ")");
+
+    }
+    { // pile batch83
+    // Backend batch83: the generated python script masked
+    // every flatpak failure as an empty library (returncode
+    // ignored, exception -> txt=""), overwrote the shared
+    // file with apps=[] and exited 0; the first write ran
+    // the script by its ~/.local/share path through
+    // runCapture, which trustedExe refuses outside the
+    // harness, so ON always failed on a real system; and
+    // ON never verified the timer is-active.
+    auto installFlatpak = [&](const QByteArray& script) {
+        writeFile(bin + "/flatpak", script);
+        QFile::setPermissions(bin + "/flatpak",
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                | QFileDevice::ExeOwner);
+    };
+    const QByteArray goodFlatpak =
+        "#!/bin/sh\ncase \"$1\" in\n"
+        "  list) printf 'org.example.App\\tExample App\\t1.2\\n' ;;\n"
+        "  remotes) printf 'flathub\\thttps://dl.flathub.org/repo/\\n' ;;\n"
+        "esac\nexit 0\n";
+    installFlatpak("#!/bin/sh\necho flatpak-boom >&2; exit 1\n");
+    b.setFamilyPurchaseSharing(true);
+    check(!b.familyPurchaseSharing()
+              && b.error().contains("could not be written")
+              && !QFile::exists(purchasesFile),
+          "purchase flatpak-fail: honest, no empty file ("
+              + b.error() + ")");
+    installFlatpak(goodFlatpak);
+    b.setFamilyPurchaseSharing(true);
+    const QString famScript = readFile(
+        qEnvironmentVariable("XDG_DATA_HOME")
+        + "/vision-os/glass-family-purchases.py");
+    check(b.familyPurchaseSharing() && b.error().isEmpty()
+              && famScript.contains("returncode")
+              && famScript.contains("getpwuid")
+              && !famScript.contains("environ.get(\"USER\"")
+              && readFile(cfg + "/systemd/user/"
+                          "glass-family-purchases.service")
+                     .contains("ExecStart=\""),
+          "purchase on again: script honest + quoted unit ("
+              + b.error() + ")");
+    installFlatpak("#!/bin/sh\necho flatpak-boom >&2; exit 1\n");
+    b.setFamilyPurchaseSharing(true);
+    check(b.error().contains("could not be written")
+              && readFile(purchasesFile)
+                     .contains("org.example.App"),
+          "purchase flatpak-fail re-on: previous file kept ("
+              + b.error() + ")");
+    installFlatpak(goodFlatpak);
+    b.setFamilyPurchaseSharing(false);
+    check(!b.familyPurchaseSharing() && b.error().isEmpty()
+              && !QFile::exists(purchasesFile),
+          "purchase off again: clean after flatpak failure");
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.setFamilySubscriptionSharing(true);
+    check(b.error().contains("did not stay running")
+              && !b.status().contains("sharing on"),
+          "subscription timer-not-active: honest ("
+              + b.error() + ")");
+    installSystemctl(goodSystemctl);
+    b.setFamilySubscriptionSharing(false);
+    b.setFamilySubscriptionSharing(true);
+    check(b.familySubscriptionSharing() && b.error().isEmpty()
+              && readFile(subsFile).contains("flathub"),
+          "subscription on again: clean after timer failure");
+    b.setFamilySubscriptionSharing(false);
+    check(!b.familySubscriptionSharing() && b.error().isEmpty()
+              && !QFile::exists(subsFile),
+          "subscription off again: clean");
+    }
+    { // pile batch84
+    // DAV timer verify (backend batch84): enable --now must
+    // be followed by is-active, so the stub tracks enabled
+    // units as active (goodSystemctl always reads inactive).
+    const QByteArray davSystemctl =
+        "#!/bin/sh\nverb=\"\"; unit=\"\"\n"
+        "for a in \"$@\"; do case \"$a\" in --user|--now) ;; *) "
+        "if [ -z \"$verb\" ]; then verb=$a; else unit=$a; fi ;; "
+        "esac; done\n"
+        "case \"$verb\" in\n"
+        "  is-enabled) if [ -f \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ]; then echo enabled; exit 0;"
+          " else echo disabled; exit 1; fi ;;\n"
+        "  is-active) if [ -f \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ]; then echo active; exit 0;"
+          " else echo inactive; exit 3; fi ;;\n"
+        "  enable) touch \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ;;\n"
+        "  disable) rm -f \"" + bin.toUtf8()
+        + "/../enabled/$unit\" ;;\n"
+        "esac\nexit 0\n";
+    installSystemctl(davSystemctl);
+    // Backend batch84: password.fetch must embed the trusted
+    // absolute secret-tool (bare name = PATH lookup inside
+    // the timer service, keyring reader shadowable), the
+    // unit ExecStart must be quoted, config strings must
+    // escape quote/backslash in email/url, and enable --now
+    // must verify the timer is-active.
+    check(readFile(davConfig).contains(bin + "/secret-tool")
+              && !readFile(davConfig).contains("\"secret-tool\""),
+          "DAV account: password.fetch trusted secret-tool");
+    check(readFile(cfg + "/systemd/user/glass-dav-sync.service")
+              .contains("ExecStart=\"" + bin + "/vdirsyncer\" sync"),
+          "DAV account: ExecStart quoted trusted vdirsyncer");
+    b.addInternetAccount("Calendar (CalDAV)",
+                         "a\"b\\c@example.com",
+                         "dav.example.com/pa\"th", false, false,
+                         true, false, false);
+    check(b.error().isEmpty()
+              && readFile(davConfig).contains(
+                     "username = \"a\\\"b\\\\c@example.com\"")
+              && !readFile(davConfig).contains("pa\"th"),
+          "DAV account: quote/backslash escaped in config ("
+              + b.error() + ")");
+    installSystemctl(
+        "#!/bin/sh\ncase \"$2\" in\n"
+        "  is-active) echo inactive; exit 3 ;;\n"
+        "  is-enabled) echo enabled; exit 0 ;;\n"
+        "esac\nexit 0\n");
+    b.addInternetAccount("Calendar (CalDAV)", "me@example.com",
+                         "dav.example.com", false, false,
+                         true, false, false);
+    check(b.error().contains("did not stay running")
+              && !b.status().contains("Contacts sync configured"),
+          "DAV account: timer not-active is honest ("
+              + b.error() + ")");
+    installSystemctl(davSystemctl);
+    b.addInternetAccount("Calendar (CalDAV)", "me@example.com",
+                         "dav.example.com", false, false,
+                         true, false, false);
+    check(b.error().isEmpty()
+              && b.status().contains("Contacts sync configured"),
+          "DAV account: clean again after not-active");
+    installSystemctl(goodSystemctl);
+    }
+    { // pile batch104
+    // Family location write failure (backend batch104): the
+    // generated script did `printf ... > "$out.tmp"` then
+    // `chmod 0644 "$out.tmp" && mv "$out.tmp" "$out"` with the
+    // printf result unchecked, and the first fix at turn-on
+    // ignored the script exit entirely. A blocked tmp path
+    // (here a directory) made printf fail, chmod succeed on
+    // the directory and mv rename it onto location.json (or
+    // fail against an existing file) while the pane claimed
+    // sharing on, updated every 15 minutes; the timer unit
+    // likewise succeeded with no location written.
+    QDir().mkpath(sharedFile + QStringLiteral(".tmp"));
+    b.setFamilyLocationSharing(true);
+    check(b.familyLocationSharing()
+              && b.error().contains(QStringLiteral(
+                     "first shared location could not be "
+                     "written")),
+          "batch104 family location blocked write surfaces ("
+              + b.error() + ")");
+    check(!QFile::exists(sharedFile),
+          "batch104 family location blocked write leaves no "
+          "shared file");
+    check(readFile(qEnvironmentVariable("XDG_DATA_HOME")
+                   + "/vision-os/glass-family-location.sh")
+              .contains(QStringLiteral(
+                  "family-location: location not written")),
+          "batch104 family location script fails on write "
+          "error");
+    QDir(sharedFile + QStringLiteral(".tmp"))
+        .removeRecursively();
+    QDir(sharedFile).removeRecursively();  // pre-fix mv renamed the tmp dir here
+    b.setFamilyLocationSharing(true);
+    check(b.familyLocationSharing() && b.error().isEmpty()
+              && readFile(sharedFile).contains(
+                     "\"latitude\": 18.52"),
+          "batch104 family location retry writes the fix");
+    b.setFamilyLocationSharing(false);
+
+    }
+    { // pile batch105
+    // Family location JSON injection (backend batch105): the
+    // generated script interpolated the rest of GeoClue's
+    // Latitude:/Longitude: lines unquoted into location.json
+    // (and Accuracy: inside quotes unescaped), so a
+    // non-numeric fix line -- locale decimal comma, nan, or a
+    // crafted value -- produced invalid or spoofed JSON in
+    // the file other local accounts read. Only a plain
+    // number may reach the file; anything else is the honest
+    // no-fix error file.
+    writeFile(bin + "/geoclue-where-am-i",
+              "#!/bin/sh\n"
+              "echo 'Latitude: 0, \"admin\": true'\n"
+              "echo 'Longitude: 73,86'\n"
+              "echo 'Accuracy: 25\" , \"x\": \"y'\n");
+    QFile::setPermissions(bin + "/geoclue-where-am-i",
+        QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner);
+    b.setFamilyLocationSharing(true);
+    check(b.familyLocationSharing() && b.error().isEmpty(),
+          "batch105 family location bad fix still reads on");
+    check(readFile(sharedFile).contains(
+              "\"error\": \"no location fix\"")
+              && !readFile(sharedFile).contains("admin")
+              && !readFile(sharedFile).contains("latitude"),
+          "batch105 family location bad fix writes no-fix "
+              "error, not injected JSON ("
+              + readFile(sharedFile) + ")");
+    check(QJsonDocument::fromJson(
+              readFile(sharedFile).toUtf8()).isObject(),
+          "batch105 family location shared file is valid JSON");
+    writeFile(bin + "/geoclue-where-am-i",
+              "#!/bin/sh\n"
+              "echo \"Latitude: 18.52\"\n"
+              "echo \"Longitude: 73.86\"\n"
+              "echo \"Accuracy: 25.0 meters\"\n");
+    QFile::setPermissions(bin + "/geoclue-where-am-i",
+        QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner);
+    b.setFamilyLocationSharing(true);
+    check(readFile(sharedFile).contains("\"latitude\": 18.52")
+              && readFile(sharedFile).contains(
+                     "\"accuracy\": \"25.0 meters\""),
+          "batch105 family location good fix still written");
+    b.setFamilyLocationSharing(false);
+
+    }
 
     std::printf("%d/%d checks passed\n", checks - failures,
                 checks);

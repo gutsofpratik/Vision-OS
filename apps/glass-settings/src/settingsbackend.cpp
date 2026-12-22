@@ -34,6 +34,7 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <cmath>
 #include <memory>
@@ -717,6 +718,113 @@ static bool pkexecIsHarnessFake() {
         || pk.startsWith(QStringLiteral("/var/tmp/"))
         || pk.startsWith(QStringLiteral("/dev/shm/"));
 }
+// Security batch92 (shell+Store batch91 twin): pin the
+// session runtime/bus. trustedToolEnv kept inherited
+// XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS and
+// sanitizedPkexecEnv copied them -- a planted value
+// (environment.d import, dbus activation, systemctl --user
+// set-environment) steered systemctl/busctl --user,
+// wpctl/pactl, secret-tool and the pkexec polkit-agent
+// lookup at a fake session bus/runtime (fake unit/audio/
+// keyring state, fake success). logind always creates
+// /run/user/<uid> with the user bus at <runtime>/bus, so
+// pin exactly that; absent canonical dir = no logind
+// session to trust, remove both fail-closed.
+static void pinSessionBusEnv(QProcessEnvironment& env) {
+    const QString runtime = QStringLiteral("/run/user/%1")
+        .arg(static_cast<qulonglong>(getuid()));
+    if (QFileInfo(runtime).isDir()) {
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), runtime);
+        env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"),
+                   QStringLiteral("unix:path=") + runtime
+                       + QStringLiteral("/bus"));
+    } else {
+        env.remove(QStringLiteral("XDG_RUNTIME_DIR"));
+        env.remove(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"));
+    }
+}
+
+// Display env for pkexec (security batch93): DISPLAY,
+// WAYLAND_DISPLAY and XAUTHORITY were copied verbatim, so a
+// planted value steered the polkit agent / root tool at an
+// attacker display (fake prompt surface, X11 keylogging of the
+// password) or an attacker cookie file. Validate multi-seat-
+// safe (any display number, never pinned to :0/wayland-0):
+// WAYLAND_DISPLAY only as a bare wayland-N whose socket exists
+// in the canonical /run/user/<uid>; DISPLAY only as local :N
+// (optional .screen) with /tmp/.X11-unix/X<N> present;
+// XAUTHORITY only as a canonical owned regular file under the
+// runtime dir or ~/.Xauthority. Anything else is dropped
+// (fail-closed: agent falls back, never a planted display).
+static bool displaySocketExists(const QString& path) {
+    struct stat st;
+    return ::stat(path.toUtf8().constData(), &st) == 0
+        && S_ISSOCK(st.st_mode);
+}
+static bool allDigits(const QString& s) {
+    if (s.isEmpty()) return false;
+    for (const QChar c : s)
+        if (!c.isDigit()) return false;
+    return true;
+}
+static QString canonicalRuntimeDir() {
+    return QStringLiteral("/run/user/")
+        + QString::number(::getuid());
+}
+static QString validatedWaylandDisplay(const QString& v) {
+    const QString prefix = QStringLiteral("wayland-");
+    if (!v.startsWith(prefix)
+        || !allDigits(v.mid(prefix.size())))
+        return QString();
+    return displaySocketExists(canonicalRuntimeDir()
+                               + QLatin1Char('/') + v)
+        ? v : QString();
+}
+static QString validatedDisplay(const QString& v) {
+    if (!v.startsWith(QLatin1Char(':'))) return QString();
+    const QString rest = v.mid(1);
+    const int dot = rest.indexOf(QLatin1Char('.'));
+    const QString num = dot < 0 ? rest : rest.left(dot);
+    if (!allDigits(num)
+        || (dot >= 0 && !allDigits(rest.mid(dot + 1))))
+        return QString();
+    return displaySocketExists(
+               QStringLiteral("/tmp/.X11-unix/X") + num)
+        ? v : QString();
+}
+static QString validatedXauthority(const QString& v) {
+    const QFileInfo fi(v);
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty() || !fi.isFile()) return QString();
+    struct stat st;
+    if (::stat(canon.toUtf8().constData(), &st) != 0
+        || !S_ISREG(st.st_mode) || st.st_uid != ::getuid())
+        return QString();
+    if (canon.startsWith(canonicalRuntimeDir()
+                         + QLatin1Char('/')))
+        return canon;
+    const struct passwd* pw = ::getpwuid(::getuid());
+    if (pw && pw->pw_dir
+        && canon == QString::fromUtf8(pw->pw_dir)
+                        + QStringLiteral("/.Xauthority"))
+        return canon;
+    return QString();
+}
+static void insertValidatedDisplayEnv(QProcessEnvironment& env) {
+    const QString wayland = validatedWaylandDisplay(
+        qEnvironmentVariable("WAYLAND_DISPLAY"));
+    if (!wayland.isEmpty())
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), wayland);
+    const QString display = validatedDisplay(
+        qEnvironmentVariable("DISPLAY"));
+    if (!display.isEmpty())
+        env.insert(QStringLiteral("DISPLAY"), display);
+    const QString xauth = validatedXauthority(
+        qEnvironmentVariable("XAUTHORITY"));
+    if (!xauth.isEmpty())
+        env.insert(QStringLiteral("XAUTHORITY"), xauth);
+}
+
 static QProcessEnvironment sanitizedPkexecEnv() {
     QProcessEnvironment env;
     // Harness fake pkexec (temp dir): keep the harness PATH
@@ -731,13 +839,14 @@ static QProcessEnvironment sanitizedPkexecEnv() {
     // the session/display; everything else (LD_PRELOAD,
     // PYTHONPATH, session-bus steering beyond the address
     // itself, ...) is dropped.
-    for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",
-                            "XAUTHORITY", "XDG_RUNTIME_DIR",
+    insertValidatedDisplayEnv(env);
+    for (const char* key : {"XDG_RUNTIME_DIR",
                             "DBUS_SESSION_BUS_ADDRESS", "LANG",
                             "LC_ALL"}) {
         const QString v = qEnvironmentVariable(key);
         if (!v.isEmpty()) env.insert(QLatin1String(key), v);
     }
+    pinSessionBusEnv(env);
     return env;
 }
 // Rewrite a pkexec invocation in place: exe becomes the trusted
@@ -878,6 +987,155 @@ static bool exeIsHarnessFake(const QString& exe) {
         || exe.startsWith(QStringLiteral("/var/tmp/"))
         || exe.startsWith(QStringLiteral("/dev/shm/"));
 }
+// Security batch87: flatpak env-redirect strip (mirrors
+// batch86 Store stripFlatpakRedirect). trustedToolEnv kept
+// FLATPAK_*/XDG_DATA_HOME/HOME, so a planted session redirect
+// (user manager environment.d import, dbus activation) steered
+// the Privacy permission ledger (flatpak permission-list/set/
+// reset) at an attacker-prepared installation/permission
+// store -- the pane would show/edit a fake ledger while the
+// portal kept using the real one. Applied only when the
+// launched exe is flatpak, so other trusted tools keep their
+// session env. Tradeoff (batch83/84/86 class): a custom
+// XDG_DATA_HOME/FLATPAK_USER_DIR installation is ignored here.
+static void stripSettingsFlatpakRedirect(
+        QProcessEnvironment& env) {
+    for (const char* key : {"FLATPAK_USER_DIR",
+                            "FLATPAK_SYSTEM_DIR",
+                            "FLATPAK_CONFIG_DIR",
+                            "FLATPAK_RUN_DIR",
+                            "FLATPAK_SYSTEM_CACHE_DIR",
+                            "XDG_DATA_HOME"})
+        env.remove(QLatin1String(key));
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_dir && pw->pw_dir[0])
+        env.insert(QStringLiteral("HOME"),
+                   QString::fromUtf8(pw->pw_dir));
+}
+
+// Display env for trusted (non-pkexec) launches (security
+// batch95; batch93 did pkexec only): DISPLAY/WAYLAND_DISPLAY/
+// XAUTHORITY were inherited verbatim, so a planted session
+// value steered glass-passwords/kwallet/seahorse/Settings at
+// an attacker compositor/X server (screen + keystroke capture
+// of the vault) or attacker cookie. Validate multi-seat-safe
+// (any display number): WAYLAND_DISPLAY only bare wayland-N
+// with socket in canonical /run/user/<uid>; DISPLAY only
+// local :N[.screen] with /tmp/.X11-unix/X<N>; XAUTHORITY only
+// canonical uid-owned regular file under runtime or
+// ~/.Xauthority. Else dropped fail-closed (GUI launch fails
+// honest, never on a planted display). LANDING: batch93 adds
+// the same validator for pkexec in Settings/Store -- keep ONE
+// copy per file at hand-merge.
+static bool displaySocketExists95(const QString& path) {
+    struct stat st;
+    return ::stat(path.toUtf8().constData(), &st) == 0
+        && S_ISSOCK(st.st_mode);
+}
+static bool allDigits95(const QString& s) {
+    if (s.isEmpty()) return false;
+    for (const QChar c : s)
+        if (!c.isDigit()) return false;
+    return true;
+}
+static QString canonicalRuntimeDir95() {
+    return QStringLiteral("/run/user/")
+        + QString::number(::getuid());
+}
+static QString validatedWaylandDisplay95(const QString& v) {
+    const QString prefix = QStringLiteral("wayland-");
+    if (!v.startsWith(prefix)
+        || !allDigits95(v.mid(prefix.size())))
+        return QString();
+    return displaySocketExists95(canonicalRuntimeDir95()
+                                 + QLatin1Char('/') + v)
+        ? v : QString();
+}
+static QString validatedDisplay95(const QString& v) {
+    if (!v.startsWith(QLatin1Char(':'))) return QString();
+    const QString rest = v.mid(1);
+    const int dot = rest.indexOf(QLatin1Char('.'));
+    const QString num = dot < 0 ? rest : rest.left(dot);
+    if (!allDigits95(num)
+        || (dot >= 0 && !allDigits95(rest.mid(dot + 1))))
+        return QString();
+    return displaySocketExists95(
+               QStringLiteral("/tmp/.X11-unix/X") + num)
+        ? v : QString();
+}
+static QString validatedXauthority95(const QString& v) {
+    const QFileInfo fi(v);
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty() || !fi.isFile()) return QString();
+    struct stat st;
+    if (::stat(canon.toUtf8().constData(), &st) != 0
+        || !S_ISREG(st.st_mode) || st.st_uid != ::getuid())
+        return QString();
+    if (canon.startsWith(canonicalRuntimeDir95()
+                         + QLatin1Char('/')))
+        return canon;
+    const struct passwd* pw = ::getpwuid(::getuid());
+    if (pw && pw->pw_dir
+        && canon == QString::fromUtf8(pw->pw_dir)
+                        + QStringLiteral("/.Xauthority"))
+        return canon;
+    return QString();
+}
+static void insertValidatedDisplayEnv95(QProcessEnvironment& env) {
+    for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",
+                            "XAUTHORITY"})
+        env.remove(QLatin1String(key));
+    const QString wayland = validatedWaylandDisplay95(
+        qEnvironmentVariable("WAYLAND_DISPLAY"));
+    if (!wayland.isEmpty())
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), wayland);
+    const QString display = validatedDisplay95(
+        qEnvironmentVariable("DISPLAY"));
+    if (!display.isEmpty())
+        env.insert(QStringLiteral("DISPLAY"), display);
+    const QString xauth = validatedXauthority95(
+        qEnvironmentVariable("XAUTHORITY"));
+    if (!xauth.isEmpty())
+        env.insert(QStringLiteral("XAUTHORITY"), xauth);
+}
+
+// Security batch98: XDG_DATA_DIRS/XDG_CONFIG_DIRS steering.
+// Trusted launches include xdg-open/gio (shell + Settings),
+// which resolve .desktop handlers, mimeapps and autostart
+// entries through these dirs -- a planted user-writable entry
+// (/tmp/evil, ~/.local/share is XDG_DATA_HOME by design and
+// stays) first in the list shadows the packaged handler, so
+// its Exec runs on a trusted open. Keep only system entries
+// (/usr, /etc/xdg, flatpak exports); drop relative, .. and
+// user-writable entries. None left = remove the key, so the
+// spec default (/usr/local/share:/usr/share, /etc/xdg) applies.
+static void sanitizeXdgDirs(QProcessEnvironment& env) {
+    for (const char* key : {"XDG_DATA_DIRS", "XDG_CONFIG_DIRS"}) {
+        if (!env.contains(QLatin1String(key))) continue;
+        QStringList kept;
+        for (const QString& e :
+             env.value(QLatin1String(key))
+                 .split(QLatin1Char(':'), Qt::SkipEmptyParts)) {
+            const bool sys =
+                e == QStringLiteral("/usr")
+                || e.startsWith(QStringLiteral("/usr/"))
+                || e == QStringLiteral("/etc/xdg")
+                || e.startsWith(QStringLiteral("/etc/xdg/"))
+                || e == QStringLiteral(
+                       "/var/lib/flatpak/exports/share")
+                || e.startsWith(QStringLiteral(
+                       "/var/lib/flatpak/exports/share/"));
+            if (sys && !e.contains(QStringLiteral("/../"))
+                && !e.endsWith(QStringLiteral("/..")))
+                kept << e;
+        }
+        if (kept.isEmpty())
+            env.remove(QLatin1String(key));
+        else
+            env.insert(QLatin1String(key),
+                       kept.join(QLatin1Char(':')));
+    }
+}
 static QProcessEnvironment trustedToolEnv(const QString& exe) {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
@@ -885,6 +1143,65 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
         if (key.startsWith(QStringLiteral("LD_"))
             || key.startsWith(QStringLiteral("DYLD_")))
             env.remove(key);
+    // Security batch96: LOCPATH/NLSPATH join the scrub list
+    // (batch96 shell list) -- glibc setlocale()/catgets()
+    // load locale archives/message catalogs from those
+    // dirs, so a planted user-writable path would steer
+    // locale/catalog parsing inside trusted launches.
+    // LANG/LC_ALL stay (name only; i18n).
+    // Security batch99: BROWSER joins the scrub list
+    // (batch99 shell list) -- xdg-open execs $BROWSER
+    // as a command for URLs, so a planted value would
+    // steer trusted URL opens to an arbitrary command.
+    // Default-browser choice unaffected: unset BROWSER
+    // falls back to the mimeapps.list handler.
+    // Security batch100: AT_SPI_BUS_ADDRESS and
+    // SPEECHD_ADDRESS/HOST/PORT join the scrub list
+    // (batch100 shell list) -- orca/spd-say are trusted
+    // launches carrying screen/notification/selected
+    // text; a planted a11y-bus or speech-server address
+    // would steer that text to a fake registry/server.
+    // Unset, both use session defaults.
+    // Security batch101 (shell list): LOCPATH/NLSPATH join the scrub
+    // list. Every trusted launch is a glibc process:
+    // LOCPATH steers setlocale to user-writable locale
+    // definitions (a planted locale redefines e.g. the
+    // yes/no expressions and date/number formats trusted
+    // tools parse/print), NLSPATH steers catgets message
+    // catalogs. LANG/LC_ALL/LANGUAGE/TZ are legit user
+    // settings and stay; unset, system locales/catalogs
+    // are used. EDITOR/VISUAL/PAGER family judged not
+    // scrubbed here: no man/less/sudoedit/systemctl-edit
+    // consumer, piped output never pages, and konsole/
+    // glass-terminal/glass-code launches legitimately
+    // carry the user's editor/pager preference.
+    // Security batch102 (shell list): GCONV_PATH/CHARSETALIASDIR join
+    // the scrub list. Every trusted launch is a glibc
+    // process: GCONV_PATH steers iconv_open to user-writable
+    // gconv modules (a planted gconv-modules + .so is loaded
+    // into the trusted process on first iconv conversion --
+    // same class as LD_*/GLIBC_TUNABLES), CHARSETALIASDIR
+    // steers the charset.alias file iconv resolves names
+    // through. XCURSOR_PATH/XKB_CONFIG_ROOT/LANG/LC_ALL/TZ
+    // are legit user settings (cursor theme, keyboard
+    // layout data, locale, timezone) and stay; unset,
+    // system gconv modules/aliases are used.
+    // Security batch104: interpreter steering env joins the
+    // scrub list (Store list, batch103 candidate). Trusted
+    // launches include Python tools (orca, firewall-cmd/ufw,
+    // powerprofilesctl) and xdg-open handlers: PYTHONPATH/
+    // PYTHONHOME/PYTHONSTARTUP, PERL5LIB/PERL5OPT, RUBYLIB/
+    // RUBYOPT and NODE_OPTIONS let a planted session value
+    // load user-writable code into them. Unset, interpreters
+    // use their system library paths.
+    // Security batch105: JVM + breakpoint hook env joins the
+    // scrub list. JAVA_TOOL_OPTIONS/_JAVA_OPTIONS/
+    // JDK_JAVA_OPTIONS are read by every JVM launch (a planted
+    // -javaagent loads user-writable code into a Java xdg-open
+    // handler / Store-launched app); PYTHONBREAKPOINT names an
+    // imported callable breakpoint() invokes in Python trusted
+    // tools (orca, firewall-cmd/ufw, powerprofilesctl).
+    // OPENSSL_CONF/OPENSSL_MODULES are batch79 pile, not here.
     // Security batch74: Qt plugin/QML import paths and
     // GLIBC_TUNABLES join the scrub list (batch73 shell
     // list). Session scripts unset them at login, but a
@@ -893,20 +1210,99 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
     // not ride into trusted launches -- a user-writable
     // QT_PLUGIN_PATH/QML2_IMPORT_PATH shadows packaged Qt
     // plugins/QML imports inside the launched app.
+    // Security batch94: audio-server redirect env joins the
+    // scrub list. PULSE_SERVER/PULSE_CLIENTCONFIG/PULSE_COOKIE
+    // and PIPEWIRE_REMOTE/PIPEWIRE_RUNTIME_DIR steer wpctl/
+    // pactl/pw-record/parecord at a fake audio server (fake
+    // volume/mute/module success, mic capture to an attacker
+    // remote), bypassing the batch91/92 runtime pin;
+    // PIPEWIRE_CONFIG_DIR/PIPEWIRE_MODULE_DIR steer libpipewire
+    // client config/module loading at planted files. Unset
+    // falls back to the real session audio server.
+    // Security batch97: GTK/GIO module-loading env joins
+    // the scrub list (the GTK twin of batch73/74 Qt plugin
+    // paths). GIO_MODULE_DIR/GIO_EXTRA_MODULES load .so
+    // extensions into every GIO process (seahorse/gnome-
+    // secrets vault, secret-tool, flatpak, xdg-open GTK
+    // handlers), GTK_PATH/GTK_EXE_PREFIX/GTK_DATA_PREFIX
+    // and GTK_IM_MODULE_FILE steer GTK module/theme/IM
+    // loading, GDK_PIXBUF_MODULE_FILE/MODULEDIR name
+    // pixbuf loader .so files, GSETTINGS_SCHEMA_DIR
+    // steers compiled-schema lookup -- a user-writable
+    // dir planted in the session env would run code
+    // inside trusted launches. GTK_THEME stays (name
+    // only; theming), unset falls back to system dirs.
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS",
+                            "JAVA_TOOL_OPTIONS",
+                            "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+                            "PYTHONBREAKPOINT",
                             "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS",
                             "CHECKUPDATES_DB", "CHECKUPDATES_DIFF",
+                            // Security batch88: planted
+                            // system-bus redirect must not
+                            // steer timedatectl/systemctl/
+                            // nmcli/bluetoothctl and friends
+                            // at a fake bus; unset falls
+                            // back to the fixed system
+                            // socket. Session-bus address
+                            // is legit per-session, kept.
+                            "DBUS_SYSTEM_BUS_ADDRESS",
                             "GLIBC_TUNABLES",
+                            "OPENSSL_CONF", "OPENSSL_MODULES",
+                            "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                            "GTK_MODULES", "GTK_PATH",
+                            "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                            "VK_LAYER_PATH",
+                            "GLIBC_TUNABLES", "FONTCONFIG_FILE",
+                            "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                            "SSL_CERT_DIR",
                             "QT_PLUGIN_PATH",
                             "QML_IMPORT_PATH",
                             "QML2_IMPORT_PATH",
-                            "QT_QPA_PLATFORM_PLUGIN_PATH"})
+                            "PULSE_SERVER",
+                            "PULSE_CLIENTCONFIG",
+                            "PULSE_COOKIE", "PIPEWIRE_REMOTE",
+                            "PIPEWIRE_RUNTIME_DIR",
+                            "PIPEWIRE_CONFIG_DIR",
+                            "PIPEWIRE_MODULE_DIR",
+"GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
+                            "GTK_PATH", "GTK_EXE_PREFIX",
+                            "GTK_DATA_PREFIX",
+                            "GTK_IM_MODULE_FILE",
+                            "GDK_PIXBUF_MODULE_FILE",
+                            "GDK_PIXBUF_MODULEDIR",
+                            "GSETTINGS_SCHEMA_DIR",
+                            "QT_QPA_PLATFORM_PLUGIN_PATH",
+                            "LOCPATH", "NLSPATH", "BROWSER",
+                            "AT_SPI_BUS_ADDRESS",
+                            "SPEECHD_ADDRESS", "SPEECHD_HOST",
+                            "SPEECHD_PORT", "GCONV_PATH",
+                            "CHARSETALIASDIR"})
         env.remove(QLatin1String(key));
+    if (exe == QStringLiteral("flatpak")
+        || exe.endsWith(QStringLiteral("/flatpak")))
+        stripSettingsFlatpakRedirect(env);
+    insertValidatedDisplayEnv95(env);
+    sanitizeXdgDirs(env);
     env.insert(QStringLiteral("PATH"),
                exeIsHarnessFake(exe)
                    ? kTrustedPath + QLatin1Char(':')
                          + qEnvironmentVariable("PATH")
                    : kTrustedPath);
+    pinSessionBusEnv(env);
     return env;
 }
 // Detached launch with the scrubbed trusted env (batch54):
@@ -3989,11 +4385,13 @@ static QVariantMap readSleepSettings() {
     // systemd precedence: drop-ins override the main file and
     // /etc overrides /run overrides /usr/lib, so read weakest
     // first and let later files win.
-    QStringList files{QStringLiteral("/etc/systemd/logind.conf")};
+    QStringList files{etcRootDir()
+                      + QStringLiteral("/systemd/logind.conf")};
     for (const QString& dir :
          {QStringLiteral("/usr/lib/systemd/logind.conf.d"),
           QStringLiteral("/run/systemd/logind.conf.d"),
-          QStringLiteral("/etc/systemd/logind.conf.d")}) {
+          etcRootDir()
+              + QStringLiteral("/systemd/logind.conf.d")}) {
         const QStringList drops =
             QDir(dir).entryList({QStringLiteral("*.conf")},
                                 QDir::Files, QDir::Name);
@@ -7623,14 +8021,15 @@ void SettingsBackend::readWired(std::function<void()> done) {
         m_autoLogin = user.isEmpty() ? tr("Off")
             : user == userName() ? tr("Current user") : user;
         QString action = iniGet(
-            QStringLiteral("/etc/systemd/logind.conf"),
+            etcRootDir() + QStringLiteral("/systemd/logind.conf"),
             QStringLiteral("Login"), QStringLiteral("IdleAction"),
             QString());
         QString sec = iniGet(
-            QStringLiteral("/etc/systemd/logind.conf"),
+            etcRootDir() + QStringLiteral("/systemd/logind.conf"),
             QStringLiteral("Login"),
             QStringLiteral("IdleActionSec"), QString());
-        QDir dropins(QStringLiteral("/etc/systemd/logind.conf.d"));
+        QDir dropins(etcRootDir()
+                     + QStringLiteral("/systemd/logind.conf.d"));
         for (const QString& f :
              dropins.entryList({QStringLiteral("*.conf")},
                                QDir::Files, QDir::Name)) {
@@ -8195,17 +8594,26 @@ void SettingsBackend::setAutoEmptyTrash(bool on) {
     QDir().mkpath(unitDir);
     QString error;
     const QString trash = trashDirPath();
+    // Batch85: find/rm embedded as trusted absolute paths --
+    // bare names resolved under the unit PATH (/usr/local
+    // first), so a shadow find/rm owned the daily rm -rf.
+    // "; true" masked every failure; a missing Trash dir is
+    // the only legit nothing-to-do, anything else surfaces.
     const QString service =
         QStringLiteral("[Unit]\nDescription=Vision: erase Trash "
                        "items older than 30 days\n\n[Service]\n"
                        "Type=oneshot\nEnvironment=PATH=/usr/local/sbin:"
                        "/usr/local/bin:/usr/sbin:/usr/bin:"
                        "/sbin:/bin\n"
-                       "ExecStart=/bin/sh -c \"find %1 %2 "
-                       "-mindepth 1 -mtime +30 -exec rm -rf {} + "
-                       "2>/dev/null; true\"\n")
+                       "ExecStart=/bin/sh -c \"{ [ ! -d %1 ] || "
+                       "%3 %1 -mindepth 1 -mtime +30 -exec %4 "
+                       "-rf {} +; } && { [ ! -d %2 ] || %3 %2 "
+                       "-mindepth 1 -mtime +30 -exec %4 -rf "
+                       "{} +; }\"\n")
             .arg(shellQuote(trash + QStringLiteral("/files")),
-                 shellQuote(trash + QStringLiteral("/info")));
+                 shellQuote(trash + QStringLiteral("/info")),
+                 shellQuote(exeOr(QStringLiteral("find"))),
+                 shellQuote(exeOr(QStringLiteral("rm"))));
     const QString timer =
         QStringLiteral("[Unit]\nDescription=Vision: daily Trash "
                        "cleanup\n\n[Timer]\nOnCalendar=daily\n"
@@ -8237,19 +8645,52 @@ void SettingsBackend::setAutoUpdateCheck(bool on) {
     QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
     if (cache.isEmpty())
         cache = QDir::homePath() + QStringLiteral("/.cache");
+    // Batch88: checkupdates exits 0 (updates), 2 (none), other
+    // (network/tool failure). The old unit redirected straight
+    // over glass-updates.txt with `; true`, so a failed daily
+    // check truncated the previous good list to empty and the
+    // service succeeded -- empty read as up-to-date. Write a
+    // temp file, replace only on rc 0/2, exit rc otherwise so
+    // the failure is visible in the journal. $$ is systemd's
+    // literal-$ escape; %% likewise for a % in the cache path.
+    // ON with no trusted checkupdates/fakeroot is refused
+    // honestly instead of baking a unit that can only fail;
+    // OFF always works.
+    const QString checkupdates =
+        trustedExe(QStringLiteral("checkupdates"));
+    if (on && (checkupdates.isEmpty()
+               || trustedExe(QStringLiteral("fakeroot"))
+                      .isEmpty())) {
+        wiredFail(tr("checkupdates/fakeroot was not found in a "
+                     "trusted system directory, so automatic "
+                     "update checks cannot be turned on."));
+        return;
+    }
+    auto unitQuote = [](const QString& path) {
+        return shellQuote(path).replace(QLatin1Char('%'),
+                                        QStringLiteral("%%"));
+    };
+    const QString list = cache
+        + QStringLiteral("/glass-updates.txt");
+    const QString script = QStringLiteral(
+        "%1 > %2; rc=$$?; "
+        "if [ $$rc -eq 0 ] || [ $$rc -eq 2 ]; then "
+        "%3 %2 %4; else %5 -f %2; exit $$rc; fi")
+        .arg(shellQuote(checkupdates.isEmpty()
+                            ? exeOr(QStringLiteral("checkupdates"))
+                            : checkupdates),
+             unitQuote(list + QStringLiteral(".tmp")),
+             shellQuote(exeOr(QStringLiteral("mv"))),
+             unitQuote(list),
+             shellQuote(exeOr(QStringLiteral("rm"))));
     QString error;
     const QString service =
         QStringLiteral("[Unit]\nDescription=Vision: check for "
                        "system updates\n\n[Service]\nType=oneshot\n"
-                       "Environment=PATH=%4\n"
+                       "Environment=PATH=%3\n"
                        "ExecStartPre=/bin/mkdir -p %1\n"
-                       "ExecStart=/bin/sh -c \"%2 > %3 2>/dev/null; "
-                       "true\"\n")
-            .arg(shellQuote(cache),
-                 exeOr(QStringLiteral("checkupdates")),
-                 shellQuote(cache
-                            + QStringLiteral("/glass-updates.txt")),
-                 kTrustedPath);
+                       "ExecStart=/bin/sh -c \"%2\"\n")
+            .arg(unitQuote(cache), script, kTrustedPath);
     const QString timer =
         QStringLiteral("[Unit]\nDescription=Vision: daily update "
                        "check\n\n[Timer]\nOnCalendar=daily\n"
@@ -8929,23 +9370,38 @@ void SettingsBackend::setIdleLogout(const QString& label) {
         return;
     }
     if (m_wiredBusy) return;
-    const QString path = QStringLiteral(
-        "/etc/systemd/logind.conf.d/99-vision-idle-logout.conf");
+    // Batch78: trusted absolute systemctl into the root shell
+    // (absent = honest refusal before pkexec, never a bare
+    // name), and logind must still be running after the HUP
+    // reload -- config re-read alone read clean when logind
+    // died on reload and never applied the policy.
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        wiredFail(tr("systemctl is not installed, so idle "
+                     "logout cannot be applied."));
+        return;
+    }
+    const QString dropinDir = etcRootDir()
+        + QStringLiteral("/systemd/logind.conf.d");
+    const QString path = dropinDir
+        + QStringLiteral("/99-vision-idle-logout.conf");
     QStringList args;
     if (sec.isEmpty()) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral("rm -f \"$1\" && systemctl kill -s HUP "
-                           "systemd-logind"),
-            QStringLiteral("sh"), path};
+            QStringLiteral("rm -f \"$1\" && \"$2\" kill "
+                           "-s HUP systemd-logind"),
+            QStringLiteral("sh"), path, systemctl};
     } else {
         const QString content = QStringLiteral(
             "[Login]\nIdleAction=logout\nIdleActionSec=%1\n")
             .arg(sec);
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral("mkdir -p /etc/systemd/logind.conf.d "
+            QStringLiteral("mkdir -p \"$3\" "
                            "&& printf %s \"$1\" > \"$2\" && "
-                           "systemctl kill -s HUP systemd-logind"),
-            QStringLiteral("sh"), content, path};
+                           "\"$4\" kill -s HUP systemd-logind"),
+            QStringLiteral("sh"), content, path, dropinDir,
+            systemctl};
     }
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
     run(QStringLiteral("pkexec"), args, 120000,
@@ -8954,14 +9410,27 @@ void SettingsBackend::setIdleLogout(const QString& label) {
         [this, label](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
         readWired([this, label, setError] {
-            m_wiredBusy = false;
-            if (!setError.isEmpty()) m_wiredError = setError;
-            else if (m_idleLogout != label)
+            if (!setError.isEmpty()) {
+                m_wiredBusy = false;
+                m_wiredError = setError;
+                emit wiredChanged();
+            } else if (m_idleLogout != label) {
+                m_wiredBusy = false;
                 m_wiredError = tr("Idle logout was set to %1, "
                     "but logind config still reports %2 (another "
                     "drop-in may override it).")
                     .arg(label, m_idleLogout);
-            emit wiredChanged();
+                emit wiredChanged();
+            } else {
+                verifySystemUnitRunning(
+                    QStringLiteral("systemd-logind"),
+                    tr("Idle logout"),
+                    [this](const QString& error) {
+                    m_wiredBusy = false;
+                    m_wiredError = error;
+                    emit wiredChanged();
+                });
+            }
         });
     });
 }
@@ -10383,6 +10852,34 @@ void SettingsBackend::verifyUnitSwitch(
             done(QString());
     });
 }
+void SettingsBackend::verifySystemUnitRunning(
+        const QString& unit, const QString& subject,
+        std::function<void(const QString&)> done) {
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("is-active"), unit},
+        8000, kSystemdHint2,
+        [unit, subject, done](const CmdResult& r) {
+        const QString word = r.out.trimmed();
+        const bool known =
+            word == QStringLiteral("active")
+            || word == QStringLiteral("inactive")
+            || word == QStringLiteral("failed")
+            || word == QStringLiteral("activating")
+            || word == QStringLiteral("deactivating");
+        if (!known)
+            done(tr("%1 was saved, but whether %2 is running "
+                    "could not be confirmed, so it may not "
+                    "take effect until you restart.")
+                     .arg(subject, unit));
+        else if (word != QStringLiteral("active"))
+            done(tr("%1 was saved, but %2 did not stay "
+                    "running, so it may not take effect "
+                    "until you restart.")
+                     .arg(subject, unit));
+        else
+            done(QString());
+    });
+}
 void SettingsBackend::setUserUnitTimer(
         const QString& timerUnit, const QString& service,
         const QString& timer, bool on,
@@ -10735,17 +11232,38 @@ void SettingsBackend::setHotspotPowerSaving(bool on) {
     // bare $dev would be substituted by systemd before sh runs.
     // No double quotes inside: the whole script is one quoted
     // ExecStart argument.
+    // Batch87: awk/grep embedded as trusted absolute paths
+    // like nmcli/ip already were -- bare names resolved under
+    // the systemd user PATH (/usr/local/bin first), so a
+    // shadow owned the idle check. A trailing true masked the
+    // nmcli-down failure, and an ip failure counted as 0
+    // clients and brought the hotspot down. Capture first:
+    // any tool failure exits nonzero, only a real 0-client
+    // neighbour table downs the hotspot, and that failure is
+    // the unit exit. grep -c exits 1 on 0 matches -- that is
+    // the count, not an error; non-numeric is. set -f + empty
+    // IFS keep the unquoted captures (no double quotes may
+    // appear inside the quoted ExecStart) unsplit/unexpanded.
+    // case, not a -n test on dev: unquoted-empty made that a
+    // one-arg test (always true), so no-hotspot fell through
+    // to ip/down and the trailing true hid it every 5 min.
     const QString script =
         QStringLiteral(
-            "dev=$$(%1 -t -f NAME,DEVICE connection show --active "
-            "| awk -F: -v h=Hotspot '$$1==h{print $$2; exit}'); "
-            "[ -n $$dev ] || exit 0; "
-            "clients=$$(%2 neigh show dev $$dev "
-            "| grep -c lladdr || true); "
-            "if [ $$clients -eq 0 ]; then "
-            "%1 connection down Hotspot; fi; true")
-            .arg(exeOr(QStringLiteral("nmcli")),
-                 exeOr(QStringLiteral("ip")));
+            "set -f; IFS=; "
+            "active=$$(%1 -t -f NAME,DEVICE connection show "
+            "--active) || exit 1; "
+            "dev=$$(printf %s $$active "
+            "| %3 -F: -v h=Hotspot '$$1==h{print $$2; exit}') "
+            "|| exit 1; "
+            "case $$dev in '') exit 0;; esac; "
+            "neigh=$$(%2 neigh show dev $$dev) || exit 1; "
+            "clients=$$(printf %s $$neigh | %4 -c lladdr); "
+            "case $$clients in ''|*[!0-9]*) exit 1;; esac; "
+            "[ $$clients -gt 0 ] || %1 connection down Hotspot")
+            .arg(shellQuote(exeOr(QStringLiteral("nmcli"))),
+                 shellQuote(exeOr(QStringLiteral("ip"))),
+                 shellQuote(exeOr(QStringLiteral("awk"))),
+                 shellQuote(exeOr(QStringLiteral("grep"))));
     const QString service =
         QStringLiteral("[Unit]\nDescription=Vision: turn the "
                        "hotspot off when no device is connected\n\n"
@@ -10837,7 +11355,11 @@ void SettingsBackend::setAskToJoinNetworks(const QString& mode) {
     if (m_networkBusy) return;
     // Every 5 minutes, only while Wi-Fi is on and not joined:
     // unknown = in the scan with no saved 802-11-wireless
-    // profile. One notification per changed unknown set (or
+    // profile. Failures surface (batch94): nmcli/notify
+    // errors exit nonzero and the throttle state is recorded
+    // only after the user was actually notified/asked, so a
+    // failed notification retries instead of reading as shown
+    // for an hour. One notification per changed unknown set (or
     // hourly); Ask offers Join for the strongest open unknown
     // network, Wi-Fi settings for a secured one (joining that
     // needs a password this script must not invent).
@@ -10845,26 +11367,43 @@ void SettingsBackend::setAskToJoinNetworks(const QString& mode) {
         visionScriptPath(QStringLiteral("glass-ask-join.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: ask-to-join watcher.\n"
         "mode=$1\n"
         "nm=%1\n"
         "ns=%2\n"
-        "[ \"$($nm -t -f WIFI radio)\" = enabled ] || exit 0\n"
-        "$nm -t -f TYPE,STATE device status"
-        " | grep -q '^wifi:connected' && exit 0\n"
-        "known=$(mktemp); scan=$(mktemp)\n"
-        "trap 'rm -f \"$known\" \"$scan\"' EXIT\n"
-        "$nm -t -f NAME,TYPE connection show"
-        " | awk -F: '$2==\"802-11-wireless\"{print $1}'"
-        " > \"$known\"\n"
+        "grep=%3\n"
+        "mktemp=%4\n"
+        "rm=%5\n"
+        "awk=%6\n"
+        "sort=%7\n"
+        "mkdir=%8\n"
+        "cksum=%9\n"
+        "cut=%10\n"
+        "date=%11\n"
+        "gs=%12\n"
+        "radio=$($nm -t -f WIFI radio) || exit 1\n"
+        "[ \"$radio\" = enabled ] || exit 0\n"
+        "status=$($nm -t -f TYPE,STATE device status)"
+        " || exit 1\n"
+        "printf %s \"$status\""
+        " | \"$grep\" -q '^wifi:connected' && exit 0\n"
+        "known=$(\"$mktemp\") || exit 1\n"
+        "scan=$(\"$mktemp\") || exit 1\n"
+        "raw=$(\"$mktemp\") || exit 1\n"
+        "trap '\"$rm\" -f \"$known\" \"$scan\" \"$raw\"' EXIT\n"
+        "$nm -t -f NAME,TYPE connection show > \"$raw\""
+        " || exit 1\n"
+        "\"$awk\" -F: '$2==\"802-11-wireless\"{print $1}'"
+        " \"$raw\" > \"$known\" || exit 1\n"
         "$nm -t -f SSID,SIGNAL,SECURITY device wifi list"
-        " --rescan no | sort -t: -k2 -nr > \"$scan\"\n"
+        " --rescan no > \"$raw\" || exit 1\n"
+        "\"$sort\" -t: -k2 -nr \"$raw\" > \"$scan\" || exit 1\n"
         "best=''; bestsec=''; names=''\n"
         "while IFS=: read -r ssid sig sec; do\n"
         "  [ -n \"$ssid\" ] || continue\n"
-        "  grep -qxF \"$ssid\" \"$known\" && continue\n"
+        "  \"$grep\" -qxF \"$ssid\" \"$known\" && continue\n"
         "  case \" $names \" in *\" $ssid \"*) continue;; esac\n"
         "  names=\"$names $ssid\"\n"
         "  if [ -z \"$best\" ]; then best=$ssid;"
@@ -10872,35 +11411,51 @@ void SettingsBackend::setAskToJoinNetworks(const QString& mode) {
         "done < \"$scan\"\n"
         "[ -n \"$best\" ] || exit 0\n"
         "dir=${XDG_CACHE_HOME:-$HOME/.cache}/vision-ask-join\n"
-        "mkdir -p \"$dir\"\n"
-        "key=$(printf %s \"$names\" | cksum | cut -d' ' -f1)\n"
-        "now=$(date +%s); prev=''; last=0\n"
+        "\"$mkdir\" -p \"$dir\" || exit 1\n"
+        "key=$(printf %s \"$names\" | \"$cksum\" | \"$cut\""
+        " -d' ' -f1) || exit 1\n"
+        "now=$(\"$date\" +%s) || exit 1; prev=''; last=0\n"
         "[ -f \"$dir/state\" ]"
         " && read -r prev last < \"$dir/state\"\n"
         "if [ \"$key\" = \"$prev\" ]"
         " && [ $((now - last)) -lt 3600 ]; then exit 0; fi\n"
-        "printf '%s %s\\n' \"$key\" \"$now\" > \"$dir/state\"\n"
+        "# Record throttle state only after notify/ask\n"
+        "# (batch94): failed notify retries next run.\n"
         "if [ \"$mode\" = notify ]; then\n"
         "  $ns -a Vision 'Wi-Fi networks available'"
-        " \"Not joined. In range:$names\"\n"
-        "  exit 0\n"
-        "fi\n"
-        "if [ -z \"$bestsec\" ] || [ \"$bestsec\" = -- ]; then\n"
+        " \"Not joined. In range:$names\" || exit 1\n"
+        "elif [ -z \"$bestsec\" ] || [ \"$bestsec\" = -- ];"
+        " then\n"
         "  act=$($ns -a Vision -t 55000 --action=join=Join"
         " 'Join Wi-Fi network?'"
-        " \"$best is open and in range.\")\n"
-        "  [ \"$act\" = join ]"
-        " && $nm device wifi connect \"$best\"\n"
+        " \"$best is open and in range.\") || exit 1\n"
+        "  if [ \"$act\" = join ]; then\n"
+        "    $nm device wifi connect \"$best\" || exit 1\n"
+        "  fi\n"
         "else\n"
         "  act=$($ns -a Vision -t 55000"
         " --action=open='Wi-Fi settings'"
-        " 'Join Wi-Fi network?' \"$best is in range.\")\n"
-        "  [ \"$act\" = open ]"
-        " && (glass-settings >/dev/null 2>&1 &)\n"
+        " 'Join Wi-Fi network?' \"$best is in range.\")"
+        " || exit 1\n"
+        "  if [ \"$act\" = open ]; then\n"
+        "    (\"$gs\" >/dev/null 2>&1 &)\n"
+        "  fi\n"
         "fi\n"
-        "true\n")
+        "printf '%s %s\\n' \"$key\" \"$now\""
+        " > \"$dir/state\" || exit 1\n")
         .arg(exeOr(QStringLiteral("nmcli")),
-             exeOr(QStringLiteral("notify-send")));
+             exeOr(QStringLiteral("notify-send")),
+             shellQuote(exeOr(QStringLiteral("grep"))),
+             shellQuote(exeOr(QStringLiteral("mktemp"))),
+             shellQuote(exeOr(QStringLiteral("rm"))),
+             shellQuote(exeOr(QStringLiteral("awk"))),
+             shellQuote(exeOr(QStringLiteral("sort"))),
+             shellQuote(exeOr(QStringLiteral("mkdir"))),
+             shellQuote(exeOr(QStringLiteral("cksum"))))
+        .arg(shellQuote(exeOr(QStringLiteral("cut"))),
+             shellQuote(exeOr(QStringLiteral("date"))),
+             shellQuote(
+                 exeOr(QStringLiteral("glass-settings"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         networkFail(error);
@@ -10948,6 +11503,18 @@ void SettingsBackend::setVpnDisconnectOnSwitch(bool on) {
     // user switching does. The match is narrowed to this
     // session's object path when XDG_SESSION_ID is known, so
     // another user locking theirs does not drop our VPN.
+    // Failures surface (batch96): this is a long-running
+    // Restart=on-failure watcher, but a pipeline's exit status
+    // is its last command's, so dbus-monitor dying read as
+    // clean success and never restarted, and inside a Lock
+    // event the nmcli list failure was masked by the awk/while
+    // pipeline while down failures were ignored silently --
+    // the VPN stayed up through user switching. Now list/down
+    // failures notify could-not and exit nonzero (systemd
+    // restarts the watcher for the next lock), and the script
+    // exits nonzero whenever the monitor stream ends, since a
+    // watcher that stopped watching must not report success.
+    // Success stays silent, as before.
     const QString scriptPath = visionScriptPath(
         QStringLiteral("glass-vpn-disconnect-on-lock.sh"));
     const QString sid = qEnvironmentVariable("XDG_SESSION_ID");
@@ -10964,24 +11531,47 @@ void SettingsBackend::setVpnDisconnectOnSwitch(bool on) {
     }
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: disconnect VPN on lock.\n"
         "nm=%1\n"
+        "ns=%4\n"
         "%2 --system \"%3\" | while read -r line; do\n"
         "  case \"$line\" in\n"
         "    *\"member=Lock\"*)\n"
-        "      $nm -t -f NAME,TYPE connection show --active"
-        " | awk -F: '$2==\"vpn\"||$2==\"wireguard\""
-        "{print $1}'"
-        " | while read -r name; do\n"
-        "          $nm connection down \"$name\"\n"
-        "        done\n"
+        "      failed=0\n"
+        "      active=$($nm -t -f NAME,TYPE connection"
+        " show --active) || failed=1\n"
+        "      if [ $failed -eq 0 ]; then\n"
+        "        while IFS=: read -r name type; do\n"
+        "          case \"$type\" in\n"
+        "            vpn|wireguard)\n"
+        "              $nm connection down \"$name\""
+        " </dev/null || failed=1\n"
+        "              ;;\n"
+        "          esac\n"
+        "        done <<EOF\n"
+        "$active\n"
+        "EOF\n"
+        "      fi\n"
+        "      if [ $failed -eq 1 ]; then\n"
+        "        $ns -a Vision"
+        " 'VPN could not be disconnected'"
+        " 'This session locked, but the VPN could not"
+        " be disconnected and is still up.' </dev/null\n"
+        "        exit 1\n"
+        "      fi\n"
         "      ;;\n"
         "  esac\n"
-        "done\n")
-        .arg(exeOr(QStringLiteral("nmcli")),
-             exeOr(QStringLiteral("dbus-monitor")), match);
+        "done\n"
+        "# Monitor stream ended: fail so Restart=on-failure\n"
+        "# re-arms the watcher (batch96).\n"
+        "echo 'glass-vpn-disconnect-on-lock: monitor stream ended' >&2\n"
+        "exit 1\n")
+        .arg(shellQuote(exeOr(QStringLiteral("nmcli"))),
+             shellQuote(exeOr(QStringLiteral("dbus-monitor"))),
+             match,
+             shellQuote(exeOr(QStringLiteral("notify-send"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         networkFail(error);
@@ -11040,33 +11630,51 @@ void SettingsBackend::setAskToJoinHotspots(const QString& mode) {
         QStringLiteral("glass-ask-hotspots.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: ask-to-join-hotspots.\n"
         "mode=$1\n"
         "nm=%1\n"
         "ns=%2\n"
-        "[ \"$($nm -t -f WIFI radio)\" = enabled ] || exit 0\n"
-        "$nm -t -f TYPE,STATE device status"
-        " | grep -q '^wifi:connected' && exit 0\n"
-        "known=$(mktemp); scan=$(mktemp)\n"
-        "trap 'rm -f \"$known\" \"$scan\"' EXIT\n"
-        "$nm -t -f NAME,TYPE connection show"
-        " | awk -F: '$2==\"802-11-wireless\"{print $1}'"
-        " > \"$known\"\n"
+        "grep=%3\n"
+        "mktemp=%4\n"
+        "rm=%5\n"
+        "awk=%6\n"
+        "sort=%7\n"
+        "mkdir=%8\n"
+        "cksum=%9\n"
+        "cut=%10\n"
+        "date=%11\n"
+        "gs=%12\n"
+        "tr=%13\n"
+        "radio=$($nm -t -f WIFI radio) || exit 1\n"
+        "[ \"$radio\" = enabled ] || exit 0\n"
+        "status=$($nm -t -f TYPE,STATE device status)"
+        " || exit 1\n"
+        "printf %s \"$status\""
+        " | \"$grep\" -q '^wifi:connected' && exit 0\n"
+        "known=$(\"$mktemp\") || exit 1\n"
+        "scan=$(\"$mktemp\") || exit 1\n"
+        "raw=$(\"$mktemp\") || exit 1\n"
+        "trap '\"$rm\" -f \"$known\" \"$scan\" \"$raw\"' EXIT\n"
+        "$nm -t -f NAME,TYPE connection show > \"$raw\""
+        " || exit 1\n"
+        "\"$awk\" -F: '$2==\"802-11-wireless\"{print $1}'"
+        " \"$raw\" > \"$known\" || exit 1\n"
         "$nm -t -f SSID,SIGNAL,SECURITY device wifi list"
-        " --rescan no | sort -t: -k2 -nr > \"$scan\"\n"
+        " --rescan no > \"$raw\" || exit 1\n"
+        "\"$sort\" -t: -k2 -nr \"$raw\" > \"$scan\" || exit 1\n"
         "best=''; bestsec=''; names=''\n"
         "while IFS=: read -r ssid sig sec; do\n"
         "  [ -n \"$ssid\" ] || continue\n"
-        "  low=$(printf %s \"$ssid\" | tr 'A-Z' 'a-z')\n"
+        "  low=$(printf %s \"$ssid\" | \"$tr\" 'A-Z' 'a-z')\n"
         "  case \"$low\" in\n"
         "    *iphone*|*androidap*|*galaxy*|*pixel*|*redmi*"
         "|*hotspot*|*\"s phone\"*|*oneplus*|*oppo*|*vivo*"
         "|*realme*|*xiaomi*|*moto*|*\"nothing phone\"*) ;;\n"
         "    *) continue;;\n"
         "  esac\n"
-        "  grep -qxF \"$ssid\" \"$known\" && continue\n"
+        "  \"$grep\" -qxF \"$ssid\" \"$known\" && continue\n"
         "  case \" $names \" in *\" $ssid \"*) continue;; esac\n"
         "  names=\"$names $ssid\"\n"
         "  if [ -z \"$best\" ]; then best=$ssid;"
@@ -11074,42 +11682,61 @@ void SettingsBackend::setAskToJoinHotspots(const QString& mode) {
         "done < \"$scan\"\n"
         "[ -n \"$best\" ] || exit 0\n"
         "dir=${XDG_CACHE_HOME:-$HOME/.cache}/vision-ask-hotspots\n"
-        "mkdir -p \"$dir\"\n"
-        "key=$(printf %s \"$names\" | cksum | cut -d' ' -f1)\n"
-        "now=$(date +%s); prev=''; last=0\n"
+        "\"$mkdir\" -p \"$dir\" || exit 1\n"
+        "key=$(printf %s \"$names\" | \"$cksum\" | \"$cut\""
+        " -d' ' -f1) || exit 1\n"
+        "now=$(\"$date\" +%s) || exit 1; prev=''; last=0\n"
         "[ -f \"$dir/state\" ]"
         " && read -r prev last < \"$dir/state\"\n"
         "if [ \"$key\" = \"$prev\" ]"
         " && [ $((now - last)) -lt 3600 ]; then exit 0; fi\n"
-        "printf '%s %s\\n' \"$key\" \"$now\" > \"$dir/state\"\n"
         "open=0\n"
         "if [ -z \"$bestsec\" ] || [ \"$bestsec\" = -- ];"
         " then open=1; fi\n"
+        "rc=0\n"
         "if [ \"$mode\" = automatic ] && [ $open -eq 1 ]; then\n"
-        "  if $nm device wifi connect \"$best\""
-        " >/dev/null 2>&1; then\n"
-        "    $ns -a Vision 'Joined hotspot' \"$best\"\n"
+        "  if $nm device wifi connect \"$best\"; then\n"
+        "    $ns -a Vision 'Joined hotspot' \"$best\""
+        " || rc=1\n"
         "  else\n"
         "    $ns -a Vision 'Could not join hotspot'"
-        " \"$best is open and in range, but joining failed.\"\n"
+        " \"$best is open and in range, but joining failed.\""
+        " || rc=1\n"
+        "    rc=1\n"
         "  fi\n"
-        "  exit 0\n"
-        "fi\n"
-        "if [ $open -eq 1 ]; then\n"
+        "elif [ $open -eq 1 ]; then\n"
         "  act=$($ns -a Vision -t 55000 --action=join=Join"
-        " 'Join hotspot?' \"$best is open and in range.\")\n"
-        "  [ \"$act\" = join ]"
-        " && $nm device wifi connect \"$best\"\n"
+        " 'Join hotspot?' \"$best is open and in range.\")"
+        " || exit 1\n"
+        "  if [ \"$act\" = join ]; then\n"
+        "    $nm device wifi connect \"$best\" || exit 1\n"
+        "  fi\n"
         "else\n"
         "  act=$($ns -a Vision -t 55000"
         " --action=open='Wi-Fi settings'"
-        " 'Join hotspot?' \"$best is in range.\")\n"
-        "  [ \"$act\" = open ]"
-        " && (glass-settings >/dev/null 2>&1 &)\n"
+        " 'Join hotspot?' \"$best is in range.\")"
+        " || exit 1\n"
+        "  if [ \"$act\" = open ]; then\n"
+        "    (\"$gs\" >/dev/null 2>&1 &)\n"
+        "  fi\n"
         "fi\n"
-        "true\n")
+        "printf '%s %s\\n' \"$key\" \"$now\""
+        " > \"$dir/state\" || exit 1\n"
+        "exit $rc\n")
         .arg(exeOr(QStringLiteral("nmcli")),
-             exeOr(QStringLiteral("notify-send")));
+             exeOr(QStringLiteral("notify-send")),
+             shellQuote(exeOr(QStringLiteral("grep"))),
+             shellQuote(exeOr(QStringLiteral("mktemp"))),
+             shellQuote(exeOr(QStringLiteral("rm"))),
+             shellQuote(exeOr(QStringLiteral("awk"))),
+             shellQuote(exeOr(QStringLiteral("sort"))),
+             shellQuote(exeOr(QStringLiteral("mkdir"))),
+             shellQuote(exeOr(QStringLiteral("cksum"))))
+        .arg(shellQuote(exeOr(QStringLiteral("cut"))),
+             shellQuote(exeOr(QStringLiteral("date"))),
+             shellQuote(
+                 exeOr(QStringLiteral("glass-settings"))),
+             shellQuote(exeOr(QStringLiteral("tr"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         networkFail(error);
@@ -11159,49 +11786,69 @@ void SettingsBackend::setVpnOverMetered(bool allow) {
     // non-sharing) connection is metered — marked metered on
     // the profile or reported metered by its device — every
     // active VPN/WireGuard profile is brought down and the
-    // user is told. It never reconnects anything.
+    // user is told. It never reconnects anything. Failures
+    // surface (batch95): nmcli/notify errors exit nonzero so a
+    // dead watcher fails its unit instead of reporting success
+    // while the VPN stays up, and "disconnected" is only claimed
+    // when every connection-down actually succeeded.
     const QString scriptPath = visionScriptPath(
         QStringLiteral("glass-vpn-metered.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: VPN over metered guard.\n"
         "nm=%1\n"
         "ns=%2\n"
-        "active=$(mktemp); vpns=$(mktemp)\n"
-        "trap 'rm -f \"$active\" \"$vpns\"' EXIT\n"
+        "mktemp=%3\n"
+        "rm=%4\n"
+        "active=$(\"$mktemp\") || exit 1\n"
+        "vpns=$(\"$mktemp\") || exit 1\n"
+        "trap '\"$rm\" -f \"$active\" \"$vpns\"' EXIT\n"
         "$nm -t -f NAME,UUID,TYPE,DEVICE connection show"
-        " --active > \"$active\" 2>/dev/null || exit 0\n"
-        "metered=0\n"
+        " --active > \"$active\" || exit 1\n"
+        "metered=0; unknown=0\n"
         "while IFS=: read -r name uuid type dev; do\n"
         "  case \"$type\" in\n"
-        "    vpn|wireguard) printf '%s\\n' \"$name\" >> \"$vpns\";;\n"
+        "    vpn|wireguard) printf '%s\\n' \"$name\""
+        " >> \"$vpns\" || exit 1;;\n"
         "    bridge|bluetooth) ;;\n"
         "    *)\n"
         "      [ \"$name\" = Hotspot ] && continue\n"
-        "      if [ \"$($nm -g connection.metered connection"
-        " show uuid \"$uuid\" 2>/dev/null)\" = yes ];"
-        " then metered=1; fi\n"
-        "      case \"$($nm -g GENERAL.METERED device show"
-        " \"$dev\" 2>/dev/null)\" in\n"
+        "      cm=$($nm -g connection.metered connection"
+        " show uuid \"$uuid\") || unknown=1\n"
+        "      [ \"$cm\" = yes ] && metered=1\n"
+        "      dm=$($nm -g GENERAL.METERED device show"
+        " \"$dev\") || unknown=1\n"
+        "      case \"$dm\" in\n"
         "        yes|guess-yes) metered=1;;\n"
         "      esac\n"
         "      ;;\n"
         "  esac\n"
         "done < \"$active\"\n"
-        "[ $metered -eq 1 ] || exit 0\n"
+        "if [ $metered -eq 0 ]; then\n"
+        "  [ $unknown -eq 0 ] && exit 0\n"
+        "  exit 1\n"
+        "fi\n"
         "[ -s \"$vpns\" ] || exit 0\n"
+        "failed=0\n"
         "while read -r name; do\n"
-        "  $nm connection down \"$name\" >/dev/null 2>&1\n"
+        "  $nm connection down \"$name\" || failed=1\n"
         "done < \"$vpns\"\n"
+        "if [ $failed -eq 1 ]; then\n"
+        "  $ns -a Vision 'VPN could not be disconnected'"
+        " 'This connection is metered, but the VPN could not"
+        " be disconnected and is still up.'\n"
+        "  exit 1\n"
+        "fi\n"
         "$ns -a Vision 'VPN disconnected'"
         " 'This connection is metered, so the VPN was"
         " disconnected. Allow VPN over metered connections"
-        " in Settings to keep it up.'\n"
-        "true\n")
-        .arg(exeOr(QStringLiteral("nmcli")),
-             exeOr(QStringLiteral("notify-send")));
+        " in Settings to keep it up.' || exit 1\n")
+        .arg(shellQuote(exeOr(QStringLiteral("nmcli"))),
+             shellQuote(exeOr(QStringLiteral("notify-send"))),
+             shellQuote(exeOr(QStringLiteral("mktemp"))),
+             shellQuote(exeOr(QStringLiteral("rm"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         networkFail(error);
@@ -11357,18 +12004,20 @@ void SettingsBackend::setBtAudioAutoSwitch(bool on) {
             "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: audio auto-switch.\n"
         "pactl=%1\n"
+        "grep=%2\n"
         "if [ \"$1\" = off ]; then\n"
-        "  while $pactl list short modules"
-        " | grep -q module-switch-on-connect; do\n"
-        "    $pactl unload-module module-switch-on-connect"
+        "  while \"$pactl\" list short modules"
+        " | \"$grep\" -q module-switch-on-connect; do\n"
+        "    \"$pactl\" unload-module module-switch-on-connect"
         " || break\n"
         "  done\n"
         "else\n"
-        "  $pactl list short modules"
-        " | grep -q module-switch-on-connect"
-        " || $pactl load-module module-switch-on-connect"
+        "  \"$pactl\" list short modules"
+        " | \"$grep\" -q module-switch-on-connect"
+        " || \"$pactl\" load-module module-switch-on-connect"
         " >/dev/null\n"
-        "fi\n").arg(pactl);
+        "fi\n").arg(shellQuote(pactl),
+                     shellQuote(exeOr(QStringLiteral("grep"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         networkFail(error);
@@ -11452,52 +12101,87 @@ void SettingsBackend::setVideoStreamingOnBattery(bool on) {
     // the remembered profile only if power-saver is still the
     // active one (a manual change in between wins). Turning
     // the row off restores immediately via the same script.
+    // Failures surface (batch97): pp get failure used to exit
+    // 0 and pp set failures were masked by a trailing true,
+    // while both restore paths deleted the remembered profile
+    // even when restoring it failed -- the machine stayed on
+    // power-saver, the memory of the old profile was gone,
+    // and Settings reported clean (its readback only checks
+    // the timer). Now mkdir/get/set/remember failures exit
+    // nonzero (timer unit fails, journal shows the pp error,
+    // next run retries; the off-path restore error reaches
+    // Settings), previous-profile is deleted only after the
+    // restore set lands, and a Mains supply whose online
+    // state cannot be read is unknown, not "no AC supply"
+    // (a machine with no Mains supply still exits clean).
     const QString scriptPath = visionScriptPath(
         QStringLiteral("glass-video-battery.sh"));
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: video streaming on "
         "battery.\n"
         "pp=%1\n"
+        "mkdir=%2\n"
+        "cat=%3\n"
+        "rm=%4\n"
         "dir=${XDG_CACHE_HOME:-$HOME/.cache}"
         "/vision-video-battery\n"
-        "mkdir -p \"$dir\"\n"
+        "\"$mkdir\" -p \"$dir\" || exit 1\n"
         "prev=\"$dir/previous-profile\"\n"
+        "rc=0\n"
         "if [ \"$1\" = restore ]; then\n"
         "  if [ -f \"$prev\" ]; then\n"
-        "    $pp set \"$(cat \"$prev\")\" 2>/dev/null\n"
-        "    rm -f \"$prev\"\n"
+        "    saved=$(\"$cat\" \"$prev\") || exit 1\n"
+        "    if $pp set \"$saved\"; then\n"
+        "      \"$rm\" -f \"$prev\" || rc=1\n"
+        "    else\n"
+        "      rc=1\n"
+        "    fi\n"
         "  fi\n"
-        "  exit 0\n"
+        "  exit $rc\n"
         "fi\n"
-        "ac=''\n"
+        "ac=''; mains=0\n"
         "for t in /sys/class/power_supply/*/type; do\n"
         "  [ -f \"$t\" ] || continue\n"
-        "  if [ \"$(cat \"$t\")\" = Mains ]; then\n"
-        "    ac=$(cat \"${t%/type}/online\" 2>/dev/null)\n"
+        "  if [ \"$(\"$cat\" \"$t\")\" = Mains ]; then\n"
+        "    mains=1\n"
+        "    ac=$(\"$cat\" \"${t%/type}/online\")\n"
         "  fi\n"
         "done\n"
-        "[ -n \"$ac\" ] || exit 0\n"
-        "cur=$($pp get 2>/dev/null) || exit 0\n"
+        "# No Mains supply: clean no-op. Mains present but\n"
+        "# online unreadable: unknown, fail (batch93/97).\n"
+        "if [ $mains -eq 0 ]; then exit 0; fi\n"
+        "[ -n \"$ac\" ] || exit 1\n"
+        "cur=$($pp get) || exit 1\n"
+        "[ -n \"$cur\" ] || exit 1\n"
         "if [ \"$ac\" = 0 ]; then\n"
         "  if [ \"$cur\" != power-saver ]; then\n"
-        "    printf %s \"$cur\" > \"$prev\"\n"
-        "    $pp set power-saver\n"
+        "    printf %s \"$cur\" > \"$prev\" || exit 1\n"
+        "    $pp set power-saver || exit 1\n"
         "  fi\n"
         "else\n"
         "  if [ -f \"$prev\" ]; then\n"
         "    if [ \"$cur\" = power-saver ]; then\n"
-        "      $pp set \"$(cat \"$prev\")\"\n"
+        "      saved=$(\"$cat\" \"$prev\") || exit 1\n"
+        "      if $pp set \"$saved\"; then\n"
+        "        \"$rm\" -f \"$prev\" || rc=1\n"
+        "      else\n"
+        "        rc=1\n"
+        "      fi\n"
+        "    else\n"
+        "      \"$rm\" -f \"$prev\" || rc=1\n"
         "    fi\n"
-        "    rm -f \"$prev\"\n"
         "  fi\n"
         "fi\n"
-        "true\n")
+        "exit $rc\n")
         .arg(pp.isEmpty()
                  ? exeOr(QStringLiteral("powerprofilesctl"))
-                 : pp);
+                 : pp,
+             shellQuote(exeOr(QStringLiteral("mkdir"))),
+             shellQuote(exeOr(QStringLiteral("cat"))),
+             shellQuote(exeOr(QStringLiteral("rm"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         networkFail(error);
@@ -13086,6 +13770,8 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
             "[Unit]\nDescription=Vision: update Flatpak "
             "apps\nAfter=network-online.target\n\n"
             "[Service]\nType=oneshot\n"
+            "UnsetEnvironment=FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR FLATPAK_CONFIG_DIR FLATPAK_RUN_DIR FLATPAK_SYSTEM_CACHE_DIR XDG_DATA_HOME\n"
+            "Environment=HOME=%h\n"
             "ExecStart=%1 update --user -y\n")
             .arg(exeOr(QStringLiteral("flatpak")));
         const QString timer = QStringLiteral(
@@ -13777,10 +14463,23 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
         "    map to guest = Bad User\n"
         "    guest ok = yes\n"
         "    usershare allow guests = yes\n");
+    // Batch78: trusted absolute systemctl (absent = refusal
+    // before pkexec); a running smb must actually reload --
+    // the old bare-name reload with failure swallowed read
+    // clean while the running server kept the old guest
+    // policy. A stopped server stays tolerant: it picks the
+    // config up at next start, testparm re-read is the settle.
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        m_usersError = tr("systemctl is not installed, so "
+                          "guest access to shared folders "
+                          "cannot be applied.");
+        emit usersChanged();
+        return;
+    }
     // One pkexec: install/remove the guest include, keep the
-    // include line in smb.conf in step, reload smb if it runs
-    // (a stopped server picks the config up at next start; the
-    // testparm re-read below is the settle either way).
+    // include line in smb.conf in step, reload smb if it runs.
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
@@ -13789,17 +14488,20 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
                 "{ grep -q 'vision-guest.conf' \"$3\" || "
                 "printf '\\n# Vision Settings guest access\\n"
                 "include = %1\\n' >> \"$3\"; } && "
-                "{ systemctl reload smb 2>/dev/null || true; }")
+                "if \"$4\" is-active --quiet smb; "
+                "then \"$4\" reload smb; fi")
                 .arg(guestConf),
-            QStringLiteral("sh"), guestContent, guestConf, conf};
+            QStringLiteral("sh"), guestContent, guestConf, conf,
+            systemctl};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
                 "rm -f \"$1\" && "
                 "sed -i '/vision-guest.conf/d; "
                 "/Vision Settings guest access/d' \"$2\" && "
-                "{ systemctl reload smb 2>/dev/null || true; }"),
-            QStringLiteral("sh"), guestConf, conf};
+                "if \"$3\" is-active --quiet smb; "
+                "then \"$3\" reload smb; fi"),
+            QStringLiteral("sh"), guestConf, conf, systemctl};
     }
     m_usersBusy = true;
     m_usersError.clear();
@@ -13877,24 +14579,57 @@ void SettingsBackend::applyDowntime(bool on) {
         "# vision-downtime: days=%1 from=%2 to=%3 block=%4\n")
         .arg(days, from, to, block ? QStringLiteral("1")
                                    : QStringLiteral("0"));
+    // Batch89: `notify-send ...; loginctl lock-session` masked
+    // a failed notification whenever the lock succeeded (locked
+    // with no warning, unit success), and exeOr baked
+    // /usr/bin/notify-send|loginctl even when absent, so Block
+    // could read on yet never lock. ON is refused honestly when
+    // notify-send (or loginctl with Block) is not in a trusted
+    // directory; OFF always works. The start unit captures the
+    // notify rc, still locks, and exits the first failure so it
+    // is visible in the journal ($$ = systemd literal-$).
+    const QString notify =
+        trustedExe(QStringLiteral("notify-send"));
+    const QString loginctl =
+        trustedExe(QStringLiteral("loginctl"));
+    if (on && (notify.isEmpty()
+               || (block && loginctl.isEmpty()))) {
+        wiredFail(tr("%1 was not found in a trusted system "
+                     "directory, so Downtime cannot be turned "
+                     "on.")
+                      .arg(notify.isEmpty()
+                               ? QStringLiteral("notify-send")
+                               : QStringLiteral("loginctl")));
+        return;
+    }
+    const QString notifyPath = notify.isEmpty()
+        ? exeOr(QStringLiteral("notify-send")) : notify;
+    const QString loginctlPath = loginctl.isEmpty()
+        ? exeOr(QStringLiteral("loginctl")) : loginctl;
     // Start: notify, then lock when block is on. The password
     // still unlocks — no passcode backend exists (pane says so).
-    const QString startService = QStringLiteral(
-        "[Unit]\nDescription=Vision Downtime starts\n\n"
-        "[Service]\nType=oneshot\n"
-        "ExecStart=/bin/sh -c \"%1 'Downtime' "
-        "'Screen Time downtime has started.'%2\"\n")
-        .arg(exeOr(QStringLiteral("notify-send")),
-             block ? QStringLiteral("; ")
-                         + exeOr(QStringLiteral("loginctl"))
-                         + QStringLiteral(" lock-session")
-                   : QString());
+    const QString startService = block
+        ? QStringLiteral(
+              "[Unit]\nDescription=Vision Downtime starts\n\n"
+              "[Service]\nType=oneshot\n"
+              "ExecStart=/bin/sh -c \"%1 'Downtime' "
+              "'Screen Time downtime has started.'; rc=$$?; "
+              "%2 lock-session; lrc=$$?; "
+              "if [ $$rc -ne 0 ]; then exit $$rc; fi; "
+              "exit $$lrc\"\n")
+              .arg(notifyPath, loginctlPath)
+        : QStringLiteral(
+              "[Unit]\nDescription=Vision Downtime starts\n\n"
+              "[Service]\nType=oneshot\n"
+              "ExecStart=%1 'Downtime' "
+              "'Screen Time downtime has started.'\n")
+              .arg(notifyPath);
     const QString endService = QStringLiteral(
         "[Unit]\nDescription=Vision Downtime ends\n\n"
         "[Service]\nType=oneshot\n"
         "ExecStart=%1 'Downtime ended' "
         "'Screen Time downtime is over.'\n")
-        .arg(exeOr(QStringLiteral("notify-send")));
+        .arg(notifyPath);
     // By value: timerFor outlives this call in the async
     // setUserUnitTimer callbacks below.
     auto timerFor = [marker, calendar](const QString& what,
@@ -14168,21 +14903,58 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; export PATH
 state_dir=/var/lib/vision-signed-auto-allow
 state="$state_dir/ports"
 mkdir -p "$state_dir" || exit 1
-touch "$state"
-command -v firewall-cmd >/dev/null 2>&1 || exit 0
-firewall-cmd --state >/dev/null 2>&1 || exit 0
+touch "$state" || exit 1
+# Failures surface (batch100): ss failure used to empty the
+# desired set and strip every tracked port; add/remove partial
+# failures orphaned ports permanent-open and untracked; cleanup
+# truncated state even when removes failed -- all unit success
+# while the settle readback only checks the timer. Failed
+# removes stay tracked, state records before the runtime add,
+# and the script exits rc so the journal shows it.
+rc=0
 if [ "$1" = cleanup ]; then
+    # Nothing tracked = nothing to close, clean even when
+    # firewalld is gone. With tracked ports, permanent removal
+    # works offline; runtime removal only counts when the
+    # daemon is up (down = runtime rules already gone).
+    if [ ! -s "$state" ]; then exit 0; fi
+    command -v firewall-cmd >/dev/null 2>&1 || {
+        echo "signed-auto-allow: firewall-cmd missing" >&2
+        exit 1; }
+    if firewall-cmd --state >/dev/null 2>&1; then
+        fw_up=1
+    else
+        fw_up=0
+    fi
+    kept=$(mktemp) || exit 1
     while read -r pp; do
         [ -n "$pp" ] || continue
-        firewall-cmd --permanent --remove-port="$pp" >/dev/null 2>&1
-        firewall-cmd --remove-port="$pp" >/dev/null 2>&1
+        if firewall-cmd --permanent --remove-port="$pp" \
+               >/dev/null 2>&1 \
+           && { [ "$fw_up" -eq 0 ] \
+                || firewall-cmd --remove-port="$pp" \
+                       >/dev/null 2>&1; }; then
+            :
+        else
+            echo "$pp" >> "$kept" || rc=1
+            rc=1
+        fi
     done < "$state"
-    : > "$state"
-    exit 0
+    if sort -u "$kept" > "$state.tmp.$$" \
+       && mv "$state.tmp.$$" "$state"; then :; else rc=1; fi
+    rm -f "$kept" "$state.tmp.$$"
+    exit $rc
 fi
+command -v firewall-cmd >/dev/null 2>&1 || {
+    echo "signed-auto-allow: firewall-cmd missing" >&2; exit 1; }
+firewall-cmd --state >/dev/null 2>&1 || {
+    echo "signed-auto-allow: firewalld not running" >&2; exit 1; }
 desired=$(mktemp) || exit 1
 trap 'rm -f "$desired"' EXIT
-ss -tulnpH 2>/dev/null | awk '{
+listeners=$(ss -tulnpH 2>/dev/null) || {
+    echo "signed-auto-allow: ss failed, keeping ports" >&2
+    exit 1; }
+printf '%s\n' "$listeners" | awk '{
     proto = $1; n = split($5, a, ":"); port = a[n]; pid = ""
     if (match($0, /pid=[0-9]+/))
         pid = substr($0, RSTART + 4, RLENGTH - 4)
@@ -14193,30 +14965,54 @@ ss -tulnpH 2>/dev/null | awk '{
     if pacman -Qo "$exe" >/dev/null 2>&1; then
         echo "$port/$proto"
     fi
-done | sort -u > "$desired"
+done | sort -u > "$desired" || exit 1
 while read -r pp; do
     [ -n "$pp" ] || continue
-    if ! firewall-cmd --permanent --query-port="$pp" >/dev/null 2>&1; then
-        if firewall-cmd --permanent --add-port="$pp" >/dev/null 2>&1 \
-           && firewall-cmd --add-port="$pp" >/dev/null 2>&1; then
-            echo "$pp" >> "$state"
+    firewall-cmd --permanent --query-port="$pp" >/dev/null 2>&1
+    q=$?
+    if [ "$q" -eq 1 ]; then
+        if firewall-cmd --permanent --add-port="$pp" \
+               >/dev/null 2>&1; then
+            echo "$pp" >> "$state" || rc=1
+            firewall-cmd --add-port="$pp" >/dev/null 2>&1 \
+                || rc=1
+        else
+            rc=1
         fi
+    elif [ "$q" -ne 0 ]; then
+        rc=1
     elif grep -qx "$pp" "$state"; then
-        firewall-cmd --add-port="$pp" >/dev/null 2>&1
+        firewall-cmd --add-port="$pp" >/dev/null 2>&1 || rc=1
+    else
+        g=$?
+        [ "$g" -eq 1 ] || rc=1
     fi
 done < "$desired"
 kept=$(mktemp) || exit 1
 while read -r pp; do
     [ -n "$pp" ] || continue
     if grep -qx "$pp" "$desired"; then
-        echo "$pp" >> "$kept"
+        echo "$pp" >> "$kept" || rc=1
     else
-        firewall-cmd --permanent --remove-port="$pp" >/dev/null 2>&1
-        firewall-cmd --remove-port="$pp" >/dev/null 2>&1
+        g=$?
+        if [ "$g" -ne 1 ]; then
+            echo "$pp" >> "$kept" || rc=1
+            rc=1
+        elif firewall-cmd --permanent --remove-port="$pp" \
+                 >/dev/null 2>&1 \
+             && firewall-cmd --remove-port="$pp" \
+                 >/dev/null 2>&1; then
+            :
+        else
+            echo "$pp" >> "$kept" || rc=1
+            rc=1
+        fi
     fi
 done < "$state"
-sort -u "$kept" > "$state"
-rm -f "$kept"
+if sort -u "$kept" > "$state.tmp.$$" \
+   && mv "$state.tmp.$$" "$state"; then :; else rc=1; fi
+rm -f "$kept" "$state.tmp.$$"
+exit $rc
 )SH");
     const QString etc = etcRootDir();
     const QString service = QStringLiteral(
@@ -15208,16 +16004,32 @@ void SettingsBackend::applyAppLimit() {
         + QStringLiteral("/app-limit.sh");
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Vision daily screen limit: count non-idle minutes,\n"
         "# notify at the limit, optionally lock the session.\n"
         "limit=%1\nblock=%2\n"
+        "mkdir=%5\n"
+        "date=%6\n"
+        "id=%7\n"
+        "mv=%8\n"
+        "rm=%9\n"
         "state_dir=\"${XDG_STATE_HOME:-$HOME/.local/state}"
         "/vision/app-limit\"\n"
-        "mkdir -p \"$state_dir\"\n"
         "file=\"$state_dir/usage\"\n"
-        "today=$(date +%F)\n"
+        "rc=0\n"
+        "\"$mkdir\" -p \"$state_dir\" || rc=1\n"
+        "write_state() {\n"
+        "  if [ -d \"$file\" ]; then return 1; fi\n"
+        "  tmp=\"$file.tmp.$$\"\n"
+        "  if printf '%s %s %s\\n' \"$today\" "
+        "\"$minutes\" \"$notified\" > \"$tmp\" "
+        "&& \"$mv\" \"$tmp\" \"$file\"; then return 0; fi\n"
+        "  \"$rm\" -f \"$tmp\"\n"
+        "  return 1\n"
+        "}\n"
+        "today=$(\"$date\" +%F)\n"
+        "if [ -z \"$today\" ]; then exit 1; fi\n"
         "saved=\"\"; minutes=0; notified=0\n"
         "if [ -f \"$file\" ]; then\n"
         "  read saved minutes notified < \"$file\"\n"
@@ -15225,30 +16037,51 @@ void SettingsBackend::applyAppLimit() {
         "if [ \"$saved\" != \"$today\" ]; then\n"
         "  minutes=0; notified=0\n"
         "fi\n"
-        "idle=$(\"%4\" show-user \"$(id -un)\" -p IdleHint "
+        "case \"$minutes\" in ''|*[!0-9]*) "
+        "minutes=0; rc=1;; esac\n"
+        "case \"$notified\" in 0|1) ;; "
+        "*) notified=0; rc=1;; esac\n"
+        "idle=$(\"%4\" show-user \"$(\"$id\" -un)\" -p IdleHint "
         "--value 2>/dev/null)\n"
-        "if [ \"$idle\" != \"yes\" ]; then\n"
+        "irc=$?\n"
+        "if [ \"$irc\" -eq 0 ] && [ \"$idle\" != \"yes\" ] && "
+        "[ \"$idle\" != \"no\" ]; then\n"
+        "  irc=1\n"
+        "fi\n"
+        "if [ \"$idle\" = \"no\" ]; then\n"
         "  minutes=$((minutes + 1))\n"
         "fi\n"
-        "printf '%%s %%s %%s\\n' \"$today\" \"$minutes\" "
-        "\"$notified\" > \"$file\"\n"
+        "if [ \"$rc\" -eq 0 ]; then rc=$irc; fi\n"
+        "write_state || rc=1\n"
         "if [ \"$limit\" -gt 0 ] && "
         "[ \"$minutes\" -ge \"$limit\" ]; then\n"
         "  if [ \"$notified\" != \"1\" ]; then\n"
         "    \"%3\" 'Screen Time limit' "
         "'You have reached your daily screen limit.'\n"
-        "    notified=1\n"
-        "    printf '%%s %%s %%s\\n' \"$today\" \"$minutes\" "
-        "\"$notified\" > \"$file\"\n"
+        "    nrc=$?\n"
+        "    if [ \"$nrc\" -eq 0 ]; then\n"
+        "      notified=1\n"
+        "      write_state || rc=1\n"
+        "    else\n"
+        "      rc=$nrc\n"
+        "    fi\n"
         "  fi\n"
         "  if [ \"$block\" = \"1\" ]; then\n"
         "    \"%4\" lock-session\n"
+        "    lrc=$?\n"
+        "    if [ \"$rc\" -eq 0 ]; then rc=$lrc; fi\n"
         "  fi\n"
-        "fi\n")
+        "fi\n"
+        "exit $rc\n")
         .arg(appLimitMinutes(limit))
         .arg(block ? QStringLiteral("1") : QStringLiteral("0"),
              exeOr(QStringLiteral("notify-send")),
-             exeOr(QStringLiteral("loginctl")));
+             exeOr(QStringLiteral("loginctl")),
+             shellQuote(exeOr(QStringLiteral("mkdir"))),
+             shellQuote(exeOr(QStringLiteral("date"))),
+             shellQuote(exeOr(QStringLiteral("id"))),
+             shellQuote(exeOr(QStringLiteral("mv"))),
+             shellQuote(exeOr(QStringLiteral("rm"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         wiredFail(error);
@@ -15256,7 +16089,7 @@ void SettingsBackend::applyAppLimit() {
     }
     const QString service = QStringLiteral(
         "[Unit]\nDescription=Vision daily screen limit\n\n"
-        "[Service]\nType=oneshot\nExecStart=/bin/sh %1\n")
+        "[Service]\nType=oneshot\nExecStart=/bin/sh \"%1\"\n")
         .arg(scriptPath);
     const QString timer = marker + QStringLiteral(
         "[Unit]\nDescription=Vision daily screen limit\n\n"
@@ -15501,30 +16334,57 @@ void SettingsBackend::setSleepPolicy(const QString& key,
     }
     content += thisKey + QLatin1Char('=') + actions.value(label)
         + QLatin1Char('\n');
-    const QString path = QStringLiteral(
-        "/etc/systemd/logind.conf.d/98-vision-energy.conf");
+    // Batch78: trusted absolute systemctl (absent = refusal
+    // before pkexec) + logind still running after the HUP
+    // reload, same class as setIdleLogout.
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        m_powerError = tr("systemctl is not installed, so the "
+                          "lid/power-key policy cannot be "
+                          "applied.");
+        emit powerChanged();
+        return;
+    }
+    const QString dropinDir = etcRootDir()
+        + QStringLiteral("/systemd/logind.conf.d");
+    const QString path = dropinDir
+        + QStringLiteral("/98-vision-energy.conf");
     m_powerBusy = true; m_powerError.clear(); emit powerChanged();
     run(QStringLiteral("pkexec"),
         {QStringLiteral("sh"), QStringLiteral("-c"),
-         QStringLiteral("mkdir -p /etc/systemd/logind.conf.d "
+         QStringLiteral("mkdir -p \"$3\" "
                         "&& printf %s \"$1\" > \"$2\" && "
-                        "systemctl kill -s HUP systemd-logind"),
-         QStringLiteral("sh"), content, path},
+                        "\"$4\" kill -s HUP systemd-logind"),
+         QStringLiteral("sh"), content, path, dropinDir,
+         systemctl},
         120000, kPkexecHint,
         [this, thisKey, label, actions](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
         m_sleep = readSleepSettings();
-        m_powerBusy = false;
-        if (!setError.isEmpty())
+        if (!setError.isEmpty()) {
+            m_powerBusy = false;
             m_powerError = setError;
-        else if (m_sleep.value(thisKey).toString()
-                 != actions.value(label))
+            emit powerChanged();
+        } else if (m_sleep.value(thisKey).toString()
+                   != actions.value(label)) {
+            m_powerBusy = false;
             m_powerError = tr("%1 was set to %2, but logind "
                               "config still reports %3 (another "
                               "drop-in may override it).")
                 .arg(thisKey, label,
                      m_sleep.value(thisKey).toString());
-        emit powerChanged();
+            emit powerChanged();
+        } else {
+            verifySystemUnitRunning(
+                QStringLiteral("systemd-logind"),
+                tr("The lid/power-key policy"),
+                [this](const QString& error) {
+                m_powerBusy = false;
+                m_powerError = error;
+                emit powerChanged();
+            });
+        }
     });
 }
 void SettingsBackend::setCpuGovernor(const QString& label) {
@@ -15913,6 +16773,17 @@ void SettingsBackend::setJournalStorage(const QString& label) {
         "[Journal]\nStorage=%1\n").arg(value);
     const QString dest = etcRootDir() + QStringLiteral(
         "/systemd/journald.conf.d/49-vision-journal-storage.conf");
+    // Batch78: trusted absolute systemctl (absent = refusal
+    // before pkexec) + journald still running after the
+    // restart -- config re-read alone read clean when
+    // journald died on restart and logging stayed broken.
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        wiredFail(tr("systemctl is not installed, so system "
+                     "log storage cannot be applied."));
+        return;
+    }
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
     // One approval: install the drop-in and restart journald so
     // it applies now, not at next boot. Content/dest travel as
@@ -15921,22 +16792,35 @@ void SettingsBackend::setJournalStorage(const QString& label) {
         {QStringLiteral("sh"), QStringLiteral("-c"),
          kRootInstallFn + QStringLiteral(
              "vi \"$2\" 0644 \"$1\" && "
-             "systemctl restart systemd-journald"),
-         QStringLiteral("vision-journal-storage"), content, dest},
+             "\"$3\" restart systemd-journald"),
+         QStringLiteral("vision-journal-storage"), content, dest,
+         systemctl},
         120000, kPkexecHint,
         [this, label](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
         readSecurityExtras([this, label, setError] {
-            m_wiredBusy = false;
-            if (!setError.isEmpty())
+            if (!setError.isEmpty()) {
+                m_wiredBusy = false;
                 m_wiredError = setError;
-            else if (m_journalStorage != label)
+                emit wiredChanged();
+            } else if (m_journalStorage != label) {
+                m_wiredBusy = false;
                 m_wiredError = tr(
                     "System log storage was set to %1, but "
                     "journald config still reports %2 (another "
                     "drop-in may override it).")
                     .arg(label, m_journalStorage);
-            emit wiredChanged();
+                emit wiredChanged();
+            } else {
+                verifySystemUnitRunning(
+                    QStringLiteral("systemd-journald"),
+                    tr("System log storage"),
+                    [this](const QString& error) {
+                    m_wiredBusy = false;
+                    m_wiredError = error;
+                    emit wiredChanged();
+                });
+            }
         });
     });
 }
@@ -16029,22 +16913,47 @@ void SettingsBackend::applyCommLimits(bool on) {
              specific.join(QLatin1Char(',')));
     const QString scriptPath = visionScriptPath(
         QStringLiteral("glass-comm-limits.sh"));
+    // Batch79: the watcher script checked Downtime with a
+    // bare `systemctl --user is-enabled` under its pinned
+    // PATH (/usr/local first) -- a shadow or a missing tool
+    // silently dropped the Downtime level and kept only the
+    // Screen Time level. Embed the trusted absolute path
+    // (autotz-script pattern); turning on without one is an
+    // honest refusal, turning off still resumes frozen apps
+    // (the resume branch never reaches the check).
+    const QString systemctlPath =
+        trustedExe(QStringLiteral("systemctl"));
+    if (on && systemctlPath.isEmpty()) {
+        wiredFail(tr("systemctl is not installed, so "
+                     "communication limits cannot check "
+                     "Downtime."));
+        return;
+    }
     // The watcher runs every minute. It reads the Downtime
     // marker + timer state itself, so changing Downtime later
     // needs no rewrite here. Frozen PIDs are tracked with the
     // app and /proc comm seen at freeze time; a PID is only
     // resumed when its comm still matches, so a reused PID is
     // never signalled.
+    QString commTools;
+    for (const char* tool : {"mkdir", "touch", "cat", "cut",
+                             "sed", "systemctl", "grep",
+                             "head", "date", "mktemp", "rm",
+                             "id", "stat", "mv"})
+        commTools += QString::fromLatin1(tool) + QLatin1Char('=')
+            + shellQuote(exeOr(QString::fromLatin1(tool)))
+            + QLatin1Char('\n');
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
-            "/usr/bin:/sbin:/bin; export PATH\n"
+        "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
+        "/usr/bin:/sbin:/bin; export PATH\n"
         "# Managed by Vision Settings: communication limits.\n"
         "# Freezes known communication apps (SIGSTOP) that are\n"
         "# not exempt at the current level; resumes (SIGCONT)\n"
         "# only PIDs recorded here whose comm still matches.\n"
         "screen=%1\n"
         "downtime_level=%2\n"
+        "%5"
         "always=\"%3\"\n"
         "specific=\"%4\"\n"
         "comm_apps=\"telegram-desktop signal-desktop discord"
@@ -16056,26 +16965,40 @@ void SettingsBackend::applyCommLimits(bool on) {
         " dino kaidan hexchat weechat irssi senpai polari\"\n"
         "state_dir=\"${XDG_STATE_HOME:-$HOME/.local/state}"
         "/vision/comm-limits\"\n"
-        "mkdir -p \"$state_dir\"\n"
+        "\"$mkdir\" -p \"$state_dir\" || exit 1\n"
         "state=\"$state_dir/frozen\"\n"
-        "touch \"$state\"\n"
+        "\"$touch\" \"$state\" || exit 1\n"
+        "rc=0\n"
+        "tmp=$(\"$mktemp\" \"$state_dir/.frozen.XXXXXX\")"
+        " || exit 1\n"
+        "trap '\"$rm\" -f \"$tmp\"' EXIT\n"
         "resume_pid() {\n"
         "  [ -d \"/proc/$1\" ] || return 0\n"
-        "  cur=$(cat \"/proc/$1/comm\" 2>/dev/null)\n"
-        "  [ \"$cur\" = \"$3\" ] && kill -CONT \"$1\" 2>/dev/null\n"
-        "  return 0\n"
+        "  cur=$(\"$cat\" \"/proc/$1/comm\" 2>/dev/null)\n"
+        "  if [ -z \"$cur\" ]; then\n"
+        "    [ -d \"/proc/$1\" ] && return 1\n"
+        "    return 0\n"
+        "  fi\n"
+        "  [ \"$cur\" = \"$3\" ] || return 0\n"
+        "  kill -CONT \"$1\" 2>/dev/null\n"
         "}\n"
         "if [ \"$1\" = resume ]; then\n"
         "  while read -r pid app comm; do\n"
-        "    [ -n \"$pid\" ] && resume_pid \"$pid\" \"$app\""
-        " \"$comm\"\n"
+        "    [ -n \"$pid\" ] || continue\n"
+        "    if ! resume_pid \"$pid\" \"$app\" \"$comm\"; then\n"
+        "      printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
+        " >> \"$tmp\" || rc=1\n"
+        "      rc=1\n"
+        "    fi\n"
         "  done < \"$state\"\n"
-        "  : > \"$state\"\n"
-        "  exit 0\n"
+        "  \"$mv\" \"$tmp\" \"$state\" || rc=1\n"
+        "  exit $rc\n"
         "fi\n"
         "mins() {\n"
-        "  h=$(printf %s \"$1\" | cut -d: -f1 | sed 's/^0//')\n"
-        "  m=$(printf %s \"$1\" | cut -d: -f2 | sed 's/^0//')\n"
+        "  h=$(printf %s \"$1\" | \"$cut\" -d: -f1"
+        " | \"$sed\" 's/^0//')\n"
+        "  m=$(printf %s \"$1\" | \"$cut\" -d: -f2"
+        " | \"$sed\" 's/^0//')\n"
         "  [ -z \"$h\" ] && h=0\n"
         "  [ -z \"$m\" ] && m=0\n"
         "  echo $((h * 60 + m))\n"
@@ -16084,29 +17007,36 @@ void SettingsBackend::applyCommLimits(bool on) {
         "config_dir=\"${XDG_CONFIG_HOME:-$HOME/.config}\"\n"
         "dt_timer=\"$config_dir/systemd/user/"
         "glass-downtime.timer\"\n"
-        "if systemctl --user is-enabled glass-downtime.timer"
-        " >/dev/null 2>&1 && [ -f \"$dt_timer\" ]; then\n"
-        "  marker=$(grep '^# vision-downtime:' \"$dt_timer\""
-        " | head -n 1)\n"
+        "dt_state=disabled\n"
+        "if [ -f \"$dt_timer\" ]; then\n"
+        "  dt_state=$(\"$systemctl\" --user is-enabled"
+        " glass-downtime.timer 2>/dev/null)\n"
+        "  [ -n \"$dt_state\" ] || rc=1\n"
+        "fi\n"
+        "if [ \"$dt_state\" = enabled ]; then\n"
+        "  marker=$(\"$grep\" '^# vision-downtime:'"
+        " \"$dt_timer\" | \"$head\" -n 1)\n"
         "  from=$(printf %s \"$marker\""
-        " | sed -n 's/.*from=\\([0-9:]*\\).*/\\1/p')\n"
+        " | \"$sed\" -n 's/.*from=\\([0-9:]*\\).*/\\1/p')\n"
         "  to=$(printf %s \"$marker\""
-        " | sed -n 's/.*to=\\([0-9:]*\\).*/\\1/p')\n"
-        "  dow=$(date +%u)\n"
+        " | \"$sed\" -n 's/.*to=\\([0-9:]*\\).*/\\1/p')\n"
+        "  dow=$(\"$date\" +%u)\n"
         "  day_ok=1\n"
         "  case \"$marker\" in\n"
         "    *days=Weekdays*) [ \"$dow\" -le 5 ] || day_ok=0 ;;\n"
         "    *days=Weekends*) [ \"$dow\" -ge 6 ] || day_ok=0 ;;\n"
         "  esac\n"
-        "  if [ \"$day_ok\" = 1 ] && [ -n \"$from\" ]"
-        " && [ -n \"$to\" ]; then\n"
-        "    now=$(mins \"$(date +%H:%M)\")\n"
+        "  if [ -z \"$from\" ] || [ -z \"$to\" ]; then\n"
+        "    rc=1\n"
+        "  elif [ \"$day_ok\" = 1 ]; then\n"
+        "    now=$(mins \"$(\"$date\" +%H:%M)\")\n"
         "    f=$(mins \"$from\"); t=$(mins \"$to\")\n"
         "    if [ \"$f\" -lt \"$t\" ]; then\n"
         "      [ \"$now\" -ge \"$f\" ] && [ \"$now\" -lt \"$t\" ]"
         " && level=$downtime_level\n"
         "    elif [ \"$f\" -gt \"$t\" ]; then\n"
-        "      { [ \"$now\" -ge \"$f\" ] || [ \"$now\" -lt \"$t\" ]; }"
+        "      { [ \"$now\" -ge \"$f\" ]"
+        " || [ \"$now\" -lt \"$t\" ]; }"
         " && level=$downtime_level\n"
         "    fi\n"
         "  fi\n"
@@ -16117,42 +17047,55 @@ void SettingsBackend::applyCommLimits(bool on) {
         "  SpecificContacts) exempt=\" $always $specific \" ;;\n"
         "  *) exempt=\" \" ;;\n"
         "esac\n"
-        "tmp=$(mktemp)\n"
-        "trap 'rm -f \"$tmp\"' EXIT\n"
         "while read -r pid app comm; do\n"
         "  [ -n \"$pid\" ] || continue\n"
         "  case \"$exempt\" in\n"
-        "    *\" $app \"*) resume_pid \"$pid\" \"$app\" \"$comm\";"
-        " continue ;;\n"
+        "    *\" $app \"*)\n"
+        "      if ! resume_pid \"$pid\" \"$app\" \"$comm\"; then\n"
+        "        printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
+        " >> \"$tmp\" || rc=1\n"
+        "        rc=1\n"
+        "      fi\n"
+        "      continue ;;\n"
         "  esac\n"
-        "  cur=$(cat \"/proc/$pid/comm\" 2>/dev/null)\n"
-        "  [ \"$cur\" = \"$comm\" ]"
-        " && printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
-        " >> \"$tmp\"\n"
+        "  cur=$(\"$cat\" \"/proc/$pid/comm\" 2>/dev/null)\n"
+        "  if [ \"$cur\" = \"$comm\" ]; then\n"
+        "    printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
+        " >> \"$tmp\" || rc=1\n"
+        "  elif [ -z \"$cur\" ] && [ -d \"/proc/$pid\" ]; then\n"
+        "    rc=1\n"
+        "  fi\n"
         "done < \"$state\"\n"
-        "cat \"$tmp\" > \"$state\"\n"
-        "uid=$(id -u)\n"
+        "\"$mv\" \"$tmp\" \"$state\" || rc=1\n"
+        "uid=$(\"$id\" -u)\n"
         "for app in $comm_apps; do\n"
         "  case \"$exempt\" in *\" $app \"*) continue ;; esac\n"
         "  short=$(printf %.15s \"$app\")\n"
         "  for proc in /proc/[0-9]*; do\n"
         "    pid=${proc#/proc/}\n"
         "    [ \"$pid\" = \"$$\" ] && continue\n"
-        "    comm=$(cat \"$proc/comm\" 2>/dev/null)\n"
+        "    comm=$(\"$cat\" \"$proc/comm\" 2>/dev/null)\n"
         "    [ \"$comm\" = \"$short\" ] || continue\n"
-        "    owner=$(stat -c %u \"$proc\" 2>/dev/null)\n"
+        "    owner=$(\"$stat\" -c %u \"$proc\" 2>/dev/null)\n"
         "    [ \"$owner\" = \"$uid\" ] || continue\n"
-        "    grep -qx \"$pid $app $comm\" \"$state\" && continue\n"
+        "    \"$grep\" -qx \"$pid $app $comm\" \"$state\""
+        " && continue\n"
         "    if kill -STOP \"$pid\" 2>/dev/null; then\n"
-        "      printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
-        " >> \"$state\"\n"
+        "      if ! printf '%s %s %s\\n' \"$pid\" \"$app\""
+        " \"$comm\" >> \"$state\"; then\n"
+        "        kill -CONT \"$pid\" 2>/dev/null\n"
+        "        rc=1\n"
+        "      fi\n"
+        "    elif [ -d \"/proc/$pid\" ]; then\n"
+        "      rc=1\n"
         "    fi\n"
         "  done\n"
         "done\n"
-        "true\n")
+        "exit $rc\n")
         .arg(commLevelCode(screen), commLevelCode(downtime),
              always.join(QLatin1Char(' ')),
-             specific.join(QLatin1Char(' ')));
+             specific.join(QLatin1Char(' ')),
+             commTools);
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         wiredFail(error);
@@ -16160,7 +17103,7 @@ void SettingsBackend::applyCommLimits(bool on) {
     }
     const QString service = QStringLiteral(
         "[Unit]\nDescription=Vision communication limits\n\n"
-        "[Service]\nType=oneshot\nExecStart=/bin/sh %1\n")
+        "[Service]\nType=oneshot\nExecStart=/bin/sh \"%1\"\n")
         .arg(scriptPath);
     const QString timer = marker + QStringLiteral(
         "[Unit]\nDescription=Vision communication limits\n\n"
@@ -16564,6 +17507,14 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
     // pause every MPRIS player. Wear detection inside the
     // earbuds is firmware — this reacts to disconnect, and
     // the pane detail says exactly that.
+    // Failures surface (batch98): a pactl failure used to
+    // read as count 0 (grep on empty input) and pause every
+    // player although nothing disconnected; busctl list /
+    // Pause failures were discarded and prev still cleared,
+    // losing the retry. Now a failed cycle keeps prev, logs
+    // to the journal, and retries; only a real 1->0 sink
+    // transition pauses, and prev clears only once every
+    // Pause call lands.
     const QString script = QStringLiteral(
         "#!/bin/sh\n"
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
@@ -16572,24 +17523,52 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
         "# last Bluetooth audio sink disconnects.\n"
         "pactl=$1\n"
         "busctl=$2\n"
+        "grep=%1\n"
+        "awk=%2\n"
+        "sleep=%3\n"
         "prev=\"\"\n"
+        "set -f\n"
         "while true; do\n"
         "  count=$(\"$pactl\" list short sinks 2>/dev/null"
-        " | grep -ci bluez)\n"
+        " | \"$grep\" -ci bluez)\n"
         "  if [ -n \"$prev\" ] && [ \"$prev\" -gt 0 ]"
         " && [ \"$count\" -eq 0 ]; then\n"
         "    for name in $(\"$busctl\" --user list 2>/dev/null"
+        " | \"$awk\" '{print $1}'"
+        " | \"$grep\" '^org\\.mpris\\.MediaPlayer2\\.'); do\n"
+        "  if ! sinks=$(\"$pactl\" list short sinks); then\n"
+        "    echo 'glass-bt-pause: pactl list failed,"
+        " keeping previous sink count' >&2\n"
+        "    sleep 2; continue\n"
+        "  fi\n"
+        "  count=$(printf '%s\\n' \"$sinks\""
+        " | grep -ci bluez)\n"
+        "    if ! names=$(\"$busctl\" --user list); then\n"
+        "      echo 'glass-bt-pause: busctl list failed,"
+        " will retry pause' >&2\n"
+        "      sleep 2; continue\n"
+        "    fi\n"
+        "    failed=0\n"
+        "    for name in $(printf '%s\\n' \"$names\""
         " | awk '{print $1}'"
         " | grep '^org\\.mpris\\.MediaPlayer2\\.'); do\n"
         "      \"$busctl\" --user call \"$name\""
         " /org/mpris/MediaPlayer2"
         " org.mpris.MediaPlayer2.Player Pause"
-        " >/dev/null 2>&1\n"
+        " >/dev/null || failed=1\n"
         "    done\n"
+        "    if [ \"$failed\" -ne 0 ]; then\n"
+        "      echo 'glass-bt-pause: Pause failed,"
+        " will retry' >&2\n"
+        "      sleep 2; continue\n"
+        "    fi\n"
         "  fi\n"
         "  prev=$count\n"
-        "  sleep 2\n"
-        "done\n");
+        "  \"$sleep\" 2\n"
+        "done\n")
+        .arg(shellQuote(exeOr(QStringLiteral("grep"))),
+             shellQuote(exeOr(QStringLiteral("awk"))),
+             shellQuote(exeOr(QStringLiteral("sleep"))));
     QString error;
     if (!writeTextFile(scriptPath, script, error)) {
         m_btError = error;
@@ -16601,7 +17580,7 @@ void SettingsBackend::setBtPauseOnDisconnect(bool on) {
         "Description=Vision: pause media on Bluetooth "
         "disconnect\n\n"
         "[Service]\n"
-        "ExecStart=/bin/sh %1 %2 %3\n"
+        "ExecStart=/bin/sh \"%1\" \"%2\" \"%3\"\n"
         "Restart=on-failure\n\n"
         "[Install]\nWantedBy=default.target\n")
         .arg(scriptPath, exeOr(QStringLiteral("pactl")),

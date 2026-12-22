@@ -288,10 +288,17 @@ QtObject {
         : dark ? Qt.rgba(1,1,1, 0.04 + _ga10)
                : Qt.rgba(0,0,0, 0.045 + glassAlpha * 0.02)
     readonly property color content: contentSurface
+    // Light selection ladder (batch79, same study wallpaper):
+    // hover 0.07 painted 229 on the frosted sidebar and selection
+    // 0.08 painted 227 -- a hovered unselected row read as the
+    // selected row (dark ladder 37/51/63 was already clear).
+    // Light selection 0.11 / selection-hover 0.15 restore even
+    // steps (hover 229 / selected ~219 / selected-hover ~209);
+    // disabled capsule 0.04 stays flat, dark untouched.
     readonly property color sidebarSelection: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
-        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
-    readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
+        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.11)
+    readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.15)
     // Disabled controls (mac grammar): desaturate to grey, do NOT fade
     // the whole control with opacity — blanket 0.45 put a disabled
     // primary label at ~2.3:1 (dark) / ~1.8:1 (light) over the body.

@@ -115,6 +115,10 @@ int main(int argc, char** argv) {
     qputenv("QT_PLUGIN_PATH", "/tmp/evil-plugins");
     qputenv("QML2_IMPORT_PATH", "/tmp/evil-qml");
     qputenv("GLIBC_TUNABLES", "glibc.malloc.check=3");
+    qputenv("OPENSSL_CONF", "/tmp/evil.cnf");
+    qputenv("GIO_EXTRA_MODULES", "/tmp/evil-gio");
+    qputenv("SPA_PLUGIN_DIR", "/tmp/evil-spa");
+    qputenv("VK_LAYER_PATH", "/tmp/evil-vk");
     qputenv("XDG_RUNTIME_DIR", "/run/user/1000");
     const QProcessEnvironment env = GlassAlarm::scrubbedClockEnvironment();
     expect(env.value(QStringLiteral("PATH"))
@@ -128,6 +132,11 @@ int main(int argc, char** argv) {
                && !env.contains(QStringLiteral("QML2_IMPORT_PATH"))
                && !env.contains(QStringLiteral("GLIBC_TUNABLES")),
            "clock trusted env scrubs qt plugin env");
+    expect(!env.contains(QStringLiteral("OPENSSL_CONF"))
+               && !env.contains(QStringLiteral("GIO_EXTRA_MODULES"))
+               && !env.contains(QStringLiteral("SPA_PLUGIN_DIR"))
+               && !env.contains(QStringLiteral("VK_LAYER_PATH")),
+           "clock trusted env scrubs module loader env");
     expect(env.value(QStringLiteral("XDG_RUNTIME_DIR"))
                == QStringLiteral("/run/user/1000"),
            "session env kept for audio/bus");
@@ -136,6 +145,10 @@ int main(int argc, char** argv) {
     qunsetenv("QT_PLUGIN_PATH");
     qunsetenv("QML2_IMPORT_PATH");
     qunsetenv("GLIBC_TUNABLES");
+    qunsetenv("OPENSSL_CONF");
+    qunsetenv("GIO_EXTRA_MODULES");
+    qunsetenv("SPA_PLUGIN_DIR");
+    qunsetenv("VK_LAYER_PATH");
 
     qputenv("PATH", origPath);
     QDir(base).removeRecursively();

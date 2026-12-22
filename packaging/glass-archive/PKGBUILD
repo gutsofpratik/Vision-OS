@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-archive && makepkg -f   (glass-ui first)
 pkgname=glass-archive
 pkgver=0.1.0
-pkgrel=38
+pkgrel=42
 pkgdesc="Vision OS Archive: Open, extract and create archives"
 arch=('x86_64')
 url="https://openhorizonlab.org"

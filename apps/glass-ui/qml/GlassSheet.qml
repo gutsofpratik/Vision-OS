@@ -99,6 +99,12 @@ Item {
                     x: panel.x - 2; y: panel.y + shadow.modelData.dy
                     width: panel.width + 4; height: panel.height
                     radius: Theme.radiusSheet + 2
+                    // Scale with the panel (GlassDialog recipe):
+                    // full-size shadows under the 0.96-scaling
+                    // panel fringed grey/black around it during
+                    // entrance/exit.
+                    scale: panel.scale
+                    transformOrigin: panel.transformOrigin
                     color: Theme.shadowSoft
                     opacity: panel.opacity * shadow.modelData.a
                 }

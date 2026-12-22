@@ -196,7 +196,8 @@ for lab in ("Automatic", "Persistent", "Volatile"):
     check(f'tr("{lab}")' in CPP,
           f"journalStorage: backend label {lab}")
 for token in ("journald.conf.d/49-vision-journal-storage.conf",
-              "systemctl restart systemd-journald", "Storage=%1"):
+              "restart systemd-journald", "Storage=%1",
+              "verifySystemUnitRunning("):
     check(token in CPP, f"journalStorage token missing: {token}")
 # journald Storage parse, same last-wins rule as the backend.
 storage = "auto"

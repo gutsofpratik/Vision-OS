@@ -4739,10 +4739,27 @@ QProcessEnvironment scrubbedEnvironment() {
             env.remove(key);
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
                             "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS",
                             "QT_PLUGIN_PATH", "QML_IMPORT_PATH",
                             "QML2_IMPORT_PATH",
                             "QT_QPA_PLATFORM_PLUGIN_PATH",
-                            "GLIBC_TUNABLES"})
+                            "GLIBC_TUNABLES",
+                            "OPENSSL_CONF", "OPENSSL_MODULES",
+                            "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                            "GTK_MODULES", "GTK_PATH",
+                            "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                            "VK_LAYER_PATH",
+                            "GLIBC_TUNABLES", "FONTCONFIG_FILE",
+                            "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                            "SSL_CERT_DIR"})
         env.remove(QLatin1String(key));
     env.insert(QStringLiteral("PATH"), QStringLiteral(
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"

@@ -160,6 +160,12 @@ Window {
     readonly property color ccSliderFill: Theme.ccSliderFill
     readonly property color ccSliderTrack: Theme.ccSliderTrack
     property string view: "main" // main | wifi | bluetooth | hotspot | cast | focus | display | sound | edit | add
+    // Batch97: Display detail Night Shift state, re-read from
+    // kwinrc [NightColor] on every pane change (the circle
+    // hardcoded "Off" before, so Night Shift enabled in
+    // Settings still read Off here; video f-0105 shows the
+    // real On/Off under the circle).
+    property bool nightShiftOn: false
     readonly property bool editing: win.view === "edit" || win.view === "add"
     // Staggered content cascade on open / pane change (interruptible:
     // restarting mid-flight continues from the current value).
@@ -194,6 +200,7 @@ Window {
         // main (batch34 re-test PARTIAL). Clear on EVERY view
         // change -- hold/right-click detail, back, Esc, edit/add.
         win.status = ""
+        win.nightShiftOn = System.nightShiftEnabled()
         win.trackRects(); if (win.open) {
         if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
         else detailCascadeAnim.restart() } }
@@ -214,7 +221,8 @@ Window {
                                if (!win.open)
                                    ShellPrefs.publishGlassRects(
                                        "controlcentre", []) } } }
-    onOpenChanged: { win.publishPills(); win.trackRects() }
+    onOpenChanged: { win.nightShiftOn = System.nightShiftEnabled()
+                     win.publishPills(); win.trackRects() }
     // Menu-bar Wi-Fi icon lands here on the Wi-Fi detail
     // (ShellState.pendingCcView): consume on open, and
     // immediately when already open -- also cancelling the
@@ -403,6 +411,38 @@ Window {
         }
     }
 
+    // Batch87: CC pieces float directly on wallpaper (panel
+    // shadow:false, no slab) but cast no shadow -- every
+    // capsule/circle/card/edit pill sat flat pasted-on in
+    // both modes, wallpaper stripes running straight to the
+    // piece edge, while video f-0060/f-0090 pieces each cast
+    // a soft underside shadow. Theme.pieceShadow tokens exist
+    // for exactly "CC pills/circles" (banners batch85, NC/
+    // widget cards batch86 wired theirs; CC was the deferred
+    // remainder). Three layers clipped to the strip below
+    // the piece edge (batch85 recipe), so the translucent
+    // ccGlass interior is never greyed by its own shadow.
+    // Floating pieces only: inner discs (capsule icon disc,
+    // Now Playing artwork, Sound AirPlay circle) stay flush
+    // with no shadow, as in the video.
+    component CcPieceShadow: Item {
+        property real hostHeight: 60
+        property real hostRadius: 30
+        z: -1; clip: true
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.top: parent.bottom
+        height: Theme.pieceShadowOffsetY + 4
+        Repeater { model: Theme.pieceShadowOpacities
+            Rectangle { required property var modelData
+                        required property int index
+                readonly property int _inset: [10, 6, 2][index]
+                x: _inset; width: parent.width - _inset * 2
+                height: hostHeight
+                y: -hostHeight + [6, 4, 2][index]
+                radius: Math.max(0, hostRadius - _inset)
+                color: Theme.pieceShadow; opacity: modelData } }
+    }
+
     // Mac-correct glyphs the vendored MacTahoe subset cannot
     // supply: "nearby" is byte-identical to the Wi-Fi fan,
     // "sidebar" is a chevron in a box (not Stage Manager),
@@ -578,6 +618,10 @@ Window {
         property string editKey: ""
         property bool whiteDisc: false
         property bool bareDisc: false
+        // Floating circles cast (batch87); the Sound card's
+        // inner AirPlay circle is flush inside its card and
+        // opts out at its site.
+        property bool castShadow: true
         signal clicked()
         signal held()
         width: 60; height: 60; radius: width / 2
@@ -677,6 +721,8 @@ Window {
                   || (circArea.containsMouse && !win.editing
                       && !(circ.on && circ.available)))
               ? "transparent" : win.ccHalo
+        CcPieceShadow { visible: circ.castShadow
+            hostHeight: circ.height; hostRadius: circ.radius }
         // Glass finish over the veil / blue disc; the white
         // hover + white-disc fills are already lit, skip them.
         CcGlass { anchors.fill: parent; radius: circ.radius
@@ -837,6 +883,8 @@ Window {
             tileDwellAnim.stop(); tile.dwellProgress = 0
             tile.dwellDone = false
         }
+        CcPieceShadow { hostHeight: tile.height
+            hostRadius: tile.radius }
         CcGlass { anchors.fill: parent; radius: tile.radius }
         Rectangle { id: circle; width: 39; height: 39; radius: 20
             anchors.left: parent.left; anchors.leftMargin: 10
@@ -999,14 +1047,21 @@ Window {
         Item { id: viewport; anchors.fill: parent; clip: true
             // Main pane slides left out; detail slides in from the right.
             Item { id: mainPane; width: viewport.width; height: viewport.height
+                // Batch105: visible toggled with the view, so the
+                // recede slide/fade below was dead code on exit
+                // (instant cut into detail/add). Stay visible
+                // while fading to 0; settled detail/add state is
+                // invisible exactly as before (no ghost
+                // clutter under the detail content).
                 visible: win.view === "main" || win.view === "edit"
+                         || opacity > 0.01
                 // Receded pane is scenery: without this its controls
                 // still took tab focus and clicks under the detail.
                 enabled: win.view === "main" || win.view === "edit"
-                // Parallax recession, not a full-width exit: the
-                // main pane stays partly present under the detail.
+                // Parallax recession, not a full-width exit:
+                // slides/scales back while fading out (batch105).
                 x: win.view === "main" || win.view === "edit" ? 0 : -viewport.width * 0.28
-                opacity: win.view === "main" || win.view === "edit" ? 1 : 0.35
+                opacity: win.view === "main" || win.view === "edit" ? 1 : 0
                 scale: win.view === "main" || win.view === "edit" || Theme.reduceMotion ? 1 : 0.97
                 transformOrigin: Item.Left
                 Behavior on scale { enabled: !Theme.reduceMotion
@@ -1106,6 +1161,8 @@ Window {
                                         "This player can't play or pause"
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
+                            CcPieceShadow { hostHeight: nowPlaying.height
+                                hostRadius: nowPlaying.radius }
                             CcGlass { anchors.fill: parent; radius: 27 }
                             MinusBadge { editKey: "nowplaying"
                                          editName: "Now Playing" }
@@ -1343,6 +1400,8 @@ Window {
                         border.color: win.ccBorder; border.width: 1
                         opacity: win.stages[2]
                         transform: Translate { y: (1 - win.stages[2]) * 12 }
+                        CcPieceShadow { hostHeight: displayCard.height
+                            hostRadius: displayCard.radius }
                         CcGlass { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "display"; editName: "Display" }
                         // Header click opens detail, but a DRAG
@@ -1405,6 +1464,8 @@ Window {
                         border.color: win.ccBorder; border.width: 1
                         opacity: win.stages[3]
                         transform: Translate { y: (1 - win.stages[3]) * 12 }
+                        CcPieceShadow { hostHeight: soundCard.height
+                            hostRadius: soundCard.radius }
                         CcGlass { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "sound"; editName: "Sound" }
                         MouseArea { anchors.top: parent.top
@@ -1454,6 +1515,7 @@ Window {
                                 System.setMuted(!System.volumeMuted)
                                 ? "" : "Sound couldn't change" }
                         CircleBtn { id: mirrorBtn; width: 30; height: 30
+                            castShadow: false // inner disc, flush
                             anchors.right: parent.right; anchors.rightMargin: 12
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 8
                             macGlyph: "airplay"; checkable: false
@@ -1551,6 +1613,8 @@ Window {
                             Keys.onSpacePressed: win.view = "add"
                             Keys.onReturnPressed: win.view = "add"
                             Keys.onEnterPressed: win.view = "add"
+                            CcPieceShadow { hostHeight: addBtn.height
+                                hostRadius: addBtn.radius }
                             CcGlass { anchors.fill: parent; radius: 12 }
                             // Batch61: same washed + class as
                             // the empty slots above.
@@ -1592,6 +1656,8 @@ Window {
                             Keys.onSpacePressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onReturnPressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onEnterPressed: win.view = win.view === "edit" ? "main" : "edit"
+                            CcPieceShadow { hostHeight: editBtn.height
+                                hostRadius: editBtn.radius }
                             CcGlass { anchors.fill: parent; radius: 15
                                 veil: editBtn.color }
                             Text { id: editText; anchors.centerIn: parent
@@ -1612,11 +1678,15 @@ Window {
 
             // Detail pane: replaces panel content, slides in from right.
             Item { id: detailPane; width: viewport.width; height: viewport.height
-                visible: win.view !== "main" && win.view !== "edit"
-                         && win.view !== "add"
+                // Batch105: same visible-cut on Back — stay
+                // visible while the exit slide fades to 0;
+                // settled main/edit/add invisible as before.
+                // enabled stays gated: no clicks/focus in exit.
+                visible: (win.view !== "main" && win.view !== "edit"
+                         && win.view !== "add") || opacity > 0.01
                 enabled: win.view !== "main" && win.view !== "edit" && win.view !== "add"
                 x: win.view === "main" || win.view === "edit" || win.view === "add" ? viewport.width : 0
-                opacity: win.view === "main" || win.view === "edit" || win.view === "add" ? 0.35 : 1
+                opacity: win.view === "main" || win.view === "edit" || win.view === "add" ? 0 : 1
                 Behavior on x { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
@@ -1646,6 +1716,8 @@ Window {
                             Keys.onSpacePressed: win.view = "main"
                             Keys.onReturnPressed: win.view = "main"
                             Keys.onEnterPressed: win.view = "main"
+                            CcPieceShadow { hostHeight: parent.height
+                                hostRadius: parent.radius }
                             CcGlass { anchors.fill: parent; radius: 15 }
                             // Batch64: back disc is translucent
                             // ccGlass, not a saturated fill -- the
@@ -1721,6 +1793,8 @@ Window {
                         transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                         radius: 21; color: win.ccGlass
                         border.color: win.ccBorder; border.width: 1
+                        CcPieceShadow { hostHeight: parent.height
+                            hostRadius: parent.radius }
                         CcGlass { anchors.fill: parent; radius: 21 }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                             style: win.ccTextStyle; styleColor: win.ccHalo
@@ -1792,16 +1866,23 @@ Window {
                             CircleBtn { width: 60; height: 60
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 icon: "night"; name: "Night Shift"
+                                on: win.nightShiftOn
                                 whiteDisc: true
-                                description: "Open Display settings"
-                                onClicked: win.openSettings("Displays") }
+                                description: "Toggle Night Shift"
+                                onClicked: {
+                                    if (System.setNightShift(!win.nightShiftOn))
+                                        win.status = ""
+                                    else
+                                        win.status = "Night Shift couldn't change"
+                                    win.nightShiftOn
+                                        = System.nightShiftEnabled() } }
                             Text { text: "Night Shift"
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                 font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            Text { text: "Off"
+                            Text { text: win.nightShiftOn ? "On" : "Off"
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                 font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
@@ -1873,9 +1954,27 @@ Window {
             // on picker text + tile glyphs; footer muted ink
             // white 0.88 Dark + DemiBold Dark only, Light
             // Raised white halo. No scrim/slab, veil untouched.
+            // Batch104: picker popped in/out instantly
+            // (visible: view) while the window springs
+            // 339->640 wide; fade+scale like other pop
+            // surfaces (popInMs/popOutMs, 0.97, TopRight
+            // CC corner). enabled gates clicks/focus
+            // during the exit fade; settled unchanged.
             Item { id: pickerPane; anchors.fill: parent
-                visible: win.view === "add"
-                enabled: visible
+                visible: win.view === "add" || opacity > 0.01
+                enabled: win.view === "add"
+                opacity: win.view === "add" ? 1 : 0
+                scale: win.view === "add" ? 1 : 0.97
+                transformOrigin: Item.TopRight
+                Behavior on opacity { NumberAnimation {
+                    duration: win.view === "add"
+                              ? Theme.popInMs : Theme.popOutMs
+                    easing.type: Easing.OutQuint } }
+                Behavior on scale { enabled: !Theme.reduceMotion
+                    NumberAnimation { duration: win.view === "add"
+                                          ? Theme.popInMs
+                                          : Theme.popOutMs
+                        easing.type: Easing.OutQuint } }
                 Rectangle { anchors.fill: parent
                     anchors.margins: 2; radius: 24
                     property bool glassPill: true

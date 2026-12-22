@@ -576,9 +576,14 @@ QString trustedExe(const QString& name) {
 QProcessEnvironment scrubbedEnvironment(const QString& exe) {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
+    // Compressor option vars join in batch81: tar's
+    // gzip/xz/bzip2 children inherit GZIP/XZ_OPT/
+    // XZ_DEFAULTS/BZIP/BZIP2 and obey them, widening or
+    // breaking the pinned create/extract policy.
     for (const char* name : {"UNZIP", "UNZIPOPT", "ZIPINFO",
                              "ZIPINFOOPT", "ZIPOPT",
-                             "TAR_OPTIONS"})
+                             "TAR_OPTIONS", "GZIP", "XZ_OPT",
+                             "XZ_DEFAULTS", "BZIP", "BZIP2"})
         env.remove(QString::fromLatin1(name));
     for (const QString& key : env.keys())
         if (key.startsWith(QStringLiteral("LD_"))
@@ -586,10 +591,27 @@ QProcessEnvironment scrubbedEnvironment(const QString& exe) {
             env.remove(key);
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
                             "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS",
                             "QT_PLUGIN_PATH", "QML_IMPORT_PATH",
                             "QML2_IMPORT_PATH",
                             "QT_QPA_PLATFORM_PLUGIN_PATH",
-                            "GLIBC_TUNABLES"})
+                            "GLIBC_TUNABLES",
+                            "OPENSSL_CONF", "OPENSSL_MODULES",
+                            "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                            "GTK_MODULES", "GTK_PATH",
+                            "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                            "VK_LAYER_PATH",
+                            "GLIBC_TUNABLES", "FONTCONFIG_FILE",
+                            "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                            "SSL_CERT_DIR"})
         env.remove(QLatin1String(key));
     const QString trustedPath = QStringLiteral(
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"

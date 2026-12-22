@@ -94,7 +94,11 @@ Window {
     // Floor 160: the effect's Stage geometry needs h>=160;
     // a short strip centres inside the taller surface and
     // its rect publishes at that surface-local offset.
-    height: Math.max(160, stageStrip.height)
+    // +12 (batch91): 6px room under the centred strip for
+    // its piece shadow (extent pieceShadowOffsetY), which
+    // the surface edge clipped before; strip stays centred
+    // on screen exactly as before.
+    height: Math.max(160, stageStrip.height + 12)
     // Settings > Desktop & Dock > Stage + Show recent apps /
     // items / widgets in Stage (shared customize/*, live).
     // It is a recent-apps strip, not window grouping, and
@@ -250,6 +254,32 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
+        // Batch91: the strip floated hairline-only on the
+        // wallpaper, flat pasted-on in both modes, while the
+        // video's floating pieces (f-0090) and every other
+        // panel-less piece (batch85-90) cast a soft underside
+        // shadow. Theme.pieceShadow is the token for exactly
+        // this. Three layers clipped to the strip below the
+        // bottom edge (batch85-90 recipe), so the translucent
+        // glassStrong interior is never greyed by its own
+        // shadow. Child of the strip: rides its opacity/
+        // scale/slide entrance and locked fade for free.
+        Loader { z: -1
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.bottom
+            height: Theme.pieceShadowOffsetY + 4
+            sourceComponent: Item { anchors.fill: parent; clip: true
+                Repeater { model: Theme.pieceShadowOpacities
+                    Rectangle { required property var modelData
+                                required property int index
+                        readonly property int _inset: [10, 6, 2][index]
+                        x: _inset; width: parent.width - _inset * 2
+                        height: stageStrip.height
+                        y: -stageStrip.height + [6, 4, 2][index]
+                        radius: Math.max(0,
+                                         stageStrip.radius - _inset)
+                        color: Theme.pieceShadow
+                        opacity: modelData } } } }
         Flickable { id: stageFlick; anchors.fill: parent
             anchors.margins: 12; clip: true
             boundsBehavior: Flickable.StopAtBounds

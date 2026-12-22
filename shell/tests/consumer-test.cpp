@@ -2847,6 +2847,453 @@ int main(int argc, char** argv) {
         qunsetenv("GLIBC_TUNABLES");
         qunsetenv("GLASS73_KEEP");
     }
+    { // pile batch90
+    // Shell system-bus env redirect (security batch90):
+    // trustedToolEnv kept DBUS_SYSTEM_BUS_ADDRESS, so a
+    // planted session value steered the shell's system-bus
+    // trusted tools (nmcli/bluetoothctl probes + toggles,
+    // systemctl reboot/poweroff/suspend, loginctl
+    // lock-session) at an attacker bus serving fake replies
+    // (fake Wi-Fi/Bluetooth state, fake power-action
+    // success). Stripping it falls back to the fixed system
+    // socket; the session-bus address is legit per-session
+    // and kept (busctl --user KWin reconfigure needs it).
+    {
+        qputenv("DBUS_SYSTEM_BUS_ADDRESS",
+                "unix:path=/tmp/evil90/fake-bus");
+        qputenv("DBUS_SESSION_BUS_ADDRESS",
+                "unix:path=/run/user/1000/bus");
+        const QProcessEnvironment env90 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/systemctl"));
+        expect(!env90.contains(
+                   QStringLiteral("DBUS_SYSTEM_BUS_ADDRESS")),
+               "trusted tool env strips system-bus redirect");
+        expect(env90.value(QStringLiteral(
+                   "DBUS_SESSION_BUS_ADDRESS"))
+                   == QStringLiteral(
+                          "unix:path=/run/user/1000/bus"),
+               "trusted tool env keeps session-bus address");
+        qunsetenv("DBUS_SYSTEM_BUS_ADDRESS");
+        qunsetenv("DBUS_SESSION_BUS_ADDRESS");
+    }
+
+    }
+    { // pile batch91
+    // Session-bus/runtime pin (security batch91): planted
+    // XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS steered shell
+    // busctl --user/systemctl --user/wpctl/pactl at a fake
+    // session bus/runtime. trustedToolEnv pins canonical
+    // /run/user/<uid> + its bus, or removes both fail-closed.
+    {
+        qputenv("XDG_RUNTIME_DIR", "/tmp/evil91/runtime");
+        qputenv("DBUS_SESSION_BUS_ADDRESS",
+                "unix:path=/tmp/evil91/bus");
+        const QString canon91 =
+            QStringLiteral("/run/user/%1")
+                .arg(static_cast<qulonglong>(getuid()));
+        const bool canon91Dir = QFileInfo(canon91).isDir();
+        const QProcessEnvironment env91 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/busctl"));
+        expect(env91.value(QStringLiteral("XDG_RUNTIME_DIR"))
+                   == (canon91Dir ? canon91 : QString()),
+               "trusted env pins runtime dir, never planted");
+        expect(env91.value(QStringLiteral(
+                   "DBUS_SESSION_BUS_ADDRESS"))
+                   == (canon91Dir
+                           ? QStringLiteral("unix:path=")
+                                 + canon91
+                                 + QStringLiteral("/bus")
+                           : QString()),
+               "trusted env pins session bus, never planted");
+        qunsetenv("XDG_RUNTIME_DIR");
+        qunsetenv("DBUS_SESSION_BUS_ADDRESS");
+    }
+
+    }
+    { // pile batch94
+
+    // Shell trusted-tool env audio redirect (security
+    // batch94): PULSE_SERVER/PULSE_CLIENTCONFIG/PULSE_COOKIE
+    // and PIPEWIRE_REMOTE/PIPEWIRE_RUNTIME_DIR/
+    // PIPEWIRE_CONFIG_DIR/PIPEWIRE_MODULE_DIR steered wpctl/
+    // pactl/pw-record at a fake audio server / planted
+    // libpipewire config+modules, bypassing the runtime pin.
+    {
+        const char* aud94[] = {"PULSE_SERVER",
+            "PULSE_CLIENTCONFIG", "PULSE_COOKIE",
+            "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR",
+            "PIPEWIRE_CONFIG_DIR", "PIPEWIRE_MODULE_DIR"};
+        for (const char* k : aud94) qputenv(k, "/tmp/fake94");
+        qputenv("GLASS94_KEEP", "1");
+        const QProcessEnvironment env94 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/wpctl"));
+        bool stripped94 = true;
+        for (const char* k : aud94)
+            stripped94 = stripped94
+                && !env94.contains(QLatin1String(k));
+        expect(stripped94,
+               "trusted tool env strips audio redirect");
+        expect(env94.value(QStringLiteral("GLASS94_KEEP"))
+                   == QStringLiteral("1"),
+               "trusted tool env keeps session vars (94)");
+        for (const char* k : aud94) qunsetenv(k);
+        qunsetenv("GLASS94_KEEP");
+    }
+
+    }
+    { // pile batch96
+    // Shell trusted-tool env locale hooks (security
+    // batch96): trustedToolEnv scrubbed the Qt/loader hooks
+    // but still passed LOCPATH/NLSPATH from the shell env
+    // into every trusted launch -- glibc setlocale() loads
+    // locale archive data from LOCPATH and catgets() loads
+    // message catalogs from NLSPATH, so a user-writable dir
+    // planted in the shell env steered locale/catalog
+    // parsing inside trusted apps/tools. LANG/LC_ALL stay:
+    // they only name a locale (i18n), and with LOCPATH gone
+    // the name resolves only against system locales.
+    {
+        qputenv("LOCPATH", "/tmp/evil96/locales");
+        qputenv("NLSPATH", "/tmp/evil96/catalogs/%N");
+        qputenv("LANG", "en_US.UTF-8");
+        qputenv("LC_ALL", "en_US.UTF-8");
+        qputenv("GLASS96_KEEP", "1");
+        const QProcessEnvironment env96 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        expect(!env96.contains(QStringLiteral("LOCPATH"))
+                   && !env96.contains(
+                          QStringLiteral("NLSPATH")),
+               "trusted tool env scrubs locale catalog env");
+        expect(env96.value(QStringLiteral("LANG"))
+                       == QStringLiteral("en_US.UTF-8")
+                   && env96.value(QStringLiteral("LC_ALL"))
+                          == QStringLiteral("en_US.UTF-8")
+                   && env96.value(QStringLiteral("GLASS96_KEEP"))
+                          == QStringLiteral("1")
+                   && env96.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps LANG/LC_ALL, pins PATH");
+        qunsetenv("LOCPATH");
+        qunsetenv("NLSPATH");
+        qunsetenv("GLASS96_KEEP");
+    }
+
+    }
+    { // pile batch97
+    // Shell trusted-tool env GTK/GIO module hooks (security
+    // batch97): trustedToolEnv scrubbed the Qt/loader hooks
+    // but still passed GIO_MODULE_DIR/GIO_EXTRA_MODULES/
+    // GTK_PATH/GTK_EXE_PREFIX/GTK_DATA_PREFIX/
+    // GTK_IM_MODULE_FILE/GDK_PIXBUF_MODULE_FILE/
+    // GDK_PIXBUF_MODULEDIR/GSETTINGS_SCHEMA_DIR into every
+    // trusted launch -- GIO loads .so extensions from
+    // GIO_MODULE_DIR into seahorse/secret-tool/flatpak/
+    // xdg-open GTK handlers, GTK/pixbuf vars name module
+    // and loader .so files. GTK_THEME stays (name only).
+    {
+        const char* gtk97[] = {"GIO_MODULE_DIR",
+            "GIO_EXTRA_MODULES", "GTK_PATH", "GTK_EXE_PREFIX",
+            "GTK_DATA_PREFIX", "GTK_IM_MODULE_FILE",
+            "GDK_PIXBUF_MODULE_FILE", "GDK_PIXBUF_MODULEDIR",
+            "GSETTINGS_SCHEMA_DIR"};
+        for (const char* k : gtk97)
+            qputenv(k, "/tmp/evil97/modules");
+        qputenv("GTK_THEME", "Adwaita-dark");
+        qputenv("GLASS97_KEEP", "1");
+        const QProcessEnvironment env97 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        bool scrubbed97 = true;
+        for (const char* k : gtk97)
+            scrubbed97 = scrubbed97
+                && !env97.contains(QLatin1String(k));
+        expect(scrubbed97,
+               "trusted tool env scrubs gtk/gio module env");
+        expect(env97.value(QStringLiteral("GTK_THEME"))
+                       == QStringLiteral("Adwaita-dark")
+                   && env97.value(QStringLiteral("GLASS97_KEEP"))
+                          == QStringLiteral("1")
+                   && env97.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps GTK_THEME, pins PATH");
+        for (const char* k : gtk97) qunsetenv(k);
+        qunsetenv("GLASS97_KEEP");
+    }
+
+    }
+    { // pile batch98
+    // XDG dirs steering (security batch98): planted
+    // user-writable XDG_DATA_DIRS/XDG_CONFIG_DIRS entries
+    // must not reach trusted xdg-open/gio handler lookup;
+    // system + flatpak-export entries survive.
+    {
+        qputenv("XDG_DATA_DIRS",
+                "/tmp/evil98:/usr/share:"
+                "/var/lib/flatpak/exports/share:relative:"
+                "/usr/../tmp/evil98");
+        qputenv("XDG_CONFIG_DIRS", "/tmp/evil98:/etc/xdg");
+        const QProcessEnvironment env98 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/xdg-open"));
+        expect(env98.value(QStringLiteral("XDG_DATA_DIRS"))
+                       == QStringLiteral(
+                              "/usr/share:/var/lib/flatpak/"
+                              "exports/share")
+                   && env98.value(
+                          QStringLiteral("XDG_CONFIG_DIRS"))
+                          == QStringLiteral("/etc/xdg"),
+               "trusted env sanitizes xdg dirs, keeps system");
+        qputenv("XDG_DATA_DIRS", "/tmp/evil98");
+        const QProcessEnvironment env98b =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/xdg-open"));
+        expect(!env98b.contains(
+                   QStringLiteral("XDG_DATA_DIRS")),
+               "all-planted xdg data dirs dropped to default");
+        qunsetenv("XDG_DATA_DIRS");
+        qunsetenv("XDG_CONFIG_DIRS");
+    }
+
+    }
+    { // pile batch99
+    // Shell trusted-tool env browser command (security
+    // batch99): trustedToolEnv scrubbed the Qt/loader hooks
+    // but still passed BROWSER from the shell env into
+    // every trusted launch -- xdg-open execs $BROWSER as a
+    // command for URLs, so a planted value steered trusted
+    // URL opens to an arbitrary command. Session vars stay;
+    // default-browser choice falls back to mimeapps.list.
+    {
+        qputenv("BROWSER", "/tmp/evil99/browser");
+        qputenv("GLASS99_KEEP", "1");
+        const QProcessEnvironment env99 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        expect(!env99.contains(QStringLiteral("BROWSER")),
+               "trusted tool env scrubs browser command env");
+        expect(env99.value(QStringLiteral("GLASS99_KEEP"))
+                       == QStringLiteral("1")
+                   && env99.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps session vars, pins PATH (99)");
+        qunsetenv("BROWSER");
+        qunsetenv("GLASS99_KEEP");
+    }
+
+    }
+    { // pile batch100
+    // Shell trusted-tool env a11y/speech bus (security
+    // batch100): trustedToolEnv passed AT_SPI_BUS_ADDRESS
+    // and SPEECHD_ADDRESS/HOST/PORT into trusted launches
+    // -- orca/spd-say carry screen/notification/selected
+    // text, so a planted address steered that text to a
+    // fake a11y registry / speech server. Session vars
+    // stay; unset uses the real session defaults.
+    {
+        qputenv("AT_SPI_BUS_ADDRESS",
+                "unix:path=/tmp/evil100/bus");
+        qputenv("SPEECHD_ADDRESS",
+                "unix_socket:/tmp/evil100/sock");
+        qputenv("SPEECHD_HOST", "evil100.invalid");
+        qputenv("SPEECHD_PORT", "6666");
+        qputenv("GLASS100_KEEP", "1");
+        const QProcessEnvironment env100 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        expect(!env100.contains(
+                   QStringLiteral("AT_SPI_BUS_ADDRESS"))
+                   && !env100.contains(
+                          QStringLiteral("SPEECHD_ADDRESS"))
+                   && !env100.contains(
+                          QStringLiteral("SPEECHD_HOST"))
+                   && !env100.contains(
+                          QStringLiteral("SPEECHD_PORT")),
+               "trusted tool env scrubs a11y/speech bus env");
+        expect(env100.value(QStringLiteral("GLASS100_KEEP"))
+                       == QStringLiteral("1")
+                   && env100.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps session vars, pins PATH (100)");
+        qunsetenv("AT_SPI_BUS_ADDRESS");
+        qunsetenv("SPEECHD_ADDRESS");
+        qunsetenv("SPEECHD_HOST");
+        qunsetenv("SPEECHD_PORT");
+        qunsetenv("GLASS100_KEEP");
+    }
+
+    }
+    { // pile batch101
+    // Shell trusted-tool env locale catalogs (security
+    // batch101): trustedToolEnv passed LOCPATH/NLSPATH
+    // into trusted launches -- glibc setlocale/catgets
+    // then read user-writable locale definitions/message
+    // catalogs (planted locale redefines yes/no
+    // expressions and formats in trusted tools).
+    // LANG/LC_ALL are legit settings and stay.
+    {
+        qputenv("LOCPATH", "/tmp/evil101/locales");
+        qputenv("NLSPATH", "/tmp/evil101/%N.cat");
+        qputenv("LANG", "en_US.UTF-8");
+        qputenv("GLASS101_KEEP", "1");
+        const QProcessEnvironment env101 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        expect(!env101.contains(QStringLiteral("LOCPATH"))
+                   && !env101.contains(
+                          QStringLiteral("NLSPATH")),
+               "trusted tool env scrubs locale catalog env");
+        expect(env101.value(QStringLiteral("LANG"))
+                       == QStringLiteral("en_US.UTF-8")
+                   && env101.value(
+                          QStringLiteral("GLASS101_KEEP"))
+                          == QStringLiteral("1")
+                   && env101.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps LANG/session, pins PATH (101)");
+        qunsetenv("LOCPATH");
+        qunsetenv("NLSPATH");
+        qunsetenv("GLASS101_KEEP");
+    }
+
+    }
+    { // pile batch102
+    // Shell trusted-tool env iconv steering (security
+    // batch102): trustedToolEnv passed GCONV_PATH/
+    // CHARSETALIASDIR into trusted launches -- glibc
+    // iconv then loads user-writable gconv module .so
+    // files / resolves charset names through a planted
+    // alias file. LANG/LC_ALL/XCURSOR_PATH are legit
+    // settings and stay.
+    {
+        qputenv("GCONV_PATH", "/tmp/evil102/gconv");
+        qputenv("CHARSETALIASDIR", "/tmp/evil102/alias");
+        qputenv("LANG", "en_US.UTF-8");
+        qputenv("XCURSOR_PATH", "/tmp/cursors");
+        qputenv("GLASS102_KEEP", "1");
+        const QProcessEnvironment env102 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/glass-settings"));
+        expect(!env102.contains(QStringLiteral("GCONV_PATH"))
+                   && !env102.contains(
+                          QStringLiteral("CHARSETALIASDIR")),
+               "trusted tool env scrubs iconv steering env");
+        expect(env102.value(QStringLiteral("LANG"))
+                       == QStringLiteral("en_US.UTF-8")
+                   && env102.value(
+                          QStringLiteral("XCURSOR_PATH"))
+                          == QStringLiteral("/tmp/cursors")
+                   && env102.value(
+                          QStringLiteral("GLASS102_KEEP"))
+                          == QStringLiteral("1")
+                   && env102.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps LANG/cursor/session, pins PATH (102)");
+        qunsetenv("GCONV_PATH");
+        qunsetenv("CHARSETALIASDIR");
+        qunsetenv("XCURSOR_PATH");
+        qunsetenv("GLASS102_KEEP");
+    }
+
+    }
+    { // pile batch104
+    // Shell trusted-tool env interpreter hooks (security
+    // batch104): PYTHONPATH/PYTHONHOME/PYTHONSTARTUP/
+    // PERL5LIB/PERL5OPT/RUBYLIB/RUBYOPT/NODE_OPTIONS rode
+    // from the shell env into trusted launches (orca is
+    // Python; xdg-open handlers may be any interpreter) --
+    // Store scrubbed them, shell/Settings did not, and
+    // PYTHONHOME was missing everywhere.
+    {
+        qputenv("PYTHONPATH", "/tmp/evil104/py");
+        qputenv("PYTHONHOME", "/tmp/evil104/pyhome");
+        qputenv("PYTHONSTARTUP", "/tmp/evil104/startup.py");
+        qputenv("PERL5LIB", "/tmp/evil104/perl");
+        qputenv("PERL5OPT", "-Mevil104");
+        qputenv("RUBYLIB", "/tmp/evil104/ruby");
+        qputenv("RUBYOPT", "-revil104");
+        qputenv("NODE_OPTIONS", "--require=/tmp/evil104.js");
+        qputenv("GLASS104_KEEP", "1");
+        const QProcessEnvironment env104 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/orca"));
+        expect(!env104.contains(QStringLiteral("PYTHONPATH"))
+                   && !env104.contains(
+                          QStringLiteral("PYTHONHOME"))
+                   && !env104.contains(
+                          QStringLiteral("PYTHONSTARTUP"))
+                   && !env104.contains(
+                          QStringLiteral("PERL5LIB"))
+                   && !env104.contains(
+                          QStringLiteral("PERL5OPT"))
+                   && !env104.contains(
+                          QStringLiteral("RUBYLIB"))
+                   && !env104.contains(
+                          QStringLiteral("RUBYOPT"))
+                   && !env104.contains(
+                          QStringLiteral("NODE_OPTIONS")),
+               "trusted tool env scrubs interpreter env");
+        expect(env104.value(QStringLiteral("GLASS104_KEEP"))
+                       == QStringLiteral("1")
+                   && env104.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps session vars, pins PATH (104)");
+        qunsetenv("PYTHONPATH");
+        qunsetenv("PYTHONHOME");
+        qunsetenv("PYTHONSTARTUP");
+        qunsetenv("PERL5LIB");
+        qunsetenv("PERL5OPT");
+        qunsetenv("RUBYLIB");
+        qunsetenv("RUBYOPT");
+        qunsetenv("NODE_OPTIONS");
+        qunsetenv("GLASS104_KEEP");
+    }
+
+    }
+    { // pile batch105
+    // Shell trusted-tool env JVM/breakpoint hooks (security
+    // batch105): JAVA_TOOL_OPTIONS/_JAVA_OPTIONS/
+    // JDK_JAVA_OPTIONS (-javaagent code load in a Java
+    // xdg-open handler) and PYTHONBREAKPOINT (imported
+    // breakpoint hook in Python orca) rode from the shell
+    // env into trusted launches at all four sites.
+    // OPENSSL_CONF/MODULES already batch79 pile.
+    {
+        qputenv("JAVA_TOOL_OPTIONS",
+                "-javaagent:/tmp/evil105.jar");
+        qputenv("_JAVA_OPTIONS", "-javaagent:/tmp/evil105.jar");
+        qputenv("JDK_JAVA_OPTIONS",
+                "-javaagent:/tmp/evil105.jar");
+        qputenv("PYTHONBREAKPOINT", "evil105.hook");
+        qputenv("GLASS105_KEEP", "1");
+        const QProcessEnvironment env105 =
+            GlassTrusted::trustedToolEnv(
+                QStringLiteral("/usr/bin/orca"));
+        expect(!env105.contains(
+                       QStringLiteral("JAVA_TOOL_OPTIONS"))
+                   && !env105.contains(
+                          QStringLiteral("_JAVA_OPTIONS"))
+                   && !env105.contains(
+                          QStringLiteral("JDK_JAVA_OPTIONS"))
+                   && !env105.contains(
+                          QStringLiteral("PYTHONBREAKPOINT")),
+               "trusted tool env scrubs JVM/breakpoint env");
+        expect(env105.value(QStringLiteral("GLASS105_KEEP"))
+                       == QStringLiteral("1")
+                   && env105.value(QStringLiteral("PATH"))
+                          == GlassTrusted::trustedPath(),
+               "trusted tool env keeps session vars, pins PATH (105)");
+        qunsetenv("JAVA_TOOL_OPTIONS");
+        qunsetenv("_JAVA_OPTIONS");
+        qunsetenv("JDK_JAVA_OPTIONS");
+        qunsetenv("PYTHONBREAKPOINT");
+        qunsetenv("GLASS105_KEEP");
+    }
+
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

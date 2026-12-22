@@ -61,6 +61,34 @@ Rectangle {
         duration: Theme.reduceMotion ? 0 : Theme.fadeMs
         easing.type: Easing.OutQuint } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+    // Batch89: the floating Search capsule sits directly on
+    // the wallpaper (no backing plate at rest, video f-0055)
+    // but cast no shadow -- hairline only, flat pasted-on in
+    // both modes, while the video capsule + mode chips cast
+    // a soft underside shadow like every floating piece.
+    // Theme.pieceShadow is the token for exactly this.
+    // Three layers clipped to the strip below the capsule
+    // edge (batch88 recipe), so the translucent glass
+    // interior is never greyed by its own shadow. Gated to
+    // the floating capsule only (!bare + backdrop surface:
+    // Search at rest): the expanded bare header and the
+    // in-plate fields (Launcher/CC picker/Accessibility)
+    // stay flush and carry no shadow items at all.
+    Loader { z: -1
+        active: !root.bare && root.backdropSurface !== ""
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.top: parent.bottom
+        height: Theme.pieceShadowOffsetY + 4
+        sourceComponent: Item { anchors.fill: parent; clip: true
+            Repeater { model: Theme.pieceShadowOpacities
+                Rectangle { required property var modelData
+                            required property int index
+                    readonly property int _inset: [10, 6, 2][index]
+                    x: _inset; width: parent.width - _inset * 2
+                    height: root.height
+                    y: -root.height + [6, 4, 2][index]
+                    radius: Math.max(0, root.radius - _inset)
+                    color: Theme.pieceShadow; opacity: modelData } } } }
     GlassBackdrop { anchors.fill: parent
         visible: !root.bare && root.backdropSurface !== ""
                  && !Theme.reduceTransparency

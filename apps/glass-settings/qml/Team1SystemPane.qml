@@ -245,7 +245,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
             Backend.refreshSecurityExtras() }
     }
 
-    // macOS popup button: capsule + chevron; click opens a real
+    // macOS Settings popup: plain label + circular double-chevron badge (video f-1145); click opens a real
     // popover menu (GlassContextMenu: checkmark on the current
     // value, hover, Up/Down/Home/End, type-select, Esc/click-away
     // dismiss). It never cycles values on click.
@@ -261,31 +261,43 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         // swallows clicks and Tab stops.
         readonly property bool _usable: pk.options.length > 0
         signal picked(string v)
-        implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
+        implicitWidth: Math.min(pkText.implicitWidth + 38, 264)
         implicitHeight: 28
-        radius: 14
-        color: !pk._usable ? Theme.disabledCapsule
-             : pkArea.pressed ? Theme.selection
-             : pkArea.containsMouse || pk.activeFocus
-               ? Theme.capsuleHover : Theme.capsule
-        border.width: pk.activeFocus ? 1 : 1
-        border.color: pk.activeFocus ? Theme.focusRing : Theme.hairline
+        // Video Settings grammar (f-1145 Wi-Fi): plain label +
+        // circular double-chevron badge, NO grey pill/border/
+        // shadow at rest. Sheet popups (f-0484) are the grey
+        // soft-rect GlassPopupButton shape, not this row control.
+        radius: Theme.radiusField
+        color: "transparent"
+        border.width: 1
+        border.color: pk.activeFocus ? Theme.focusRing : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
         Text { id: pkText
-               anchors.left: parent.left; anchors.leftMargin: 12
-               anchors.right: pkChev.left; anchors.rightMargin: 4
+               anchors.left: parent.left; anchors.leftMargin: 4
+               anchors.right: pkChev.left; anchors.rightMargin: 8
                anchors.verticalCenter: parent.verticalCenter
                text: pk.value; elide: Text.ElideRight
                color: pk._usable ? Theme.text : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
-        GlassIcon { id: pkChev
-                    anchors.right: parent.right; anchors.rightMargin: 9
+        Rectangle { id: pkChev
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "chevron-down"; width: 11; height: 11
-                    color: pk._usable ? Theme.muted
-                                      : Theme.disabledText }
+                    width: 22; height: 22; radius: 11
+                    color: !(pk._usable) ? Theme.disabledCapsule
+                         : pkArea.pressed ? Theme.selection
+                         : pkArea.containsMouse || pk.activeFocus
+                           ? Theme.capsuleHover : Theme.capsule
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
+                                y: 3; name: "chevron-up"; width: 9; height: 9
+                                color: pk._usable ? Theme.muted
+                                                  : Theme.disabledText }
+                    GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
+                                y: 10; name: "chevron-down"; width: 9; height: 9
+                                color: pk._usable ? Theme.muted
+                                                  : Theme.disabledText } }
         function openMenu() {
             if (pk.options.length === 0) return
             menu.model = pk.options.map(o => ({
@@ -305,7 +317,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     preventStealing: true
                     hoverEnabled: pk._usable
                     enabled: pk._usable
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                     onClicked: pk.openMenu() }
         activeFocusOnTab: pk._usable
         Keys.onSpacePressed: pk.openMenu()

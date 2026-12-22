@@ -27,6 +27,15 @@ Rectangle {
     // pill would swell every group header row and outshout
     // the group label it sits beside (mac Clear is small).
     property bool compact: false
+    // On-wallpaper header pill (NC Focus On, batch90): sits
+    // directly on the wallpaper over the transparent NC
+    // panel like a floating pill, but it is primary accent
+    // at the compact 24h header size -- floating would
+    // swell it to 30h and add a ccGlass backdrop under an
+    // opaque accent fill. It still casts the floating
+    // piece shadow (below); in-card primary pills (CC Done,
+    // Accessibility) leave this off and stay flush.
+    property bool onWallpaper: false
     property string backdropSurface: ""
     property bool glassPill: root.floating
     // QA only (batch70): qa/pill-state=hover|focus renders
@@ -84,6 +93,47 @@ Rectangle {
             SpringAnimation { spring: Theme.springJelly
             damping: Theme.jellyDamping; epsilon: 0.002 } } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+    // Batch88: a floating pill sits directly on the wallpaper
+    // (NC Clear / Edit Widgets / Clear all, widgets Edit/Add)
+    // but cast no shadow -- hairline only, flat pasted-on in
+    // both modes, while the video's floating Edit Controls
+    // pill (f-0090) casts a soft underside shadow like every
+    // other floating piece. Theme.pieceShadow is the token
+    // for exactly this (banners/NC/widget cards/CC pieces
+    // wired theirs in batches85-87; the shared floating pill
+    // was the deferred remainder). Three layers clipped to
+    // the strip below the pill edge (batch85 recipe), so the
+    // translucent ccGlass interior is never greyed by its
+    // own shadow. Floating only, Loader-built: in-card pills
+    // (notification actions, Accessibility) stay flush on
+    // their card and carry no shadow items at all.
+    // Batch90: the NC Focus On pill floated hairline-only
+    // on the wallpaper, flat pasted-on in both modes, while
+    // the video's floating pieces (f-0090 Edit Controls)
+    // and the NC cards below it cast a soft underside
+    // shadow. Theme.pieceShadow is the token for exactly
+    // this. Three layers clipped to the strip below the
+    // pill edge (batch85-89 recipe, compact insets for the
+    // 24h header pill), so the accent interior is never
+    // greyed by its own shadow. onWallpaper only,
+    // Loader-built: floating pills get theirs from the
+    // floating recipe and in-card pills carry no shadow
+    // items at all.
+    Loader { z: -1; active: root.floating || root.onWallpaper
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.top: parent.bottom
+        height: Theme.pieceShadowOffsetY + 4
+        sourceComponent: Item { anchors.fill: parent; clip: true
+            Repeater { model: Theme.pieceShadowOpacities
+                Rectangle { required property var modelData
+                            required property int index
+                    readonly property int _inset: (root.onWallpaper
+                        ? [8, 5, 2] : [10, 6, 2])[index]
+                    x: _inset; width: parent.width - _inset * 2
+                    height: root.height
+                    y: -root.height + [6, 4, 2][index]
+                    radius: Math.max(0, root.radius - _inset)
+                    color: Theme.pieceShadow; opacity: modelData } } } }
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName !== ""
                      ? root.accessibleName : root.label

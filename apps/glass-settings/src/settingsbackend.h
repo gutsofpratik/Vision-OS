@@ -1927,6 +1927,15 @@ private:
     void verifyUnitSwitch(
         const QString& unit, bool on, const QString& label,
         bool user, std::function<void(const QString&)> done);
+    // A saved setting whose daemon was restarted/reloaded to
+    // apply it (journald storage, logind idle/sleep policy):
+    // is-active must still agree afterwards, else the config
+    // reads clean while the running daemon never took it.
+    // done("") or the honest did-not-stay-running /
+    // could-not-be-confirmed error (batch78).
+    void verifySystemUnitRunning(
+        const QString& unit, const QString& subject,
+        std::function<void(const QString&)> done);
     // Write service+timer units, daemon-reload, enable/disable
     // --now the timer, verify is-active; done("") or the exact
     // systemctl / honest unconfirmed error.

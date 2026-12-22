@@ -321,6 +321,25 @@ Rectangle {
         color: segArea.pressed ? Theme.sidebarSelection : Theme.hover
         visible: false
     }
+    // Batch78: the selected pill carried only its hairline
+    // border, flat in its track -- in Light the enabled pill
+    // (255 on track 240) read near-identical to the disabled
+    // pill (250 on 245), same study wallpaper, only the label
+    // dimming told them apart. Mac's selected segment lifts
+    // off the track; disabled stays flat. Same knobShadow
+    // underside recipe SliderLike/DeskSlider/GlassSlider/
+    // GlassToggle got in batch72/76/77, sized to the pill so
+    // it follows the spring and the drag. Disabled: none.
+    Rectangle {
+        x: seg._pillX.value
+        width: seg._pillW.value
+        y: seg._pillY + 2
+        height: Theme.segmentedPillH
+        radius: seg._pillRadius
+        color: Theme.knobShadow
+        opacity: seg.enabled ? Theme.knobShadowOpacity : 0
+        visible: seg._index >= 0
+    }
     Rectangle {
         id: pill
         x: seg._pillX.value

@@ -122,7 +122,24 @@ static QProcessEnvironment trustedLaunchEnv(const QString& exe) {
     // plugins/QML imports inside the launched app.
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
                             "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS",
                             "GLIBC_TUNABLES",
+                            "OPENSSL_CONF", "OPENSSL_MODULES",
+                            "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                            "GTK_MODULES", "GTK_PATH",
+                            "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                            "VK_LAYER_PATH",
+                            "GLIBC_TUNABLES", "FONTCONFIG_FILE",
+                            "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                            "SSL_CERT_DIR",
                             "QT_PLUGIN_PATH",
                             "QML_IMPORT_PATH",
                             "QML2_IMPORT_PATH",
@@ -231,8 +248,14 @@ static DrainedRun runToolDrained(
     QProcessEnvironment env = trustedTool
         ? trustedLaunchEnv(program)
         : QProcessEnvironment::systemEnvironment();
-    env.remove(QStringLiteral("UNZIP"));
-    env.remove(QStringLiteral("TAR_OPTIONS"));
+    // Batch81: UNZIPOPT is read by unzip identically to
+    // UNZIP (-j flatten, -K keep setuid), and tar's
+    // gzip/xz/bzip2 children obey GZIP/XZ_OPT/XZ_DEFAULTS/
+    // BZIP/BZIP2 -- none may widen the argument policy.
+    for (const char* name : {"UNZIP", "UNZIPOPT",
+                             "TAR_OPTIONS", "GZIP", "XZ_OPT",
+                             "XZ_DEFAULTS", "BZIP", "BZIP2"})
+        env.remove(QLatin1String(name));
     proc.setProcessEnvironment(env);
     proc.setStandardInputFile(QProcess::nullDevice());
     proc.start();

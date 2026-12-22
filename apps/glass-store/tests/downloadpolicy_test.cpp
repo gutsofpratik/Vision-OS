@@ -53,6 +53,12 @@ int main() {
     CHECK(service.contains(QStringLiteral(
         "ExecStart=/usr/bin/flatpak uninstall --unused --user -y")));
     CHECK(!service.contains(QStringLiteral("--delete-data")));
+    // Batch86: offload unit cannot be redirected by user env.
+    CHECK(service.contains(QStringLiteral(
+        "UnsetEnvironment=FLATPAK_USER_DIR")));
+    CHECK(service.contains(QStringLiteral("XDG_DATA_HOME")));
+    CHECK(service.contains(
+        QStringLiteral("Environment=HOME=%h")));
     const QString timer = offloadTimerUnit();
     CHECK(timer.contains(QStringLiteral("OnCalendar=weekly")));
     CHECK(timer.contains(QStringLiteral("Persistent=true")));

@@ -58,6 +58,39 @@ Rectangle {
             root.clicked(); event.accepted = true
         }
     }
+    // Floating pill: same soft contact shadow as GlassGroup /
+    // GlassCapsule (video Finder f-0232 pills float on the pure
+    // content; Pratik Dec 20 toolbar buttons cast, Dock plate
+    // does not). Enabled buttons sat flat hairline-only on the
+    // content (under-button pixel = content exactly, both
+    // modes) while the segmented pill, toggle knob and toolbar
+    // capsules beside them cast. Disabled stays flat (batch78
+    // grammar: enabled/disabled told apart by lift, not only
+    // label dimming). Two stacked offset rects, no shader blur
+    // (software RHI paints nothing for effects), clipped to
+    // the strip below the button edge so the translucent
+    // secondary fill is never greyed through it.
+    Item {
+        visible: root.enabled
+        x: 0; y: parent.height - 2
+        width: parent.width; height: 6
+        clip: true
+        z: -1
+        Rectangle {
+            x: 0; y: -parent.parent.height + 5
+            width: parent.width; height: parent.parent.height
+            radius: root.radius
+            color: Theme.toolbarShadow
+            opacity: 0.22
+        }
+        Rectangle {
+            x: 0; y: -parent.parent.height + 3
+            width: parent.width; height: parent.parent.height
+            radius: root.radius
+            color: Theme.toolbarShadow
+            opacity: 0.32
+        }
+    }
     // Rim pair exists only when it can show (enabled + transparency
     // on); disabled / Reduce Transparency buttons carry neither rect.
     // Rim pair as direct rects (was Loader+Item+2 rects per button).

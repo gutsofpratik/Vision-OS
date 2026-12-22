@@ -95,8 +95,14 @@ Window {
     // checked + Type to speak + a status line overflowed a
     // short display with the Settings pill off-screen and no
     // way to reach it. The column scrolls inside the cap.
-    height: Math.min(84 + mainCol.implicitHeight,
-                     Math.max(240, Screen.height - 16))
+    // +2 height / cap (batch96): GlassPanel's shadow reaches
+    // 14px below the panel but the bottom margin was 12, so
+    // the faintest falloff layer was cut 2px short at the
+    // surface edge. Window grows 2 and bottomMargin goes
+    // 12 -> 14; panel position/size and capped panel height
+    // (screen - 68) unchanged.
+    height: Math.min(86 + mainCol.implicitHeight,
+                     Math.max(242, Screen.height - 14))
     Behavior on height { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
@@ -307,6 +313,7 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
+        anchors.bottomMargin: 14 // shadow falloff (batch96)
         Flickable { id: flick; anchors.fill: parent
             anchors.margins: 16; clip: true
             boundsBehavior: Flickable.StopAtBounds

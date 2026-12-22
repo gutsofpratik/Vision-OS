@@ -1214,6 +1214,32 @@ bool SystemController::setColourFilters(bool on){
     kwinReconfigure();
     return refreshColourFilters(true)==on;
 }
+bool SystemController::nightShiftEnabled() const{
+    // Direct re-read (CC Display detail only, no poll): the
+    // same Active key Settings' Night Shift pane derives its
+    // Off/Sunset/Always-on label from.
+    return iniGet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
+                  QStringLiteral("NightColor"),
+                  QStringLiteral("Active"))
+               .toLower()==QLatin1String("true");
+}
+bool SystemController::setNightShift(bool on){
+    const QString kwin=a11yConfigRoot()
+        +QStringLiteral("/kwinrc");
+    if(!iniSet(kwin,QStringLiteral("NightColor"),
+               QStringLiteral("Active"),
+               on?QStringLiteral("true"):QStringLiteral("false")))
+        return false;
+    // On = Settings' until-tomorrow override (Constant now);
+    // off leaves Mode alone so a saved schedule can resume.
+    // NightTemperature is never touched either way.
+    if(on && !iniSet(kwin,QStringLiteral("NightColor"),
+                     QStringLiteral("Mode"),
+                     QStringLiteral("Constant")))
+        return false;
+    kwinReconfigure();
+    return nightShiftEnabled()==on;
+}
 // Primary (priority 1) enabled+connected output from
 // kscreen-doctor -j, else the first enabled+connected one;
 // empty object when the tool is absent/unreadable or no output

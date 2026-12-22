@@ -756,14 +756,34 @@ Window {
         MouseArea { anchors.fill: parent; z: 40
             visible: win.deskMenuPath !== ""
             onClicked: win.deskMenuPath = "" }
-        GlassPanel { z: 41; visible: win.deskMenuPath !== ""
+        // Batch102: desktop menus + View Options were the only
+        // GlassPanels that popped in/out instantly (visible:
+        // toggle, no fade/scale) while MenuBar/Dock menus fade+
+        // scale (popInMs/popOutMs, 0.97). Same recipe here, so
+        // panel+shadow+backdrop arrive together; x/y still snap
+        // to the click point (no glide trail, Dec 20). enabled
+        // gates row clicks during the exit fade.
+        GlassPanel { z: 41
+            visible: win.deskMenuPath !== "" || opacity > 0.01
+            enabled: win.deskMenuPath !== ""
+            opacity: win.deskMenuPath !== "" ? 1 : 0
+            scale: win.deskMenuPath !== "" ? 1 : 0.97
+            transformOrigin: Item.TopRight
+            Behavior on opacity { NumberAnimation {
+                duration: win.deskMenuPath !== ""
+                          ? Theme.popInMs : Theme.popOutMs
+                easing.type: Easing.OutQuint } }
+            Behavior on scale { enabled: !Theme.reduceMotion
+                NumberAnimation { duration: win.deskMenuPath !== ""
+                                  ? Theme.popInMs : Theme.popOutMs
+                    easing.type: Easing.OutQuint } }
             backdropSurface: "wallpaper"; backdropAnchor: "full"
             width: 220; height: deskMenuCol.implicitHeight + 12
             radius: Theme.radiusMenu; color: Theme.glass
             x: Math.max(6, Math.min(win.deskMenuX - width,
                                     win.width - width - 6))
             y: Math.max(34, Math.min(win.deskMenuY,
-                                     win.height - height - 6))
+                                     win.height - height - 14))
             Column { id: deskMenuCol; anchors.fill: parent
                      anchors.margins: 6; spacing: 0
                 Repeater { model: [
@@ -879,20 +899,54 @@ Window {
                 win.deskMenuX = mouse.x; win.deskMenuY = mouse.y
                 win.deskSubMenu = ""
             } else { win.deskCtxOpen = false; win.deskSubMenu = "" } } }
-    GlassPanel { id: deskCtx; z: 43; visible: win.deskCtxOpen
+    // Batch98: bottom clamp leaves 14px (was 6) so the
+    // GlassPanel shadow stack (widest layer -14) falls off
+    // fully instead of cutting hard at the screen edge when
+    // a desktop menu opens near the bottom; same for the
+    // item menu + submenu above/below. Menu size/rows and
+    // the 6px side clamp (shadow is side-inset) unchanged.
+    GlassPanel { id: deskCtx; z: 43
+        visible: win.deskCtxOpen || opacity > 0.01
+        enabled: win.deskCtxOpen
+        opacity: win.deskCtxOpen ? 1 : 0
+        scale: win.deskCtxOpen ? 1 : 0.97
+        transformOrigin: Item.TopLeft
+        Behavior on opacity { NumberAnimation {
+            duration: win.deskCtxOpen
+                      ? Theme.popInMs : Theme.popOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: win.deskCtxOpen
+                              ? Theme.popInMs : Theme.popOutMs
+                easing.type: Easing.OutQuint } }
         backdropSurface: "wallpaper"; backdropAnchor: "full"
         width: 232; height: deskCtxCol.implicitHeight + 12
         radius: Theme.radiusMenu; color: Theme.glass
         x: Math.max(6, Math.min(win.deskMenuX, win.width - width - 6))
         y: Math.max(34, Math.min(win.deskMenuY,
-                                 win.height - height - 6))
+                                 win.height - height - 14))
         Column { id: deskCtxCol; anchors.fill: parent
                  anchors.margins: 6; spacing: 0
             Repeater { model: win.deskCtxItems
                 DeskMenuRow { } } } }
-    GlassPanel { z: 44; visible: win.deskCtxOpen
+    GlassPanel { z: 44
+        visible: (win.deskCtxOpen && win.deskSubMenu !== "")
+                 || opacity > 0.01
+        enabled: win.deskCtxOpen && win.deskSubMenu !== ""
+        opacity: win.deskCtxOpen && win.deskSubMenu !== "" ? 1 : 0
+        scale: win.deskCtxOpen && win.deskSubMenu !== "" ? 1 : 0.97
+        transformOrigin: x > deskCtx.x ? Item.TopLeft
+                                       : Item.TopRight
+        Behavior on opacity { NumberAnimation {
+            duration: win.deskCtxOpen && win.deskSubMenu !== ""
+                      ? Theme.popInMs : Theme.popOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation {
+                duration: win.deskCtxOpen && win.deskSubMenu !== ""
+                          ? Theme.popInMs : Theme.popOutMs
+                easing.type: Easing.OutQuint } }
         backdropSurface: "wallpaper"; backdropAnchor: "full"
-                                 && win.deskSubMenu !== ""
         width: 220; height: deskSubCol.implicitHeight + 12
         radius: Theme.radiusMenu; color: Theme.glass
         x: deskCtx.x + deskCtx.width - 4 + width <= win.width - 6
@@ -900,7 +954,7 @@ Window {
            : Math.max(6, deskCtx.x - width + 4)
         y: Math.max(34, Math.min(
             deskCtx.y + (win.deskSubMenu === "sort" ? 150 : 204),
-            win.height - height - 6))
+            win.height - height - 14))
         Column { id: deskSubCol; anchors.fill: parent
                  anchors.margins: 6; spacing: 0
             Repeater { model: win.deskSortItems
@@ -971,7 +1025,20 @@ Window {
                         (mx - 8) / Math.max(1, track.width)))
                     deskSlider.moved(Math.round(deskSlider.minValue
                           + f * (deskSlider.maxValue - deskSlider.minValue))) } } } }
-    GlassPanel { id: viewOpts; z: 45; visible: win.viewOptionsOpen
+    GlassPanel { id: viewOpts; z: 45
+        visible: win.viewOptionsOpen || opacity > 0.01
+        enabled: win.viewOptionsOpen
+        opacity: win.viewOptionsOpen ? 1 : 0
+        scale: win.viewOptionsOpen ? 1 : 0.96
+        transformOrigin: Item.TopRight
+        Behavior on opacity { NumberAnimation {
+            duration: win.viewOptionsOpen
+                      ? Theme.panelInMs : Theme.panelOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: win.viewOptionsOpen
+                              ? Theme.panelInMs : Theme.panelOutMs
+                easing.type: Easing.OutQuint } }
         backdropSurface: "wallpaper"; backdropAnchor: "full"
         width: 252; height: 356
         radius: 12; color: Theme.glassStrong

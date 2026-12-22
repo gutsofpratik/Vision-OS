@@ -204,6 +204,29 @@ Window {
         signal activated()
         radius: 20; color: Theme.card
         border.color: Theme.hairline; border.width: 1
+        // Batch86: mini-cards float in the transparent NC
+        // column but cast no shadow -- hairline-only, flat
+        // pasted-on in both modes (video f-0060/f-0090 CC
+        // pieces cast a soft underside shadow; NC/widgets
+        // never appear in the video, same floating-piece
+        // grammar, and Theme.pieceShadow tokens exist for
+        // exactly "widget cards"). Three pieceShadow layers
+        // clipped to the strip below the card edge (batch85
+        // recipe), so the translucent interior is never
+        // greyed by its own shadow.
+        Item { z: -1; clip: true
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.bottom
+            height: Theme.pieceShadowOffsetY + 4
+            Repeater { model: Theme.pieceShadowOpacities
+                Rectangle { required property var modelData
+                            required property int index
+                    readonly property int _inset: [10, 6, 2][index]
+                    x: _inset; width: parent.width - _inset * 2
+                    height: card.height
+                    y: -card.height + [6, 4, 2][index]
+                    radius: Math.max(0, card.radius - _inset)
+                    color: Theme.pieceShadow; opacity: modelData } } }
         GlassBackdrop { anchors.fill: parent
             visible: !Theme.reduceTransparency
             surface: "notifications"; anchorKind: "top-right"
@@ -313,6 +336,7 @@ Window {
                         ? "Banners are held. Press to turn Focus off."
                         : "Press to hold banners with Focus."
                     primary: Notifications.focusMode
+                    onWallpaper: true
                     onClicked: Notifications.setFocusMode(
                                    !Notifications.focusMode) } }
             // Merge direction (mac NC): date, widgets, then

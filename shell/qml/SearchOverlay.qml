@@ -97,9 +97,13 @@ Window {
         ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
     readonly property int searchMutedWeight: Theme.light
         ? Font.Normal : Font.DemiBold
+    // +12 expanded (batch92): room under the expanded panel
+    // for its piece shadow, which the surface edge clipped
+    // (6px gap before); panel stays anchored exactly as
+    // before, resting height untouched.
     height: Math.min(Screen.height - 16,
                 win.expanded
-                ? 236 + Math.min(340, Math.max(46,
+                ? 248 + Math.min(340, Math.max(46,
                     win.results.length * 46 - 2
                     + win.sectionCount * 24))
                 : 244)
@@ -1012,7 +1016,43 @@ Window {
                 anchors.leftMargin: 16; anchors.rightMargin: 16
                 y: morphRow.height; height: 1
                 color: Theme.separator }
-            GlassEdge { anchors.fill: parent; radius: 22 } }
+            GlassEdge { anchors.fill: parent; radius: 22 }
+            // Batch92: the expanded panel floated hairline-
+            // only on the wallpaper, flat pasted-on in both
+            // modes, while the video's expanded Spotlight
+            // panel (f-0220) and every other panel-less
+            // piece (batch85-91) cast a soft underside
+            // shadow. Batch89 shadowed the resting capsule
+            // + chips and gated the capsule shadow off when
+            // expanded, leaving this panel flat. Same
+            // clipped-strip pieceShadow recipe, so the
+            // translucent glass interior is never greyed by
+            // its own shadow. Child of expandedBg: rides
+            // the panel entrance scale/opacity and hides
+            // with it at rest for free.
+            Loader { z: -1
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.bottom
+                height: Theme.pieceShadowOffsetY + 4
+                sourceComponent: Item {
+                    anchors.fill: parent; clip: true
+                    Repeater {
+                        model: Theme.pieceShadowOpacities
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property int _inset:
+                                [10, 6, 2][index]
+                            x: _inset
+                            width: parent.width - _inset * 2
+                            height: expandedBg.height
+                            y: -expandedBg.height
+                               + [6, 4, 2][index]
+                            radius: Math.max(0,
+                                expandedBg.radius - _inset)
+                            color: Theme.pieceShadow
+                            opacity: modelData } } } } }
         Column { anchors.fill: parent
             spacing: win.expanded ? 0 : 10
             Item { id: morphRow; width: parent.width; height: 48
@@ -1167,6 +1207,40 @@ Window {
                         duration: Theme.fadeMs } }
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
+                    // Batch89: the four mode chips float on
+                    // the wallpaper beside the capsule (video
+                    // f-0055) but cast no shadow -- hairline
+                    // only, flat pasted-on both modes, while
+                    // the video chips cast a soft underside
+                    // shadow. Same clipped-strip pieceShadow
+                    // recipe as the capsule (TextFieldLike);
+                    // child of the chip, so it follows the
+                    // morph scale/opacity and vanishes when
+                    // expanded (chip opacity 0). Launcher
+                    // category chips sit inside their glass
+                    // panel -- flush by design, untouched.
+                    Loader { z: -1
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.bottom
+                        height: Theme.pieceShadowOffsetY + 4
+                        sourceComponent: Item {
+                            anchors.fill: parent; clip: true
+                            Repeater {
+                                model: Theme.pieceShadowOpacities
+                                Rectangle {
+                                    required property var modelData
+                                    required property int index
+                                    readonly property int _inset:
+                                        [8, 5, 2][index]
+                                    x: _inset
+                                    width: parent.width - _inset * 2
+                                    height: chip.height
+                                    y: -chip.height + [6, 4, 2][index]
+                                    radius: Math.max(0,
+                                        chip.radius - _inset)
+                                    color: Theme.pieceShadow
+                                    opacity: modelData } } } }
                     function activate() {
                         field.text = chip.modelData.prefix
                             + (win.mode === "" ? win.term : "")

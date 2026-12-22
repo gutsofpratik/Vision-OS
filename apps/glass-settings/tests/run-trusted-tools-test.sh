@@ -88,8 +88,9 @@ cat > "$work/bin/systemctl" <<EOF
 # is-enabled; unit-start-dies leaves an enabled unit inactive,
 # unit-stop-ignored leaves a disabled unit active.
 touch "$work/markers/systemctl-ran"
+printf '%s|%s' "\$XDG_RUNTIME_DIR" "\$DBUS_SESSION_BUS_ADDRESS" > "$work/markers/systemctl-env"
 verb=""; unit=""
-for a in "\$@"; do case "\$a" in --user|--now) ;; *)
+for a in "\$@"; do case "\$a" in --user|--now|--quiet) ;; *)
   if [ -z "\$verb" ]; then verb=\$a; else unit=\$a; fi ;;
 esac; done
 case "\$verb" in
@@ -113,6 +114,18 @@ case "\$verb" in
     if [ -e "$work/markers/unit-start-dies" ]; then
       rm -f "$work/markers/active/\$unit"
     else touch "$work/markers/active/\$unit"; fi ;;
+  kill)
+    # kill -s HUP <unit>: unit is the last argument. A logind
+    # that dies on reload leaves the unit inactive.
+    for a in "\$@"; do unit=\$a; done
+    if [ -e "$work/markers/logind-dies" ]; then
+      rm -f "$work/markers/active/\$unit"
+    else touch "$work/markers/active/\$unit"; fi ;;
+  reload)
+    if [ -e "$work/markers/smb-reload-fails" ]; then
+      echo "Failed to reload smb.service" >&2; exit 1
+    fi
+    touch "$work/markers/smb-reloaded" ;;
 esac
 exit 0
 EOF
@@ -134,14 +147,71 @@ printf '#!/bin/sh\nexit 0\n' > "$work/bin/fakeroot"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/flatpak"
 # batch76: system timers go through pkexec (fake execs the root
 # shell); securityResponses on requires a trusted fwupdmgr.
-printf '#!/bin/sh\nexec "$@"\n' > "$work/bin/pkexec"
+cat > "$work/bin/pkexec" <<EOF
+#!/bin/sh
+printf '%s|%s' "\$XDG_RUNTIME_DIR" "\$DBUS_SESSION_BUS_ADDRESS" > "$work/markers/pkexec-env"
+exec "\$@"
+EOF
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/fwupdmgr"
 # batch77: signed-auto-allow on requires firewall-cmd/ss;
 # vpn kill switch on requires nft (nmcli stub above lists a
 # wireguard profile with a literal endpoint).
-printf '#!/bin/sh\nexit 0\n' > "$work/bin/firewall-cmd"
+cat > "$work/bin/firewall-cmd" <<EOF
+#!/bin/sh
+# Stateful default zone (batch79 firewall block-all).
+case "\$1" in
+  --get-default-zone)
+    if [ -f "$work/markers/firewall-zone" ]; then
+      cat "$work/markers/firewall-zone"
+    else echo public; fi ;;
+  --set-default-zone=*)
+    printf %s "\${1#--set-default-zone=}" \
+      > "$work/markers/firewall-zone" ;;
+esac
+exit 0
+EOF
+# batch79: backup timer on requires snapper; autotz on
+# requires curl (timedatectl stub above).
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/snapper"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/curl"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/ss"
 printf '#!/bin/sh\nexit 0\n' > "$work/bin/nft"
+# batch78: guest shared folders settle re-reads testparm.
+cat > "$work/bin/testparm" <<EOF
+#!/bin/sh
+if [ -f "$work/etc/samba/vision-guest.conf" ] && \
+   grep -q 'vision-guest.conf' "$work/etc/samba/smb.conf" \
+   2>/dev/null; then echo 'Bad User'; else echo 'Never'; fi
+exit 0
+EOF
+# batch86: video-battery on requires trusted powerprofilesctl.
+printf '#!/bin/sh\n[ "$1" = get ] && echo balanced\nexit 0\n' > "$work/bin/powerprofilesctl"
+# batch89: downtime ON requires trusted notify-send/loginctl.
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/notify-send"
+printf '#!/bin/sh\nexit 0\n' > "$work/bin/loginctl"
+# batch93: video-on-battery on requires a trusted
+# powerprofilesctl; pp-set-fails makes `set` fail so the
+# restore path must surface it and keep the record.
+cat > "$work/bin/powerprofilesctl" <<EOF
+case "\$1" in
+  get) echo balanced ;;
+  set) [ -e "$work/markers/pp-set-fails" ] && {
+         echo "Failed to set profile" >&2; exit 1; } ;;
+esac
+# batch101: deleted-backup watcher seed (snapper list +
+# notify-send), marker-controlled failure.
+cat > "$work/bin/snapper" <<EOF
+if [ -e "$work/markers/snapper-fail" ]; then
+  echo "snapper: root config broken" >&2; exit 1
+fi
+printf 'root,1,2026\nroot,2,2026\n'
+cat > "$work/bin/notify-send" <<EOF
+if [ -e "$work/markers/notify-fail" ]; then exit 1; fi
+# batch102: warranty reminder first check (notify-send),
+# marker-controlled failure, every notice logged.
+if [ -e "$work/markers/notify-fail" ]; then
+  echo "notify-send: no daemon" >&2; exit 1
+echo notice >> "$work/markers/notify-log"
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \

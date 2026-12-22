@@ -49,6 +49,9 @@
 # GLASS_QA_STAGE=1 turns Stage + all its sections on in the
 # ShellPrefs stub (surface=stage) so its muted caption lines
 # render; empty = Stage off (the shipped default).
+# GLASS_QA_FOCUS=1 seeds Focus on in the Notifications stub
+# (surface=nc) so the NC header Focus On pill renders;
+# empty = Focus off (the shipped default).
 # GLASS_QA_NOTIFICATIONS=1 seeds the Notifications stub with
 # three items / two banners (surface=nc|banners) so the real
 # NotificationCard text renders; empty = no notifications.
@@ -56,6 +59,12 @@
 # opens that Control Centre view in the desktop shot (CC
 # qa/cc-view) so its edit/Add Controls picker text renders;
 # empty = main view.
+# GLASS_QA_LAUNCHER_SORT=1 seeds the Launcher sort menu open
+# (surface=launcher, Launcher qa/launcher-sort) so its floating
+# menu plate renders; empty = closed shipped default.
+# GLASS_QA_NIGHT_SHIFT=1 seeds Night Shift on in the System
+# stub so the CC Display detail circle/On label render
+# (batch97); empty = off (the stub default).
 # GLASS_QA_LAUNCHER_CATEGORY=<chip name> seeds the Launcher
 # category token (surface=launcher, Launcher qa/launcher-
 # category) so its selection-wash text/x render; empty =
@@ -194,6 +203,9 @@ QtObject {
     function lockRecoveryNeeded() { return false }
     function noteLockState(v) {}
     function noteLockSurfacePresented(n) {}
+    property bool nightShiftState: false
+    function nightShiftEnabled() { return nightShiftState }
+    function setNightShift(v) { nightShiftState = v; return true }
     function colourFiltersEnabled() { return false }
     function screenReaderEnabled() { return false }
     function zoomEffectEnabled() { return false }
@@ -209,6 +221,13 @@ EOF
 # top-right battery glyph only renders with a real level.
 if [ "${GLASS_QA_LOCK_MESSAGE:-}" = "1" ]; then
     sed -i 's/property int battery: -1/property int battery: 82/' \
+        "$work/GlassShell/System.qml"
+fi
+# Night Shift fixture for GLASS_QA_NIGHT_SHIFT=1 (batch97):
+# the CC Display detail on-disc + "On" label only render
+# with the stub state on.
+if [ "${GLASS_QA_NIGHT_SHIFT:-}" = "1" ]; then
+    sed -i 's/property bool nightShiftState: false/property bool nightShiftState: true/' \
         "$work/GlassShell/System.qml"
 fi
 # Caps fixture for GLASS_QA_LOCK_AUTH=1 (batch70): the caps
@@ -514,6 +533,8 @@ QtObject {
             return "${GLASS_QA_CC_VIEW:-}"
         if (k === "qa/launcher-category")
             return "${GLASS_QA_LAUNCHER_CATEGORY:-}"
+        if (k === "qa/launcher-sort")
+            return "${GLASS_QA_LAUNCHER_SORT:-}"
         if (k === "qa/banner-hover")
             return "${GLASS_QA_BANNER_HOVER:-}"
         if (k === "qa/lock-auth")
@@ -608,7 +629,7 @@ QtObject {
     property bool hideBadges: false
     property bool dimLockScreen: false
     property bool serviceRegistered: true
-    property string focusMode: ""
+    property bool focusMode: false
     property string focusModeName: ""
     function setFocusMode(m) { focusMode = m }
     function clearAll() {}
@@ -655,7 +676,7 @@ QtObject {
     property bool hideBadges: false
     property bool dimLockScreen: false
     property bool serviceRegistered: true
-    property string focusMode: ""
+    property bool focusMode: false
     property string focusModeName: ""
     function setFocusMode(m) { focusMode = m }
     function clearAll() {}
@@ -667,6 +688,12 @@ QtObject {
     function snooze(id) {}
 }
 QEOF
+fi
+# GLASS_QA_FOCUS=1 (batch90): Focus on, so the NC header
+# Focus On primary pill (visible only while Focus is on)
+# renders for judging; name matches a real mode label.
+if [ "${GLASS_QA_FOCUS:-}" = "1" ]; then
+    sed -i 's/property bool focusMode: false/property bool focusMode: true/; s/property string focusModeName: ""/property string focusModeName: "Focus"/' "$work/GlassShell/Notifications.qml"
 fi
 cat > "$work/GlassShell/TrayHost.qml" <<'EOF'
 pragma Singleton

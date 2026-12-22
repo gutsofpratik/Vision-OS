@@ -849,7 +849,10 @@ Window {
         else if (!win.tipReady) { if (Theme.dockTipMs === 0) win.tipReady = true; else tipTimer.restart() }
         win.trackRects()
     }
-    Rectangle { id: tooltip; visible: opacity > 0.01
+    // z above the plate (declared after, would cover the
+    // batch100 shadow strip where it falls on the plate top);
+    // context/stack clear the label, so no panel overlap.
+    Rectangle { id: tooltip; z: 1; visible: opacity > 0.01
         opacity: win.hoverLabel !== ""
                  && (win.tipReady || win.hoverLarge)
                  && win.contextName === "" ? 1 : 0
@@ -872,10 +875,13 @@ Window {
         // a spring glide trailed behind the hover.
         // Bottom: above the magnified icon top, whatever the
         // magnification. Side: centred on the icon along the
-        // plate, clamped inside the surface.
+        // plate, clamped inside the surface with room for the
+        // piece-shadow strip below (batch100: slack was 2, the
+        // 10px strip would clip at the surface bottom for the
+        // bottom-most icon; beak still tracks the icon centre).
         y: win.vertical
            ? Math.max(2, Math.min(win.hoverCentre - height / 2,
-                                  win.height - height - 2))
+                                  win.height - height - 10))
            : plate.y + (plate.height + win.iconSize) / 2
              - win.iconSize * win.scaleFor(win.hoverCentre - plate.x)
              - 30 - (win.hoverLarge ? 22 : 0)
@@ -885,6 +891,29 @@ Window {
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+        // Batch100: the pill floats over raw wallpaper (above
+        // the plate / beside it) but cast no shadow -- flat
+        // pasted-on in both modes, the last floating piece
+        // without one (batch85-93 pieces cast; video f-0060
+        // CC pieces, f-0010 Dock label grammar; the plate
+        // itself stays shadowless, Pratik Dec 20). Three
+        // pieceShadow layers clipped to the strip below the
+        // pill edge (batch85 recipe), so the translucent
+        // interior is never greyed; beak draws over the
+        // strip centre, fade rides the pill opacity.
+        Item { z: -1; clip: true
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.bottom
+            height: Theme.pieceShadowOffsetY + 4
+            Repeater { model: Theme.pieceShadowOpacities
+                Rectangle { required property var modelData
+                            required property int index
+                    readonly property int _inset: [10, 6, 2][index]
+                    x: _inset; width: parent.width - _inset * 2
+                    height: tooltip.height
+                    y: -tooltip.height + [6, 4, 2][index]
+                    radius: Math.max(0, tooltip.radius - _inset)
+                    color: Theme.pieceShadow; opacity: modelData } } }
         GlassEdge { anchors.fill: parent; radius: parent.radius; strong: true }
         // Beak: small triangle pointing at the hovered icon
         // (video tooltip), clipped to the outward half so no
@@ -1591,9 +1620,15 @@ Window {
            : Math.max(2, Math.min(win.contextCentre - width / 2,
                                   win.width - width - 2))
         // x/y snap to the icon (no glide trail behind dialog).
+        // Side Dock bottom clamp leaves 14px, not 2: the
+        // GlassPanel shadow stack falls 14px below the panel
+        // (batch94-98 class), so a bottom icon's menu cut its
+        // falloff hard at the surface edge. Bottom Dock is
+        // unchanged -- there the shadow falls into the gap
+        // over the plate inside the same surface (batch96).
         y: win.vertical
            ? Math.max(2, Math.min(win.contextCentre - height / 2,
-                                  win.height - height - 2))
+                                  win.height - height - 14))
            : plate.y - height - 10
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
@@ -1701,9 +1736,11 @@ Window {
                            : plate.x - width - 10)
            : Math.max(2, Math.min(win.stackPanelCentre - width / 2,
                                   win.width - width - 2))
+        // 14px side-Dock bottom clamp: shadow falloff fits
+        // the surface, same as the context panel above.
         y: win.vertical
            ? Math.max(2, Math.min(win.stackPanelCentre - height / 2,
-                                  win.height - height - 2))
+                                  win.height - height - 14))
            : plate.y - height - 10
         Column { id: stackCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top

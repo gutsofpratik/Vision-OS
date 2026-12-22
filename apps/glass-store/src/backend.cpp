@@ -27,8 +27,12 @@ static bool safeId(const QString& v) {
 // only in trusted system dirs — never PATH (see trustedexe.h).
 using StoreTrusted::applyCallerEnv;
 using StoreTrusted::isTrustedExePath;
+using StoreTrusted::pinAurHelperHome;
 using StoreTrusted::sanitizedPkexecEnv;
 using StoreTrusted::sanitizedToolEnv;
+using StoreTrusted::stripAurConfigRedirect;
+using StoreTrusted::stripAurCacheRedirect;
+using StoreTrusted::stripFlatpakRedirect;
 using StoreTrusted::trustedExe;
 static QString pkexecPath() { return trustedExe(QStringLiteral("pkexec")); }
 static QString humanSize(qint64 n) {
@@ -70,6 +74,13 @@ static bool runCaptureSync(const QString& exe, const QStringList& args,
     err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
     return proc.exitStatus() == QProcess::NormalExit
         && proc.exitCode() == 0;
+}
+// Flatpak jobs get the sanitized env minus installation
+// redirects (batch86, see trustedexe.h stripFlatpakRedirect).
+static QProcessEnvironment sanitizedFlatpakEnv() {
+    QProcessEnvironment e = sanitizedToolEnv();
+    stripFlatpakRedirect(e);
+    return e;
 }
 // Routed AppImage/ELF binaries launch detached with the same
 // sanitized env as every other Store process (batch 11): the
@@ -1732,6 +1743,31 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         // WINEPREFIX passes, LD_*/BASH_ENV/GIT_SSH_COMMAND/
         // SUDO_ASKPASS etc. can never be re-added here.
         applyCallerEnv(e, env);
+        // AUR helper only (batch83): a session XDG_CONFIG_HOME
+        // redirect would steer yay/paru + makepkg + git config
+        // (binaries, prompts) past the env scrubs. Stripped
+        // after caller additions so it cannot be re-added;
+        // flatpak/routed apps keep their config home.
+        const QString exeName = QFileInfo(program).fileName();
+        if (exeName == QStringLiteral("yay")
+            || exeName == QStringLiteral("paru"))
+            stripAurConfigRedirect(e);
+        // AUR helper only (batch84): a session XDG_CACHE_HOME
+        // or AURDEST redirect would point yay/paru build+clone
+        // cache at planted trees (git exec via devel -Qua,
+        // planted PKGBUILD reuse on install). Stripped after
+        // caller additions so it cannot be re-added;
+        // flatpak/routed apps keep their cache home.
+            stripAurCacheRedirect(e);
+        // AUR helper only (batch85): pin HOME to the passwd
+        // home after caller env so a planted session HOME
+        // cannot steer yay/paru/git/makepkg config+cache.
+            pinAurHelperHome(e);
+        // Flatpak only (batch86): strip installation redirects
+        // after caller env so they cannot be re-added.
+        if (QFileInfo(program).fileName()
+            == QStringLiteral("flatpak"))
+            stripFlatpakRedirect(e);
     }
     m_proc.setProcessEnvironment(e);
     // Watchdog for read-only jobs only: search/category/detail and
@@ -2270,7 +2306,7 @@ void StoreBackend::launchApp(const QString& appId) {
     QProcess proc;
     proc.setProgram(m_exe);
     proc.setArguments({QStringLiteral("run"), appId});
-    proc.setProcessEnvironment(sanitizedToolEnv());
+    proc.setProcessEnvironment(sanitizedFlatpakEnv());
     const bool ok = proc.startDetached();
     m_status = ok ? QStringLiteral("Launched %1.").arg(appId)
                   : QStringLiteral("Could not launch %1.").arg(appId);
@@ -3467,7 +3503,7 @@ void StoreBackend::runNextPermissionStep() {
     m_permStepLabels.append(args.join(QLatin1Char(' '))
         + (args.size() == 3 && args.first() == QStringLiteral("override")
                ? QStringLiteral(" (global)") : QString()));
-    m_permProc.setProcessEnvironment(sanitizedToolEnv());
+    m_permProc.setProcessEnvironment(sanitizedFlatpakEnv());
     // Per-step read watchdog (batch43): remote-info can
     // blackhole on the network, info/override --show can
     // hang on a wedged flatpak; either wedged m_permBusy
@@ -3588,6 +3624,6 @@ void StoreBackend::setPermission(const QString& key, bool on) {
     m_permBusy = true;
     m_permEditLabel = args.join(QLatin1Char(' '));
     emit changed();
-    m_permEditProc.setProcessEnvironment(sanitizedToolEnv());
+    m_permEditProc.setProcessEnvironment(sanitizedFlatpakEnv());
     m_permEditProc.start(m_exe, args);
 }

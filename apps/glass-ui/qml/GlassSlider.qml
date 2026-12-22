@@ -253,14 +253,33 @@ Item {
            ? Math.max(0, Math.min(slider.width - bubbleLoader.width,
                                   slider._thumbCentre
                                   - bubbleLoader.width / 2)) : 0
-        sourceComponent: Rectangle {
+        sourceComponent: Item {
             opacity: slider._bubbleOpacity
             width: bubbleText.implicitWidth + 16
             height: 22
-            radius: 11
-            color: Theme.menuGlass
-            border.width: 1
-            border.color: Theme.hairline
+            // Contact shadow (batch81): the bubble is the last
+            // menuGlass floating pill with none -- fill is ~the
+            // content surface in both appearances (light white
+            // on 255, dark ~38 on 38, study-wallpaper harness),
+            // so hairline-only read flat pasted-on while menu,
+            // popover and tooltip (batch80) all cast
+            // Theme.shadowSoft. Same recipe, pill-sized at the
+            // contact offset; fades with the bubble opacity.
+            Rectangle {
+                anchors.fill: parent
+                anchors.topMargin: Theme.shadowContactY
+                anchors.bottomMargin: -Theme.shadowContactY
+                radius: 11
+                color: Theme.shadowSoft
+                opacity: Theme.shadowContactOpacity
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: 11
+                color: Theme.menuGlass
+                border.width: 1
+                border.color: Theme.hairline
+            }
             Text {
                 id: bubbleText
                 anchors.centerIn: parent

@@ -36,10 +36,16 @@ Window {
     // Stay expanded while the exit fade runs (opacity > 0.01): binding
     // height to openMenu alone collapsed to 28px instantly and the
     // fade happened off-window.
+    // +18, not +10 (batch95): GlassPanel's shadow reaches
+    // 14px below the panel, but the old slack was 6px under
+    // the menu (y 32 vs 28+height+10) and 10px under a
+    // submenu, so the falloff was cut hard at the surface
+    // edge. 28+height+18 leaves exactly 14 under the menu
+    // and 18 under a submenu; panel position/size unchanged.
     height: win.openMenu !== "" || menuPanel.opacity > 0.01
             ? Math.max(28 + menuPanel.height,
                        submenuPanel.opacity > 0.01
-                       ? submenuPanel.y + submenuPanel.height : 0) + 10 : 28
+                       ? submenuPanel.y + submenuPanel.height : 0) + 18 : 28
     color: "transparent"
     flags: Qt.FramelessWindowHint
     property string openMenu: ""

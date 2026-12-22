@@ -40,10 +40,18 @@ else
         -o "$work/pending-wired-test"
 fi
 mkdir -p "$work/bin" "$work/home/Documents" "$work/enabled" \
+    "$work/active" \
+mkdir -p "$work/bin" "$work/home/Documents" "$work/enabled" "$work/active" \
     "$work/sys" "$work/etc" "$work/dev" "$work/proc" "$work/var"
 cat > "$work/bin/systemctl" <<EOF
 #!/bin/sh
 # args: [--user] <verb> [--now] [unit]
+# Stateful enabled+active (batch80 diagnostics on verifies
+# is-active; enable --now leaves the unit active, disable
+# --now leaves it inactive).
+# Stateful enabled+active (batch81 backup-watch/warranty on
+# verifies is-active; enable --now leaves the unit active,
+# disable --now leaves it inactive).
 verb=""; unit=""
 for a in "\$@"; do case "\$a" in --user|--now) ;; *)
   if [ -z "\$verb" ]; then verb=\$a; else unit=\$a; fi ;;
@@ -52,12 +60,18 @@ case "\$verb" in
   is-enabled)
     if [ -f "$work/enabled/\$unit" ]; then echo enabled; exit 0
     else echo disabled; exit 1; fi ;;
-  enable) touch "$work/enabled/\$unit" ;;
-  disable) rm -f "$work/enabled/\$unit" ;;
-  is-active) echo inactive; exit 3 ;;
+  enable) touch "$work/enabled/\$unit" "$work/active/\$unit" ;;
+  disable) rm -f "$work/enabled/\$unit" "$work/active/\$unit" ;;
+  is-active)
+    if [ -f "$work/active/\$unit" ]; then echo active; exit 0
+    else echo inactive; exit 3; fi ;;
 esac
 exit 0
 EOF
+# batch80: diagnostics script embeds the trusted journalctl;
+# the stub keeps the first report deterministic.
+printf '#!/bin/sh\necho stub journal errors\nexit 0\n' \
+    > "$work/bin/journalctl"
 cat > "$work/bin/pkexec" <<'EOF'
 #!/bin/sh
 exec "$@"
@@ -77,10 +91,20 @@ esac
 exit 0
 EOF
 for exe in whisper-cli parec pactl notify-send eviacam \
-           vdirsyncer secret-tool keyd; do
+           vdirsyncer secret-tool keyd spd-say kdeconnect-cli \
+           busctl sleep; do
     printf '#!/bin/sh\nexit 0\n' > "$work/bin/$exe"
 done
 chmod +x "$work/bin"/*
+cat > "$work/proc-input" <<'EOF'
+I: Bus=0018 Vendor=1234 Product=5678 Version=0100
+N: Name="Test Touchpad"
+H: Handlers=mouse0 event5
+
+I: Bus=0003 Vendor=046d Product=c52b Version=0111
+N: Name="Test Mouse"
+H: Handlers=mouse1 event6
+EOF
 GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     XDG_DOCUMENTS_DIR="$work/home/Documents" \
@@ -89,5 +113,6 @@ GLASS_SETTINGS_TEST_HARNESS=1 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" U
     GLASS_SETTINGS_DEV_ROOT="$work/dev" \
     GLASS_SETTINGS_PROC_ROOT="$work/proc" \
     GLASS_SETTINGS_VAR_ROOT="$work/var" \
+    GLASS_SETTINGS_PROC_INPUT="$work/proc-input" \
     PENDING_TEST_BIN="$work/bin" \
     QT_QPA_PLATFORM=offscreen "$work/pending-wired-test"

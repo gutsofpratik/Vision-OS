@@ -69,6 +69,13 @@ inline QString offloadServiceUnit(const QString& flatpakExe) {
                "\n"
                "[Service]\n"
                "Type=oneshot\n"
+               // Batch86: user-manager env must not redirect
+               // the --user installation this unit prunes.
+               "UnsetEnvironment=FLATPAK_USER_DIR "
+               "FLATPAK_SYSTEM_DIR FLATPAK_CONFIG_DIR "
+               "FLATPAK_RUN_DIR FLATPAK_SYSTEM_CACHE_DIR "
+               "XDG_DATA_HOME\n"
+               "Environment=HOME=%h\n"
                "ExecStart=%1 uninstall --unused --user -y\n")
         .arg(flatpakExe);
 }

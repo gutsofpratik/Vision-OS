@@ -69,11 +69,16 @@ Window {
     // shipped 20 (3 rows). Rows from the full entry count (not
     // the filter/category, so typing never resizes the panel),
     // capped at the old 648 where the grid scrolls like video.
-    // 512 = margins 72 + header/chips/spacing 94 + 3*104 grid
-    // + 34 bottom pad (the grid item's own slack).
+    // 524 = margins 72 + header/chips/spacing 94 + 3*104 grid
+    // + 34 bottom pad (the grid item's own slack) + 12 shadow
+    // slack (batch94: GlassPanel shadow reaches 14px below the
+    // panel but the window margin was 8, so the falloff was
+    // cut hard at the surface edge; window grows 6+6 and the
+    // panel top/bottom margins go 8->14, panel size and centre
+    // unchanged -- centred surface, placement identical).
     readonly property int appRows: appEntries.length > 0
         ? Math.ceil(appEntries.length / 7) : 3
-    height: Math.min(648, 200 + appRows * 104)
+    height: Math.min(660, 212 + appRows * 104)
     property var appEntries: []
     property string status: ""
     // Batch45: the panel is the weakest veil in the shell
@@ -360,7 +365,12 @@ Window {
             "qa/launcher-category", "")
         win.category = win.categoryNames.indexOf(qaCat) >= 0
             ? qaCat : ""
-        win.sortMenuOpen = false
+        // QA only (batch93): qa/launcher-sort seeds the sort
+        // menu open so the proof harness can render it
+        // (GLASS_QA_LAUNCHER_SORT, runner stub); never set
+        // live, inert like qa/launcher-category.
+        win.sortMenuOpen = ShellPrefs.getString(
+            "qa/launcher-sort", "") === "1"
         // Stat-fingerprint gate: a full .desktop rescan + icon
         // re-resolve on every open was the Launcher's main cost;
         // installed/removed/edited apps still land immediately.
@@ -428,6 +438,7 @@ Window {
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
+        anchors.topMargin: 14; anchors.bottomMargin: 14
         // Clicking panel chrome must not strand keyboard focus:
         // arrows/Enter/Escape live in the search field.
         MouseArea { anchors.fill: parent; z: -1
@@ -797,7 +808,25 @@ Window {
         MouseArea { anchors.fill: parent; z: 9
                     visible: win.sortMenuOpen
                     onClicked: win.sortMenuOpen = false }
-        Rectangle { id: sortMenu; z: 10; visible: win.sortMenuOpen
+        // Batch103: sort menu was the last menu popping in/out
+        // instantly (visible: toggle) while MenuBar/Dock/desktop
+        // menus fade+scale (popInMs/popOutMs, 0.97). Same recipe,
+        // origin at the "…" button corner; enabled gates row
+        // clicks during the exit fade.
+        Rectangle { id: sortMenu; z: 10
+            visible: win.sortMenuOpen || opacity > 0.01
+            enabled: win.sortMenuOpen
+            opacity: win.sortMenuOpen ? 1 : 0
+            scale: win.sortMenuOpen ? 1 : 0.97
+            transformOrigin: Item.TopRight
+            Behavior on opacity { NumberAnimation {
+                duration: win.sortMenuOpen
+                          ? Theme.popInMs : Theme.popOutMs
+                easing.type: Easing.OutQuint } }
+            Behavior on scale { enabled: !Theme.reduceMotion
+                NumberAnimation { duration: win.sortMenuOpen
+                                      ? Theme.popInMs : Theme.popOutMs
+                    easing.type: Easing.OutQuint } }
             width: 196; height: 76; radius: 14
             anchors.right: parent.right; anchors.rightMargin: 28
             anchors.top: parent.top; anchors.topMargin: 78
@@ -807,6 +836,38 @@ Window {
             color: Theme.light ? Qt.rgba(0.97, 0.97, 0.98, 0.96)
                                : Qt.rgba(0.16, 0.16, 0.17, 0.96)
             border.color: Theme.hairline; border.width: 1
+            // Batch93: the sort menu floated hairline-only
+            // over the app grid, flat pasted-on in both
+            // modes, while the video's Launcher panel
+            // (f-0208) and every other floating piece
+            // (batch85-92) cast a soft underside shadow.
+            // Same clipped-strip pieceShadow recipe, so
+            // the plate interior is never greyed by its
+            // own shadow. Child of sortMenu: hides with
+            // the menu for free.
+            Loader { z: -1
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.bottom
+                height: Theme.pieceShadowOffsetY + 4
+                sourceComponent: Item {
+                    anchors.fill: parent; clip: true
+                    Repeater {
+                        model: Theme.pieceShadowOpacities
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property int _inset:
+                                [10, 6, 2][index]
+                            x: _inset
+                            width: parent.width - _inset * 2
+                            height: sortMenu.height
+                            y: -sortMenu.height
+                               + [6, 4, 2][index]
+                            radius: Math.max(0,
+                                sortMenu.radius - _inset)
+                            color: Theme.pieceShadow
+                            opacity: modelData } } } }
             Column { anchors.fill: parent; anchors.margins: 6
                      spacing: 2
                 Repeater { model: [["name", qsTr("Sort by Name")],

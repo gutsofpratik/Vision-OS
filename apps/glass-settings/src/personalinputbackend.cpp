@@ -21,6 +21,7 @@
 #include <memory>
 #include <thread>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 // See personalinputbackend.h for the store each row writes. The ini
@@ -265,6 +266,113 @@ static bool pkexecIsHarnessFake() {
         || pk.startsWith(QStringLiteral("/var/tmp/"))
         || pk.startsWith(QStringLiteral("/dev/shm/"));
 }
+// Security batch92 (shell+Store batch91 twin): pin the
+// session runtime/bus. trustedToolEnv kept inherited
+// XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS and
+// sanitizedPkexecEnv copied them -- a planted value
+// (environment.d import, dbus activation, systemctl --user
+// set-environment) steered systemctl/busctl --user,
+// wpctl/pactl, secret-tool and the pkexec polkit-agent
+// lookup at a fake session bus/runtime (fake unit/audio/
+// keyring state, fake success). logind always creates
+// /run/user/<uid> with the user bus at <runtime>/bus, so
+// pin exactly that; absent canonical dir = no logind
+// session to trust, remove both fail-closed.
+static void pinSessionBusEnv(QProcessEnvironment& env) {
+    const QString runtime = QStringLiteral("/run/user/%1")
+        .arg(static_cast<qulonglong>(getuid()));
+    if (QFileInfo(runtime).isDir()) {
+        env.insert(QStringLiteral("XDG_RUNTIME_DIR"), runtime);
+        env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"),
+                   QStringLiteral("unix:path=") + runtime
+                       + QStringLiteral("/bus"));
+    } else {
+        env.remove(QStringLiteral("XDG_RUNTIME_DIR"));
+        env.remove(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"));
+    }
+}
+
+// Display env for pkexec (security batch93): DISPLAY,
+// WAYLAND_DISPLAY and XAUTHORITY were copied verbatim, so a
+// planted value steered the polkit agent / root tool at an
+// attacker display (fake prompt surface, X11 keylogging of the
+// password) or an attacker cookie file. Validate multi-seat-
+// safe (any display number, never pinned to :0/wayland-0):
+// WAYLAND_DISPLAY only as a bare wayland-N whose socket exists
+// in the canonical /run/user/<uid>; DISPLAY only as local :N
+// (optional .screen) with /tmp/.X11-unix/X<N> present;
+// XAUTHORITY only as a canonical owned regular file under the
+// runtime dir or ~/.Xauthority. Anything else is dropped
+// (fail-closed: agent falls back, never a planted display).
+static bool displaySocketExists(const QString& path) {
+    struct stat st;
+    return ::stat(path.toUtf8().constData(), &st) == 0
+        && S_ISSOCK(st.st_mode);
+}
+static bool allDigits(const QString& s) {
+    if (s.isEmpty()) return false;
+    for (const QChar c : s)
+        if (!c.isDigit()) return false;
+    return true;
+}
+static QString canonicalRuntimeDir() {
+    return QStringLiteral("/run/user/")
+        + QString::number(::getuid());
+}
+static QString validatedWaylandDisplay(const QString& v) {
+    const QString prefix = QStringLiteral("wayland-");
+    if (!v.startsWith(prefix)
+        || !allDigits(v.mid(prefix.size())))
+        return QString();
+    return displaySocketExists(canonicalRuntimeDir()
+                               + QLatin1Char('/') + v)
+        ? v : QString();
+}
+static QString validatedDisplay(const QString& v) {
+    if (!v.startsWith(QLatin1Char(':'))) return QString();
+    const QString rest = v.mid(1);
+    const int dot = rest.indexOf(QLatin1Char('.'));
+    const QString num = dot < 0 ? rest : rest.left(dot);
+    if (!allDigits(num)
+        || (dot >= 0 && !allDigits(rest.mid(dot + 1))))
+        return QString();
+    return displaySocketExists(
+               QStringLiteral("/tmp/.X11-unix/X") + num)
+        ? v : QString();
+}
+static QString validatedXauthority(const QString& v) {
+    const QFileInfo fi(v);
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty() || !fi.isFile()) return QString();
+    struct stat st;
+    if (::stat(canon.toUtf8().constData(), &st) != 0
+        || !S_ISREG(st.st_mode) || st.st_uid != ::getuid())
+        return QString();
+    if (canon.startsWith(canonicalRuntimeDir()
+                         + QLatin1Char('/')))
+        return canon;
+    const struct passwd* pw = ::getpwuid(::getuid());
+    if (pw && pw->pw_dir
+        && canon == QString::fromUtf8(pw->pw_dir)
+                        + QStringLiteral("/.Xauthority"))
+        return canon;
+    return QString();
+}
+static void insertValidatedDisplayEnv(QProcessEnvironment& env) {
+    const QString wayland = validatedWaylandDisplay(
+        qEnvironmentVariable("WAYLAND_DISPLAY"));
+    if (!wayland.isEmpty())
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), wayland);
+    const QString display = validatedDisplay(
+        qEnvironmentVariable("DISPLAY"));
+    if (!display.isEmpty())
+        env.insert(QStringLiteral("DISPLAY"), display);
+    const QString xauth = validatedXauthority(
+        qEnvironmentVariable("XAUTHORITY"));
+    if (!xauth.isEmpty())
+        env.insert(QStringLiteral("XAUTHORITY"), xauth);
+}
+
 static QProcessEnvironment sanitizedPkexecEnv() {
     QProcessEnvironment env;
     // Harness fake pkexec (temp dir): keep the harness PATH
@@ -279,13 +387,14 @@ static QProcessEnvironment sanitizedPkexecEnv() {
     // the session/display; everything else (LD_PRELOAD,
     // PYTHONPATH, session-bus steering beyond the address
     // itself, ...) is dropped.
-    for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",
-                            "XAUTHORITY", "XDG_RUNTIME_DIR",
+    insertValidatedDisplayEnv(env);
+    for (const char* key : {"XDG_RUNTIME_DIR",
                             "DBUS_SESSION_BUS_ADDRESS", "LANG",
                             "LC_ALL"}) {
         const QString v = qEnvironmentVariable(key);
         if (!v.isEmpty()) env.insert(QLatin1String(key), v);
     }
+    pinSessionBusEnv(env);
     return env;
 }
 // Rewrite a pkexec invocation in place: exe becomes the trusted
@@ -426,6 +535,155 @@ static bool exeIsHarnessFake(const QString& exe) {
         || exe.startsWith(QStringLiteral("/var/tmp/"))
         || exe.startsWith(QStringLiteral("/dev/shm/"));
 }
+// Security batch87: flatpak env-redirect strip (mirrors
+// batch86 Store stripFlatpakRedirect). trustedToolEnv kept
+// FLATPAK_*/XDG_DATA_HOME/HOME, so a planted session redirect
+// (user manager environment.d import, dbus activation) steered
+// the Privacy permission ledger (flatpak permission-list/set/
+// reset) at an attacker-prepared installation/permission
+// store -- the pane would show/edit a fake ledger while the
+// portal kept using the real one. Applied only when the
+// launched exe is flatpak, so other trusted tools keep their
+// session env. Tradeoff (batch83/84/86 class): a custom
+// XDG_DATA_HOME/FLATPAK_USER_DIR installation is ignored here.
+static void stripSettingsFlatpakRedirect(
+        QProcessEnvironment& env) {
+    for (const char* key : {"FLATPAK_USER_DIR",
+                            "FLATPAK_SYSTEM_DIR",
+                            "FLATPAK_CONFIG_DIR",
+                            "FLATPAK_RUN_DIR",
+                            "FLATPAK_SYSTEM_CACHE_DIR",
+                            "XDG_DATA_HOME"})
+        env.remove(QLatin1String(key));
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_dir && pw->pw_dir[0])
+        env.insert(QStringLiteral("HOME"),
+                   QString::fromUtf8(pw->pw_dir));
+}
+
+// Display env for trusted (non-pkexec) launches (security
+// batch95; batch93 did pkexec only): DISPLAY/WAYLAND_DISPLAY/
+// XAUTHORITY were inherited verbatim, so a planted session
+// value steered glass-passwords/kwallet/seahorse/Settings at
+// an attacker compositor/X server (screen + keystroke capture
+// of the vault) or attacker cookie. Validate multi-seat-safe
+// (any display number): WAYLAND_DISPLAY only bare wayland-N
+// with socket in canonical /run/user/<uid>; DISPLAY only
+// local :N[.screen] with /tmp/.X11-unix/X<N>; XAUTHORITY only
+// canonical uid-owned regular file under runtime or
+// ~/.Xauthority. Else dropped fail-closed (GUI launch fails
+// honest, never on a planted display). LANDING: batch93 adds
+// the same validator for pkexec in Settings/Store -- keep ONE
+// copy per file at hand-merge.
+static bool displaySocketExists95(const QString& path) {
+    struct stat st;
+    return ::stat(path.toUtf8().constData(), &st) == 0
+        && S_ISSOCK(st.st_mode);
+}
+static bool allDigits95(const QString& s) {
+    if (s.isEmpty()) return false;
+    for (const QChar c : s)
+        if (!c.isDigit()) return false;
+    return true;
+}
+static QString canonicalRuntimeDir95() {
+    return QStringLiteral("/run/user/")
+        + QString::number(::getuid());
+}
+static QString validatedWaylandDisplay95(const QString& v) {
+    const QString prefix = QStringLiteral("wayland-");
+    if (!v.startsWith(prefix)
+        || !allDigits95(v.mid(prefix.size())))
+        return QString();
+    return displaySocketExists95(canonicalRuntimeDir95()
+                                 + QLatin1Char('/') + v)
+        ? v : QString();
+}
+static QString validatedDisplay95(const QString& v) {
+    if (!v.startsWith(QLatin1Char(':'))) return QString();
+    const QString rest = v.mid(1);
+    const int dot = rest.indexOf(QLatin1Char('.'));
+    const QString num = dot < 0 ? rest : rest.left(dot);
+    if (!allDigits95(num)
+        || (dot >= 0 && !allDigits95(rest.mid(dot + 1))))
+        return QString();
+    return displaySocketExists95(
+               QStringLiteral("/tmp/.X11-unix/X") + num)
+        ? v : QString();
+}
+static QString validatedXauthority95(const QString& v) {
+    const QFileInfo fi(v);
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty() || !fi.isFile()) return QString();
+    struct stat st;
+    if (::stat(canon.toUtf8().constData(), &st) != 0
+        || !S_ISREG(st.st_mode) || st.st_uid != ::getuid())
+        return QString();
+    if (canon.startsWith(canonicalRuntimeDir95()
+                         + QLatin1Char('/')))
+        return canon;
+    const struct passwd* pw = ::getpwuid(::getuid());
+    if (pw && pw->pw_dir
+        && canon == QString::fromUtf8(pw->pw_dir)
+                        + QStringLiteral("/.Xauthority"))
+        return canon;
+    return QString();
+}
+static void insertValidatedDisplayEnv95(QProcessEnvironment& env) {
+    for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",
+                            "XAUTHORITY"})
+        env.remove(QLatin1String(key));
+    const QString wayland = validatedWaylandDisplay95(
+        qEnvironmentVariable("WAYLAND_DISPLAY"));
+    if (!wayland.isEmpty())
+        env.insert(QStringLiteral("WAYLAND_DISPLAY"), wayland);
+    const QString display = validatedDisplay95(
+        qEnvironmentVariable("DISPLAY"));
+    if (!display.isEmpty())
+        env.insert(QStringLiteral("DISPLAY"), display);
+    const QString xauth = validatedXauthority95(
+        qEnvironmentVariable("XAUTHORITY"));
+    if (!xauth.isEmpty())
+        env.insert(QStringLiteral("XAUTHORITY"), xauth);
+}
+
+// Security batch98: XDG_DATA_DIRS/XDG_CONFIG_DIRS steering.
+// Trusted launches include xdg-open/gio (shell + Settings),
+// which resolve .desktop handlers, mimeapps and autostart
+// entries through these dirs -- a planted user-writable entry
+// (/tmp/evil, ~/.local/share is XDG_DATA_HOME by design and
+// stays) first in the list shadows the packaged handler, so
+// its Exec runs on a trusted open. Keep only system entries
+// (/usr, /etc/xdg, flatpak exports); drop relative, .. and
+// user-writable entries. None left = remove the key, so the
+// spec default (/usr/local/share:/usr/share, /etc/xdg) applies.
+static void sanitizeXdgDirs(QProcessEnvironment& env) {
+    for (const char* key : {"XDG_DATA_DIRS", "XDG_CONFIG_DIRS"}) {
+        if (!env.contains(QLatin1String(key))) continue;
+        QStringList kept;
+        for (const QString& e :
+             env.value(QLatin1String(key))
+                 .split(QLatin1Char(':'), Qt::SkipEmptyParts)) {
+            const bool sys =
+                e == QStringLiteral("/usr")
+                || e.startsWith(QStringLiteral("/usr/"))
+                || e == QStringLiteral("/etc/xdg")
+                || e.startsWith(QStringLiteral("/etc/xdg/"))
+                || e == QStringLiteral(
+                       "/var/lib/flatpak/exports/share")
+                || e.startsWith(QStringLiteral(
+                       "/var/lib/flatpak/exports/share/"));
+            if (sys && !e.contains(QStringLiteral("/../"))
+                && !e.endsWith(QStringLiteral("/..")))
+                kept << e;
+        }
+        if (kept.isEmpty())
+            env.remove(QLatin1String(key));
+        else
+            env.insert(QLatin1String(key),
+                       kept.join(QLatin1Char(':')));
+    }
+}
 static QProcessEnvironment trustedToolEnv(const QString& exe) {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
@@ -433,6 +691,65 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
         if (key.startsWith(QStringLiteral("LD_"))
             || key.startsWith(QStringLiteral("DYLD_")))
             env.remove(key);
+    // Security batch96: LOCPATH/NLSPATH join the scrub list
+    // (batch96 shell list) -- glibc setlocale()/catgets()
+    // load locale archives/message catalogs from those
+    // dirs, so a planted user-writable path would steer
+    // locale/catalog parsing inside trusted launches.
+    // LANG/LC_ALL stay (name only; i18n).
+    // Security batch99: BROWSER joins the scrub list
+    // (batch99 shell list) -- xdg-open execs $BROWSER
+    // as a command for URLs, so a planted value would
+    // steer trusted URL opens to an arbitrary command.
+    // Default-browser choice unaffected: unset BROWSER
+    // falls back to the mimeapps.list handler.
+    // Security batch100: AT_SPI_BUS_ADDRESS and
+    // SPEECHD_ADDRESS/HOST/PORT join the scrub list
+    // (batch100 shell list) -- orca/spd-say are trusted
+    // launches carrying screen/notification/selected
+    // text; a planted a11y-bus or speech-server address
+    // would steer that text to a fake registry/server.
+    // Unset, both use session defaults.
+    // Security batch101 (shell list): LOCPATH/NLSPATH join the scrub
+    // list. Every trusted launch is a glibc process:
+    // LOCPATH steers setlocale to user-writable locale
+    // definitions (a planted locale redefines e.g. the
+    // yes/no expressions and date/number formats trusted
+    // tools parse/print), NLSPATH steers catgets message
+    // catalogs. LANG/LC_ALL/LANGUAGE/TZ are legit user
+    // settings and stay; unset, system locales/catalogs
+    // are used. EDITOR/VISUAL/PAGER family judged not
+    // scrubbed here: no man/less/sudoedit/systemctl-edit
+    // consumer, piped output never pages, and konsole/
+    // glass-terminal/glass-code launches legitimately
+    // carry the user's editor/pager preference.
+    // Security batch102 (shell list): GCONV_PATH/CHARSETALIASDIR join
+    // the scrub list. Every trusted launch is a glibc
+    // process: GCONV_PATH steers iconv_open to user-writable
+    // gconv modules (a planted gconv-modules + .so is loaded
+    // into the trusted process on first iconv conversion --
+    // same class as LD_*/GLIBC_TUNABLES), CHARSETALIASDIR
+    // steers the charset.alias file iconv resolves names
+    // through. XCURSOR_PATH/XKB_CONFIG_ROOT/LANG/LC_ALL/TZ
+    // are legit user settings (cursor theme, keyboard
+    // layout data, locale, timezone) and stay; unset,
+    // system gconv modules/aliases are used.
+    // Security batch104: interpreter steering env joins the
+    // scrub list (Store list, batch103 candidate). Trusted
+    // launches include Python tools (orca, firewall-cmd/ufw,
+    // powerprofilesctl) and xdg-open handlers: PYTHONPATH/
+    // PYTHONHOME/PYTHONSTARTUP, PERL5LIB/PERL5OPT, RUBYLIB/
+    // RUBYOPT and NODE_OPTIONS let a planted session value
+    // load user-writable code into them. Unset, interpreters
+    // use their system library paths.
+    // Security batch105: JVM + breakpoint hook env joins the
+    // scrub list. JAVA_TOOL_OPTIONS/_JAVA_OPTIONS/
+    // JDK_JAVA_OPTIONS are read by every JVM launch (a planted
+    // -javaagent loads user-writable code into a Java xdg-open
+    // handler / Store-launched app); PYTHONBREAKPOINT names an
+    // imported callable breakpoint() invokes in Python trusted
+    // tools (orca, firewall-cmd/ufw, powerprofilesctl).
+    // OPENSSL_CONF/OPENSSL_MODULES are batch79 pile, not here.
     // Security batch74: Qt plugin/QML import paths and
     // GLIBC_TUNABLES join the scrub list (batch73 shell
     // list). Session scripts unset them at login, but a
@@ -441,20 +758,99 @@ static QProcessEnvironment trustedToolEnv(const QString& exe) {
     // not ride into trusted launches -- a user-writable
     // QT_PLUGIN_PATH/QML2_IMPORT_PATH shadows packaged Qt
     // plugins/QML imports inside the launched app.
+    // Security batch94: audio-server redirect env joins the
+    // scrub list. PULSE_SERVER/PULSE_CLIENTCONFIG/PULSE_COOKIE
+    // and PIPEWIRE_REMOTE/PIPEWIRE_RUNTIME_DIR steer wpctl/
+    // pactl/pw-record/parecord at a fake audio server (fake
+    // volume/mute/module success, mic capture to an attacker
+    // remote), bypassing the batch91/92 runtime pin;
+    // PIPEWIRE_CONFIG_DIR/PIPEWIRE_MODULE_DIR steer libpipewire
+    // client config/module loading at planted files. Unset
+    // falls back to the real session audio server.
+    // Security batch97: GTK/GIO module-loading env joins
+    // the scrub list (the GTK twin of batch73/74 Qt plugin
+    // paths). GIO_MODULE_DIR/GIO_EXTRA_MODULES load .so
+    // extensions into every GIO process (seahorse/gnome-
+    // secrets vault, secret-tool, flatpak, xdg-open GTK
+    // handlers), GTK_PATH/GTK_EXE_PREFIX/GTK_DATA_PREFIX
+    // and GTK_IM_MODULE_FILE steer GTK module/theme/IM
+    // loading, GDK_PIXBUF_MODULE_FILE/MODULEDIR name
+    // pixbuf loader .so files, GSETTINGS_SCHEMA_DIR
+    // steers compiled-schema lookup -- a user-writable
+    // dir planted in the session env would run code
+    // inside trusted launches. GTK_THEME stays (name
+    // only; theming), unset falls back to system dirs.
     for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS",
+                            "JAVA_TOOL_OPTIONS",
+                            "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+                            "PYTHONBREAKPOINT",
                             "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS",
                             "CHECKUPDATES_DB", "CHECKUPDATES_DIFF",
+                            // Security batch88: planted
+                            // system-bus redirect must not
+                            // steer timedatectl/systemctl/
+                            // nmcli/bluetoothctl and friends
+                            // at a fake bus; unset falls
+                            // back to the fixed system
+                            // socket. Session-bus address
+                            // is legit per-session, kept.
+                            "DBUS_SYSTEM_BUS_ADDRESS",
                             "GLIBC_TUNABLES",
+                            "OPENSSL_CONF", "OPENSSL_MODULES",
+                            "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                            "GTK_MODULES", "GTK_PATH",
+                            "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                            "VK_LAYER_PATH",
+                            "GLIBC_TUNABLES", "FONTCONFIG_FILE",
+                            "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                            "SSL_CERT_DIR",
                             "QT_PLUGIN_PATH",
                             "QML_IMPORT_PATH",
                             "QML2_IMPORT_PATH",
-                            "QT_QPA_PLATFORM_PLUGIN_PATH"})
+                            "PULSE_SERVER",
+                            "PULSE_CLIENTCONFIG",
+                            "PULSE_COOKIE", "PIPEWIRE_REMOTE",
+                            "PIPEWIRE_RUNTIME_DIR",
+                            "PIPEWIRE_CONFIG_DIR",
+                            "PIPEWIRE_MODULE_DIR",
+"GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
+                            "GTK_PATH", "GTK_EXE_PREFIX",
+                            "GTK_DATA_PREFIX",
+                            "GTK_IM_MODULE_FILE",
+                            "GDK_PIXBUF_MODULE_FILE",
+                            "GDK_PIXBUF_MODULEDIR",
+                            "GSETTINGS_SCHEMA_DIR",
+                            "QT_QPA_PLATFORM_PLUGIN_PATH",
+                            "LOCPATH", "NLSPATH", "BROWSER",
+                            "AT_SPI_BUS_ADDRESS",
+                            "SPEECHD_ADDRESS", "SPEECHD_HOST",
+                            "SPEECHD_PORT", "GCONV_PATH",
+                            "CHARSETALIASDIR"})
         env.remove(QLatin1String(key));
+    if (exe == QStringLiteral("flatpak")
+        || exe.endsWith(QStringLiteral("/flatpak")))
+        stripSettingsFlatpakRedirect(env);
+    insertValidatedDisplayEnv95(env);
+    sanitizeXdgDirs(env);
     env.insert(QStringLiteral("PATH"),
                exeIsHarnessFake(exe)
                    ? kTrustedPath + QLatin1Char(':')
                          + qEnvironmentVariable("PATH")
                    : kTrustedPath);
+    pinSessionBusEnv(env);
     return env;
 }
 // Detached launch with the scrubbed trusted env (batch54):
@@ -572,6 +968,37 @@ static bool runCaptureStdin(const QString& program,
     out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
     err = QString::fromUtf8(p.readAllStandardError()).trimmed();
     return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+// Backend batch79: pkexec exit + settle re-read (file /
+// is-enabled / default zone) read clean when the timer or
+// firewall died at once -- batch74-78 class, personal-input
+// lanes. On is clean only when is-active says active;
+// unknown is could-not-be-confirmed, never clean. Empty
+// return = verified running.
+static QString verifySystemUnitRunning(const QString& unit,
+                                       const QString& label) {
+    QString out, err;
+    runCapture(QStringLiteral("systemctl"),
+               {QStringLiteral("is-active"), unit}, out, err,
+               8000);
+    const QString word = out.trimmed();
+    const bool known =
+        word == QStringLiteral("active")
+        || word == QStringLiteral("inactive")
+        || word == QStringLiteral("failed")
+        || word == QStringLiteral("activating")
+        || word == QStringLiteral("deactivating");
+    if (!known)
+        return QObject::tr(
+            "%1 was turned on, but whether it is running "
+            "could not be confirmed.").arg(label);
+    if (word != QStringLiteral("active"))
+        return QObject::tr(
+            "%1 was turned on, but it did not stay running, "
+            "so it may not take effect until you restart.")
+            .arg(label);
+    return QString();
 }
 
 struct InputDevice {
@@ -1411,6 +1838,19 @@ static QString geoclueWhereAmI() {
 }
 static QString vdirsyncerConfigPath() {
     return configDir() + QStringLiteral("/vdirsyncer/config");
+}
+// Backend batch84: vdirsyncer config values are TOML basic
+// strings. The email check allows quote/backslash and a URL
+// path can carry them too, so interpolating either raw broke
+// out of the string and corrupted (or steered) the config
+// the hourly timer runs. Escape for the basic-string grammar.
+static QString davConfigEscape(QString value) {
+    value.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    value.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    value.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+    value.replace(QLatin1Char('\r'), QStringLiteral("\\r"));
+    value.replace(QLatin1Char('\t'), QStringLiteral("\\t"));
+    return value;
 }
 
 void PersonalInputBackend::readAll() {
@@ -3215,6 +3655,59 @@ static int systemctlUserExit(const QStringList& args,
         ? p.exitCode() : -1;
 }
 
+// Generated user scripts (backend batch81): embed trusted
+// absolute tools, never bare names under the script's pinned
+// PATH (/usr/local first -- a shadow there ran hourly/monthly
+// as the user). Coreutils fall back to their /usr/bin home,
+// never a PATH lookup (diagnostics batch80 pattern).
+// Generated user scripts/units (backend batch82): embed
+// trusted absolute tools, never bare names under a pinned
+// PATH (/usr/local first -- a shadow there ran hourly/
+// weekly/continuously as the user). Coreutils fall back to
+// their /usr/bin home, never a PATH lookup.
+static QString coreToolPath(const QString& name) {
+    const QString path = trustedExe(name);
+    return path.isEmpty()
+        ? QStringLiteral("/usr/bin/") + name : path;
+}
+static QString shellQuoted(QString value) {
+    value.replace(QLatin1Char('\''),
+                  QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + value + QLatin1Char('\'');
+}
+// Enabled is not running (batch74-81 class): a user timer/
+// service that died at once never runs its script, so ON
+// settle must verify is-active, not just re-read is-enabled.
+// Empty = confirmed active; unknown = could-not-be-
+// confirmed, never clean.
+static QString userUnitNotActiveError(const QString& unit,
+                                      const QString& what,
+                                      const QString& noun) {
+    QString out;
+    systemctlUserExit(
+        {QStringLiteral("--user"),
+         QStringLiteral("is-active"), unit}, out);
+    const QString word = out.trimmed();
+    if (word == QStringLiteral("active")) return QString();
+    const bool known =
+        word == QStringLiteral("inactive")
+        || word == QStringLiteral("failed")
+        || word == QStringLiteral("activating")
+        || word == QStringLiteral("deactivating");
+    return known
+        ? QObject::tr("%1 was turned on, but the %2 did not "
+                      "stay running, so it may not run until "
+                      "you sign in again.").arg(what, noun)
+        : QObject::tr("%1 was turned on, but whether the %2 "
+                      "is running could not be confirmed.")
+              .arg(what, noun);
+}
+static QString userTimerNotActiveError(const QString& unit,
+                                       const QString& what) {
+    return userUnitNotActiveError(unit, what,
+                                  QStringLiteral("timer"));
+}
+
 // Stop a user unit and prove it stopped (backend batch71):
 // batch70 fixed family-location, but the other nine OFF paths
 // (announce-time, backup-watch, archive-unused, trackpad
@@ -3254,7 +3747,7 @@ static bool stopUserUnitVerified(const QString& unit,
 
 void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     m_error.clear(); m_status.clear();
-    QString error, offError;
+    QString error, offError, onError;
     auto boolStr = [](bool v) {
         return v ? QStringLiteral("true") : QStringLiteral("false");
     };
@@ -3349,6 +3842,14 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
             // speaks the hour. The service shells out to date so
             // the spoken text is always the current time.
             // spd-say/espeak do not expand $(...); wrap in sh.
+            // Batch82: date was bare under the unit's pinned
+            // PATH (/usr/local first); embed the trusted
+            // absolute date like the speakers.
+            const QString date = coreToolPath(
+                QStringLiteral("date"));
+            const QString spoken =
+                QStringLiteral(" \\\"It is $$(") + date
+                + QStringLiteral(" +%%H:%%M)\\\"");
             const QString wrapped =
                 QStringLiteral("[Unit]\nDescription=Announce the time\n"
                                "[Service]\nType=oneshot\n"
@@ -3358,10 +3859,9 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                                "ExecStart=/bin/sh -c \"")
                 + speakers.join(
                       // $$ / %% are systemd escapes: the shell
-                      // must receive $(date +%H:%M) literally.
-                      QStringLiteral(" \\\"It is $$(date +%%H:%%M)"
-                                     "\\\" || "))
-                + QStringLiteral(" \\\"It is $$(date +%%H:%%M)\\\"\"\n");
+                      // must receive $(<date> +%H:%M) literally.
+                      spoken + QStringLiteral(" || "))
+                + spoken + QStringLiteral("\"\n");
             if (!writeText(announceUnit(QStringLiteral("service")),
                            wrapped, error)
                 || !writeText(announceUnit(QStringLiteral("timer")),
@@ -3390,6 +3890,9 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
                         "timer: %1").arg(out));
                 return;
             }
+            onError = userUnitNotActiveError(
+                QStringLiteral("glass-announce-time.timer"),
+                tr("Announce-the-time"), tr("timer"));
         } else if (!stopUserUnitVerified(
                        QStringLiteral("glass-announce-time.timer"),
                        {announceUnit(QStringLiteral("service")),
@@ -3403,6 +3906,8 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
         readAll();
         if (!offError.isEmpty())
             fail(offError);
+        else if (!onError.isEmpty())
+            fail(onError);
         else if (m_announceTime != on)
             fail(tr("Announce-the-time timer did not re-read as "
                     "written."));
@@ -3703,11 +4208,11 @@ void PersonalInputBackend::restoreShortcuts(const QString& category) {
 
 void PersonalInputBackend::setFirewallBlockAll(bool on) {
     m_error.clear(); m_status.clear();
-    const bool firewalld =
-        !trustedExe(QStringLiteral("firewall-cmd"))
-             .isEmpty();
-    const bool ufw =
-        !trustedExe(QStringLiteral("ufw")).isEmpty();
+    const QString firewallCmd =
+        trustedExe(QStringLiteral("firewall-cmd"));
+    const QString ufwExe = trustedExe(QStringLiteral("ufw"));
+    const bool firewalld = !firewallCmd.isEmpty();
+    const bool ufw = !ufwExe.isEmpty();
     if (!firewalld && !ufw) {
         fail(tr("No firewall tool found (firewalld / ufw), so "
                 "incoming connections cannot be blocked. Install "
@@ -3723,22 +4228,54 @@ void PersonalInputBackend::setFirewallBlockAll(bool on) {
     // One pkexec, fixed command string (no user input in it).
     // Turning block-all on also enables the firewall, or the
     // policy would sit in a config file nothing enforces.
+    // Batch79: tools travel as trusted absolute argv, never
+    // bare names the root shell resolves; ufw on must also
+    // report Status: active in the same root shell (its
+    // settle re-read is the config file alone, which reads
+    // DROP while nothing enforces it), firewalld on is
+    // verified is-active after pkexec below.
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (firewalld && on && systemctl.isEmpty()) {
+        fail(tr("systemctl is not installed, so starting "
+                "firewalld cannot be confirmed."));
+        return;
+    }
     const QString script = firewalld
-        ? (on ? QStringLiteral("systemctl enable --now firewalld && "
-                               "firewall-cmd --set-default-zone=drop")
-              : QStringLiteral("firewall-cmd --set-default-zone=public"))
-        : (on ? QStringLiteral("ufw default deny incoming && "
-                               "ufw --force enable")
-              : QStringLiteral("ufw default allow incoming"));
+        ? (on ? QStringLiteral(
+                    "\"$1\" enable --now firewalld && "
+                    "\"$2\" --set-default-zone=drop")
+              : QStringLiteral(
+                    "\"$2\" --set-default-zone=public"))
+        : (on ? QStringLiteral(
+                    "\"$2\" default deny incoming && "
+                    "\"$2\" --force enable && "
+                    "s=$(\"$2\" status); "
+                    "case \"$s\" in *\"Status: active\"*) ;; "
+                    "*) echo vision-ufw-inactive; exit 3;; esac")
+              : QStringLiteral(
+                    "\"$2\" default allow incoming"));
     QString out, err;
     if (!runCapture(QStringLiteral("pkexec"),
-                    {QStringLiteral("sh"), QStringLiteral("-c"), script},
+                    {QStringLiteral("sh"), QStringLiteral("-c"),
+                     script, QStringLiteral("sh"), systemctl,
+                     firewalld ? firewallCmd : ufwExe},
                     out, err, 120000)) {
-        fail(tr("The firewall change failed: %1")
-                 .arg(err.isEmpty() ? out : err));
+        if (out.contains(QStringLiteral("vision-ufw-inactive")))
+            fail(tr("Block-all was turned on, but it did not "
+                    "stay running, so it may not take effect "
+                    "until you restart."));
+        else
+            fail(tr("The firewall change failed: %1")
+                     .arg(err.isEmpty() ? out : err));
         return;
     }
     readAll();
+    if (on && firewalld) {
+        const QString verify = verifySystemUnitRunning(
+            QStringLiteral("firewalld"), tr("Block-all"));
+        if (!verify.isEmpty()) { fail(verify); return; }
+    }
     if (m_firewallBlockAll != on)
         fail(tr("Block-all was turned %1, but %2 still reports it %3.")
                  .arg(on ? tr("on") : tr("off"),
@@ -3998,16 +4535,25 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
             "[Install]\nWantedBy=timers.target\n")
             .arg(label == tr("Hourly") ? QStringLiteral("hourly")
                                        : QStringLiteral("daily"));
+        const QString systemctl =
+            trustedExe(QStringLiteral("systemctl"));
+        if (systemctl.isEmpty()) {
+            fail(tr("systemctl is not installed, so starting "
+                    "the automatic snapshot timer cannot be "
+                    "confirmed."));
+            return;
+        }
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
              kRootInstallFn + QStringLiteral(
                  "vi \"$3/glass-backup.service\" 0644 \"$1\" && "
                  "vi \"$3/glass-backup.timer\" 0644 \"$2\" && "
-                 "systemctl daemon-reload && "
-                 "systemctl enable --now "
+                 "\"$4\" daemon-reload && "
+                 "\"$4\" enable --now "
                  "glass-backup.timer"),
-             QStringLiteral("sh"), service, timer, destDir},
+             QStringLiteral("sh"), service, timer, destDir,
+             systemctl},
             out, err, 120000);
     }
     if (!ok) {
@@ -4026,6 +4572,12 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
         return;
     }
     readAll();
+    if (label != tr("Manually")) {
+        const QString verify = verifySystemUnitRunning(
+            QStringLiteral("glass-backup.timer"),
+            tr("Automatic backup"));
+        if (!verify.isEmpty()) { fail(verify); return; }
+    }
     if (m_backupAuto != label)
         fail(tr("Automatic backup was set to %1, but the "
                 "glass-backup timer still reports %2.")
@@ -4100,6 +4652,13 @@ void PersonalInputBackend::setBackupOnBattery(bool on) {
     const QString service = backupServiceContent(on);
     const QString destDir =
         etcRoot() + QStringLiteral("/systemd/system");
+    const QString systemctl =
+        trustedExe(QStringLiteral("systemctl"));
+    if (systemctl.isEmpty()) {
+        fail(tr("systemctl is not installed, so reloading "
+                "the backup service cannot be confirmed."));
+        return;
+    }
     QString out, err;
     // Install the service (policy carrier) even when no timer
     // exists yet, so the choice is real state the next
@@ -4109,8 +4668,8 @@ void PersonalInputBackend::setBackupOnBattery(bool on) {
         {QStringLiteral("sh"), QStringLiteral("-c"),
          kRootInstallFn + QStringLiteral(
              "vi \"$2/glass-backup.service\" 0644 \"$1\" && "
-             "systemctl daemon-reload"),
-         QStringLiteral("sh"), service, destDir},
+             "\"$3\" daemon-reload"),
+         QStringLiteral("sh"), service, destDir, systemctl},
         out, err, 120000);
     if (!ok) {
         fail(tr("The backup service change failed: %1")
@@ -4134,7 +4693,7 @@ void PersonalInputBackend::setBackupOnBattery(bool on) {
 
 void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, offError;
+    QString error, offError, onError;
     if (on) {
         const QString snapper =
             trustedExe(QStringLiteral("snapper"));
@@ -4153,9 +4712,25 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
             return;
         }
         // Diff watcher: snapshot numbers seen last run vs now.
-        // First run only seeds the state file. A snapper
-        // failure exits without touching state, so a broken
-        // list never reads as "everything was deleted".
+        // First run only seeds the state file. Batch81: the
+        // script ran bare mkdir/awk/sort/mktemp/comm/tr/cp
+        // under its pinned PATH (/usr/local first), masked a
+        // snapper failure behind exit 0, let an awk/sort
+        // failure read as "everything deleted", and advanced
+        // the state even when the notify failed, so the
+        // deletion notice was lost. Trusted absolute tools
+        // embedded; any failure exits nonzero WITHOUT
+        // touching state, so the next hourly run retries and
+        // a broken list never reads as deletions.
+        // First run only seeds the state file. Batch101: a
+        // snapper failure used to exit 0 (hourly unit success,
+        // deletions never checked, seed at turn-on ignored so
+        // the row claimed notices anyway) and a notify failure
+        // still advanced the seen state, losing that deletion
+        // forever. Failures now exit 1 with the state untouched
+        // (a broken list never reads as "everything was
+        // deleted", a failed notice retries next hour), and
+        // the state advances by atomic mv only after notify.
         const QString scriptPath = backupWatchScriptPath();
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
@@ -4167,28 +4742,38 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
             "ns=%2\n"
             "dir=${XDG_STATE_HOME:-$HOME/.local/state}"
             "/vision-os\n"
-            "mkdir -p \"$dir\"\n"
-            "out=$(\"$snap\" --csvout -c root list "
-            "2>/dev/null) || exit 0\n"
-            "cur=$(printf '%s\\n' \"$out\" | awk -F, "
-            "'$2 ~ /^[0-9]+$/ && $2 > 0 {print $2}' "
-            "| sort -n)\n"
+            "'%3' -p \"$dir\" || exit 1\n"
+            "tmp=$('%4') || exit 1\n"
+            "raw=$('%4') || exit 1\n"
+            "trap \"'%5' -f \\\"$tmp\\\" \\\"$raw\\\"\" EXIT\n"
+            "\"$snap\" --csvout -c root list > \"$raw\" "
+            "2>/dev/null || { echo 'backup-watch: snapper list failed, "
+            "keeping seen state' >&2; exit 1; }\n"
+            "'%6' -F, '$2 ~ /^[0-9]+$/ && $2 > 0 "
+            "{print $2}' \"$raw\" > \"$tmp\" || exit 1\n"
+            "'%7' -o \"$tmp\" \"$tmp\" || exit 1\n"
             "state=\"$dir/backup-snapshots.seen\"\n"
-            "tmp=$(mktemp)\n"
-            "trap 'rm -f \"$tmp\"' EXIT\n"
-            "if [ -n \"$cur\" ]; then "
-            "printf '%s\\n' \"$cur\" > \"$tmp\"; fi\n"
             "if [ -f \"$state\" ]; then\n"
-            "  gone=$(comm -23 \"$state\" \"$tmp\")\n"
+            "  gone=$('%8' -23 \"$state\" \"$tmp\") || exit 1\n"
             "  if [ -n \"$gone\" ]; then\n"
             "    list=$(printf '%s' \"$gone\" "
-            "| tr '\\n' ' ')\n"
+            "| '%9' '\\n' ' ') || exit 1\n"
             "    \"$ns\" -a Vision 'Old backups deleted' "
-            "\"Snapshot(s) $list are no longer kept.\"\n"
+            "\"Snapshot(s) $list are no longer kept.\" "
+            "|| exit 1\n"
             "  fi\n"
             "fi\n"
-            "cp \"$tmp\" \"$state\"\n")
-            .arg(snapper, notify);
+            "'__MV__' \"$tmp\" \"$state\" || exit 1\n")
+            .arg(shellQuoted(snapper), shellQuoted(notify),
+                 coreToolPath(QStringLiteral("mkdir")),
+                 coreToolPath(QStringLiteral("mktemp")),
+                 coreToolPath(QStringLiteral("rm")),
+                 coreToolPath(QStringLiteral("awk")),
+                 coreToolPath(QStringLiteral("sort")),
+                 coreToolPath(QStringLiteral("comm")),
+                 coreToolPath(QStringLiteral("tr")))
+            .replace(QStringLiteral("__MV__"),
+                     coreToolPath(QStringLiteral("mv")));
         const QString service = QStringLiteral(
             "[Unit]\nDescription=Vision: report deleted "
             "backups\n\n[Service]\nType=oneshot\n"
@@ -4226,9 +4811,19 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
                     "deleted-backup watcher: %1").arg(out));
             return;
         }
+        onError = userTimerNotActiveError(
+            QStringLiteral("glass-backup-watch.timer"),
+            tr("Deleted-backup notifications"));
         // Seed now, so only deletions after this moment are
-        // reported (not ones that already happened).
-        runTool(QStringLiteral("/bin/sh"), {scriptPath}, out);
+        // reported (not ones that already happened). The
+        // seed run is the first real check: its failure
+        // (snapper broken, notify failed, state unwritable)
+        // must read honest, never clean on.
+        QString seedOut;
+        if (onError.isEmpty()
+            && !runTool(QStringLiteral("/bin/sh"),
+                        {scriptPath}, seedOut))
+            onError = tr("Deleted-backup notifications are on, but Settings could not check which snapshots are kept (deleted-backup check failed), so deletions may not be reported until the hourly check succeeds.");
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-backup-watch.timer"),
                    {backupWatchUnit(QStringLiteral("service")),
@@ -4242,6 +4837,8 @@ void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
     else if (m_backupNotifyOldDeleted != on)
         fail(tr("The deleted-backup watcher did not re-read "
                 "as written."));
@@ -4308,7 +4905,7 @@ static QString archiveUnit(const QString& ext) {
 }
 void PersonalInputBackend::setArchiveUnused(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, offError;
+    QString error, offError, onError;
     if (on) {
         const QString flatpak =
             trustedExe(QStringLiteral("flatpak"));
@@ -4320,6 +4917,8 @@ void PersonalInputBackend::setArchiveUnused(bool on) {
         const QString service = QStringLiteral(
             "[Unit]\nDescription=Vision archive unused Flatpak "
             "runtimes\n\n[Service]\nType=oneshot\n"
+            "UnsetEnvironment=FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR FLATPAK_CONFIG_DIR FLATPAK_RUN_DIR FLATPAK_SYSTEM_CACHE_DIR XDG_DATA_HOME\n"
+            "Environment=HOME=%h\n"
             "ExecStart=%1 uninstall --user --unused -y\n")
             .arg(flatpak);
         const QString timer = QStringLiteral(
@@ -4349,6 +4948,13 @@ void PersonalInputBackend::setArchiveUnused(bool on) {
                     "timer: %1").arg(out));
             return;
         }
+        // Batch82: ExecStart already ran the trusted absolute
+        // flatpak (no bare tool); ON settle still only
+        // re-read is-enabled, so a timer that died at once
+        // read clean on. Verify it stayed running.
+        onError = userUnitNotActiveError(
+            QStringLiteral("glass-archive-unused.timer"),
+            tr("Archive-unused"), tr("timer"));
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-archive-unused.timer"),
                    {archiveUnit(QStringLiteral("service")),
@@ -4362,6 +4968,8 @@ void PersonalInputBackend::setArchiveUnused(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
     else if (m_archiveUnused != on)
         fail(tr("Archive-unused timer did not re-read as written."));
     else emit changed();
@@ -4650,8 +5258,8 @@ static QString trackpadGuardScriptPath() {
         data = QDir::homePath() + QStringLiteral("/.local/share");
     return data + QStringLiteral("/vision-os/glass-trackpad-guard.py");
 }
-static const char* trackpadGuardScript() {
-    return R"PY(#!/usr/bin/env python3
+static QString trackpadGuardScript(const QString& busctl) {
+    return QString::fromUtf8(R"PY(#!/usr/bin/env python3
 # Vision OS trackpad guard: disable the built-in trackpad in
 # kcminputrc while a mouse is present, re-enable it otherwise.
 import os, re, subprocess, sys
@@ -4665,8 +5273,12 @@ path = os.path.join(cfg, "kcminputrc")
 devices, cur = [], {}
 try:
     lines = open(proc).read().splitlines()
-except OSError:
-    lines = []
+except OSError as e:
+    # Unreadable device list is failure, not "no trackpad":
+    # exiting 0 left the guard silently doing nothing.
+    print("trackpad guard: cannot read %s: %s" % (proc, e),
+          file=sys.stderr)
+    sys.exit(1)
 for line in lines + [""]:
     if not line.strip():
         if cur.get("name"):
@@ -4725,19 +5337,41 @@ for d in pads:
         changed = True
     out = "\n".join(lines)
 if changed:
-    os.makedirs(cfg, exist_ok=True)
-    with open(path, "w") as f:
-        f.write(out)
-    subprocess.run(["busctl", "--user", "call", "org.kde.KWin",
-                    "/KWin", "org.kde.KWin", "reconfigure"],
-                   stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
-)PY";
+    try:
+        os.makedirs(cfg, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(out)
+    except OSError as e:
+        print("trackpad guard: cannot write %s: %s" % (path, e),
+              file=sys.stderr)
+        sys.exit(1)
+    # Trusted absolute busctl (batch82: bare "busctl" was a
+    # PATH lookup from the unit), result checked: KWin never
+    # reconfiguring meant the written flag did nothing until
+    # sign-in while the guard exited 0. On failure revert
+    # the file so the next 20s run retries the change
+    # instead of seeing "no change" forever.
+    r = subprocess.run([BUSCTL, "--user", "call",
+                        "org.kde.KWin", "/KWin",
+                        "org.kde.KWin", "reconfigure"],
+                       stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+    if r.returncode != 0:
+        try:
+            with open(path, "w") as f:
+                f.write(text)
+        except OSError:
+            pass
+        print("trackpad guard: KWin reconfigure failed",
+              file=sys.stderr)
+        sys.exit(1)
+)PY").replace(QStringLiteral("BUSCTL"),
+              shellQuoted(busctl));
 }
 
 void PersonalInputBackend::setTrackpadGuard(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, offError;
+    QString error, offError, onError;
     if (on) {
         const QString python =
             trustedExe(QStringLiteral("python3"));
@@ -4756,14 +5390,15 @@ void PersonalInputBackend::setTrackpadGuard(bool on) {
         }
         const QString service = QStringLiteral(
             "[Unit]\nDescription=Vision trackpad guard\n\n"
-            "[Service]\nType=oneshot\nExecStart=%1 %2\n")
+            "[Service]\nType=oneshot\nExecStart=%1 \"%2\"\n")
             .arg(python, trackpadGuardScriptPath());
         const QString timer = QStringLiteral(
             "[Unit]\nDescription=Vision trackpad guard check\n\n"
             "[Timer]\nOnBootSec=20s\nOnUnitActiveSec=20s\n\n"
             "[Install]\nWantedBy=timers.target\n");
         if (!writeText(trackpadGuardScriptPath(),
-                       QString::fromUtf8(trackpadGuardScript()),
+                       trackpadGuardScript(coreToolPath(
+                           QStringLiteral("busctl"))),
                        error)
             || !writeText(trackpadGuardUnit(QStringLiteral("service")),
                           service, error)
@@ -4792,6 +5427,9 @@ void PersonalInputBackend::setTrackpadGuard(bool on) {
                     "timer: %1").arg(out));
             return;
         }
+        onError = userUnitNotActiveError(
+            QStringLiteral("glass-trackpad-guard.timer"),
+            tr("The trackpad guard"), tr("timer"));
     } else {
         if (!stopUserUnitVerified(
                 QStringLiteral("glass-trackpad-guard.timer"),
@@ -4811,6 +5449,8 @@ void PersonalInputBackend::setTrackpadGuard(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
     else if (m_trackpadGuard != on)
         fail(tr("Trackpad guard timer did not re-read as written."));
     else emit changed();
@@ -5327,6 +5967,14 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
             "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=6h\n"
             "Persistent=true\n\n"
             "[Install]\nWantedBy=timers.target\n");
+        const QString systemctl =
+            trustedExe(QStringLiteral("systemctl"));
+        if (systemctl.isEmpty()) {
+            fail(tr("systemctl is not installed, so starting "
+                    "the automatic time zone timer cannot be "
+                    "confirmed."));
+            return;
+        }
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
@@ -5334,12 +5982,12 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
                  "vi \"$4\" 0755 \"$1\" && "
                  "vi \"$5/glass-autotz.service\" 0644 \"$2\" && "
                  "vi \"$5/glass-autotz.timer\" 0644 \"$3\" && "
-                 "systemctl daemon-reload && "
-                 "systemctl enable --now "
+                 "\"$6\" daemon-reload && "
+                 "\"$6\" enable --now "
                  "glass-autotz.timer && "
-                 "systemctl start glass-autotz.service"),
+                 "\"$6\" start glass-autotz.service"),
              QStringLiteral("sh"), script, service,
-             timer, scriptDest, destDir},
+             timer, scriptDest, destDir, systemctl},
             out, err, 120000);
     }
     if (!ok) {
@@ -5355,6 +6003,12 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
         return;
     }
     readAll();
+    if (on) {
+        const QString verify = verifySystemUnitRunning(
+            QStringLiteral("glass-autotz.timer"),
+            tr("Automatic time zone"));
+        if (!verify.isEmpty()) { fail(verify); return; }
+    }
     if (m_autoTimeZone != on)
         fail(tr("Automatic time zone was turned %1, but the "
                 "glass-autotz timer does not confirm it.")
@@ -5652,9 +6306,10 @@ void PersonalInputBackend::addInternetAccount(
     // Contacts/Notes sync through vdirsyncer; both tools must
     // exist before anything is written (see header).
     QString vdirsyncer;
+    QString secretTool;
     if (contacts || notes) {
         vdirsyncer = trustedExe(QStringLiteral("vdirsyncer"));
-        const QString secretTool = trustedExe(QStringLiteral("secret-tool"));
+        secretTool = trustedExe(QStringLiteral("secret-tool"));
         if (vdirsyncer.isEmpty() || secretTool.isEmpty()) {
             fail(tr("Contacts/Notes sync needs vdirsyncer and "
                     "secret-tool (libsecret), which are not "
@@ -5872,12 +6527,22 @@ void PersonalInputBackend::addInternetAccount(
                  << QString()
                  << QStringLiteral("[storage %1_remote]").arg(pair)
                  << QStringLiteral("type = \"%1\"").arg(type)
-                 << QStringLiteral("url = \"%1\"").arg(server)
-                 << QStringLiteral("username = \"%1\"").arg(email)
+                 << QStringLiteral("url = \"%1\"")
+                        .arg(davConfigEscape(server))
+                 << QStringLiteral("username = \"%1\"")
+                        .arg(davConfigEscape(email))
+                 // Backend batch84: embed the trusted absolute
+                 // secret-tool resolved above. The bare name
+                 // was PATH-resolved by vdirsyncer inside the
+                 // timer service, so a ~/.local/bin shadow
+                 // early in the user-manager PATH ran as the
+                 // keyring reader (and received the lookup).
                  << QStringLiteral(
                         "password.fetch = [\"command\", "
-                        "\"secret-tool\", \"lookup\", "
-                        "\"vision-dav\", \"%1\"]").arg(email);
+                        "\"%1\", \"lookup\", "
+                        "\"vision-dav\", \"%2\"]")
+                        .arg(davConfigEscape(secretTool),
+                             davConfigEscape(email));
             if (!itemTypes.isEmpty())
                 kept << QStringLiteral("item_types = [%1]")
                             .arg(itemTypes);
@@ -5932,7 +6597,7 @@ void PersonalInputBackend::addInternetAccount(
                        QStringLiteral(
                            "[Unit]\nDescription=Vision DAV sync "
                            "(vdirsyncer)\n\n[Service]\n"
-                           "Type=oneshot\nExecStart=%1 sync %2\n")
+                           "Type=oneshot\nExecStart=\"%1\" sync %2\n")
                            .arg(vdirsyncer,
                                 allPairs.join(QLatin1Char(' '))),
                        error)
@@ -5955,6 +6620,34 @@ void PersonalInputBackend::addInternetAccount(
                         out)) {
             fail(tr("systemd could not enable the DAV sync "
                     "timer: %1").arg(error.isEmpty() ? out : error));
+            return;
+        }
+        // Backend batch84: enable --now exit 0 was the whole
+        // proof, so a timer that died at once (masked, failed
+        // load) still read as configured hourly sync. Verify
+        // is-active like the other user-unit ON paths;
+        // unknown is could-not-be-confirmed, never clean.
+        QString davState;
+        const int davActiveExit = systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("is-active"),
+             QStringLiteral("glass-dav-sync.timer")}, davState);
+        if (!(davActiveExit == 0
+              && davState == QStringLiteral("active"))) {
+            const bool davInactive = davActiveExit > 0
+                && (davState == QStringLiteral("inactive")
+                    || davState == QStringLiteral("failed"));
+            fail(davInactive
+                ? tr("The DAV sync config was written and the "
+                     "hourly timer was enabled, but it did not "
+                     "stay running, so contacts/notes will not "
+                     "sync hourly. Add the account again to "
+                     "retry.")
+                : tr("The DAV sync config was written and the "
+                     "hourly timer was enabled, but whether it "
+                     "is running could not be confirmed, so "
+                     "hourly sync is not confirmed. Add the "
+                     "account again to retry."));
             return;
         }
         if (contacts)
@@ -6018,15 +6711,16 @@ void PersonalInputBackend::addProofOfPurchase(const QString& path) {
 
 void PersonalInputBackend::setWarrantyRemind(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out, offError;
+    QString error, out, offError, onError, checkError;
     if (on) {
         if (!newestProof().exists()) {
             fail(tr("Add a proof of purchase first; the reminder "
                     "counts from its date."));
             return;
         }
-        if (trustedExe(
-                QStringLiteral("notify-send")).isEmpty()) {
+        const QString notify =
+            trustedExe(QStringLiteral("notify-send"));
+        if (notify.isEmpty()) {
             fail(tr("notify-send is not installed, so the "
                     "reminder could not be shown."));
             return;
@@ -6036,41 +6730,84 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
         // keeps it to one notice per anniversary year. Cover
         // length is not recorded anywhere, so the notice asks
         // the user to check, never claims cover ends.
+        // Batch81: the script ran bare ls/head/basename/sed/
+        // cut/date/cat/mkdir/dirname and a bare notify-send
+        // under its pinned PATH (/usr/local first), masked
+        // every failure behind exit 0, and marked the year
+        // reminded BEFORE notifying, so a failed notify lost
+        // the notice for good. Newest-proof and date parsing
+        // are pure shell now; date/mkdir/dirname/notify-send
+        // are trusted absolute paths; the year is marked only
+        // after the notice is shown, and any failure exits
+        // nonzero so the next monthly run retries.
+        // Batch102: the year was written before notify-send,
+        // so a failed notice was lost for that anniversary
+        // year, and nothing checked at turn-on -- the monthly
+        // timer could first run after the anniversary and miss
+        // it entirely. The year now records (atomic mv) only
+        // after the notice succeeds, an unreadable proof date
+        // fails the unit instead of exiting 0, a Feb 29 proof
+        // reminds on Feb 28 in non-leap years, and turn-on runs
+        // the check once and surfaces its failure.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
             "/usr/bin:/sbin:/bin; export PATH\n"
             "# Vision warranty reminder (installed by Settings).\n"
-            "dir=\"%1\"\n"
-            "proof=$(ls -t \"$dir\"/proof-of-purchase* "
-            "2>/dev/null | head -n 1)\n"
-            "[ -n \"$proof\" ] || exit 0\n"
-            "base=$(basename \"$proof\")\n"
-            "date=$(echo \"$base\" | sed -n "
-            "'s/proof-of-purchase-\\([0-9]\\{8\\}\\)-.*/\\1/p')\n"
-            "[ -n \"$date\" ] || exit 0\n"
-            "month=$(echo \"$date\" | cut -c5-6)\n"
-            "day=$(echo \"$date\" | cut -c7-8)\n"
-            "year=$(date +%Y)\n"
-            "anniv=$(date -d \"$year-$month-$day\" +%s "
-            "2>/dev/null) || exit 0\n"
-            "now=$(date +%s)\n"
-            "if [ \"$anniv\" -lt \"$now\" ]; then\n"
+            "dir=%1\n"
+            "proof=\n"
+            "for f in \"$dir\"/proof-of-purchase*; do\n"
+            "  [ -f \"$f\" ] || continue\n"
+            "  if [ -z \"$proof\" ] || [ \"$f\" -nt \"$proof\" ]; "
+            "then proof=$f; fi\n"
+            "done\n"
+            "[ -n \"$proof\" ] || exit 1\n"
+            "base=${proof##*/}\n"
+            "rest=${base#proof-of-purchase-}\n"
+            "pdate=${rest%%-*}\n"
+            "case $pdate in *[!0-9]*|'') exit 1 ;; esac\n"
+            "[ ${#pdate} -eq 8 ] || exit 1\n"
+            "month=${pdate#????}; month=${month%??}\n"
+            "day=${pdate#??????}\n"
+            "anniv_for() {\n"
+            "  '%3' -d \"$1-$month-$day\" +%s 2>/dev/null "
+            "&& return 0\n"
+            "  [ \"$month$day\" = 0229 ] || return 1\n"
+            "  '%3' -d \"$1-02-28\" +%s 2>/dev/null\n"
+            "}\n"
+            "year=$('%3' +%Y) || exit 1\n"
+            "anniv=$(anniv_for \"$year\") || exit 1\n"
+            "now=$('%3' +%s) || exit 1\n"
+            "if [ \"$anniv\" -lt $((now - 86400)) ]; then\n"
             "  year=$((year + 1))\n"
-            "  anniv=$(date -d \"$year-$month-$day\" +%s) || exit 0\n"
+            "  anniv=$(anniv_for \"$year\") || exit 1\n"
             "fi\n"
             "days=$(( (anniv - now) / 86400 ))\n"
             "state=\"${XDG_STATE_HOME:-$HOME/.local/state}"
             "/vision-warranty-reminded\"\n"
-            "if [ \"$days\" -le 30 ] && "
-            "[ \"$(cat \"$state\" 2>/dev/null)\" != \"$year\" ]; then\n"
-            "  mkdir -p \"$(dirname \"$state\")\"\n"
-            "  echo \"$year\" > \"$state\"\n"
-            "  notify-send \"Vision Care\" \"The proof-of-"
-            "purchase anniversary is in $days day(s). Check "
-            "whether your cover is still running; Settings "
-            "does not record cover length.\"\n"
-            "fi\n").arg(warrantyDir());
+            "seen=\n"
+            "if [ -f \"$state\" ]; then "
+            "IFS= read -r seen < \"$state\" || true; fi\n"
+            "if [ \"$days\" -le 30 ] && [ \"$seen\" != \"$year\" ]; "
+            "then\n"
+            "  %2 \"Vision Care\" \"The proof-of-purchase "
+            "anniversary is in $days day(s). Check whether "
+            "your cover is still running; Settings does not "
+            "record cover length.\" || { echo "
+            "'warranty-remind: notice failed, will retry' "
+            ">&2; exit 1; }\n"
+            "  '%4' -p \"$('%5' \"$state\")\" || exit 1\n"
+            "  printf '%s\\n' \"$year\" > \"$state.new\" "
+            "|| exit 1\n"
+            "  '__MV__' \"$state.new\" \"$state\" || exit 1\n"
+            "fi\n")
+            .arg(shellQuoted(warrantyDir()),
+                 shellQuoted(notify),
+                 coreToolPath(QStringLiteral("date")),
+                 coreToolPath(QStringLiteral("mkdir")),
+                 coreToolPath(QStringLiteral("dirname")))
+            .replace(QStringLiteral("__MV__"),
+                     coreToolPath(QStringLiteral("mv")));
         const QString scriptPath = warrantyScriptPath();
         if (!writeText(scriptPath, script, error)
             || !QFile::setPermissions(scriptPath,
@@ -6113,6 +6850,33 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
                     "reminder timer: %1").arg(out));
             return;
         }
+        onError = userTimerNotActiveError(
+            QStringLiteral("glass-warranty-remind.timer"),
+            tr("Warranty reminders"));
+        // First check now: the monthly timer alone could
+        // first fire after the 30-day window has passed, and
+        // its failure (notify broken, proof unreadable) must
+        // read honest at enable, never clean on.
+        QString checkOut;
+        if (onError.isEmpty()
+            && !runTool(QStringLiteral("/bin/sh"),
+                        {scriptPath}, checkOut))
+            onError = tr("Warranty reminders were turned on, "
+                         "but the first warranty check failed, "
+                         "so the anniversary notice may not "
+                         "be shown until the monthly check "
+                         "succeeds.");
+        // Check now, so an anniversary inside 30 days is not
+        // missed before the first monthly run. The timer
+        // stays on (monthly retry), but the pane says so.
+        if (!runTool(QStringLiteral("/bin/sh"), {scriptPath},
+                     out))
+            checkError = tr(
+                "Warranty reminders are on, but Settings "
+                "could not check the proof-of-purchase "
+                "anniversary (%1), so this year's reminder "
+                "may not be shown until the monthly check "
+                "succeeds.").arg(out);
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-warranty-remind.timer"),
                    {warrantyUnit(QStringLiteral("service")),
@@ -6126,6 +6890,10 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
+    else if (!checkError.isEmpty())
+        fail(checkError);
     else if (m_warrantyRemind != on)
         fail(tr("The warranty reminder timer did not re-read "
                 "as written."));
@@ -6408,14 +7176,24 @@ void PersonalInputBackend::setHeadphoneAccommodations(bool on) {
 // pinging the usage summary to a paired phone.
 void PersonalInputBackend::setScreenTimeShare(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out, offError;
+    QString error, out, offError, onError;
     if (on) {
-        if (trustedExe(
-                QStringLiteral("kdeconnect-cli")).isEmpty()) {
+        const QString kdeconnect = trustedExe(
+            QStringLiteral("kdeconnect-cli"));
+        if (kdeconnect.isEmpty()) {
             fail(tr("KDE Connect is not installed, so Screen "
                     "Time cannot be shared to a phone."));
             return;
         }
+        // Batch82: bare kdeconnect-cli/sed/head/ps/awk/sort
+        // under the pinned PATH (/usr/local first), and every
+        // failure masked as "nothing to do" (list failure =
+        // no phone, ps failure = empty summary, both exit 0).
+        // Trusted absolute tools embedded; list/ps/awk/sort/
+        // ping failure exits nonzero, only a genuinely absent
+        // phone is a clean no-send. No first ping at enable
+        // (judged: weekly summary, an enable-time ping would
+        // surprise); the timer is verified is-active instead.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
@@ -6423,19 +7201,55 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
             "# Vision Screen Time share (installed by Settings).\n"
             "# Top CPU-time programs since boot, pinged to the\n"
             "# first reachable paired phone. No phone = no send.\n"
-            "id=$(kdeconnect-cli --list-available 2>/dev/null \\\n"
-            "  | sed -n 's/^- [^:]*: \\([A-Za-z0-9_-]*\\).*/\\1/p' \\\n"
-            "  | head -n 1)\n"
+            "kdeconnect=%1\nps=%2\nawk=%3\nsort=%4\n"
+            "head=%5\nmktemp=%6\nrm=%7\ncat=%8\n"
+            "list=$(\"$kdeconnect\" --list-available "
+            "2>/dev/null) || exit 1\n"
+            "id=\n"
+            "oldifs=$IFS; IFS='\n'\n"
+            "for line in $list; do\n"
+            "  case \"$line\" in\n"
+            "    '- '*': '*) rest=${line#*: }; "
+            "id=${rest%%[!A-Za-z0-9_-]*}; break ;;\n"
+            "  esac\n"
+            "done\n"
+            "IFS=$oldifs\n"
             "[ -n \"$id\" ] || exit 0\n"
-            "top=$(ps -eo comm=,times= --sort=-times 2>/dev/null \\\n"
-            "  | awk '{s[$1]+=$2} END {for (k in s) "
-            "print s[k], k}' \\\n"
-            "  | sort -rn | head -n 5 \\\n"
-            "  | awk '{printf \"%s %dm, \", $2, $1/60}')\n"
-            "[ -n \"$top\" ] || exit 0\n"
-            "kdeconnect-cli -d \"$id\" --ping-msg \\\n"
+            "procs=$(\"$ps\" -eo comm=,times= --sort=-times "
+            "2>/dev/null) || exit 1\n"
+            "[ -n \"$procs\" ] || exit 1\n"
+            "tmp=$(\"$mktemp\") || exit 1\n"
+            "trap '\"$rm\" -f \"$tmp\" \"$tmp.sorted\" "
+            "\"$tmp.top\" \"$tmp.fmt\"' EXIT\n"
+            "printf '%s\\n' \"$procs\" | \"$awk\" "
+            "'{s[$1]+=$2} END {for (k in s) print s[k], k}' "
+            "> \"$tmp\" || exit 1\n"
+            "\"$sort\" -rn \"$tmp\" > \"$tmp.sorted\" "
+            "|| exit 1\n"
+            "\"$head\" -n 5 \"$tmp.sorted\" > \"$tmp.top\" "
+            "|| exit 1\n"
+            "\"$awk\" '{printf \"%s %dm, \", $2, $1/60}' "
+            "\"$tmp.top\" > \"$tmp.fmt\" || exit 1\n"
+            "top=$(\"$cat\" \"$tmp.fmt\") || exit 1\n"
+            "[ -n \"$top\" ] || exit 1\n"
+            "\"$kdeconnect\" -d \"$id\" --ping-msg \\\n"
             "  \"Screen Time (top programs by CPU time since "
-            "boot): $top\"\n");
+            "boot): $top\" || exit 1\n")
+            .arg(shellQuoted(kdeconnect),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("ps"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("awk"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("sort"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("head"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("mktemp"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("rm"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("cat"))));
         const QString scriptPath = screenTimeScriptPath();
         if (!writeText(scriptPath, script, error)
             || !QFile::setPermissions(scriptPath,
@@ -6449,7 +7263,7 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
         }
         const QString service = QStringLiteral(
             "[Unit]\nDescription=Vision Screen Time share\n\n"
-            "[Service]\nType=oneshot\nExecStart=%1\n")
+            "[Service]\nType=oneshot\nExecStart=\"%1\"\n")
             .arg(scriptPath);
         const QString timer = QStringLiteral(
             "[Unit]\nDescription=Vision Screen Time share "
@@ -6478,6 +7292,9 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
                     "share timer: %1").arg(out));
             return;
         }
+        onError = userUnitNotActiveError(
+            QStringLiteral("glass-screen-time-share.timer"),
+            tr("Screen Time sharing"), tr("timer"));
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-screen-time-share.timer"),
                    {screenTimeUnit(QStringLiteral("service")),
@@ -6491,6 +7308,8 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
     else if (m_screenTimeShare != on)
         fail(tr("The Screen Time share timer did not re-read "
                 "as written."));
@@ -6510,7 +7329,7 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
 
 void PersonalInputBackend::setLiveCaptions(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out, offError;
+    QString error, out, offError, onError;
     const QString service = userUnit(
         QStringLiteral("glass-live-captions"),
         QStringLiteral("service"));
@@ -6540,6 +7359,16 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
         // Chunked monitor capture -> whisper -> replacing
         // notification. Captions lag by roughly one chunk;
         // silence transcribes to nothing and shows nothing.
+        // Batch82: sleep/mktemp/timeout/sed/grep/head/rm were
+        // bare under the pinned PATH (/usr/local first), the
+        // trusted paths were embedded unquoted, and every
+        // failure looped forever (pactl/whisper/notify broken
+        // = service active, no captions, Restart never
+        // fires). Trusted absolute tools embedded shell-
+        // quoted; three consecutive failures exit nonzero so
+        // Restart=on-failure and the journal see it. Silence
+        // and a timeout-killed parec with a written chunk
+        // are success, not failure.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
@@ -6548,27 +7377,72 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
             "# Records the default sink's monitor in ~6s chunks,\n"
             "# transcribes on-device with whisper.cpp and shows\n"
             "# each chunk as a replacing notification.\n"
-            "whisper=\"%1\"\nmodel=\"%2\"\nparec=\"%3\"\n"
-            "pactl=\"%4\"\nnotify=\"%5\"\n"
+            "whisper=%1\nmodel=%2\nparec=%3\n"
+            "pactl=%4\nnotify=%5\nsleep=%6\nmktemp=%7\n"
+            "timeout=%8\nsed=%9\nrm=%10\n"
+            "fails=0\n"
             "while true; do\n"
             "  sink=$(\"$pactl\" get-default-sink 2>/dev/null)\n"
-            "  if [ -z \"$sink\" ]; then sleep 5; continue; fi\n"
-            "  tmp=$(mktemp -d) || exit 1\n"
-            "  timeout 6 \"$parec\" --device=\"$sink.monitor\" \\\n"
+            "  if [ $? -ne 0 ] || [ -z \"$sink\" ]; then\n"
+            "    fails=$((fails+1))\n"
+            "    [ \"$fails\" -ge 3 ] && exit 1\n"
+            "    \"$sleep\" 5; continue\n"
+            "  fi\n"
+            "  tmp=$(\"$mktemp\" -d) || exit 1\n"
+            "  \"$timeout\" 6 \"$parec\" "
+            "--device=\"$sink.monitor\" \\\n"
             "    --format=s16le --rate=16000 --channels=1 \\\n"
-            "    --file-format=wav \"$tmp/chunk.wav\" 2>/dev/null\n"
-            "  text=$(\"$whisper\" -m \"$model\" \\\n"
-            "    -f \"$tmp/chunk.wav\" -nt -np 2>/dev/null \\\n"
-            "    | sed 's/\\[[^]]*\\]//g;s/^ *//;s/ *$//' \\\n"
-            "    | grep -v '^$' | head -n 3)\n"
-            "  rm -rf \"$tmp\"\n"
+            "    --file-format=wav \"$tmp/chunk.wav\" "
+            "2>/dev/null\n"
+            "  if [ ! -s \"$tmp/chunk.wav\" ]; then\n"
+            "    \"$rm\" -rf \"$tmp\" || exit 1\n"
+            "    fails=$((fails+1))\n"
+            "    [ \"$fails\" -ge 3 ] && exit 1\n"
+            "    \"$sleep\" 2; continue\n"
+            "  fi\n"
+            "  raw=$(\"$whisper\" -m \"$model\" \\\n"
+            "    -f \"$tmp/chunk.wav\" -nt -np 2>/dev/null)\n"
+            "  wrc=$?\n"
+            "  \"$rm\" -rf \"$tmp\" || exit 1\n"
+            "  if [ \"$wrc\" -ne 0 ]; then\n"
+            "    fails=$((fails+1))\n"
+            "    [ \"$fails\" -ge 3 ] && exit 1\n"
+            "    continue\n"
+            "  fi\n"
+            "  cleaned=$(printf '%s\\n' \"$raw\" | \"$sed\" "
+            "'s/\\[[^]]*\\]//g;s/^ *//;s/ *$//') || exit 1\n"
+            "  text=; shown=0\n"
+            "  oldifs=$IFS; IFS='\n'\n"
+            "  for line in $cleaned; do\n"
+            "    [ -n \"$line\" ] || continue\n"
+            "    shown=$((shown+1))\n"
+            "    [ \"$shown\" -gt 3 ] && break\n"
+            "    text=\"$text${text:+\n}$line\"\n"
+            "  done\n"
+            "  IFS=$oldifs\n"
             "  case \"$text\" in\n"
             "    ''|'[BLANK_AUDIO]'|'(silence)') ;;\n"
             "    *) \"$notify\" -a 'Live captions' -r 4711 \\\n"
-            "         -t 8000 'Live captions' \"$text\" ;;\n"
+            "         -t 8000 'Live captions' \"$text\" || {\n"
+            "         fails=$((fails+1))\n"
+            "         [ \"$fails\" -ge 3 ] && exit 1\n"
+            "         continue; } ;;\n"
             "  esac\n"
+            "  fails=0\n"
             "done\n")
-            .arg(whisper, model, parec, pactl, notify);
+            .arg(shellQuoted(whisper), shellQuoted(model),
+                 shellQuoted(parec), shellQuoted(pactl),
+                 shellQuoted(notify),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("sleep"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("mktemp"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("timeout"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("sed"))),
+                 shellQuoted(coreToolPath(
+                     QStringLiteral("rm"))));
         const QString scriptPath = visionScriptPath(
             QStringLiteral("glass-live-captions.sh"));
         if (!writeText(scriptPath, script, error)
@@ -6582,7 +7456,7 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
         }
         const QString unit = QStringLiteral(
             "[Unit]\nDescription=Vision live captions\n\n"
-            "[Service]\nType=simple\nExecStart=%1\n"
+            "[Service]\nType=simple\nExecStart=\"%1\"\n"
             "Restart=on-failure\nRestartSec=5\n\n"
             "[Install]\nWantedBy=default.target\n").arg(scriptPath);
         if (!writeText(service, unit, error)) {
@@ -6602,6 +7476,9 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
                     "service: %1").arg(out));
             return;
         }
+        onError = userUnitNotActiveError(
+            QStringLiteral("glass-live-captions.service"),
+            tr("Live captions"), tr("service"));
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-live-captions.service"),
                    {service})) {
@@ -6615,6 +7492,8 @@ void PersonalInputBackend::setLiveCaptions(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
     else if (m_liveCaptions != on)
         fail(tr("The live-captions service did not re-read as "
                 "written."));
@@ -6771,7 +7650,7 @@ void PersonalInputBackend::setAutofillCards(bool on) {
 
 void PersonalInputBackend::setDiagnosticsReport(bool on) {
     m_error.clear(); m_status.clear();
-    QString error, out, offError;
+    QString error, out, offError, onError;
     const QString service = userUnit(
         QStringLiteral("glass-diagnostics"),
         QStringLiteral("service"));
@@ -6785,9 +7664,58 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
             docs = QDir::homePath() + QStringLiteral("/Documents");
         const QString reportDir = docs
             + QStringLiteral("/Vision Diagnostics");
+        // Batch80: the weekly script ran bare systemctl /
+        // journalctl / coreutils under its pinned PATH
+        // (/usr/local first -- a shadow there fabricated the
+        // report the user shares by hand, or ran weekly as
+        // the user), masked every section failure behind a
+        // final echo (exit 0 even when no report file was
+        // created), and ON settle re-read is-enabled only,
+        // so a timer dying at once read clean on. Embed the
+        // trusted absolute tools (comm-limits pattern;
+        // systemctl/journalctl absent = honest refusal,
+        // coreutils fall back to their /usr/bin home, never
+        // a PATH lookup), propagate section failure as the
+        // script exit, and verify the timer is-active.
+        // hostname is dropped: inetutils is not in the
+        // install closure and uname -a already carries the
+        // node name -- the bare call failed silently into
+        // the report. Journal unreadable stays a marked
+        // degradation in the report, not a failed report.
+        const QString systemctl =
+            trustedExe(QStringLiteral("systemctl"));
+        const QString journalctl =
+            trustedExe(QStringLiteral("journalctl"));
+        if (systemctl.isEmpty() || journalctl.isEmpty()) {
+            fail(tr("%1 is not installed, so diagnostics "
+                    "reports cannot be written.")
+                     .arg(systemctl.isEmpty()
+                              ? QStringLiteral("systemctl")
+                              : QStringLiteral("journalctl")));
+            return;
+        }
+        auto coreTool = [](const QString& name) {
+            const QString path = trustedExe(name);
+            return path.isEmpty()
+                ? QStringLiteral("/usr/bin/") + name : path;
+        };
+        auto shellQuote = [](QString value) {
+            value.replace(QLatin1Char('\''),
+                          QStringLiteral("'\\''"));
+            return QLatin1Char('\'') + value
+                + QLatin1Char('\'');
+        };
         // Local report only: system identity, failed units,
         // recent journal errors, disk/memory. Nothing is
         // uploaded anywhere; the user shares it by hand.
+        // Batch103: the script ended `{ ... } > "$out"; echo
+        // "$out"`, so a failed report write (full/read-only
+        // Documents) still exited 0 -- the first-report check
+        // below read success and the pane claimed weekly
+        // reports while none existed, and the weekly unit
+        // reported success forever. A write failure now exits
+        // 1 (partial report removed) so turn-on surfaces it
+        // and the timer unit fails honestly.
         const QString script = QStringLiteral(
             "#!/bin/sh\n"
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:"
@@ -6795,22 +7723,42 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
             "# Vision diagnostics report (installed by Settings).\n"
             "# Writes a local report for the user to review or\n"
             "# share by hand. Nothing is uploaded.\n"
-            "dir=\"%1\"\nmkdir -p \"$dir\" || exit 1\n"
-            "out=\"$dir/diagnostics-$(date +%Y%m%d-%H%M%S).txt\"\n"
+            "dir=%1\n"
+            "'%4' -p \"$dir\" || exit 1\n"
+            "stamp=$('%5' +%Y%m%d-%H%M%S) || exit 1\n"
+            "[ -n \"$stamp\" ] || exit 1\n"
+            "out=\"$dir/diagnostics-$stamp.txt\"\n"
+            "fail=0\n"
             "{\n"
             "  echo \"Vision diagnostics report\"\n"
-            "  date -Is; hostname; uname -a\n"
-            "  cat /etc/os-release 2>/dev/null\n"
+            "  '%5' -Is || { echo 'date failed'; fail=1; }\n"
+            "  '%6' -a || { echo 'uname failed'; fail=1; }\n"
+            "  '%7' /etc/os-release 2>/dev/null\n"
             "  echo; echo '== Failed units =='\n"
-            "  systemctl --failed --no-pager 2>&1\n"
-            "  systemctl --user --failed --no-pager 2>&1\n"
+            "  '%2' --failed --no-pager 2>&1 || "
+            "{ echo 'failed-units check failed'; fail=1; }\n"
+            "  '%2' --user --failed --no-pager 2>&1 || "
+            "{ echo 'user failed-units check failed'; "
+            "fail=1; }\n"
             "  echo; echo '== Journal errors (7 days) =='\n"
-            "  journalctl -p err --since '-7 days' -n 200 \\\n"
+            "  '%3' -p err --since '-7 days' -n 200 \\\n"
             "    --no-pager 2>&1 || echo 'journal not readable'\n"
-            "  echo; echo '== Disk =='; df -h 2>&1\n"
-            "  echo; echo '== Memory =='; free -h 2>&1\n"
-            "} > \"$out\"\n"
-            "echo \"$out\"\n").arg(reportDir);
+            "  echo; echo '== Disk =='\n"
+            "  '%8' -h 2>&1 || { echo 'df failed'; fail=1; }\n"
+            "  echo; echo '== Memory =='\n"
+            "  '%9' -h 2>&1 || { echo 'free failed'; fail=1; }\n"
+            "} > \"$out\" || { echo 'diagnostics: report "
+            "not written' >&2; exit 1; }\n"
+            "[ -s \"$out\" ] || exit 1\n"
+            "echo \"$out\"\n"
+            "exit $fail\n")
+            .arg(shellQuote(reportDir), systemctl, journalctl,
+                 coreTool(QStringLiteral("mkdir")),
+                 coreTool(QStringLiteral("date")),
+                 coreTool(QStringLiteral("uname")),
+                 coreTool(QStringLiteral("cat")),
+                 coreTool(QStringLiteral("df")),
+                 coreTool(QStringLiteral("free")));
         const QString scriptPath = visionScriptPath(
             QStringLiteral("glass-diagnostics.sh"));
         if (!writeText(scriptPath, script, error)
@@ -6853,17 +7801,47 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
                     "timer: %1").arg(out));
             return;
         }
-        // First report now, so the folder is never empty
-        // while the row claims reports exist.
-        QString reportOut, reportErr;
-        if (!runCapture(QStringLiteral("/bin/sh"), {scriptPath},
-                        reportOut, reportErr, 60000)) {
-            fail(tr("The first diagnostics report could not "
-                    "be written: %1")
-                     .arg(reportErr.isEmpty() ? reportOut
-                                              : reportErr));
-            return;
+        // Enabled is not running (batch74-79 class): a timer
+        // that died at once never writes the weekly report.
+        QString activeOut;
+        systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("is-active"),
+             QStringLiteral("glass-diagnostics.timer")},
+            activeOut);
+        const QString activeWord = activeOut.trimmed();
+        if (activeWord != QStringLiteral("active")) {
+            const bool known =
+                activeWord == QStringLiteral("inactive")
+                || activeWord == QStringLiteral("failed")
+                || activeWord == QStringLiteral("activating")
+                || activeWord == QStringLiteral("deactivating");
+            onError = known
+                ? tr("Diagnostics reports were turned on, but "
+                     "the timer did not stay running, so "
+                     "weekly reports may not be written until "
+                     "you sign in again.")
+                : tr("Diagnostics reports were turned on, but "
+                     "whether the timer is running could not "
+                     "be confirmed.");
         }
+        // First report now, so the folder is never empty
+        // while the row claims reports exist. Exit 0 alone
+        // is not proof: the named file must exist non-empty.
+        QString reportOut, reportErr;
+        const bool reportRan = runCapture(
+            QStringLiteral("/bin/sh"), {scriptPath},
+            reportOut, reportErr, 60000);
+        if (onError.isEmpty()
+            && (!reportRan
+                || QFileInfo(reportOut.trimmed()).size() <= 0))
+            onError = tr("The first diagnostics report could "
+                         "not be written: %1")
+                          .arg(!reportErr.isEmpty() ? reportErr
+                               : !reportRan
+                                   ? tr("a section of the report "
+                                        "failed")
+                                   : tr("no report file appeared"));
     } else if (!stopUserUnitVerified(
                    QStringLiteral("glass-diagnostics.timer"),
                    {service, timer})) {
@@ -6879,6 +7857,8 @@ void PersonalInputBackend::setDiagnosticsReport(bool on) {
     readAll();
     if (!offError.isEmpty())
         fail(offError);
+    else if (!onError.isEmpty())
+        fail(onError);
     else if (m_diagnosticsReport != on)
         fail(tr("The diagnostics timer did not re-read as "
                 "written."));
@@ -6949,12 +7929,25 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
             "# local accounts on this computer can read it.\n"
             "out=\"%1\"\n"
             "fix=$(\"%2\" -t 15 2>/dev/null)\n"
-            "lat=$(printf %s \"$fix\" | sed -n "
-            "'s/^Latitude: *//p' | head -n 1)\n"
-            "lon=$(printf %s \"$fix\" | sed -n "
-            "'s/^Longitude: *//p' | head -n 1)\n"
-            "acc=$(printf %s \"$fix\" | sed -n "
-            "'s/^Accuracy: *//p' | head -n 1)\n"
+            // Batch105: lat/lon are interpolated unquoted
+            // into location.json and acc inside quotes, so
+            // only a plain number (acc: number + optional
+            // unit word) may be extracted. The rest of the
+            // GeoClue line verbatim let a non-numeric fix
+            // (locale decimal comma, nan, crafted value)
+            // write invalid or spoofed JSON into the file
+            // other local accounts read; anything else now
+            // extracts empty and writes the honest no-fix
+            // error file below.
+            "lat=$(printf %s \"$fix\" | sed -nE "
+            "'s/^Latitude: *(-?[0-9]+(\\.[0-9]+)?) *$/"
+            "\\1/p' | head -n 1)\n"
+            "lon=$(printf %s \"$fix\" | sed -nE "
+            "'s/^Longitude: *(-?[0-9]+(\\.[0-9]+)?) *$/"
+            "\\1/p' | head -n 1)\n"
+            "acc=$(printf %s \"$fix\" | sed -nE "
+            "'s/^Accuracy: *([0-9]+(\\.[0-9]+)?"
+            "( [A-Za-z]+)?) *$/\\1/p' | head -n 1)\n"
             "now=$(date -Is)\n"
             "if [ -n \"$lat\" ] && [ -n \"$lon\" ]; then\n"
             "  printf '{\"latitude\": %s, \"longitude\": %s, "
@@ -6964,7 +7957,28 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
             "  printf '{\"error\": \"no location fix\", "
             "\"updated\": \"%s\"}\\n' \"$now\" > \"$out.tmp\"\n"
             "fi\n"
-            "chmod 0644 \"$out.tmp\" && mv \"$out.tmp\" \"$out\"\n")
+            // Batch104: the printf into $out.tmp was unchecked
+            // and chmod&&mv ran regardless, so a failed write
+            // (full/blocked shared folder) still exited 0 --
+            // chmod succeeded on a planted tmp directory and
+            // mv renamed it onto location.json -- while the
+            // pane and the timer unit claimed the location
+            // was shared. A no-fix error file is honest and
+            // still exits 0; only a write/chmod/mv failure
+            // fails, with a journal line and no partial file.
+            // $? here is the if-construct status, i.e. the
+            // printf that ran.
+            "if [ $? -ne 0 ]; then\n"
+            "  echo 'family-location: location not written' "
+            ">&2\n"
+            "  rm -f \"$out.tmp\"; exit 1\n"
+            "fi\n"
+            "if ! chmod 0644 \"$out.tmp\" "
+            "|| ! mv \"$out.tmp\" \"$out\"; then\n"
+            "  echo 'family-location: location not written' "
+            ">&2\n"
+            "  rm -f \"$out.tmp\"; exit 1\n"
+            "fi\n")
             .arg(sharedFile, whereAmI);
         const QString scriptPath = visionScriptPath(
             QStringLiteral("glass-family-location.sh"));
@@ -7010,11 +8024,21 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
                     "location timer: %1").arg(out));
             return;
         }
-        // First fix now (best effort: no fix writes an honest
-        // error file, it does not fail the toggle).
-        QString ignored;
-        runTool(QStringLiteral("/bin/sh"), {scriptPath}, ignored,
-                30000);
+        // First fix now. No fix writes an honest error file
+        // and does not fail the toggle, but a script failure
+        // (batch104: the shared location could not be
+        // written) must surface instead of claiming sharing
+        // on; the timer stays enabled for the 15-minute
+        // retry, exactly like the diagnostics first report.
+        QString firstOut;
+        if (!runTool(QStringLiteral("/bin/sh"), {scriptPath},
+                     firstOut, 30000))
+            offError = tr(
+                "Location sharing is on and the timer will "
+                "retry every 15 minutes, but the first shared "
+                "location could not be written: %1")
+                .arg(firstOut.trimmed().isEmpty()
+                         ? sharedFile : firstOut.trimmed());
     } else {
         // Stop owned + awaited + verified (backend batch70):
         // disable --now and daemon-reload results were ignored
@@ -7142,6 +8166,16 @@ void PersonalInputBackend::setAutofillPasskeys(bool on) {
 // Store's Installed page) can read. Purchases = the user
 // Flatpak app library; subscriptions = the user Flatpak
 // remotes this account follows. No cloud, no payment account.
+// Backend batch83: the generated script masked every flatpak
+// failure as an empty library (returncode ignored, exception
+// -> txt=""), overwrote the shared file with apps=[] and
+// exited 0; the first write ran the script by its
+// ~/.local/share path through runCapture, which trustedExe
+// refuses outside the harness, so ON always failed on a real
+// system; ON never verified the timer is-active; the pkexec
+// root shell ran bare install/chown under the pinned PATH
+// (/usr/local first); ExecStart was unquoted; and the shared
+// identity came from the spoofable $USER.
 void PersonalInputBackend::setFamilyLibrarySharing(
         bool purchases, bool on) {
     m_error.clear(); m_status.clear();
@@ -7174,7 +8208,12 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                     "script cannot run."));
             return;
         }
-        if (trustedExe(QStringLiteral("pkexec")).isEmpty()) {
+        const QString installExe =
+            trustedExe(QStringLiteral("install"));
+        const QString chownExe =
+            trustedExe(QStringLiteral("chown"));
+        if (trustedExe(QStringLiteral("pkexec")).isEmpty()
+            || installExe.isEmpty() || chownExe.isEmpty()) {
             fail(tr("pkexec is not installed, so administrator "
                     "approval cannot be asked to create the "
                     "shared family folder."));
@@ -7185,40 +8224,67 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                 QStringLiteral("pkexec"),
                 {QStringLiteral("sh"), QStringLiteral("-c"),
                  QStringLiteral(
-                     "install -d -m 0755 \"$1\" && "
-                     "chown \"$2\" \"$1\""),
-                 QStringLiteral("sh"), dir,
+                     "\"$1\" -d -m 0755 \"$3\" && "
+                     "\"$2\" \"$4\" \"$3\""),
+                 QStringLiteral("sh"), installExe, chownExe,
+                 dir,
                  QString::number(static_cast<uint>(::getuid()))},
-                pkOut, pkErr, 120000)) {
+                pkOut, pkErr, 120000)
+            || !QFileInfo(dir).isDir()) {
             fail(tr("Creating the shared family folder failed: "
                     "%1").arg(pkErr.isEmpty() ? pkOut : pkErr));
             return;
         }
+        // Paths embedded in the python script are escaped for
+        // its double-quoted strings, never raw.
+        auto pyEsc = [](QString v) {
+            return v.replace(QLatin1Char('\\'),
+                             QStringLiteral("\\\\"))
+                .replace(QLatin1Char('"'),
+                         QStringLiteral("\\\""));
+        };
         const QString script = purchases
             ? QStringLiteral(
                   "#!%3\n"
                   "# Vision family purchase sharing (Settings).\n"
                   "# Writes this account's Flatpak app library\n"
                   "# where other local accounts can read it.\n"
-                  "import datetime, json, os, subprocess\n"
+                  "import datetime, json, os, pwd, subprocess, sys\n"
+                  "import datetime, json, os, pwd, subprocess\n"
+                  "for _k in (\"FLATPAK_USER_DIR\", "
+                  "\"FLATPAK_SYSTEM_DIR\", \"FLATPAK_CONFIG_DIR\", "
+                  "\"FLATPAK_RUN_DIR\", "
+                  "\"FLATPAK_SYSTEM_CACHE_DIR\", "
+                  "\"XDG_DATA_HOME\"):\n"
+                  "    os.environ.pop(_k, None)\n"
+                  "os.environ[\"HOME\"] = "
+                  "pwd.getpwuid(os.getuid()).pw_dir\n"
                   "out = \"%1\"\n"
                   "rows = []\n"
                   "try:\n"
-                  "    txt = subprocess.run(\n"
+                  "    r = subprocess.run(\n"
                   "        [\"%2\", \"list\", \"--user\","
                   " \"--app\", \"--columns=application,name,"
                   "version\"], capture_output=True, text=True,"
-                  " timeout=60).stdout\n"
-                  "except Exception:\n"
-                  "    txt = \"\"\n"
-                  "for line in txt.splitlines():\n"
+                  " timeout=60)\n"
+                  "except Exception as e:\n"
+                  "    print(e, file=sys.stderr); sys.exit(1)\n"
+                  "if r.returncode != 0:\n"
+                  "    print(r.stderr.strip() or"
+                  " 'flatpak list failed', file=sys.stderr)\n"
+                  "    sys.exit(1)\n"
+                  "for line in r.stdout.splitlines():\n"
                   "    f = line.split(\"\\t\")\n"
                   "    if len(f) >= 2 and f[0]:\n"
                   "        rows.append({\"appId\": f[0],"
                   " \"name\": f[1], \"version\":"
                   " f[2] if len(f) > 2 else \"\"})\n"
-                  "data = {\"user\": os.environ.get(\"USER\","
-                  " \"\"), \"updated\": datetime.datetime.now()"
+                  "try:\n"
+                  "    user = pwd.getpwuid(os.getuid()).pw_name\n"
+                  "except Exception:\n"
+                  "    user = 'uid%d' % os.getuid()\n"
+                  "data = {\"user\": user, \"updated\":"
+                  " datetime.datetime.now()"
                   ".astimezone().isoformat(timespec=\"seconds\"),"
                   " \"apps\": rows}\n"
                   "tmp = out + \".tmp\"\n"
@@ -7226,31 +8292,49 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                   "    json.dump(data, fh)\n"
                   "os.chmod(tmp, 0o644)\n"
                   "os.replace(tmp, out)\n")
-                      .arg(sharedFile, flatpakExe, pythonExe)
+                      .arg(pyEsc(sharedFile), pyEsc(flatpakExe),
+                           pythonExe)
             : QStringLiteral(
                   "#!%3\n"
                   "# Vision family subscription sharing\n"
                   "# (Settings). Writes this account's Flatpak\n"
                   "# remotes where other local accounts can\n"
                   "# read them.\n"
-                  "import datetime, json, os, subprocess\n"
+                  "import datetime, json, os, pwd, subprocess, sys\n"
+                  "import datetime, json, os, pwd, subprocess\n"
+                  "for _k in (\"FLATPAK_USER_DIR\", "
+                  "\"FLATPAK_SYSTEM_DIR\", \"FLATPAK_CONFIG_DIR\", "
+                  "\"FLATPAK_RUN_DIR\", "
+                  "\"FLATPAK_SYSTEM_CACHE_DIR\", "
+                  "\"XDG_DATA_HOME\"):\n"
+                  "    os.environ.pop(_k, None)\n"
+                  "os.environ[\"HOME\"] = "
+                  "pwd.getpwuid(os.getuid()).pw_dir\n"
                   "out = \"%1\"\n"
                   "rows = []\n"
                   "try:\n"
-                  "    txt = subprocess.run(\n"
+                  "    r = subprocess.run(\n"
                   "        [\"%2\", \"remotes\", \"--user\","
                   " \"--columns=name,url\"],"
                   " capture_output=True, text=True,"
-                  " timeout=60).stdout\n"
-                  "except Exception:\n"
-                  "    txt = \"\"\n"
-                  "for line in txt.splitlines():\n"
+                  " timeout=60)\n"
+                  "except Exception as e:\n"
+                  "    print(e, file=sys.stderr); sys.exit(1)\n"
+                  "if r.returncode != 0:\n"
+                  "    print(r.stderr.strip() or"
+                  " 'flatpak remotes failed', file=sys.stderr)\n"
+                  "    sys.exit(1)\n"
+                  "for line in r.stdout.splitlines():\n"
                   "    f = line.split(\"\\t\")\n"
                   "    if len(f) >= 2 and f[0]:\n"
                   "        rows.append({\"name\": f[0],"
                   " \"url\": f[1]})\n"
-                  "data = {\"user\": os.environ.get(\"USER\","
-                  " \"\"), \"updated\": datetime.datetime.now()"
+                  "try:\n"
+                  "    user = pwd.getpwuid(os.getuid()).pw_name\n"
+                  "except Exception:\n"
+                  "    user = 'uid%d' % os.getuid()\n"
+                  "data = {\"user\": user, \"updated\":"
+                  " datetime.datetime.now()"
                   ".astimezone().isoformat(timespec=\"seconds\"),"
                   " \"remotes\": rows}\n"
                   "tmp = out + \".tmp\"\n"
@@ -7258,7 +8342,8 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                   "    json.dump(data, fh)\n"
                   "os.chmod(tmp, 0o644)\n"
                   "os.replace(tmp, out)\n")
-                      .arg(sharedFile, flatpakExe, pythonExe);
+                      .arg(pyEsc(sharedFile), pyEsc(flatpakExe),
+                           pythonExe);
         if (!writeText(scriptPath, script, error)
             || !QFile::setPermissions(scriptPath,
                     QFileDevice::ReadOwner | QFileDevice::WriteOwner
@@ -7268,17 +8353,41 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                 : error);
             return;
         }
+        // First write now, before enabling anything, so a
+        // flatpak failure is an honest error with the
+        // previous shared file (and any existing timer)
+        // untouched -- never an empty file claimed as on.
+        // Run through the trusted python3: the script itself
+        // lives in ~/.local/share, which runCapture refuses
+        // as an untrusted program path.
+        QString runOut, runErr;
+        if (!runCapture(pythonExe, {scriptPath}, runOut, runErr,
+                        90000)
+            || !QFile::exists(sharedFile)) {
+            readAll();
+            fail(tr("The first shared %1 file could not be "
+                    "written: %2")
+                     .arg(fileName,
+                          runErr.isEmpty() ? runOut : runErr));
+            return;
+        }
+        QString quotedScript = scriptPath;
+        quotedScript.replace(QLatin1Char('\\'),
+                             QStringLiteral("\\\\"))
+            .replace(QLatin1Char('"'), QStringLiteral("\\\""));
         if (!writeText(service,
                        QStringLiteral(
                            "[Unit]\nDescription=Vision family "
                            "%1 sharing\n\n[Service]\n"
                            "Type=oneshot\n"
+                           "UnsetEnvironment=FLATPAK_USER_DIR FLATPAK_SYSTEM_DIR FLATPAK_CONFIG_DIR FLATPAK_RUN_DIR FLATPAK_SYSTEM_CACHE_DIR XDG_DATA_HOME\n"
+                           "Environment=HOME=%h\n"
                            "Environment=PATH=/usr/local/sbin:"
                            "/usr/local/bin:/usr/sbin:/usr/bin:"
-                           "/sbin:/bin\nExecStart=%2\n")
+                           "/sbin:/bin\nExecStart=\"%2\"\n")
                            .arg(purchases ? QStringLiteral("purchase")
                                           : QStringLiteral("subscription"),
-                                scriptPath),
+                                quotedScript),
                        error)
             || !writeText(timer,
                           QStringLiteral(
@@ -7305,15 +8414,25 @@ void PersonalInputBackend::setFamilyLibrarySharing(
                     "sharing timer: %1").arg(out));
             return;
         }
-        // First write now, so the shared file exists while
-        // the row claims sharing is on.
-        QString runOut, runErr;
-        if (!runCapture(scriptPath, {}, runOut, runErr, 90000)
-            || !QFile::exists(sharedFile)) {
-            fail(tr("The first shared %1 file could not be "
-                    "written: %2")
-                     .arg(fileName,
-                          runErr.isEmpty() ? runOut : runErr));
+        // Enabled is not running: verify the timer is
+        // actually active, unknown included (batch82 class).
+        QString activeOut;
+        const int activeExit = systemctlUserExit(
+            {QStringLiteral("--user"),
+             QStringLiteral("is-active"),
+             unit + QStringLiteral(".timer")}, activeOut);
+        if (activeExit != 0
+            || activeOut != QStringLiteral("active")) {
+            sharedCustomizeSet(
+                purchases
+                    ? QStringLiteral("family-purchase-sharing")
+                    : QStringLiteral("family-subscription-sharing"),
+                on);
+            readAll();
+            fail(tr("The family sharing timer did not stay "
+                    "running, so daily sharing could not be "
+                    "confirmed. Turn it off and on again to "
+                    "retry."));
             return;
         }
     } else {

@@ -146,6 +146,30 @@ Rectangle {
         ? (root.captionClassic ? Theme.accentInk : Theme.focusRing)
         : Theme.hairline
     border.width: root.activeFocus ? 1 : 1
+    // Batch85: banner/NC cards float over arbitrary wallpaper
+    // in the transparent right column, but cast no shadow --
+    // hairline-only, flat pasted-on in both modes (video
+    // f-0551/f-0714 banners cast a soft underside shadow;
+    // Theme.pieceShadow tokens exist for exactly these pieces
+    // and were wired nowhere). Three pieceShadow layers
+    // clipped to the strip below the card edge (batch82/83
+    // recipe), so the translucent glassStrong interior is
+    // never greyed by its own shadow. Transparent caption
+    // style has no backing plate, so it casts nothing.
+    Item { z: -1; clip: true
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.top: parent.bottom
+        height: Theme.pieceShadowOffsetY + 4
+        visible: Theme.captionStyle !== "Transparent background"
+        Repeater { model: Theme.pieceShadowOpacities
+            Rectangle { required property var modelData
+                        required property int index
+                readonly property int _inset: [10, 6, 2][index]
+                x: _inset; width: parent.width - _inset * 2
+                height: root.height
+                y: -root.height + [6, 4, 2][index]
+                radius: Math.max(0, root.radius - _inset)
+                color: Theme.pieceShadow; opacity: modelData } } }
     property string backdropSurface: "notifications"
     GlassBackdrop { anchors.fill: parent
         visible: !root.captionClassic

@@ -378,6 +378,20 @@ public:
     // after every write, KWin asked to reconfigure.
     Q_INVOKABLE bool colourFiltersEnabled() const;
     Q_INVOKABLE bool setColourFilters(bool on);
+    // Control Centre > Display > Night Shift circle (video
+    // f-0105 On/Off under the circle): same kwinrc [NightColor]
+    // Active/Mode store Settings > Displays > Night Shift
+    // writes. Enabled = Active true (schedule, Always on, or
+    // True Tone's Constant override -- the display really is
+    // warmed). Turning on mirrors Settings' until-tomorrow
+    // override (Active + Mode Constant, temperature untouched);
+    // turning off writes Active false only, so a saved schedule
+    // Mode survives for Settings to resume. Re-read after every
+    // write, KWin asked to reconfigure, never cached or faked
+    // (batch97: the circle hardcoded "Off" and only opened
+    // Settings, so an enabled Night Shift still read Off).
+    Q_INVOKABLE bool nightShiftEnabled() const;
+    Q_INVOKABLE bool setNightShift(bool on);
     // Settings > Displays > Allow resolution changes from the
     // menu bar: the menu-bar Display icon lists the primary
     // output's modes (kscreen-doctor -j, deduped by size keeping

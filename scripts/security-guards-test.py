@@ -271,7 +271,7 @@ check("S1 /run/media from uid identity",
       '"/run/media/")+user' in system
       and "const QString user=userName()" in system)
 check("S1 app-limit script id -un, not $USER",
-      "$(id -un)" in settings and r'\"$USER\"' not in settings)
+      '$(\\"$id\\" -un)' in settings and r'\"$USER\"' not in settings)
 
 # --- S2 gated test roots ----------------------------------------------------
 for rel in ("apps/glass-settings/src/settingsbackend.cpp",
@@ -359,9 +359,11 @@ check("F1 extraction size monitor + partial-tree removal",
       and files.count("ExtractSweep::removeTree") >= 3
       and "removeTree" in sweep and "identity" in sweep)
 check("F1 tool option env scrubbed (UNZIP/TAR_OPTIONS)",
-      'env.remove(QStringLiteral("UNZIP"))' in files
-      and 'env.remove(QStringLiteral("TAR_OPTIONS"))' in files
-      and 'env.remove(QStringLiteral("UNZIP"))' in browse)
+      # batch81: list form, same removes (see D111)
+      '"UNZIP"' in files and '"TAR_OPTIONS"' in files
+      and '"UNZIP"' in browse
+      and "env.remove(QLatin1String(name))" in files
+      and "env.remove(QLatin1String(name))" in browse)
 check("F1 EOCD count-lie cannot hide central records",
       "recordsParsed" in browse
       and "recordsParsed != count" in browse)
@@ -490,7 +492,7 @@ check("D5 update pre-checks trusted",
       and 'trustedExe(QStringLiteral("pacman"))' in settings
       and 'trustedExe(QStringLiteral("nmcli"))' in personal)
 check("D5 auto-update unit fixed PATH",
-      '"Environment=PATH=%4\\n"' in settings)
+      '"Environment=PATH=%3\\n"' in settings)
 
 # --- D6 lock-ready presented proof + extended trusted list --------
 # P2-2: guard unmaps only on per-output frameSwapped proof, never
@@ -2311,6 +2313,1146 @@ check("D108 disabled menu rows fade in every menu",
           "apps/glass-calendar/qml/Main.qml")
       and "Theme.menuDisabledOpacity" in read(
           "apps/glass-notes/qml/Main.qml"))
+
+# --- D105 backend batch78: last bare systemctl in pkexec root shells ---
+# Idle logout + lid/power-key policy (kill -s HUP
+# systemd-logind), journal storage (restart
+# systemd-journald) and guest shared folders (reload smb,
+# failure swallowed by `|| true`) ran bare systemctl in the
+# root shell and settle re-read config only -- a daemon dying
+# on restart/reload, or a running smb refusing the reload,
+# read clean. All four now pass trusted absolute systemctl
+# as argv (absent = refusal before pkexec), logind/journald
+# verify is-active after, and the smb reload must succeed
+# when smb is running (inactive stays tolerant: next start
+# picks the config up).
+_sb78 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt78 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D138 logind/journald/smb pkexec systemctl trusted + verified",
+      "systemctl kill -s HUP" not in _sb78
+      and "systemctl restart systemd-journald" not in _sb78
+      and "systemctl reload smb" not in _sb78
+      and _sb78.count("verifySystemUnitRunning(") >= 4
+      and all(n in _tt78 for n in (
+          "journal-storage journald-not-active",
+          "idle-logout logind-not-active",
+          "sleep-policy logind-not-active",
+          "guest-folders smb-reload-fails")))
+
+# --- D105 security batch78: interpreter hooks + daemon QPA ---
+# Store isHookEnvKey stripped PYTHONPATH/PERL5LIB/NODE_OPTIONS
+# etc. (pkexec allowlists drop all), but every other trusted
+# scrub list (shell trustedtool, settings x2 incl. Python orca
+# + xdg-open handlers, files x2, handler-open apps) passed
+# them into trusted children: xdg-open handlers and orca are
+# Python, so a planted PYTHONPATH/PYTHONHOME in the session
+# env rode into them. PYTHONHOME was absent even from Store.
+# All non-installer scrub lists now strip the Store hook set;
+# daemon units (alarm/calendar/reminders) also unset
+# QT_QPA_PLATFORM_PLUGIN_PATH (Qt platform plugin steering
+# into long-lived daemons; installer unit untouched).
+_interp78 = ('"PYTHONPATH"', '"PYTHONHOME"', '"PYTHONSTARTUP"',
+             '"PERL5LIB"', '"PERL5OPT"', '"RUBYLIB"', '"RUBYOPT"',
+             '"NODE_OPTIONS"', '"GIT_SSH"', '"GIT_SSH_COMMAND"',
+             '"SUDO_ASKPASS"', '"SSH_ASKPASS"')
+_scrub78 = (
+    "shell/src/trustedtool.h",
+    "apps/glass-settings/src/settingsbackend.cpp",
+    "apps/glass-settings/src/personalinputbackend.cpp",
+    "apps/glass-files/src/filesmodel.cpp",
+    "apps/glass-files/src/archivebrowse.cpp",
+    "apps/glass-archive/src/backend.cpp",
+    "apps/glass-browser/src/backend.cpp",
+    "apps/glass-camera/src/backend.cpp",
+    "apps/glass-clock/src/alarmstore.h",
+    "apps/glass-disks/src/backend.cpp",
+    "apps/glass-fonts/src/backend.cpp",
+    "apps/glass-maps/src/backend.cpp",
+    "apps/glass-music/src/backend.cpp",
+    "apps/glass-notes/src/backend.cpp",
+    "apps/glass-photos/src/backend.cpp",
+    "apps/glass-podcasts/src/backend.cpp",
+    "apps/glass-recorder/src/backend.cpp",
+    "apps/glass-screenshot/src/backend.cpp",
+    "apps/glass-text/src/backend.cpp",
+    "apps/glass-translate/src/backend.cpp")
+check("D139 trusted env scrubs interpreter hooks, daemons unset QPA plugin path",
+      all(all(k in read(f) for k in _interp78) for f in _scrub78)
+      and read("apps/glass-text/src/backend.cpp").count(
+          '"PYTHONPATH"') >= 2
+      and '"PYTHONHOME"' in read("apps/glass-store/src/trustedexe.h")
+      and all("QT_QPA_PLATFORM_PLUGIN_PATH" in read(f)
+              for f in _daemon_units))
+
+
+# --- D108 backend batch79 (D106/D107 reserved for the two
+# unpushed batch78 D105s: security + backend): personal-input
+# pkexec root shells ran bare systemctl/firewall-cmd/ufw
+# (backup timer on, backup-on-battery reload, autotz on,
+# firewall block-all) and settle re-read file/is-enabled/
+# zone only -- a timer/firewall dying at once read clean on.
+# The comm-limits user script ran bare systemctl under a
+# pinned PATH, silently dropping the Downtime level on a
+# shadow/failure. All now trusted absolute argv/embedded,
+# on verified is-active (ufw Status: active in root shell),
+# unknown = could-not-be-confirmed.
+_pi79 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_sb79 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt79 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D140 personal timers/firewall + comm-limits verified, honest",
+      _pi79.count("verifySystemUnitRunning(") >= 4
+      and "systemctl daemon-reload" not in _pi79
+      and "systemctl enable --now" not in _pi79
+      and "systemctl start glass-autotz" not in _pi79
+      and "firewall-cmd --set-default-zone" not in _pi79
+      and "\"ufw default" not in _pi79
+      and "vision-ufw-inactive" in _pi79
+      and "if systemctl --user is-enabled" not in _sb79
+      and all(n in _tt79 for n in (
+          "backup-auto", "autotz", "firewall-block-all",
+          "comm-limits script"))
+      and " on not-active: honest" in _tt79)
+
+# --- D108 security batch79: plugin/module loader env scrub ---
+# Batches 73-78 scrubbed Qt/QML + interpreter hooks, but no
+# list stripped the other .so-loader env classes trusted
+# children actually load: OPENSSL_CONF/OPENSSL_MODULES/
+# OPENSSL_ENGINES (curl in settings, python handlers),
+# GIO_EXTRA_MODULES/GTK_MODULES/GTK_PATH (gio in disks,
+# xdg-open/gtk-launch handlers), GST_PLUGIN_PATH/
+# GST_PLUGIN_SYSTEM_PATH, SPA_PLUGIN_DIR (pw-record),
+# ALSA_PLUGIN_DIR (arecord/parecord), GCONV_PATH/LOCPATH
+# (every glibc child), LIBGL_DRIVERS_PATH/VK_ICD_FILENAMES/
+# VK_LAYER_PATH (Qt GUI children kscreen-doctor/first-party
+# apps). Planted in session env they rode into every trusted
+# launch. All 21 scrub lists + Store isHookEnvKey + 3 daemon
+# units now strip them. (D106/D107 reserved: batch78 security
+# + backend78 both claimed D105 unpushed, renumber on rebase.)
+_mod79 = ("OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES",
+          "GIO_EXTRA_MODULES", "GTK_MODULES", "GTK_PATH",
+          "GST_PLUGIN_PATH", "GST_PLUGIN_SYSTEM_PATH",
+          "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR", "GCONV_PATH",
+          "LOCPATH", "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+          "VK_LAYER_PATH")
+_files79 = (
+    "apps/glass-archive/src/backend.cpp",
+    "apps/glass-browser/src/backend.cpp",
+    "apps/glass-camera/src/backend.cpp",
+    "apps/glass-clock/src/alarmstore.h",
+    "apps/glass-disks/src/backend.cpp",
+    "apps/glass-files/src/archivebrowse.cpp",
+    "apps/glass-files/src/filesmodel.cpp",
+    "apps/glass-fonts/src/backend.cpp",
+    "apps/glass-maps/src/backend.cpp",
+    "apps/glass-music/src/backend.cpp",
+    "apps/glass-notes/src/backend.cpp",
+    "apps/glass-photos/src/backend.cpp",
+    "apps/glass-podcasts/src/backend.cpp",
+    "apps/glass-recorder/src/backend.cpp",
+    "apps/glass-screenshot/src/backend.cpp",
+    "apps/glass-settings/src/personalinputbackend.cpp",
+    "apps/glass-settings/src/settingsbackend.cpp",
+    "apps/glass-translate/src/backend.cpp",
+    "shell/src/trustedtool.h",
+    "apps/glass-store/src/trustedexe.h")
+check("D141 trusted env scrubs plugin/module loader env",
+      all(all(k in read(f) for k in _mod79) for f in _files79)
+      and all(read("apps/glass-text/src/backend.cpp").count(k) >= 2
+              for k in _mod79)
+      and all(all(k in read(f) for k in _mod79) for f in (
+          "apps/glass-clock/daemon/glass-alarmd.service",
+          "apps/glass-calendar/daemon/glass-calendard.service",
+          "apps/glass-reminders/daemon/glass-remindd.service"))
+      and "clock trusted env scrubs module loader env" in read(
+          "apps/glass-clock/tests/trusted-player-test.cpp"))
+
+
+# --- D109 backend batch80 (D105 greeter on tip; D106/D107
+# reserved for the two unpushed batch78 D105s, D108 claimed
+# by batch79 security+backend): diagnostics weekly script
+# ran bare systemctl/journalctl/coreutils under a pinned
+# PATH (/usr/local first), masked section failure behind a
+# final echo (exit 0 with no report file), and ON settle
+# re-read is-enabled only -- a timer dying at once or a
+# first report that never landed read clean on. Trusted
+# absolute tools embedded, failure exits nonzero, timer
+# verified is-active, unknown = could-not-be-confirmed.
+_pi80 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_pw80 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D109 diagnostics script trusted tools + verified timer, honest",
+      "systemctl --failed" not in _pi80
+      and "journalctl -p" not in _pi80
+      and "hostname; uname" not in _pi80
+      and "glass-diagnostics.timer" in _pi80
+      and "the timer did not stay running" in _pi80
+      and "exit $fail" in _pi80
+      and all(n in _pw80 for n in (
+          "diagnostics script: trusted",
+          "diagnostics on not-active: honest",
+          "diagnostics on report-fail: honest")))
+
+# --- D110 security batch80 (renumber on rebase: batch78/79
+# lanes reserve D106-D109): config-file env scrub ---
+# FONTCONFIG_FILE/PATH redirect fontconfig (fc-list in Fonts,
+# every Qt GUI child) to a user config; SSL_CERT_FILE/DIR
+# replace the CA trust store for curl/OpenSSL/Qt-network
+# trusted children (Store fetches, Podcasts/Maps/Browser
+# handlers). Neither was in any scrub list. QT_QPA_PLATFORM
+# still stays (session imports it on purpose).
+_cfg80 = ("FONTCONFIG_FILE", "FONTCONFIG_PATH",
+          "SSL_CERT_FILE", "SSL_CERT_DIR")
+check("D110 trusted env scrubs fontconfig/ssl-cert config env",
+      all(all(k in read(f) for k in _cfg80) for f in (
+          "shell/src/trustedtool.h",
+          "apps/glass-archive/src/backend.cpp",
+          "apps/glass-browser/src/backend.cpp",
+          "apps/glass-camera/src/backend.cpp",
+          "apps/glass-clock/src/alarmstore.h",
+          "apps/glass-disks/src/backend.cpp",
+          "apps/glass-files/src/archivebrowse.cpp",
+          "apps/glass-files/src/filesmodel.cpp",
+          "apps/glass-fonts/src/backend.cpp",
+          "apps/glass-maps/src/backend.cpp",
+          "apps/glass-music/src/backend.cpp",
+          "apps/glass-notes/src/backend.cpp",
+          "apps/glass-photos/src/backend.cpp",
+          "apps/glass-podcasts/src/backend.cpp",
+          "apps/glass-recorder/src/backend.cpp",
+          "apps/glass-screenshot/src/backend.cpp",
+          "apps/glass-settings/src/personalinputbackend.cpp",
+          "apps/glass-settings/src/settingsbackend.cpp",
+          "apps/glass-store/src/trustedexe.h",
+          "apps/glass-text/src/backend.cpp",
+          "apps/glass-translate/src/backend.cpp"))
+      and all(all(k in read(f) for k in _cfg80) for f in (
+          "apps/glass-clock/daemon/glass-alarmd.service",
+          "apps/glass-calendar/daemon/glass-calendard.service",
+          "apps/glass-reminders/daemon/glass-remindd.service")))
+
+# --- D110 backend batch81 (D105 greeter on tip; D106/D107
+# reserved for the two unpushed batch78 D105s, D108 claimed
+# by batch79, D109 by batch80 diagnostics): backup-watch and
+# warranty-remind generated user scripts ran bare coreutils
+# (mkdir/awk/sort/mktemp/comm/tr/cp, ls/head/basename/sed/
+# cut/date/cat/dirname, bare notify-send) under a pinned
+# PATH (/usr/local first), masked failure behind exit 0 /
+# unchecked seed, advanced seen-state on notify failure and
+# marked the warranty year before notifying (notices lost),
+# ON settle re-read is-enabled only. Trusted absolute tools,
+# failure exits nonzero without touching state, timer
+# verified is-active, first check verified at enable.
+_pi81 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_pw81 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D142 backup-watch + warranty scripts trusted tools + verified timers, honest",
+      "tmp=$(mktemp)" not in _pi81
+      and "gone=$(comm" not in _pi81
+      and "proof=$(ls" not in _pi81
+      and "base=$(basename" not in _pi81
+      and "month=$(echo" not in _pi81
+      and "userTimerNotActiveError" in _pi81
+      and "deleted-backup check failed" in _pi81
+      and "first warranty check" in _pi81
+      and all(n in _pw81 for n in (
+          "backup-watch script: trusted",
+          "backup-watch notify-fail: honest",
+          "backup-watch on not-active: honest",
+          "warranty script: trusted",
+          "warranty notify-fail: honest",
+          "warranty on not-active: honest")))
+
+# --- D111 security batch81 (renumber on rebase: batch78-80
+# lanes reserve D106-D110): archive/compression tool-option
+# env scrub. Files scrubbed UNZIP/TAR_OPTIONS but not
+# UNZIPOPT (unzip reads it identically: -j flatten, -K keep
+# setuid -- verified), and no archive env builder scrubbed
+# the compressor option vars tar's gzip/xz/bzip2 children
+# inherit (GZIP, XZ_OPT, XZ_DEFAULTS, BZIP, BZIP2 -- each
+# verified to reach the child and alter/fail the run).
+# Scoped to the three env builders that actually spawn
+# tar/unzip/bsdtar; other apps never run them.
+_arc81 = ('"UNZIPOPT"', '"GZIP"', '"XZ_OPT"',
+          '"XZ_DEFAULTS"', '"BZIP"', '"BZIP2"')
+check("D111 archive env scrubs unzip/compressor option env",
+      all(all(k in read(f) for k in _arc81) for f in (
+          "apps/glass-archive/src/backend.cpp",
+          "apps/glass-files/src/archivebrowse.cpp",
+          "apps/glass-files/src/filesmodel.cpp")))
+
+# --- D112 backend batch82 (D106-D111 claimed by unpushed
+# batch78-81 security/backend; renumber on rebase if the
+# landing order changes): announce-time/archive-unused/
+# trackpad-guard/Screen Time share/live-captions generated
+# scripts+units trusted absolute tools + verified is-active
+# ON, honest failure (no bare date/busctl/kdeconnect-cli/
+# sleep under /usr/local-first PATH, no masked list/ps/
+# pactl/whisper/notify failure, archive judged no bare
+# tool -- flatpak already absolute, verify only).
+_pi112 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D112 announce/archive/trackpad/share/captions trusted tools + verified ON, honest",
+      _pi112.count("userUnitNotActiveError(") >= 6
+      and "coreToolPath" in _pi112
+      and '"It is $$("' in _pi112
+      and "$$(date" not in _pi112
+      and '["busctl"' not in _pi112
+      and "$(kdeconnect-cli" not in _pi112
+      and " sleep 5" not in _pi112
+      and "stay running, so it may not run" in _pi112
+      and "cannot read %s" in _pi112
+      and "KWin reconfigure failed" in _pi112)
+
+# --- D114 security batch82 (renumber on land over unpushed
+# batch78-82 pile; backend82 took D112): git/makepkg steering
+# env scrubbed from Store tool env. isHookEnvKey already
+# scrubbed GIT_SSH_COMMAND/GIT_CONFIG_*/SSH_ASKPASS, but the
+# AUR helper's git/makepkg children still inherited
+# GIT_ASKPASS (fake credential prompt), GIT_EXEC_PATH/
+# GIT_TEMPLATE_DIR/GIT_DIR/GIT_WORK_TREE & friends (shadow
+# git subcommands, planted hooks, repo/worktree redirect),
+# GIT_ALLOW_PROTOCOL/GIT_PROXY_COMMAND (ext transport / proxy
+# command exec), GIT_PAGER/GIT_EXTERNAL_DIFF/GIT_EDITOR
+# (exec on pager/diff/edit), and makepkg steering PACMAN
+# (sudo $PACMAN), PKGDEST/SRCDEST/SRCPKGDEST/LOGDEST/
+# BUILDDIR (output redirect), GNUPGHOME/GPGKEY (signature
+# keyring/key redirect). GIT_CONFIG_GLOBAL/SYSTEM already
+# covered by the GIT_CONFIG_ prefix -- pinned in the test.
+_git82 = ("GIT_ASKPASS", "GIT_SSH_VARIANT", "GIT_EXEC_PATH",
+          "GIT_TEMPLATE_DIR", "GIT_DIR", "GIT_WORK_TREE",
+          "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+          "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR",
+          "GIT_NAMESPACE", "GIT_ALLOW_PROTOCOL",
+          "GIT_PROXY_COMMAND", "GIT_PAGER", "GIT_EXTERNAL_DIFF",
+          "GIT_EDITOR", "GIT_SEQUENCE_EDITOR",
+          "GIT_TERMINAL_PROMPT", "PACMAN", "PKGDEST", "SRCDEST",
+          "SRCPKGDEST", "LOGDEST", "BUILDDIR", "GNUPGHOME",
+          "GPGKEY")
+check("D114 store trusted env scrubs git/makepkg steering env",
+      all('"' + k + '"' in read("apps/glass-store/src/trustedexe.h")
+          for k in _git82)
+      and "git/makepkg steering env scrubbed" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D115 family purchase/subscription sharing honest
+# (backend batch83; renumber over unpushed batch78-82 pile
+# on land): flatpak failure was masked as an empty shared
+# library, first write ran the ~/.local/share script by
+# path through runCapture (trustedExe refuses it outside
+# the harness, so ON always failed for real), ON never
+# verified the timer is-active, pkexec root shell ran bare
+# install/chown, ExecStart unquoted, identity from $USER.
+_fam83 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_fam83 = _fam83[_fam83.index("setFamilyLibrarySharing"):]
+_fam83 = _fam83[:_fam83.index("setFamilyPurchaseSharing")]
+check("D115 family library sharing trusted + verified ON",
+      "returncode" in _fam83
+      and "sys.exit(1)" in _fam83
+      and "getpwuid" in _fam83
+      and 'environ.get(\\"USER\\"' not in _fam83
+      and "runCapture(pythonExe" in _fam83
+      and "runCapture(scriptPath" not in _fam83
+      and "did not stay " in _fam83
+      and "is-active" in _fam83
+      and 'trustedExe(QStringLiteral("install"))' in _fam83
+      and 'trustedExe(QStringLiteral("chown"))' in _fam83
+      and 'ExecStart=\\"' in _fam83)
+
+# --- D115 security batch83: AUR helper config redirect ---
+# sanitizedToolEnv kept session XDG_CONFIG_HOME, so a planted
+# redirect steered yay/paru config (pacmanBin/makepkgBin/
+# editor), makepkg.conf (PACMAN/PKGDEST/GPGKEY) and git
+# config (core.sshCommand/credential.helper) under
+# $XDG_CONFIG_HOME -- bypassing the env scrubs. Stripped for
+# yay/paru spawns only (helper falls back to ~/.config);
+# flatpak/routed apps keep the user's config home.
+_te115 = read("apps/glass-store/src/trustedexe.h")
+_be115 = read("apps/glass-store/src/backend.cpp")
+check("D143 aur helper xdg config redirect stripped",
+      "stripAurConfigRedirect" in _te115
+      and 'remove(QStringLiteral("XDG_CONFIG_HOME"))' in _te115
+      and "stripAurConfigRedirect(e)" in _be115
+      and 'QStringLiteral("yay")' in _be115
+      and 'QStringLiteral("paru")' in _be115
+      and "aur helper xdg config redirect" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D116 DAV sync generated config/unit (backend batch84):
+# password.fetch ran bare secret-tool (PATH lookup inside the
+# timer service, keyring reader shadowable; trusted path was
+# resolved then discarded), ExecStart unquoted, enable --now
+# never verified is-active, and email/url interpolated raw
+# into TOML basic strings (quote/backslash break-out).
+_dav84 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D116 DAV sync trusted secret-tool + quoted ExecStart + "
+      "verified timer + escaped config",
+      "davConfigEscape(secretTool)" in _dav84
+      and "davConfigEscape(email)" in _dav84
+      and "davConfigEscape(server)" in _dav84
+      and '\\"secret-tool\\", \\"lookup\\"' not in _dav84
+      and 'ExecStart=\\"%1\\" sync' in _dav84
+      and "davActiveExit" in _dav84
+      and "glass-dav-sync.timer" in _dav84
+      and "stay running" in _dav84)
+
+# --- D116 security batch84: AUR helper cache redirect ---
+# sanitizedToolEnv kept session XDG_CACHE_HOME (+ yay's
+# AURDEST build-dir env), so a planted redirect pointed
+# yay/paru build+clone cache ($XDG_CACHE_HOME/yay,
+# $XDG_CACHE_HOME/paru/clone) at attacker-prepared trees:
+# devel checks in -Qua run git inside those clones (planted
+# .git/config core.fsmonitor/sshCommand/ext remote = exec on
+# a read-only update check), and a future AUR install would
+# reuse planted PKGBUILD clones instead of fresh AUR ones.
+# Stripped for yay/paru spawns only (helper falls back to
+# ~/.cache); flatpak/routed apps keep their cache home.
+_te116 = read("apps/glass-store/src/trustedexe.h")
+_be116 = read("apps/glass-store/src/backend.cpp")
+check("D144 aur helper xdg cache redirect stripped",
+      "stripAurCacheRedirect" in _te116
+      and 'remove(QStringLiteral("XDG_CACHE_HOME"))' in _te116
+      and 'remove(QStringLiteral("AURDEST"))' in _te116
+      and "stripAurCacheRedirect(e)" in _be116
+      and 'QStringLiteral("yay")' in _be116
+      and 'QStringLiteral("paru")' in _be116
+      and "aur helper xdg cache redirect" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D117 backend batch85 (renumber over unpushed batch78-84
+# pile D106-D116 by landing order): generated unit/script bare
+# tools in settingsbackend. Auto-empty-trash ExecStart ran bare
+# find + rm -rf under PATH=/usr/local first, failure masked by
+# "; true"; ask-to-join/ask-hotspots watcher scripts embedded
+# trusted nmcli/notify-send but ran bare grep/mktemp/rm/awk/
+# sort/mkdir/cksum/cut/date (+tr) and bare glass-settings.
+_sb85 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt85 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D117 trash + ask-join generated tools trusted, honest",
+      'exeOr(QStringLiteral("find"))' in _sb85
+      and 'exeOr(QStringLiteral("rm"))' in _sb85
+      and 'exeOr(QStringLiteral("grep"))' in _sb85
+      and 'exeOr(QStringLiteral("glass-settings"))' in _sb85
+      and '"ExecStart=/bin/sh -c \\"find' not in _sb85
+      and "(glass-settings >/dev/null" not in _sb85
+      and "batch85 trash unit trusted find/rm" in _tt85
+      and "batch85 ask-join script trusted tools only" in _tt85
+      and "batch85 ask-hotspots script trusted tools only"
+          in _tt85)
+
+# --- D117 security batch85: AUR helper HOME redirect ---
+# yay/paru + their git/makepkg children resolve ~/.config,
+# ~/.cache, ~/.gitconfig, ~/.makepkg.conf, ~/.gnupg from HOME,
+# so a planted session HOME bypasses the XDG_CONFIG_HOME /
+# XDG_CACHE_HOME / GNUPGHOME strips (batches 82-84, unpushed).
+# Store must pin HOME to the passwd home for yay/paru only,
+# after caller env, never QDir::homePath (which reads $HOME).
+_te85 = read("apps/glass-store/src/trustedexe.h")
+_be85 = read("apps/glass-store/src/backend.cpp")
+check("D145 aur helper HOME pinned to passwd home",
+      "pinAurHelperHome" in _te85
+      and "getpwuid" in _te85 and "pw_dir" in _te85
+      and 'env.insert(QStringLiteral("HOME")' in _te85
+      and "pinAurHelperHome(e)" in _be85
+      and _be85.index("applyCallerEnv(e, env)")
+          < _be85.index("pinAurHelperHome(e)")
+      and 'QStringLiteral("yay")' in _be85[
+          _be85.index("applyCallerEnv(e, env)"):
+          _be85.index("pinAurHelperHome(e)") + 40]
+      and 'QStringLiteral("paru")' in _be85[
+          _be85.index("applyCallerEnv(e, env)"):
+          _be85.index("pinAurHelperHome(e)") + 40])
+
+# --- D118 backend batch86 (renumber over unpushed batch78-85
+# pile D106-D117 by landing order): remaining generated-script
+# bare tools in settingsbackend under pinned PATH=/usr/local
+# first -- vpn-disconnect awk, vpn-metered mktemp/rm,
+# bt-autoswitch grep, video-battery mkdir/cat/rm, app-limit
+# mkdir/date/id, comm-limits mkdir/touch/cat/cut/sed/
+# systemctl/grep/head/date/mktemp/rm/id/stat, bt-pause
+# grep/awk/sleep; app-limit/comm-limits/bt-pause ExecStart
+# unquoted. Restrictions is polkit JS, no script.
+_sb86 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt86 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D118 remaining generated-script tools trusted, quoted",
+      'exeOr(QStringLiteral("awk"))' in _sb86
+      and 'exeOr(QStringLiteral("sleep"))' in _sb86
+      and '"id", "stat", "mv"})' in _sb86
+      and "commTools" in _sb86
+      and "| awk -F: '$2==\\\"vpn" not in _sb86
+      and "active=$(mktemp)" not in _sb86
+      and "if systemctl --user is-enabled" not in _sb86
+      and "sleep 2\\n" not in _sb86
+      and "batch86 vpn-disconnect script trusted" in _tt86
+      and "batch86 comm-limits script+unit trusted" in _tt86
+      and "batch86 bt-pause script+unit trusted" in _tt86)
+
+# --- D118 flatpak installation redirect (security batch86):
+# sanitizedToolEnv kept session FLATPAK_USER_DIR/
+# FLATPAK_SYSTEM_DIR/FLATPAK_CONFIG_DIR/FLATPAK_RUN_DIR/
+# FLATPAK_SYSTEM_CACHE_DIR + XDG_DATA_HOME + HOME, so a planted
+# redirect pointed every Store flatpak job (search/install/
+# update/remove/launch/permissions, --user first on launch) at
+# an attacker-prepared installation shadowing real app ids.
+# stripFlatpakRedirect removes the FLATPAK_*/XDG_DATA_HOME keys
+# and pins HOME to the passwd home, applied at every flatpak
+# launch site; the weekly offload unit unsets them + HOME=%h.
+_te118 = read("apps/glass-store/src/trustedexe.h")
+_be118 = read("apps/glass-store/src/backend.cpp")
+_dp118 = read("apps/glass-store/src/downloadpolicy.h")
+check("D146 flatpak env redirect stripped at every launch site",
+      "stripFlatpakRedirect" in _te118
+      and all(k in _te118 for k in (
+          "FLATPAK_USER_DIR", "FLATPAK_SYSTEM_DIR",
+          "FLATPAK_CONFIG_DIR", "FLATPAK_RUN_DIR",
+          "FLATPAK_SYSTEM_CACHE_DIR", "XDG_DATA_HOME",
+          "getpwuid"))
+      and _be118.count("stripFlatpakRedirect") >= 2
+      and "sanitizedFlatpakEnv" in _be118
+      and "UnsetEnvironment=FLATPAK_USER_DIR" in _dp118
+      and "Environment=HOME=%h" in _dp118)
+
+# --- D119 backend batch87 (renumbered above unpushed
+# batch78-86 claims D106-D118): hotspot-idle ExecStart ran
+# bare awk/grep under the systemd user PATH (/usr/local/bin
+# first), masked nmcli-down failure behind "; true", and an
+# ip failure counted as 0 clients and brought the hotspot
+# down. Trusted quoted nmcli/ip/awk/grep only; nmcli/ip/awk
+# failure exits nonzero; non-numeric client count exits
+# nonzero; down failure is the unit exit.
+_sb87 = read("apps/glass-settings/src/settingsbackend.cpp")
+_hs87 = _sb87[_sb87.index("void SettingsBackend::setHotspotPowerSaving"):
+              _sb87.index("void SettingsBackend::setUserService(")]
+check("D119 hotspot-idle trusted tools, failure surfaces",
+      'exeOr(QStringLiteral("awk"))' in _hs87
+      and 'exeOr(QStringLiteral("grep"))' in _hs87
+      and "shellQuote(exeOr" in _hs87
+      and "| awk" not in _hs87 and "| grep" not in _hs87
+      and "; true" not in _hs87 and "|| true" not in _hs87
+      and "|| exit 1" in _hs87
+      and "case $$clients" in _hs87
+      and "case $$dev in '') exit 0" in _hs87
+      and "[ -n $$dev ]" not in _hs87
+      and "batch87 hotspot-idle" in read(
+          "apps/glass-settings/tests/trusted-tools-test.cpp"))
+
+# --- D119 Settings flatpak env-redirect (security batch87):
+# batch86 stripped FLATPAK_*/XDG_DATA_HOME/HOME only in Store.
+# Settings trustedToolEnv (both backends) kept them, so a planted
+# session redirect steered the Privacy permission ledger
+# (flatpak permission-list/set/reset via run()) and the generated
+# glass-update-apps / glass-archive-unused / family-sharing units
+# at an attacker-prepared installation/permission store -- the
+# pane would show/edit a fake ledger while the portal kept using
+# the real one. Strip + pin HOME for flatpak launches, and
+# UnsetEnvironment + HOME=%h in the generated units; the family
+# script scrubs its own env before calling flatpak.
+_sb119 = read("apps/glass-settings/src/settingsbackend.cpp")
+_pb119 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D147 settings flatpak env-redirect stripped",
+      all(k in _sb119 and k in _pb119 for k in (
+          "FLATPAK_USER_DIR", "FLATPAK_SYSTEM_DIR",
+          "FLATPAK_CONFIG_DIR", "FLATPAK_RUN_DIR",
+          "FLATPAK_SYSTEM_CACHE_DIR", "XDG_DATA_HOME",
+          "stripSettingsFlatpakRedirect"))
+      and _sb119.count("UnsetEnvironment=FLATPAK_USER_DIR") >= 1
+      and _pb119.count("UnsetEnvironment=FLATPAK_USER_DIR") >= 2
+      and "Environment=HOME=%h" in _sb119
+      and _pb119.count("Environment=HOME=%h") >= 2
+      and _pb119.count("os.environ.pop") >= 2)
+
+# --- D120 daily update-check honest failure (backend batch88):
+# `checkupdates > glass-updates.txt 2>/dev/null; true` truncated
+# the previous good list on network/tool failure and the service
+# succeeded, so empty read as up-to-date. Temp file + replace
+# only on rc 0/2 + exit rc otherwise; trusted mv/rm; ON refused
+# when checkupdates/fakeroot absent from trusted dirs.
+_sb120 = read("apps/glass-settings/src/settingsbackend.cpp")
+_i120 = _sb120.index("void SettingsBackend::setAutoUpdateCheck")
+_seg120 = _sb120[_i120:_sb120.index("void SettingsBackend::emptyTrash", _i120)]
+check("D120 auto-update-check failure surfaces, list kept",
+      "glass-updates.txt" in _seg120 and '.tmp' in _seg120
+      and "rc=$$?" in _seg120 and "-eq 2" in _seg120
+      and "exit $$rc" in _seg120
+      and 'exeOr(QStringLiteral("mv"))' in _seg120
+      and 'exeOr(QStringLiteral("rm"))' in _seg120
+      and 'trustedExe(QStringLiteral("checkupdates"))' in _seg120
+      and 'trustedExe(QStringLiteral("fakeroot"))' in _seg120
+      and "2>/dev/null; " not in _seg120)
+
+# --- D120 Settings system-bus env-redirect (security
+# batch88): trustedToolEnv in both Settings backends kept
+# DBUS_SYSTEM_BUS_ADDRESS, so a planted session value
+# (user manager environment.d import, dbus activation)
+# steered every system-bus trusted tool Settings launches
+# (timedatectl, systemctl, nmcli, bluetoothctl,
+# firewall-cmd, resolvectl, powerprofilesctl) at an
+# attacker bus serving fake replies. Stripping it falls
+# back to the fixed system socket. Session bus address is
+# kept (legit per-session).
+_sb120 = read("apps/glass-settings/src/settingsbackend.cpp")
+_pb120 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D148 Settings strips DBUS_SYSTEM_BUS_ADDRESS redirect",
+      _sb120.count('"DBUS_SYSTEM_BUS_ADDRESS"') >= 1
+      and _pb120.count('"DBUS_SYSTEM_BUS_ADDRESS"') >= 1
+      and "batch88" in _sb120 and "batch88" in _pb120)
+
+# --- D121 downtime start honest failure (backend batch89):
+# start unit ran `notify-send ...; loginctl lock-session`, so a
+# failed notification (no daemon / tool absent baked as
+# /usr/bin/notify-send by exeOr) was masked whenever the lock
+# succeeded -- session locked with no warning and unit success.
+# Capture notify rc, still lock, exit first failure; ON refused
+# when notify-send (or loginctl with Block) is not trusted.
+_sb121 = read("apps/glass-settings/src/settingsbackend.cpp")
+_i121 = _sb121.index("void SettingsBackend::applyDowntime")
+_seg121 = _sb121[_i121:_sb121.index("void SettingsBackend::setDowntime(", _i121)]
+check("D121 downtime notify failure surfaces, lock still runs",
+      "rc=$$?" in _seg121 and "lrc=$$?" in _seg121
+      and "exit $$rc" in _seg121 and "exit $$lrc" in _seg121
+      and 'trustedExe(QStringLiteral("notify-send"))' in _seg121
+      and 'trustedExe(QStringLiteral("loginctl"))' in _seg121
+      and 'QStringLiteral("; ")' not in _seg121)
+
+# --- D122 app-limit notify retry (backend batch90): watcher
+# ran notify-send then set notified=1 unconditionally, so a
+# failed notification was never retried that day and a
+# successful block lock masked it (unit success). Mark
+# notified only on notify success, still lock, exit the
+# first failure; the 1-minute timer then retries.
+_sb122 = read("apps/glass-settings/src/settingsbackend.cpp")
+_i122 = _sb122.index("void SettingsBackend::applyAppLimit")
+_seg122 = _sb122[_i122:_sb122.index(
+    "void SettingsBackend::setAppLimit(", _i122)]
+check("D122 app-limit notify failure retries, lock still runs",
+      "nrc=$?" in _seg122 and "lrc=$?" in _seg122
+      and "rc=$nrc" in _seg122 and "exit $rc" in _seg122
+      and _seg122.index("nrc=$?")
+          < _seg122.index("notified=1")
+      and "printf '%%s" not in _seg122
+      and "printf '%s %s %s" in _seg122)
+
+# --- D122 shell+Store system-bus env-redirect (security
+# batch90): shell trustedToolEnv and Store sanitizedToolEnv
+# kept DBUS_SYSTEM_BUS_ADDRESS, so a planted session value
+# (user manager environment.d import, dbus activation)
+# steered system-bus trusted tools (shell nmcli/
+# bluetoothctl/systemctl power actions/loginctl lock;
+# Store nmcli metered probe, flatpak system ops) at an
+# attacker bus serving fake replies. Stripping it falls
+# back to the fixed system socket; session-bus address is
+# kept (legit per-session). Store pkexec env was already
+# allowlist-clean. Settings side is batch88 pile (D120).
+_tt122 = read("shell/src/trustedtool.h")
+_te122 = read("apps/glass-store/src/trustedexe.h")
+check("D149 shell+Store strip DBUS_SYSTEM_BUS_ADDRESS redirect",
+      _tt122.count('"DBUS_SYSTEM_BUS_ADDRESS"') >= 1
+      and _te122.count('"DBUS_SYSTEM_BUS_ADDRESS"') >= 1
+      and "batch90" in _tt122 and "batch90" in _te122
+      and "DBUS_SYSTEM_BUS_ADDRESS" in read(
+          "shell/tests/consumer-test.cpp")
+      and "DBUS_SYSTEM_BUS_ADDRESS" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D123 app-limit unknown idle (backend batch91): watcher
+# counted a minute whenever IdleHint was not "yes", so a
+# failed loginctl show-user (empty value) counted as active
+# time and could reach the notify/lock limit on no evidence,
+# unit success masking it. Only explicit "no" counts;
+# unknown does not count and exits the idle-check failure.
+_sb123 = read("apps/glass-settings/src/settingsbackend.cpp")
+_i123 = _sb123.index("void SettingsBackend::applyAppLimit")
+_seg123 = _sb123[_i123:_sb123.index(
+    "void SettingsBackend::setAppLimit(", _i123)]
+check("D123 app-limit unknown idle does not count, unit fails",
+      "irc=$?" in _seg123 and "rc=$irc" in _seg123
+      and '[ \\"$idle\\" = \\"no\\" ]' in _seg123
+      and '[ \\"$idle\\" != \\"yes\\" ]' in _seg123
+      and 'if [ \\"$idle\\" != \\"yes\\" ]; then' not in _seg123)
+
+
+# --- D123 session-bus/runtime pin (security batch91): shell
+# trusted tools (busctl --user, systemctl --user, wpctl/pactl/
+# pw-*) and Store tools/pkexec kept inherited
+# XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS -- a planted value
+# (environment.d import, dbus activation, systemctl --user
+# set-environment) steered them at a fake session bus/runtime
+# (fake unit state/success, fake audio devices, pkexec agent
+# lookup). Both env builders now pin the canonical logind
+# runtime /run/user/<uid> + unix:path=<runtime>/bus, fail-closed
+# (both removed) when that dir does not exist; Store caller env
+# cannot re-add either key. Settings pin is the next candidate.
+_shell91 = read("shell/src/trustedtool.h")
+_store91 = read("apps/glass-store/src/trustedexe.h")
+check("D150 shell+Store pin session bus/runtime env",
+      "pinSessionBusEnv" in _shell91
+      and "pinSessionBusEnv(env)" in _shell91
+      and "pinSessionBusEnv" in _store91
+      and _store91.count("pinSessionBusEnv(env)") >= 2
+      and "/run/user/%1" in _shell91
+      and "/run/user/%1" in _store91
+      and "getuid()" in _shell91
+      and "getuid()" in _store91
+      and "unix:path=" in _shell91
+      and "unix:path=" in _store91
+      and '"XDG_RUNTIME_DIR"' in _store91
+      and '"DBUS_SESSION_BUS_ADDRESS"' in _store91)
+
+# --- D124 comm-limits watcher failure masking (backend
+# batch92): resume cleared the frozen-PID record even when
+# SIGCONT failed (app stopped forever, record gone), the
+# exempt path dropped it the same way, a failed downtime
+# is-enabled read as "downtime off", state rewrites truncated
+# in place, and the script ended `true` so unit + Settings
+# settle reported success. Failed resumes keep their record,
+# unknown downtime fails the unit, state swaps by rename.
+_sb124 = read("apps/glass-settings/src/settingsbackend.cpp")
+_i124 = _sb124.index("void SettingsBackend::applyCommLimits")
+_seg124 = _sb124[_i124:_sb124.index(
+    "void SettingsBackend::setCommLimits(", _i124)]
+check("D124 comm-limits failures surface, frozen records kept",
+      "exit $rc" in _seg124 and "dt_state=" in _seg124
+      and '\\"$mv\\" \\"$tmp\\" \\"$state\\"' in _seg124
+      and ': > \\"$state\\"' not in _seg124
+      and '"true\\n"' not in _seg124
+      and "kill -CONT" in _seg124)
+
+
+# --- D124 Settings session-bus/runtime pin (security batch92,
+# shell+Store batch91 twin): Settings trustedToolEnv kept
+# inherited XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS and both
+# sanitizedPkexecEnv copies copied them -- a planted value
+# steered systemctl/busctl --user, wpctl/pactl, secret-tool
+# and the pkexec polkit-agent lookup at a fake session
+# bus/runtime (fake unit/audio/keyring state, fake success).
+# Both backends pin the canonical logind runtime
+# /run/user/<uid> + its bus socket, or remove both
+# fail-closed when that dir is absent.
+_sb124 = read("apps/glass-settings/src/settingsbackend.cpp")
+_pb124 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D151 Settings pins session bus/runtime env",
+      _sb124.count("pinSessionBusEnv(env)") >= 2
+      and _pb124.count("pinSessionBusEnv(env)") >= 2
+      and '"/run/user/%1"' in _sb124
+      and '"/run/user/%1"' in _pb124
+      and '"XAUTHORITY", "XDG_RUNTIME_DIR"' not in _sb124
+      and '"XAUTHORITY", "XDG_RUNTIME_DIR"' not in _pb124)
+
+# --- D125 video-on-battery watcher failure masking (backend
+# batch93): restore deleted the previous-profile record even
+# when powerprofilesctl set failed (stuck on power-saver,
+# record gone), a failed `get` exited 0 (unknown counted as
+# success), AC-restore dropped the record the same way, and
+# the script ended `true` so unit + Settings settle reported
+# success. Failed restores keep their record, unknown profile
+# fails the unit.
+_sb125 = read("apps/glass-settings/src/settingsbackend.cpp")
+_i125 = _sb125.index(
+    "void SettingsBackend::setVideoStreamingOnBattery")
+_seg125 = _sb125[_i125:_sb125.index(
+    "// Firmware power settings", _i125)]
+check("D125 video-battery failures surface, profile record kept",
+      "exit $rc" in _seg125
+      and "cur=$($pp get) || exit 1" in _seg125
+      and '"true\\n"' not in _seg125
+      and '2>/dev/null\\n"' not in _seg125)
+
+# --- D125 security batch93 (renumber over batch78-92 pile +
+# parallel batch93 lanes by landing order, never force):
+# DISPLAY/WAYLAND_DISPLAY/XAUTHORITY were copied verbatim into
+# every pkexec env (Store trustedexe.h, Settings both
+# backends), steering the polkit agent/root tool at a planted
+# display or cookie file. All three must validate multi-seat-
+# safe (bare wayland-N socket in /run/user/<uid>, local :N
+# with /tmp/.X11-unix/X<N>, canonical owned XAUTHORITY under
+# runtime or ~/.Xauthority) and drop anything else.
+_d125 = [read("apps/glass-store/src/trustedexe.h"),
+         read("apps/glass-settings/src/settingsbackend.cpp"),
+         read("apps/glass-settings/src/personalinputbackend.cpp")]
+check("D152 pkexec display env validated, planted dropped",
+      all("insertValidatedDisplayEnv" in t
+          and "validatedWaylandDisplay" in t
+          and "validatedXauthority" in t
+          and "/tmp/.X11-unix/X" in t
+          and '"/run/user/"' in t
+          and 'for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",\n                            "XAUTHORITY", "LANG"' not in t
+          for t in _d125))
+
+
+# --- D126 backend batch94 (renumber over batch78-93 pile
+# D109-D125 claims by landing order): ask-to-join +
+# ask-hotspots watcher scripts wrote throttle state before
+# notifying and masked nmcli/notify failures (exit 0 / true),
+# so a failed notification read as shown for an hour and a
+# dead watcher reported unit success. Scripts must check
+# nmcli radio/scan, record state only after notify/connect
+# outcome, and exit nonzero on failure. Batch85 pile only
+# made helper tools trusted in these scripts -- on landing,
+# keep its trusted assignments and these failure checks.
+_sb126 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt126 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D126 ask-join/hotspots failures surface, state after notify",
+      _sb126.count("radio=$($nm -t -f WIFI radio) || exit 1") == 2
+      and _sb126.count('connection show > \\"$raw\\"') == 2
+      and _sb126.count('wifi list"') == 2
+      and "batch94 ask-join script failure surfaces" in _tt126
+      and "batch94 ask-hotspots script failure surfaces" in _tt126)
+
+# --- D126 audio-server env redirect (security batch94): shell +
+# Settings trustedToolEnv kept PULSE_SERVER/PULSE_CLIENTCONFIG/
+# PULSE_COOKIE + PIPEWIRE_REMOTE/PIPEWIRE_RUNTIME_DIR/
+# PIPEWIRE_CONFIG_DIR/PIPEWIRE_MODULE_DIR, so a planted session
+# value steered wpctl/pactl/pw-record/parecord/pipewire at a fake
+# audio server (fake volume/mute/module success, mic capture to
+# attacker remote) and PIPEWIRE_CONFIG_DIR/MODULE_DIR at planted
+# client config/modules -- bypassing the batch91/92 runtime pin.
+_aud94 = ("PULSE_SERVER", "PULSE_CLIENTCONFIG", "PULSE_COOKIE",
+          "PIPEWIRE_REMOTE", "PIPEWIRE_RUNTIME_DIR",
+          "PIPEWIRE_CONFIG_DIR", "PIPEWIRE_MODULE_DIR")
+check("D153 shell+Settings audio-server env redirect stripped",
+      all(f'"{k}"' in read(f) for k in _aud94 for f in (
+          "shell/src/trustedtool.h",
+          "apps/glass-settings/src/settingsbackend.cpp",
+          "apps/glass-settings/src/personalinputbackend.cpp"))
+      and '"wpctl"' in read("shell/src/trustedtool.h")
+      and '"pactl"' in read(
+          "apps/glass-settings/src/settingsbackend.cpp"))
+
+# --- D127 vpn-metered watcher failures surface (backend
+# batch95): active-list/probe/down/notify failures must not
+# read as "not metered / VPN disconnected" success.
+_sb127 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt127 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D127 vpn-metered failures surface, no false disconnected",
+      '--active > \\"$active\\" || exit 1' in _sb127
+      and 'connection down \\"$name\\" || failed=1' in _sb127
+      and "VPN could not be disconnected" in _sb127
+      and "batch95 vpn-metered script failure surfaces" in _tt127)
+
+# --- D127 non-pkexec display env validated (security batch95;
+# batch93 did pkexec only). trustedToolEnv/sanitizedToolEnv
+# inherited DISPLAY/WAYLAND_DISPLAY/XAUTHORITY verbatim, so a
+# planted session value steered glass-passwords/kwallet/
+# seahorse/Settings/Store launches at an attacker compositor
+# or X server (screen+keystroke capture) or cookie file.
+for _f95 in ("shell/src/trustedtool.h",
+             "apps/glass-store/src/trustedexe.h",
+             "apps/glass-settings/src/settingsbackend.cpp",
+             "apps/glass-settings/src/personalinputbackend.cpp"):
+    _s95 = read(_f95)
+    check(f"D127 {_f95} validates display env",
+          "insertValidatedDisplayEnv95(env)" in _s95
+          and "validatedWaylandDisplay95" in _s95
+          and "validatedXauthority95" in _s95)
+check("D154 store caller cannot re-add display env",
+      '"DISPLAY", "WAYLAND_DISPLAY",' in read(
+          "apps/glass-store/src/trustedexe.h"))
+
+# --- D128 vpn-disconnect-on-lock watcher failures surface
+# (backend batch96): dbus-monitor EOF / nmcli list / down
+# failures must not read as clean success in a
+# Restart=on-failure watcher; could-not notify, exit nonzero.
+_sb128 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt128 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D128 vpn-disconnect-on-lock failures surface, watcher restarts",
+      'show --active) || failed=1' in _sb128
+      and 'VPN could not be disconnected' in _sb128
+      and 'monitor stream ended' in _sb128
+      and "batch96 vpn-disconnect-on-lock failures surface" in _tt128)
+
+# --- D128 security batch96: trusted env scrubs locale catalog hooks ---
+# Shell/Settings(x2)/Store trusted-env copies scrubbed Qt/loader
+# hooks but passed LOCPATH/NLSPATH -- glibc setlocale() loads
+# locale archives from LOCPATH, catgets() message catalogs from
+# NLSPATH, so a planted user-writable path steered locale/catalog
+# parsing in trusted launches. LANG/LC_ALL stay (name only; i18n).
+_loc96 = ('"LOCPATH"', '"NLSPATH"')
+check("D155 trusted env scrubs locale catalog env",
+      all(all(k in read(f) for k in _loc96) for f in (
+          "shell/src/trustedtool.h",
+          "apps/glass-settings/src/settingsbackend.cpp",
+          "apps/glass-settings/src/personalinputbackend.cpp",
+          "apps/glass-store/src/trustedexe.h"))
+      and "trusted tool env scrubs locale catalog env" in read(
+          "shell/tests/consumer-test.cpp")
+      and "per-app trusted env scrubs locale catalog env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D129 video-battery watcher failures surface (backend
+# batch97): pp get/set/mkdir failures must not read as clean
+# success, and previous-profile is deleted only after the
+# restore set actually lands (never stuck on power-saver
+# with the remembered profile thrown away).
+_sb129 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt129 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D129 video-battery failures surface, profile kept",
+      '\\"$mkdir\\" -p \\"$dir\\" || exit 1' in _sb129
+      and 'cur=$($pp get) || exit 1' in _sb129
+      and '$pp set power-saver || exit 1' in _sb129
+      and "batch97 video-battery failures surface" in _tt129)
+
+# --- D129 security batch97: trusted env scrubs GTK/GIO module hooks ---
+# Shell/Settings(x2)/Store trusted-env copies scrubbed Qt/loader
+# hooks but passed GIO_MODULE_DIR/GIO_EXTRA_MODULES/GTK_PATH/
+# GTK_EXE_PREFIX/GTK_DATA_PREFIX/GTK_IM_MODULE_FILE/
+# GDK_PIXBUF_MODULE_FILE/GDK_PIXBUF_MODULEDIR/GSETTINGS_SCHEMA_DIR
+# -- GIO loads .so extensions from GIO_MODULE_DIR into seahorse/
+# secret-tool/flatpak/xdg-open GTK handlers, GTK/pixbuf vars name
+# module/loader .so files. GTK_THEME stays (name only; theming).
+_gtk97 = ('"GIO_MODULE_DIR"', '"GIO_EXTRA_MODULES"', '"GTK_PATH"',
+          '"GTK_EXE_PREFIX"', '"GTK_DATA_PREFIX"',
+          '"GTK_IM_MODULE_FILE"', '"GDK_PIXBUF_MODULE_FILE"',
+          '"GDK_PIXBUF_MODULEDIR"', '"GSETTINGS_SCHEMA_DIR"')
+check("D156 trusted env scrubs gtk/gio module env",
+      all(all(k in read(f) for k in _gtk97) for f in (
+          "shell/src/trustedtool.h",
+          "apps/glass-settings/src/settingsbackend.cpp",
+          "apps/glass-settings/src/personalinputbackend.cpp",
+          "apps/glass-store/src/trustedexe.h"))
+      and "trusted tool env scrubs gtk/gio module env" in read(
+          "shell/tests/consumer-test.cpp")
+      and "per-app trusted env scrubs gtk/gio module env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D130 bt-pause watcher failures (backend batch98): a
+# pactl failure must not read as "last Bluetooth sink gone"
+# and pause every player; busctl failures keep prev so the
+# pause retries instead of being silently dropped.
+_sb130 = read("apps/glass-settings/src/settingsbackend.cpp")
+_tt130 = read("apps/glass-settings/tests/trusted-tools-test.cpp")
+check("D130 bt-pause failures keep prev, no false pause",
+      'sinks=$(\\"$pactl\\" list short sinks)' in _sb130
+      and "pactl list failed" in _sb130
+      and 'names=$(\\"$busctl\\" --user list)' in _sb130
+      and "busctl list failed" in _sb130
+      and "Pause failed" in _sb130
+      and "batch98 bt-pause failures keep prev" in _tt130)
+
+# --- D109 xdg dirs steering (security batch98): planted
+# user-writable XDG_DATA_DIRS/XDG_CONFIG_DIRS entries steered
+# .desktop/mimeapps/autostart lookup in trusted xdg-open/gio
+# launches. All four trusted-env sites sanitize to system
+# entries only (/usr, /etc/xdg, flatpak exports).
+for _rel109 in ("shell/src/trustedtool.h",
+                "apps/glass-settings/src/settingsbackend.cpp",
+                "apps/glass-settings/src/personalinputbackend.cpp",
+                "apps/glass-store/src/trustedexe.h"):
+    _t109 = read(_rel109)
+    check(f"D109 xdg dirs sanitized {_rel109}",
+          "sanitizeXdgDirs" in _t109
+          and '"XDG_DATA_DIRS"' in _t109
+          and '"XDG_CONFIG_DIRS"' in _t109
+          and "/var/lib/flatpak/exports/share" in _t109)
+
+# D131 (backend batch99): app-limit watcher must surface
+# state-persistence failures (mkdir/date/corrupt/write) and
+# swap state by rename, never truncate in place or mask a
+# failed write behind unit success. Renumber over pile.
+_sb131 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D131 app-limit state persistence failures surface",
+      '\\"$mkdir\\" -p \\"$state_dir\\" || rc=1' in _sb131
+      and "write_state() {" in _sb131
+      and '\\"$mv\\" \\"$tmp\\" \\"$file\\"' in _sb131
+      and _sb131.count("write_state || rc=1") >= 2
+      and "exit $rc" in _sb131
+      and '> \\"$file\\"' not in _sb131)
+
+# --- D131 security batch99: trusted env scrubs BROWSER ---
+# Shell/Settings(x2)/Store trusted-env copies scrubbed Qt/loader
+# hooks but passed BROWSER -- xdg-open execs $BROWSER as a
+# command for URLs, so a planted value steered trusted URL
+# opens to an arbitrary command. Default-browser choice is
+# unaffected (mimeapps.list fallback); HOME/session env stay.
+check("D157 trusted env scrubs browser command env",
+      all('"BROWSER"' in read(f) for f in (
+          "shell/src/trustedtool.h",
+          "apps/glass-settings/src/settingsbackend.cpp",
+          "apps/glass-settings/src/personalinputbackend.cpp",
+          "apps/glass-store/src/trustedexe.h"))
+      and "trusted tool env scrubs browser command env" in read(
+          "shell/tests/consumer-test.cpp")
+      and "per-app trusted env scrubs browser command env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D132 backend batch100: signed-auto-allow watcher failures
+# surface. ss failure emptied the desired set and stripped every
+# tracked firewall port; add/remove partial failures orphaned
+# ports untracked (permanent-open, never cleaned); cleanup
+# truncated state even when removes failed -- all unit success,
+# settle only checks the timer. Capture-first ss, record state
+# before runtime add, keep failed removes tracked, rc exit.
+_sa100 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D132 signed-auto-allow watcher failures surface, ports kept",
+      'touch "$state" || exit 1' in _sa100
+      and 'listeners=$(ss -tulnpH 2>/dev/null) ||' in _sa100
+      and 'echo "$pp" >> "$state" || rc=1' in _sa100
+      and _sa100.count('echo "$pp" >> "$kept"') >= 2
+      and 'sort -u "$kept" > "$state"' not in _sa100
+      and 'mv "$state.tmp.$$" "$state"' in _sa100)
+
+# --- D132 security batch100: trusted env scrubs a11y/speech ---
+# Shell/Settings(x2)/Store trusted-env copies scrubbed Qt/loader
+# hooks but passed AT_SPI_BUS_ADDRESS + SPEECHD_ADDRESS/HOST/
+# PORT -- orca/spd-say trusted launches carry screen/
+# notification/selected text, so a planted address steered
+# that text to a fake a11y registry / speech server. Unset
+# uses session defaults; HOME/session env stay.
+check("D158 trusted env scrubs a11y/speech bus env",
+      all(all(f'"{k}"' in read(f) for k in (
+              "AT_SPI_BUS_ADDRESS", "SPEECHD_ADDRESS",
+              "SPEECHD_HOST", "SPEECHD_PORT"))
+          for f in (
+              "shell/src/trustedtool.h",
+              "apps/glass-settings/src/settingsbackend.cpp",
+              "apps/glass-settings/src/personalinputbackend.cpp",
+              "apps/glass-store/src/trustedexe.h"))
+      and "trusted tool env scrubs a11y/speech bus env" in read(
+          "shell/tests/consumer-test.cpp")
+      and "per-app trusted env scrubs a11y/speech bus env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D133 deleted-backup watcher failures surface (backend
+# batch101): snapper list failure exited 0, seed at turn-on was
+# ignored (row claimed hourly notices, nothing checked), and a
+# notify failure still advanced the seen state so the deletion
+# was lost forever. State advances only after notify, atomic
+# mv, seed failure surfaces in the pane.
+_pi101 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D133 backup-watch failures surface, state after notify",
+      "backup-watch: snapper list failed" in _pi101
+      and "could not check which snapshots" in _pi101
+      and "batch101 backup-watch seed failure surfaces" in read(
+          "apps/glass-settings/tests/trusted-tools-test.cpp"))
+
+# --- D133 security batch101: trusted env scrubs locale catalogs ---
+# Shell/Settings(x2)/Store trusted-env copies scrubbed Qt/loader
+# hooks but passed LOCPATH/NLSPATH -- glibc setlocale/catgets in
+# trusted launches then read user-writable locale definitions/
+# message catalogs (planted locale redefines yes/no expressions
+# and formats). LANG/LC_ALL/LANGUAGE/TZ stay (legit settings).
+# EDITOR/VISUAL/PAGER/MANPAGER/LESSOPEN/LESSCLOSE judged not
+# scrubbed: no man/less/sudoedit/systemctl-edit consumer, piped
+# output never pages, shell terminal/code launches legitimately
+# carry user editor/pager preference.
+check("D159 trusted env scrubs locale catalog env",
+      all(all(f'"{k}"' in read(f) for k in (
+              "LOCPATH", "NLSPATH"))
+          for f in (
+              "shell/src/trustedtool.h",
+              "apps/glass-settings/src/settingsbackend.cpp",
+              "apps/glass-settings/src/personalinputbackend.cpp",
+              "apps/glass-store/src/trustedexe.h"))
+      and "trusted tool env scrubs locale catalog env" in read(
+          "shell/tests/consumer-test.cpp")
+      and "per-app trusted env scrubs locale catalog env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D134 warranty reminder failures surface (backend
+# batch102): the reminded year was written before notify-send
+# (a failed notice was lost for that anniversary year), the
+# monthly timer never checked at turn-on (an anniversary
+# inside 30 days could pass before the first run), and an
+# unreadable proof date / Feb 29 anniversary exited 0. Year
+# records only after notify, first check at turn-on surfaces.
+_pi102 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D134 warranty reminder surfaces, year after notify",
+      "warranty-remind: notice failed" in _pi102
+      and "could not check the proof-of-purchase"
+          in _pi102
+      and "batch102 warranty first-check failure surfaces" in read(
+          "apps/glass-settings/tests/trusted-tools-test.cpp"))
+
+# --- D134 security batch102: trusted env scrubs iconv steering ---
+# Shell/Settings(x2)/Store trusted-env copies scrubbed Qt/loader
+# hooks but passed GCONV_PATH/CHARSETALIASDIR -- glibc iconv in
+# trusted launches then loads user-writable gconv module .so
+# files / resolves charset names through a planted alias file
+# (same class as LD_*/GLIBC_TUNABLES). XCURSOR_PATH/
+# XKB_CONFIG_ROOT/LANG/LC_ALL/TZ stay (legit user settings:
+# cursor theme, keyboard layout data, locale, timezone).
+check("D160 trusted env scrubs iconv steering env",
+      all(all(f'"{k}"' in read(f) for k in (
+              "GCONV_PATH", "CHARSETALIASDIR"))
+          for f in (
+              "shell/src/trustedtool.h",
+              "apps/glass-settings/src/settingsbackend.cpp",
+              "apps/glass-settings/src/personalinputbackend.cpp",
+              "apps/glass-store/src/trustedexe.h"))
+      and "trusted tool env scrubs iconv steering env" in read(
+          "shell/tests/consumer-test.cpp")
+      and "per-app trusted env scrubs iconv steering env" in read(
+          "apps/glass-store/tests/trustedexe_test.cpp"))
+
+# --- D135 diagnostics report write failures surface (backend
+# batch103): the generated script ended `{ ... } > "$out";
+# echo "$out"`, so a failed report write exited 0 -- the
+# first-report check at turn-on claimed weekly reports while
+# none existed and the weekly unit succeeded forever.
+_pi103 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D135 diagnostics report write failure surfaces",
+      "diagnostics: report " in _pi103
+      and "not written" in _pi103
+      and "batch103 diagnostics first-report" in read(
+              "apps/glass-settings/tests/trusted-tools-test.cpp"))
+
+# --- D136 family-location write failure surfaces (backend
+# batch104): printf into $out.tmp was unchecked, chmod&&mv ran
+# regardless (a planted tmp directory was renamed onto
+# location.json, exit 0), and the first fix at turn-on ignored
+# the script exit, so the pane/timer claimed sharing on with
+# no location written. Script now exits 1 with a journal line
+# and no partial file; turn-on surfaces it, timer stays on.
+_pi136 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_pw136 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D136 family-location write failure surfaces",
+      _pi136.count("family-location: location not written") >= 2
+      and "first shared " in _pi136
+      and "batch104 family location blocked write surfaces"
+          in _pw136)
+
+# --- D135 interpreter steering env scrubbed at all four
+# trusted-env sites (security batch104, finishing batch103):
+# Store scrubbed PYTHONPATH/PYTHONSTARTUP/PERL5LIB/PERL5OPT/
+# RUBYLIB/RUBYOPT/NODE_OPTIONS but shell + Settings x2 passed
+# them into orca/firewall-cmd/ufw/powerprofilesctl/xdg-open
+# handlers; PYTHONHOME missing everywhere.
+for _rel104 in ("shell/src/trustedtool.h",
+                "apps/glass-settings/src/settingsbackend.cpp",
+                "apps/glass-settings/src/personalinputbackend.cpp",
+                "apps/glass-store/src/trustedexe.h"):
+    _t104 = read(_rel104)
+    check(f"D135 {_rel104} scrubs interpreter env",
+          all(f'"{k}"' in _t104 for k in (
+              "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+              "PERL5LIB", "PERL5OPT", "RUBYLIB", "RUBYOPT",
+              "NODE_OPTIONS")))
+
+# --- D137 family-location JSON injection (backend batch105):
+# lat/lon were interpolated unquoted into location.json and
+# acc inside quotes unescaped, from the rest of GeoClue's
+# lines verbatim -- a non-numeric fix (locale comma, nan,
+# crafted) wrote invalid/spoofed JSON other accounts read.
+# Extraction is now anchored numeric-only; anything else
+# extracts empty and writes the honest no-fix error file.
+_pi137 = read("apps/glass-settings/src/personalinputbackend.cpp")
+_pw137 = read("apps/glass-settings/tests/pending-wired-test.cpp")
+check("D137 family-location numeric-only JSON extraction",
+      "s/^Latitude: *(-?[0-9]+" in _pi137
+      and "s/^Longitude: *(-?[0-9]+" in _pi137
+      and "s/^Accuracy: *([0-9]+" in _pi137
+      and "batch105 family location bad fix writes no-fix"
+          in _pw137)
+
+# --- D137 JVM/breakpoint hook env scrubbed at all four
+# trusted-env sites (security batch105): JAVA_TOOL_OPTIONS/
+# _JAVA_OPTIONS/JDK_JAVA_OPTIONS (-javaagent into Java xdg-open
+# handlers / Store apps) + PYTHONBREAKPOINT (imported hook in
+# Python trusted tools). OPENSSL_CONF/MODULES batch79 pile.
+for _rel105 in ("shell/src/trustedtool.h",
+                "apps/glass-settings/src/settingsbackend.cpp",
+                "apps/glass-settings/src/personalinputbackend.cpp",
+                "apps/glass-store/src/trustedexe.h"):
+    _t105 = read(_rel105)
+    check(f"D137 {_rel105} scrubs JVM/breakpoint env",
+          all(f'"{k}"' in _t105 for k in (
+              "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
+              "JDK_JAVA_OPTIONS", "PYTHONBREAKPOINT")))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
