@@ -40,6 +40,8 @@ def make_env(tmp, pacman_body):
         "GLASS_AUTO_UPDATE_TIMEOUT": "3",
         "GLASS_AUTO_UPDATE_RETRY_SECS": "1",
         "GLASS_AUTO_UPDATE_MAX_WAIT": "2",
+        "GLASS_MIRRORLIST": os.path.join(tmp, "mirrorlist"),
+        "GLASS_REFLECTOR": os.path.join(tmp, "no-reflector"),
     })
     return env
 
@@ -149,7 +151,60 @@ with tempfile.TemporaryDirectory() as tmp:
         holder.kill()
         holder.wait()
 
-# 8. Units: script-backed, no boot-time Persistent catch-up.
+
+# 8. Mirrorlist self-heal (Lane A Dec 22): 0 active Server
+#    lines must be repaired before pacman, never silent.
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "echo fake-pacman-ran; exit 0\n")
+    with open(env["GLASS_MIRRORLIST"], "w") as f:
+        f.write("#Server = https://example.invalid/$repo/os/$arch\n")
+    r = run(env)
+    healed = open(env["GLASS_MIRRORLIST"]).read()
+    check("empty mirrorlist healed before pacman",
+          r.returncode == 0 and "fake-pacman-ran" in r.stdout
+          and "geo.mirror.pkgbuild.com" in healed
+          and any(l.startswith("Server = https://")
+                  for l in healed.splitlines()))
+    check("mirror heal logged", "mirrorlist" in r.stdout)
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "exit 0\n")
+    with open(env["GLASS_MIRRORLIST"], "w") as f:
+        f.write("Server = https://keep.example/$repo/os/$arch\n")
+    r = run(env, "clean-stale-lock")
+    check("healthy mirrorlist untouched at boot",
+          open(env["GLASS_MIRRORLIST"]).read()
+          == "Server = https://keep.example/$repo/os/$arch\n")
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "exit 0\n")  # mirrorlist missing
+    r = run(env, "clean-stale-lock")
+    check("missing mirrorlist restored at boot",
+          r.returncode == 0 and os.path.exists(env["GLASS_MIRRORLIST"])
+          and "Server = https://" in open(env["GLASS_MIRRORLIST"]).read())
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "echo should-not-run; exit 0\n")
+    os.mkdir(env["GLASS_MIRRORLIST"])  # unrepairable: directory
+    r = run(env)
+    status = open(os.path.join(tmp, "status/auto-update-status")).read()
+    check("unrepairable mirrorlist fails honestly, no pacman",
+          r.returncode != 0 and "should-not-run" not in r.stdout
+          and "state=failed" in status and "mirror" in status)
+# Reflector path: fake reflector writing a valid list is used.
+with tempfile.TemporaryDirectory() as tmp:
+    env = make_env(tmp, "exit 0\n")
+    refl = os.path.join(tmp, "reflector")
+    with open(refl, "w") as f:
+        f.write("#!/bin/bash\nwhile [ $# -gt 0 ]; do "
+                "[ \"$1\" = --save ] && { shift; "
+                "printf 'Server = https://refl.example/$repo/os/$arch\\n' > \"$1\"; }; "
+                "shift; done\n")
+    os.chmod(refl, 0o755)
+    env["GLASS_REFLECTOR"] = refl
+    open(env["GLASS_MIRRORLIST"], "w").close()
+    r = run(env, "clean-stale-lock")
+    check("reflector mirrorlist used when valid",
+          "refl.example" in open(env["GLASS_MIRRORLIST"]).read())
+
+# 9. Units: script-backed, no boot-time Persistent catch-up.
 units = os.path.join(ROOT, "shell/data/systemd")
 svc = open(os.path.join(units, "glass-update-install.service")).read()
 timer = open(os.path.join(units, "glass-update-install.timer")).read()
@@ -166,6 +221,72 @@ rm = open(os.path.join(units, "glass-remove-installer.service")).read()
 check("installer removal live-guarded",
       "ConditionPathExists=!/run/archiso/bootmnt" in rm
       and "pacman -Rns --noconfirm glass-installer" in rm)
+
+
+
+# Scriptlet migration functional: force-enable + mirror repair,
+# masked timer respected, healthy mirror untouched.
+def scriptlet(destroot):
+    return subprocess.run(
+        ["bash", "-c",
+         '. "$1"; _migrate_auto_update "$2"', "x",
+         os.path.join(ROOT, "packaging/glass-shell/glass-shell.install"),
+         destroot], capture_output=True, text=True, timeout=30)
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "etc/pacman.d"))
+    with open(os.path.join(tmp, "etc/pacman.d/mirrorlist"), "w") as f:
+        f.write("#Server = https://example.invalid/$repo/os/$arch\n")
+    r = scriptlet(tmp)
+    wants = os.path.join(tmp, "etc/systemd/system/timers.target.wants",
+                         "glass-update-install.timer")
+    check("scriptlet force-enables install timer offline",
+          os.path.islink(wants)
+          and os.readlink(wants).endswith("glass-update-install.timer"))
+    check("scriptlet repairs broken mirrorlist",
+          "geo.mirror.pkgbuild.com" in open(
+              os.path.join(tmp, "etc/pacman.d/mirrorlist")).read())
+with tempfile.TemporaryDirectory() as tmp:
+    os.makedirs(os.path.join(tmp, "etc/pacman.d"))
+    os.makedirs(os.path.join(tmp, "etc/systemd/system"))
+    with open(os.path.join(tmp, "etc/pacman.d/mirrorlist"), "w") as f:
+        f.write("Server = https://keep.example/$repo/os/$arch\n")
+    os.symlink("/dev/null", os.path.join(
+        tmp, "etc/systemd/system/glass-update-install.timer"))
+    r = scriptlet(tmp)
+    wants = os.path.join(tmp, "etc/systemd/system/timers.target.wants",
+                         "glass-update-install.timer")
+    check("scriptlet respects masked timer + healthy mirror",
+          not os.path.lexists(wants)
+          and "keep.example" in open(
+              os.path.join(tmp, "etc/pacman.d/mirrorlist")).read()
+          and "masked" in r.stdout)
+
+preset = open(os.path.join(units, "90-vision.preset")).read()
+check("preset enables install timer",
+      "enable glass-update-install.timer" in preset)
+inst = open(os.path.join(ROOT, "packaging/glass-shell/glass-shell.install")).read()
+check("scriptlet force-enables timer + repairs mirrorlist",
+      "glass-update-install.timer" in inst
+      and "mirrorlist" in inst and "/dev/null" in inst)
+for label, path, needle in [
+    ("settings surfaces auto-update failure",
+     "apps/glass-settings/qml/Team1PersonalPane.qml",
+     "autoUpdateFailed"),
+    ("settings backend reads status file",
+     "apps/glass-settings/src/settingsbackend.cpp",
+     "/var/lib/glassos/auto-update-status"),
+    ("settings retry wired",
+     "apps/glass-settings/qml/Team1PersonalPane.qml",
+     "retryAutoUpdate"),
+    ("store surfaces auto-update failure",
+     "apps/glass-store/qml/Main.qml", "autoUpdateFailed"),
+    ("store backend reads status file",
+     "apps/glass-store/src/backend.cpp",
+     "/var/lib/glassos/auto-update-status"),
+    ("store retry wired",
+     "apps/glass-store/qml/Main.qml", "retryAutoUpdate"),
+]:
+    check(label, needle in open(os.path.join(ROOT, path)).read())
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall pass")
 sys.exit(1 if failures else 0)

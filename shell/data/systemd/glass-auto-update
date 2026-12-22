@@ -20,6 +20,15 @@
 #    cleaned so the next manual update works.
 #  - Visible status: /var/lib/glassos/auto-update-status
 #    (state + timestamp + detail) and journal lines.
+#  - Mirrorlist self-heal (Lane A Dec 22): a mirrorlist with
+#    zero active Server lines (reflector failure, truncated
+#    write, bad edit) makes every pacman sync fail, so the
+#    update that would fix it can never land. Boot cleanup
+#    and every install/download run restore a sane Arch
+#    mirrorlist first (reflector, else built-in mirrors);
+#    an unrepairable mirrorlist fails honestly in the status
+#    file instead of a silent daily pacman failure. A
+#    healthy mirrorlist is never touched.
 #
 # Usage: glass-auto-update [install|download|clean-stale-lock]
 set -u
@@ -36,6 +45,9 @@ PACMAN="${GLASS_PACMAN:-/usr/bin/pacman}"
 SNAPPER="${GLASS_SNAPPER:-/usr/bin/snapper}"
 RETRY_SECS="${GLASS_AUTO_UPDATE_RETRY_SECS:-60}"
 MAX_WAIT="${GLASS_AUTO_UPDATE_MAX_WAIT:-7200}"
+MIRRORLIST="${GLASS_MIRRORLIST:-/etc/pacman.d/mirrorlist}"
+REFLECTOR="${GLASS_REFLECTOR:-/usr/bin/reflector}"
+MIRROR_HEALED=0
 case "$RETRY_SECS" in ''|*[!0-9]*|0) RETRY_SECS=60 ;; esac
 case "$MAX_WAIT" in ''|*[!0-9]*) MAX_WAIT=7200 ;; esac
 
@@ -94,12 +106,96 @@ clean_stale_lock() {
   return 1
 }
 
+mirrorlist_ok() {
+  [ -f "$1" ] && grep -Eq \
+    '^[[:space:]]*Server[[:space:]]*=[[:space:]]*https?://' \
+    "$1" 2>/dev/null
+}
+
+# Restore a mirrorlist with no active Server lines. Returns
+# 0 when the mirrorlist is usable afterwards (already healthy
+# or healed), 1 when it could not be repaired.
+heal_mirrorlist() {
+  mirrorlist_ok "$MIRRORLIST" && return 0
+  if [ -d "$MIRRORLIST" ]; then
+    log "mirrorlist $MIRRORLIST is a directory; cannot restore Arch mirrors"
+    return 1
+  fi
+  dir=$(dirname "$MIRRORLIST")
+  if ! mkdir -p "$dir" 2>/dev/null; then
+    log "cannot create $dir to restore the mirrorlist"
+    return 1
+  fi
+  tmp="$dir/.mirrorlist.vision-new.$$"
+  rm -f "$tmp" 2>/dev/null
+  healed=""
+  if [ -x "$REFLECTOR" ]; then
+    timeout --signal=TERM --kill-after=10 120 \
+      "$REFLECTOR" --protocol https --latest 20 \
+      --sort rate --save "$tmp" >/dev/null 2>&1 || true
+    if mirrorlist_ok "$tmp"; then
+      healed="reflector"
+    else
+      rm -f "$tmp" 2>/dev/null
+    fi
+  fi
+  if [ -z "$healed" ]; then
+    if ( set -C; printf '%s\n' \
+      '# Restored by Vision auto-update: the previous mirrorlist' \
+      '# had no active Server lines. reflector.timer refreshes this.' \
+      'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' \
+      'Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch' \
+      'Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch' \
+      > "$tmp" ) 2>/dev/null; then
+      healed="built-in Arch mirrors"
+    fi
+  fi
+  if [ -z "$healed" ] || ! mirrorlist_ok "$tmp"; then
+    rm -f "$tmp" 2>/dev/null
+    log "could not restore a usable mirrorlist at $MIRRORLIST"
+    return 1
+  fi
+  chmod 644 "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  sync "$tmp" 2>/dev/null || true
+  # Keep the broken original for inspection (regular file
+  # only; never follow a planted symlink from a root script).
+  if [ -f "$MIRRORLIST" ] && [ ! -L "$MIRRORLIST" ] \
+      && [ -s "$MIRRORLIST" ]; then
+    cp -f "$MIRRORLIST" "$MIRRORLIST.vision-backup" \
+      2>/dev/null || true
+  fi
+  # mv replaces the path itself (a symlink is replaced, not
+  # followed), so the healed list lands atomically.
+  if mv -f "$tmp" "$MIRRORLIST" 2>/dev/null; then
+    MIRROR_HEALED=1
+    log "mirrorlist had no active Server lines; restored via $healed"
+    return 0
+  fi
+  rm -f "$tmp" 2>/dev/null
+  log "could not install the restored mirrorlist at $MIRRORLIST"
+  return 1
+}
+
 if [ "$MODE" = "clean-stale-lock" ]; then
   # Boot cleanup: a lock left by a killed update must never
-  # block the first manual update after reboot.
-  if clean_stale_lock; then
-    write_status idle "stale lock check clean"
-    exit 0
+  # block the first manual update after reboot, and a broken
+  # mirrorlist must be repaired before the install timer
+  # fires (this boot service is the chicken-and-egg breaker:
+  # it ships in the package and runs even when pacman sync
+  # itself is broken by the mirrorlist).
+  lock_rc=0
+  clean_stale_lock || lock_rc=1
+  if ! heal_mirrorlist; then
+    write_status failed \
+      "mirrorlist has no active Server lines and could not be restored"
+    exit 1
+  fi
+  if [ "$lock_rc" -eq 0 ]; then
+    if [ "$MIRROR_HEALED" -eq 1 ]; then
+      write_status idle "mirrorlist restored; stale lock check clean"
+    else
+      write_status idle "stale lock check clean"
+    fi
   fi
   exit 0
 fi
@@ -143,6 +239,12 @@ while :; do
   sleep "$RETRY_SECS"
   waited=$((waited + RETRY_SECS))
 done
+
+if ! heal_mirrorlist; then
+  write_status failed \
+    "mirrorlist has no active Server lines and could not be restored"
+  exit 1
+fi
 
 write_status running "$MODE started"
 log "starting automatic $MODE update (timeout ${TIMEOUT_SECS}s)"

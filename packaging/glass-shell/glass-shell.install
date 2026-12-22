@@ -228,12 +228,55 @@ _fix_sddm_home() {
 # the scriptlet would hit the transaction's own db lock).
 # Args are for the test harness only (destroot prefix); with
 # a destroot, no systemctl/pacman actions run.
+_repair_mirrorlist() {
+  # Lane A Dec 22 chicken-and-egg: a mirrorlist with zero
+  # active Server lines breaks pacman sync, so the update
+  # that would fix it may never land. Whenever this package
+  # DOES land (any route), repair the mirrorlist right here;
+  # the boot cleanup service (glass-auto-update
+  # clean-stale-lock) repeats the same repair every boot.
+  # Healthy mirrorlists are never touched. Failure warns
+  # honestly but never fails the transaction -- the landed
+  # package is progress and boot cleanup retries.
+  # Args: destroot (test harness only).
+  destroot="${1:-}"
+  mirrorlist="$destroot/etc/pacman.d/mirrorlist"
+  if [ -f "$mirrorlist" ] && grep -Eq \
+      '^[[:space:]]*Server[[:space:]]*=[[:space:]]*https?://' \
+      "$mirrorlist" 2>/dev/null; then
+    return 0
+  fi
+  if [ -d "$mirrorlist" ]; then
+    echo "glass-shell: WARNING $mirrorlist is a directory; Arch mirrors not restored, updates will fail until it is replaced" >&2
+    return 0
+  fi
+  dir=$(dirname "$mirrorlist")
+  tmp="$dir/.mirrorlist.vision-new-$$"
+  rm -f "$tmp" 2>/dev/null
+  if mkdir -p "$dir" 2>/dev/null && ( set -C; printf '%s\n' \
+      '# Restored by Vision auto-update: the previous mirrorlist' \
+      '# had no active Server lines. reflector.timer refreshes this.' \
+      'Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch' \
+      'Server = https://mirrors.kernel.org/archlinux/$repo/os/$arch' \
+      'Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch' \
+      > "$tmp" ) 2>/dev/null && chmod 644 "$tmp" 2>/dev/null; then
+    if [ -f "$mirrorlist" ] && [ ! -L "$mirrorlist" ] \
+        && [ -s "$mirrorlist" ]; then
+      cp -f "$mirrorlist" "$mirrorlist.vision-backup" \
+        2>/dev/null || true
+    fi
+    if mv -f "$tmp" "$mirrorlist" 2>/dev/null; then
+      echo "glass-shell: mirrorlist had no active Server lines; restored Arch mirrors"
+      return 0
+    fi
+  fi
+  rm -f "$tmp" 2>/dev/null
+  echo "glass-shell: WARNING could not restore $mirrorlist; automatic updates will fail until Arch mirrors are restored" >&2
+  return 0
+}
 _migrate_auto_update() {
   destroot="${1:-}"
   etc_units="$destroot/etc/systemd/system"
-  was_enabled=0
-  [ -e "$etc_units/timers.target.wants/glass-update-install.timer" ] \
-    && was_enabled=1
   for unit in glass-update-install.service \
               glass-update-install.timer \
               glass-update-download.service \
@@ -250,13 +293,49 @@ _migrate_auto_update() {
     rm -f "$destroot/etc/xdg/autostart/org.glassos.Installer.desktop" \
       2>/dev/null || true
   fi
-  [ -n "$destroot" ] && return 0
+  _repair_mirrorlist "$destroot"
+  # Force-enable the install timer (Lane A Dec 22): existing
+  # installs whose enablement was lost (preset gap, /etc unit
+  # migration above, partial install) silently never
+  # auto-installed. Automatic install is the default and
+  # updates must never silently stop, so every upgrade
+  # re-arms it -- unless the admin explicitly MASKED it
+  # (/etc/... -> /dev/null), which is respected.
+  masked=0
+  if [ -L "$etc_units/glass-update-install.timer" ] \
+      && [ "$(readlink "$etc_units/glass-update-install.timer" \
+              2>/dev/null)" = "/dev/null" ]; then
+    masked=1
+    echo "glass-shell: glass-update-install.timer is masked; leaving automatic install off"
+  fi
+  if [ -n "$destroot" ]; then
+    # Offline enable for the test harness: the same symlink
+    # systemctl enable would create.
+    if [ "$masked" -eq 0 ]; then
+      mkdir -p "$etc_units/timers.target.wants" 2>/dev/null \
+        && ln -sf /usr/lib/systemd/system/glass-update-install.timer \
+             "$etc_units/timers.target.wants/glass-update-install.timer" \
+             2>/dev/null || true
+    fi
+    return 0
+  fi
   systemctl daemon-reload >/dev/null 2>&1 || true
   systemctl enable glass-pacman-lock-cleanup.service \
     >/dev/null 2>&1 || true
-  if [ "$was_enabled" -eq 1 ]; then
-    systemctl enable glass-update-install.timer \
-      >/dev/null 2>&1 || true
+  if [ "$masked" -eq 0 ]; then
+    if systemctl enable glass-update-install.timer \
+        >/dev/null 2>&1; then
+      # Arm it now too, not just next boot: OnBootSec is long
+      # past on a running system, so starting the timer runs
+      # one install pass that waits for this transaction's
+      # pacman to finish, then no-ops if already current.
+      if [ -d /run/systemd/system ]; then
+        systemctl start glass-update-install.timer \
+          >/dev/null 2>&1 || true
+      fi
+    else
+      echo "glass-shell: WARNING could not enable glass-update-install.timer; automatic install may not run" >&2
+    fi
   fi
   if [ ! -e /run/archiso/bootmnt ] \
        && ls -d /var/lib/pacman/local/glass-installer-* \
