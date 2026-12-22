@@ -1896,7 +1896,83 @@ void StoreBackend::refreshFamilyShared() {
     }
     m_familyShared = out;
 }
+void StoreBackend::readAutoUpdateStatus() {
+    // glass-auto-update writes state/time/detail to
+    // /var/lib/glassos/auto-update-status on every run.
+    QString path = qEnvironmentVariable("GLASS_AUTO_UPDATE_STATUS");
+    if (path.isEmpty())
+        path = QStringLiteral("/var/lib/glassos/auto-update-status");
+    QFile f(path);
+    QString state, when, detail;
+    if (f.open(QIODevice::ReadOnly)) {
+        const QString text = QString::fromUtf8(f.read(8192));
+        for (const QString& line : text.split(QLatin1Char('\n'))) {
+            if (line.startsWith(QStringLiteral("state=")))
+                state = line.mid(6).trimmed();
+            else if (line.startsWith(QStringLiteral("time=")))
+                when = line.mid(5).trimmed();
+            else if (line.startsWith(QStringLiteral("detail=")))
+                detail = line.mid(7).trimmed();
+        }
+    }
+    auto clean = [](QString s) {
+        for (QChar& c : s)
+            if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+                c = QLatin1Char(' ');
+        return s.left(200).trimmed();
+    };
+    state = clean(state); when = clean(when); detail = clean(detail);
+    m_autoUpdateFailed = state == QStringLiteral("failed");
+    if (state.isEmpty())
+        m_autoUpdateStatus =
+            QStringLiteral("No automatic update run recorded yet.");
+    else if (m_autoUpdateFailed)
+        m_autoUpdateStatus = QStringLiteral(
+            "Automatic update failed%1: %2. Use Retry to run it now.")
+            .arg(when.isEmpty() ? QString()
+                                : QStringLiteral(" at %1").arg(when),
+                 detail.isEmpty()
+                     ? QStringLiteral("no detail recorded") : detail);
+    else if (state == QStringLiteral("success"))
+        m_autoUpdateStatus = QStringLiteral(
+            "Last automatic update %1%2.")
+            .arg(detail.isEmpty() ? QStringLiteral("finished")
+                                  : detail,
+                 when.isEmpty() ? QString()
+                                : QStringLiteral(" at %1").arg(when));
+    else
+        m_autoUpdateStatus = QStringLiteral("Automatic update %1%2%3.")
+            .arg(state,
+                 detail.isEmpty() ? QString()
+                                  : QStringLiteral(": %1").arg(detail),
+                 when.isEmpty() ? QString()
+                                : QStringLiteral(" (%1)").arg(when));
+}
+void StoreBackend::retryAutoUpdate() {
+    if (m_busy) {
+        m_status = QStringLiteral(
+            "Another Store job is running; retry the automatic "
+            "update when it finishes.");
+        emit changed(); return;
+    }
+    const QString pk = pkexecPath();
+    const QString systemctl = trustedExe(QStringLiteral("systemctl"));
+    if (pk.isEmpty() || systemctl.isEmpty()) {
+        m_status = QStringLiteral(
+            "pkexec/systemctl not found in a trusted system "
+            "directory; automatic update retry not attempted, "
+            "nothing faked.");
+        emit changed(); return;
+    }
+    // --no-block queues the oneshot install; its outcome lands
+    // in the status file this banner reads.
+    run({systemctl, QStringLiteral("start"),
+         QStringLiteral("--no-block"),
+         QStringLiteral("glass-update-install.service")},
+        QStringLiteral("automatic update retry"), pk);
+}
 void StoreBackend::refresh() {
+    readAutoUpdateStatus();
     if (m_pacman.isEmpty() && m_exe.isEmpty()) {
         m_status = QStringLiteral("Neither pacman nor flatpak is installed here; "
             "the installed list is unavailable, nothing invented.");
@@ -2559,6 +2635,7 @@ void StoreBackend::finishSystemCheck(bool complete) {
     emit changed();
 }
 void StoreBackend::checkSystemUpdates() {
+    readAutoUpdateStatus();
     if (restartLatchState() == 1) m_restartRequired = true;
     if (m_busy) { m_pendingSystemCheck = true; schedulePendingChecks(); return; }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();

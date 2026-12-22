@@ -1244,6 +1244,20 @@ GlassWindow {
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.snapshotStatus }
+                            // Failed automatic install (Lane A
+                            // Dec 22): honest banner + real Retry.
+                            Row { visible: Store.autoUpdateFailed
+                                  width: parent.width - 28; spacing: 8
+                                Text { width: parent.width - 110
+                                       wrapMode: Text.Wrap
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       lineHeight: 1.35
+                                       text: Store.autoUpdateStatus }
+                                GlassButton { label: qsTr("Retry")
+                                              enabled: !Store.busy
+                                              onClicked: Store.retryAutoUpdate() } }
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
                                    visible: Store.rebootRecommended
                                    color: Theme.muted; font.family: Theme.font

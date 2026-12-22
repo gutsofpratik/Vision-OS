@@ -79,6 +79,12 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QStringList archRepos READ archRepos NOTIFY changed)
     Q_PROPERTY(QString archReposText READ archReposText NOTIFY changed)
     Q_PROPERTY(QString snapshotStatus READ snapshotStatus NOTIFY changed)
+    // Last automatic-update run (glass-auto-update status file,
+    // Lane A Dec 22): failure is bannered with Retry, not silent.
+    Q_PROPERTY(QString autoUpdateStatus READ autoUpdateStatus
+               NOTIFY changed)
+    Q_PROPERTY(bool autoUpdateFailed READ autoUpdateFailed
+               NOTIFY changed)
     Q_PROPERTY(bool snapshotAvailable READ snapshotAvailable NOTIFY changed)
     Q_PROPERTY(bool rebootRecommended READ rebootRecommended NOTIFY changed)
     Q_PROPERTY(QString appStreamStatus READ appStreamStatus NOTIFY changed)
@@ -131,6 +137,8 @@ public:
     QStringList archRepos() const { return m_archRepos; }
     QString archReposText() const { return m_archRepos.join(QStringLiteral("  \u00b7  ")); }
     QString snapshotStatus() const { return m_snapshotStatus; }
+    QString autoUpdateStatus() const { return m_autoUpdateStatus; }
+    bool autoUpdateFailed() const { return m_autoUpdateFailed; }
     bool snapshotAvailable() const;
     // Pending kernel/core update OR latched post-update restart
     // (persisted until the boot id changes; see backend.cpp).
@@ -202,6 +210,7 @@ public:
                                      const QString& appId);
     Q_INVOKABLE void checkSystemUpdates();
     Q_INVOKABLE void applySystemUpdate(bool allowNoSnapshot);
+    Q_INVOKABLE void retryAutoUpdate();
     // Permissions sheet: installed Flatpak -> info --show-permissions
     // + user overrides; remote Flatpak -> remote-info --show-metadata
     // sandbox sections; Arch/AUR -> honest unsandboxed note.
@@ -238,6 +247,9 @@ private:
     QVariantList m_systemUpdates;
     QStringList m_archRepos;
     QString m_snapshotStatus = QStringLiteral("Snapshot status not checked yet.");
+    QString m_autoUpdateStatus;
+    bool m_autoUpdateFailed = false;
+    void readAutoUpdateStatus();
     bool m_rebootRecommended = false; // pending list needs restart after update
     bool m_restartRequired = false;   // latched: update applied, restart now
     bool m_parseTruncated = false;    // parse output hit the 4M cap: tail unseen
