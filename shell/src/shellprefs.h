@@ -170,9 +170,15 @@ public:
             + QStringLiteral("/GlassOS");
         const QFileInfo info(dir + QStringLiteral("/glass-effect-")
                              + name + QStringLiteral("-active.txt"));
+        // Lane A Dec 22: was 15000 -- effect bails (coverage/
+        // rects/transform) after a success left Canvas stood
+        // down up to 15 s painting NOTHING (veil-only slab,
+        // "transparency not working" in VM). Effect now writes
+        // heartbeat at 1 s cadence; 2.5 s freshness means a
+        // bailing effect hands back to Canvas within ~2.5 s.
         return info.exists()
             && info.lastModified().msecsTo(
-                   QDateTime::currentDateTime()) < 15000;
+                   QDateTime::currentDateTime()) < 2500;
     }
     // Per-pill refraction rects for the KWin glass effect: CC/Search
     // publish their pill/card rects (window-local logical px

@@ -49,27 +49,45 @@ Window {
     // click that toggles this panel -- focus loss lands
     // before its click handler -- cannot close-then-reopen.
     property int _focusRetries: 0
+    // Never-activated guard (Lane A Dec 22): layer-shell
+    // OnDemand activation is not guaranteed (requestActivate
+    // before map is dropped; KWin may activate+deactivate on
+    // the opening menubar click release). Dismissing on ANY
+    // focus loss closed panels 200ms after opening -- flash/
+    // not viewable, dead CC/Search/clock. Only a panel that
+    // WAS active, past a 600ms open grace, can outside-click
+    // dismiss; a never-activated panel closes via menubar
+    // toggle, Esc, or its in-surface click-away.
+    property bool _wasActive: false
+    property double _openedAtMs: 0
     function _retryFocus() {
-        if (!win.open || win.active || win._focusRetries >= 2)
+        if (!win.open || win.active || win._focusRetries >= 10)
             return
         ++win._focusRetries
         win.requestActivate()
         if (win.typeToSpeak) field.forceActiveFocus()
     }
     Timer { id: dismissTimer; interval: 200
-            onTriggered: if (win.open && !win.active)
+            onTriggered: if (win.open && !win.active
+                             && win._wasActive
+                             && Date.now() - win._openedAtMs > 600)
                              ShellState.accessibilityOpen = false }
     Connections { target: win
         function onOpenChanged() {
-            if (win.open) win._focusRetries = 0
+            if (win.open) { win._focusRetries = 0
+                                win._wasActive = win.active
+                                win._openedAtMs = Date.now() }
             else dismissTimer.stop() }
         function onVisibilityChanged() {
             if (win.visibility === Window.Exposed)
                 win._retryFocus() }
         function onFrameSwapped() { win._retryFocus() }
         function onActiveChanged() {
-            if (win.active) dismissTimer.stop()
-            else if (win.open) dismissTimer.restart() } }
+            if (win.active) { win._wasActive = true
+                              dismissTimer.stop() }
+            else if (win.open && win._wasActive
+                     && Date.now() - win._openedAtMs > 600)
+                dismissTimer.restart() } }
     visible: surfaceConfigured && (open || panel.opacity > 0.01)
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 356

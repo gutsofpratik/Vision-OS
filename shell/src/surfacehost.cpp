@@ -102,6 +102,20 @@ static void watchInputMask(QQuickWindow* w) {
                      [w] { applyInputMask(w); });
     QObject::connect(w, &QQuickWindow::heightChanged, w,
                      [w] { applyInputMask(w); });
+    // Lane A Dec 22 (invisible overlay swallowing menubar
+    // clicks): mask was only set at configure/resize, i.e.
+    // possibly before the wl_surface existed -- a pre-map
+    // setMask can be dropped by the Wayland platform, leaving
+    // the full transparent Overlay rect eating Vision/Files/
+    // WiFi/Search/CC/clock clicks. Re-apply on every map
+    // (visible) and exposure so the input region is live on
+    // the actual surface.
+    QObject::connect(w, &QWindow::visibleChanged, w,
+                     [w](bool visible) {
+                         if (visible) applyInputMask(w);
+                     });
+    QObject::connect(w, &QWindow::exposureChanged, w,
+                     [w] { applyInputMask(w); });
     applyInputMask(w);
 }
 void SurfaceHost::configureWindow(QQuickWindow* w) {

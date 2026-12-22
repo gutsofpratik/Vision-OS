@@ -609,9 +609,21 @@ Window {
     onSubHighlightChanged: if (win.subHighlight >= 0)
                                win.subHighlightRow = win.subHighlight
     property real submenuY: 32
+    // Never-activated guard (Lane A Dec 22, same root as the
+    // panels): the bar is KeyboardInteractivityNone while idle,
+    // so the opening title click lands unfocused and activation
+    // after the OnDemand flip is not guaranteed. Closing on ANY
+    // focus loss made Vision/Files menus flash/dead when KWin
+    // deactivated on click release. Only a menu that WAS active,
+    // past a 600ms open grace, focus-loss closes; otherwise the
+    // title toggle / click-away / Esc close it.
+    property bool _menuWasActive: false
+    property double _menuOpenedAtMs: 0
     onOpenMenuChanged: { win.publishRects(); win.trackRects()
-                         if (win.openMenu !== "")
+                         if (win.openMenu !== "") {
                              win.lastMenu = win.openMenu
+                             win._menuWasActive = win.active
+                             win._menuOpenedAtMs = Date.now() }
                          win.submenu = []; win.submenuFor = ""
                          win.subHighlight = -1; win.typeBuffer = "" }
     onSubmenuChanged: { win.trackRects()
@@ -1445,8 +1457,11 @@ Window {
     // (main.cpp flips interactivity with openMenu); clicking
     // into an app or a panel takes focus away, and the menu
     // must not linger open over it with no way to Escape it.
-    onActiveChanged: if (!active && win.openMenu !== "")
-                         win.closeAll()
+    onActiveChanged: {
+        if (active) win._menuWasActive = true
+        else if (win.openMenu !== "" && win._menuWasActive
+                 && Date.now() - win._menuOpenedAtMs > 600)
+            win.closeAll() }
     // Locking must not leave a menu open under the lock surface
     // to reappear (still holding keyboard focus) after unlock.
     Connections { target: ShellState
@@ -1498,10 +1513,10 @@ Window {
                 gradient: Gradient {
                     GradientStop { position: 0.0
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.22 : 0.08) }
+                                       Theme.light ? 0.06 : 0.03) }
                     GradientStop { position: 0.65
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.08 : 0.03) }
+                                       Theme.light ? 0.02 : 0.01) }
                     GradientStop { position: 1.0
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right

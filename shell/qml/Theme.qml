@@ -169,8 +169,8 @@ QtObject {
     readonly property color glassBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.26 + 0.52 * tintT)
-                : Qt.rgba(0.10, 0.11, 0.12, 0.30 + 0.46 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.14 + 0.64 * tintT)
+                : Qt.rgba(0.10, 0.11, 0.12, 0.16 + 0.60 * tintT)
     // Wallpaper-average tint capped at 0.06 (was 0.15): video
     // colour is LOCAL (gradient across the plate), never a
     // uniform average wash -- 0.15 turned Clear into
@@ -182,8 +182,8 @@ QtObject {
     readonly property color glassStrong:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.38 + 0.50 * tintT)
-                : Qt.rgba(0.11, 0.12, 0.13, 0.42 + 0.42 * tintT)
+        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.24 + 0.64 * tintT)
+                : Qt.rgba(0.11, 0.12, 0.13, 0.26 + 0.58 * tintT)
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
@@ -302,7 +302,7 @@ QtObject {
     readonly property color ccGlass: _solid
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.26 + 0.56 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.16 + 0.66 * tintT)
                 : Qt.rgba(0.08, 0.09, 0.11, 0.15 + 0.63 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
@@ -497,7 +497,7 @@ QtObject {
     readonly property int dockTipMs: 0
     readonly property int sliderApplyMs: 50
     readonly property int autoHideGraceMs: 450
-    readonly property int backdropDebounceMs: 40
+    readonly property int backdropDebounceMs: 160
     // Startup backdrop stagger (Dec 20 23:20 lane A): every
     // visible surface's first Canvas blur paint used to fire
     // in the same first frames, blocking the GUI thread

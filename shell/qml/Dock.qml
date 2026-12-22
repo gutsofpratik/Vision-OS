@@ -151,7 +151,7 @@ Window {
     // Gated on !locked (bug hunt Dec 22): refreshBackdrop does
     // prefs/file reads; polling every 4 s behind the lock
     // screen forever is pure wakeup. Unlock refreshes below.
-    Timer { interval: 4000; repeat: true
+    Timer { interval: 1500; repeat: true
             running: !ShellState.locked
             triggeredOnStart: true
             onTriggered: win.refreshBackdrop() }
@@ -199,7 +199,10 @@ Window {
                            if (--win.rectTrackTicks <= 0) stop() } }
     onWidthChanged: win.trackRects()
     onHeightChanged: win.trackRects()
-    onContextNameChanged: win.trackRects()
+    onContextNameChanged: { win.trackRects()
+        if (win.contextName !== "") {
+            win._ctxWasActive = win.active
+            win._ctxOpenedAtMs = Date.now() } }
     onRevealedChanged: { win.trackRects()
                          if (win.revealed) Apps.refreshRunning() }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
@@ -992,10 +995,15 @@ Window {
         // visible clear-glass step until real glass paints;
         // still translucent, still mode-true (white whisper
         // Light, charcoal whisper Dark, never milky/slab).
+        // Lane A Dec 22: fallback was a 0.30/0.34 slab -- in VM
+        // (effect+Canvas both down) that IS the Dock, grey/opaque
+        // vs f-0010 clear stripes-through. Whisper step only:
+        // wallpaper shows even before blur lands, edge+icons
+        // still read as a plate.
         color: (win.effectPaintingDock || plate.backdropPainted)
             ? Theme.dockGlass
-            : Theme.light ? Qt.rgba(1, 1, 1, 0.30)
-                          : Qt.rgba(0.08, 0.09, 0.11, 0.34)
+            : Theme.light ? Qt.rgba(1, 1, 1, 0.08)
+                          : Qt.rgba(0.08, 0.09, 0.11, 0.10)
         HoverHandler { id: plateHover
             // Plate coords along the plate, same space as
             // cellCentre()/stackCentre(): adding the plate offset
@@ -1867,9 +1875,23 @@ Window {
     // focus (main.cpp flips interactivity with contextName);
     // clicking into an app takes focus away and closes it,
     // instead of leaving it floating with no Escape path.
-    onActiveChanged: if (!active && (win.contextName !== ""
-                                     || win.stackOpen)) {
-                         win.closeContext(); win.closeStack() }
+    // Never-activated guard (Lane A Dec 22): Dock is keyboard-
+    // None while idle; right-click opens context unfocused and
+    // KWin may never grant (or instantly revoke) activation --
+    // closing on any focus loss made Dock right-click dead.
+    // Only a context that WAS active past 600ms grace closes
+    // on focus loss; click-away/timeout/Esc remain backstops.
+    property bool _ctxWasActive: false
+    property double _ctxOpenedAtMs: 0
+    onStackOpenChanged: if (win.stackOpen) {
+        win._ctxWasActive = win.active
+        win._ctxOpenedAtMs = Date.now() }
+    onActiveChanged: {
+        if (active) win._ctxWasActive = true
+        else if ((win.contextName !== "" || win.stackOpen)
+                 && win._ctxWasActive
+                 && Date.now() - win._ctxOpenedAtMs > 600) {
+            win.closeContext(); win.closeStack() } }
     // Locking closes the context menu and cancels any dwell /
     // tooltip state, so nothing is mid-gesture after unlock.
     Connections { target: ShellState

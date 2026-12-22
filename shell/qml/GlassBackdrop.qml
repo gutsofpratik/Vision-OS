@@ -72,7 +72,7 @@ Item {
     readonly property bool winVisible: root.Window.window
         ? root.Window.window.visible : true
     onWinVisibleChanged: if (root.winVisible) root.refreshLive()
-    Timer { interval: 4000; repeat: true
+    Timer { interval: 1500; repeat: true
             running: root.surface !== "" && root.winVisible
             triggeredOnStart: true
             onTriggered: root.refreshLive() }
@@ -340,6 +340,16 @@ Item {
         if (root.paintInFlight && key === root.pendingPaintKey
                 && Date.now() - root.paintStartedMs < 1000)
             return
+        // Paint-storm cap (Lane A Dec 22 crash/black on panel
+        // open): entrance springs move every pill >1px per
+        // movement tick, so CC's ~15 backdrops each repainted
+        // 26-tap software blur repeatedly through the spring.
+        // One repaint per backdrop per 200ms; the debounce
+        // re-fires for the settled position. First paint
+        // (painted=false) is never capped.
+        if (root.painted
+                && Date.now() - root.paintStartedMs < 200) {
+            debounce.restart(); return }
         root.pendingPaintKey = key
         root.paintInFlight = true
         root.paintStartedMs = Date.now()

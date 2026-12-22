@@ -47,7 +47,7 @@ for name, prop in panels.items():
           "Window.Exposed" in s and "onVisibilityChanged" in s)
     check(f"{name} retry on frameSwapped",
           "onFrameSwapped" in s)
-    check(f"{name} retry bounded", "_focusRetries >= 2" in s)
+    check(f"{name} retry bounded", "_focusRetries >= 10" in s)
     check(f"{name} outside-click dismiss",
           "onActiveChanged" in s and "dismissTimer" in s
           and f"ShellState.{prop} = false" in s)
@@ -126,6 +126,42 @@ check("pkgrel >= 218", rel is not None and int(rel.group(1)) >= 218)
 srcinfo = read("packaging/glass-shell/.SRCINFO")
 check("SRCINFO pkgrel sync",
       rel is not None and f"pkgrel = {rel.group(1)}" in srcinfo)
+
+
+# 8. Lane A2 Dec 22: never-activated guard + transparency.
+for name, prop in panels.items():
+    s = read(f"shell/qml/{name}.qml")
+    check(f"{name} wasActive guard", "_wasActive" in s
+          and "_openedAtMs" in s and "> 600" in s)
+    check(f"{name} dismiss needs wasActive",
+          "win.open && win._wasActive" in s)
+menu = read("shell/qml/MenuBar.qml")
+check("menubar wasActive guard", "_menuWasActive" in menu
+      and "_menuOpenedAtMs" in menu)
+check("menubar scrim near-zero", "0.06 : 0.03" in menu
+      and "0.22 : 0.08" not in menu)
+dock = read("shell/qml/Dock.qml")
+check("dock ctx wasActive guard", "_ctxWasActive" in dock)
+check("dock fallback whisper", "Qt.rgba(1, 1, 1, 0.08)" in dock
+      and "0.30)" not in dock.split("Clear fallback")[1][:600])
+check("dock single ctx handler",
+      dock.count("onContextNameChanged:") == 1)
+theme = read("shell/qml/Theme.qml")
+check("plate Clear veil down", "0.14 + 0.64 * tintT" in theme
+      and "0.16 + 0.60 * tintT" in theme)
+check("strong Clear veil down", "0.24 + 0.64 * tintT" in theme)
+check("backdrop debounce 160", "backdropDebounceMs: 160" in theme)
+prefs = read("shell/src/shellprefs.h")
+check("heartbeat freshness 2.5s", "< 2500" in prefs
+      and "< 15000" not in prefs)
+eff = read("effects/kwin-glass/src/glasseffect.cpp")
+check("effect heartbeat 1s", "nowMs - lastMs >= 1000" in eff)
+host = read("shell/src/surfacehost.cpp")
+check("mask reapply on map", "visibleChanged" in host
+      and "exposureChanged" in host)
+bd = read("shell/qml/GlassBackdrop.qml")
+check("backdrop poll 1.5s", "interval: 1500" in bd)
+check("paint storm cap", "Paint-storm cap" in bd)
 
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)
