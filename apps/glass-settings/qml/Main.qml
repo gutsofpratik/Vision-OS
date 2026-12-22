@@ -449,7 +449,13 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: 14
                    font.weight: Font.DemiBold } }
         // Search-to-row results replace the pane while searching.
+        // z:1 — the pane container below is declared after this
+        // Flickable, so its contentSurface rectangle (z:-1 only
+        // inside that container) stacked above and occluded every
+        // result row below the toolbar (Lane I Dec 22: title
+        // visible, rows invisible, wheel still scrolled).
         Flickable { id: resFlick; visible: search.text.length > 0
+                    z: 1
                     anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     flickableDirection: Flickable.VerticalFlick
@@ -538,6 +544,10 @@ GlassWindow {
         Item { anchors.top: parent.top; anchors.topMargin: 56
                anchors.bottom: parent.bottom
                anchors.left: parent.left; anchors.right: parent.right
+               // Hidden while searching: its surface rectangle
+               // occluded the search results (see resFlick z).
+               // Loaders/Timer inside keep incubating unseen.
+               visible: search.text.length === 0
             Rectangle { anchors.fill: parent; color: Theme.contentSurface; z: -1 }
             property int preload: 0
             Timer { interval: parent.preload === 0 ? 600 : 800

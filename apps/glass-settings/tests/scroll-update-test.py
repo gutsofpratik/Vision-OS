@@ -23,6 +23,12 @@ chk(f'all {n} Flickables VerticalFlick',
 chk('all Flickables pressDelay', allq.count('pressDelay') >= n)
 chk('all Flickables StopAtBounds',
     allq.count('Flickable.StopAtBounds') >= n)
+main = qml['Main.qml']
+chk('search results above pane container (resFlick z:1)',
+    bool(re.search(r'id: resFlick; visible: search\.text\.length > 0\s+z: 1', main)))
+chk('pane container hidden while searching',
+    'visible: search.text.length === 0\n            Rectangle { anchors.fill: parent; color: Theme.contentSurface'
+    in main)
 pers = qml['Team1PersonalPane.qml']
 chk('Check visible only not-checking + (failed or none)',
     'visible: !Backend.systemUpdateChecking' in pers
