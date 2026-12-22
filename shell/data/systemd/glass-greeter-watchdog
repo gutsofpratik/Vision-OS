@@ -61,10 +61,24 @@ for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
         -p Type -p Seat -p State -p Remote -p Class \
         2>/dev/null) || continue
     case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
-    case "$props" in *"State=active"*) ;; *) continue ;; esac
     case "$props" in *"Remote=no"*) ;; *) continue ;; esac
     case "$props" in
         *"Class=greeter"*) continue ;;
+    esac
+    # Lane G gen647 QEMU: autologin has NO greeter and the
+    # user session sits in State=opening (not active) for
+    # >25 s on slow VM CPU while glass-session starts.
+    # Requiring State=active fell through to the stage
+    # machine, which SIGTERMed sddm mid-autologin x3 and
+    # dropped to tty1. A local seat0 Class=user session in
+    # ANY state (opening/online/active) owns the screen:
+    # stand down this tick. Only State=active also stops
+    # the timer (below); an opening session that dies must
+    # leave the watchdog armed for the greeter after it.
+    case "$props" in
+        *"State=active"*) ;;
+        *"Class=user"*) exit 0 ;;
+        *) continue ;;
     esac
     case "$props" in
         *"Type=tty"*) exit 0 ;;

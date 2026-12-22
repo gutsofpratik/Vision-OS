@@ -196,6 +196,20 @@ r, calls, state, d = run({
 check("tty user: timer kept",
       "stop glass-greeter-watchdog.timer" not in calls)
 
+# Lane G gen647 QEMU: autologin session State=opening
+# (Class=user, seat0, local, no greeter) must stand down,
+# never SIGTERM sddm mid-login; timer stays armed until
+# the session is actually active.
+for st in ("opening", "online"):
+    r, calls, state, d = run({
+        "SESSIONS": "2 1000 moo seat0 tty1",
+        "SESSION_PROPS":
+        f"Type=wayland\nSeat=seat0\nState={st}\nRemote=no\nClass=user"})
+    check(f"autologin {st}: no sddm restart",
+          "systemctl restart" not in calls)
+    check(f"autologin {st}: timer kept",
+          "stop glass-greeter-watchdog.timer" not in calls)
+
 # sddm inactive: no guard action.
 r, calls, state, d = run({"SDDM_ACTIVE": "0"})
 check("sddm inactive no action", "restart" not in calls)

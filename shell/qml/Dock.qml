@@ -149,9 +149,12 @@ Window {
             ShellPrefs.glassEffectDockActive()
     }
     // Gated on !locked (bug hunt Dec 22): refreshBackdrop does
-    // prefs/file reads; polling every 4 s behind the lock
+    // prefs/file reads; polling every 15 s behind the lock
+    // (Lane G gen647: 1.5 s poll forever on VM CPU; prefs/
+    // theme/unlock Connections below refresh immediately,
+    // this timer is only a fallback)
     // screen forever is pure wakeup. Unlock refreshes below.
-    Timer { interval: 1500; repeat: true
+    Timer { interval: 15000; repeat: true
             running: !ShellState.locked
             triggeredOnStart: true
             onTriggered: win.refreshBackdrop() }
