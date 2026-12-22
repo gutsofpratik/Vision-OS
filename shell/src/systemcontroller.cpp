@@ -110,7 +110,7 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_deviceTimer, &QTimer::timeout, this,
             &SystemController::checkDevices);
     m_deviceTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_deviceTimer.start(4000);
+    m_deviceTimer.start(15000); // Lane H: was 4 s sysfs walk
     // No immediate checkDevices() seed (Lane F Dec 22): the
     // 4 s timer's first tick seeds identically (first call
     // never notifies) without a /sys walk inside engine.load().
@@ -134,7 +134,7 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_spaceTimer,&QTimer::timeout,this,
             &SystemController::pollDesktop);
     m_spaceTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_spaceTimer.start(2000);
+    m_spaceTimer.start(10000); // Lane H: was 2 s D-Bus poll
     connect(&m_phoneTimer,&QTimer::timeout,this,
             [this]{ checkPhonePresence(); });
     m_phoneTimer.setTimerType(Qt::VeryCoarseTimer);

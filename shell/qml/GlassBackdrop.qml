@@ -43,6 +43,11 @@ Item {
     // precedent as qa/icon-dir): qa/wallpaper, qa/screen
     // ("1600x1000"), qa/surface-offset-<surface> ("x,y" where
     // the harness composites the surface). Inert in sessions.
+    // Lane H: software/VM graphics -> no Canvas at all
+    // (see ShellPrefs.softwareGlass). Veil-only panels map
+    // instantly; KWin effect blur is unaffected.
+    readonly property bool canvasEnabled:
+        !ShellPrefs.softwareGlass()
     property string surface: ""
     property string anchorKind: ""
     property string liveSource: ""
@@ -72,7 +77,8 @@ Item {
     readonly property bool winVisible: root.Window.window
         ? root.Window.window.visible : true
     Timer { interval: 1500; repeat: true
-            running: root.surface !== "" && root.winVisible
+            running: root.canvasEnabled
+                     && root.surface !== "" && root.winVisible
             triggeredOnStart: true
             onTriggered: root.refreshLive() }
     Connections { target: ShellPrefs
@@ -101,7 +107,8 @@ Item {
     // tick, so tracking during animation is unchanged.
     property int _plateSettleTicks: 0
     Timer { id: plateTimer; interval: 100; repeat: true
-            running: root.surface !== "" && root.visible && root.winVisible
+            running: root.canvasEnabled && root.surface !== ""
+                     && root.visible && root.winVisible
             onTriggered: {
                 root.refreshPlate()
                 var px = root.effPlateX, py = root.effPlateY
@@ -116,7 +123,11 @@ Item {
         root._plateSettleTicks = 0
         if (root.surface !== "" && root.visible && root.winVisible)
             plateTimer.restart() }
-    onWinVisibleChanged: { if (root.winVisible) root.refreshLive()
+    onWinVisibleChanged: { if (root.winVisible) {
+                               root.refreshLive()
+                               root.loadImages()
+                               root.schedule() }
+                           else root.releaseImages()
                            root.rearmPlateTimer() }
     onXChanged: root.rearmPlateTimer()
     onYChanged: root.rearmPlateTimer()
@@ -206,7 +217,8 @@ Item {
     // (gentler, wider bend).
     property real rimExponent: 2.6
     property bool painted: false
-    readonly property bool ready: root.effSource !== ""
+    readonly property bool ready: root.canvasEnabled
+        && root.effSource !== ""
         && root.effScreenW > 0 && root.effScreenH > 0
         && root.width > 4 && root.height > 4
         && probe.status === Image.Ready
@@ -223,19 +235,34 @@ Item {
     // stretched over the plate, Dec 20 proof). Same process
     // as the wallpaper window, so the decode is cache-shared.
     Image { id: probe; visible: false; asynchronous: true
-        source: root.effSource
+        source: root.canvasEnabled && root.winVisible
+            ? root.effSource : ""
         onStatusChanged: root.schedule() }
-    onEffSourceChanged: { if (root.effSource !== "") {
-                              blurCanvas.loadImage(root.effSource)
-                              sharpCanvas.loadImage(root.effSource)
-                              tempCanvas.loadImage(root.effSource) }
-                          root.schedule() }
+    // Lane H: loadImage decodes the FULL wallpaper into
+    // each canvas. Prewarmed hidden panels (Search/CC at
+    // 45/65 s) paid that for ~17 instances x 3 canvases
+    // before any click -- the idle RSS climb. Load only
+    // while the window is actually visible, and release
+    // every canvas image + bitmap on hide so a closed
+    // panel holds no backdrop memory.
+    function loadImages() {
+        if (!root.canvasEnabled || !root.winVisible
+                || root.effSource === "") return
+        blurCanvas.loadImage(root.effSource)
+        sharpCanvas.loadImage(root.effSource)
+        tempCanvas.loadImage(root.effSource) }
+    function releaseImages() {
+        if (root.effSource !== "") {
+            blurCanvas.unloadImage(root.effSource)
+            sharpCanvas.unloadImage(root.effSource)
+            tempCanvas.unloadImage(root.effSource) }
+        root.painted = false
+        root.lastPaintKey = ""
+        root.paintInFlight = false }
+    onEffSourceChanged: { root.loadImages(); root.schedule() }
     // Initial source arrives with creation, no change signal.
     Component.onCompleted: { root.refreshLive()
-                             if (root.effSource !== "") {
-                                 blurCanvas.loadImage(root.effSource)
-                                 sharpCanvas.loadImage(root.effSource)
-                                 tempCanvas.loadImage(root.effSource) }
+                             root.loadImages()
                              root.schedule() }
     // Large jumps (menu switch, context dialog open at a new
     // icon) repaint NOW; small per-frame moves (Dock slide)

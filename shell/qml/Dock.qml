@@ -840,7 +840,7 @@ Window {
     // immediately above, so dots are never stale when seen).
     // The /proc scan behind this was a permanent 3 s wakeup
     // even with the Dock hidden all day.
-    Timer { interval: 3000; repeat: true
+    Timer { interval: 15000; repeat: true // Lane H: was 3 s /proc scan
             running: !ShellState.locked
                      && (!win.autoHide || win.revealed
                          || win.contextName !== "")

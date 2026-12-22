@@ -173,6 +173,20 @@ check("backdrop stagger always", "_backdropSlotAtMs" in theme
 bd = read("shell/qml/GlassBackdrop.qml")
 check("backdrop poll 1.5s", "interval: 1500" in bd)
 check("paint storm cap", "Paint-storm cap" in bd)
+# Lane H gen647: Canvas backdrop gated off on software/VM
+# graphics, loadImage visible-only + unload on hide, no
+# panel prewarm there, idle polls cut.
+check("softwareGlass gate", "softwareGlass" in prefs
+      and "vmwgfx" in prefs and "bochs-drm" in prefs
+      and "GLASS_CANVAS_BACKDROP" in prefs)
+check("backdrop canvas gate", "canvasEnabled" in bd
+      and "!ShellPrefs.softwareGlass()" in bd)
+check("backdrop load visible-only", "function loadImages" in bd
+      and "function releaseImages" in bd
+      and "unloadImage" in bd)
+main_qml = read("shell/qml/Main.qml")
+check("no prewarm software", "!ShellPrefs.softwareGlass()" in main_qml)
+check("dock running poll 15s", "interval: 15000; repeat: true // Lane H" in dock)
 
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

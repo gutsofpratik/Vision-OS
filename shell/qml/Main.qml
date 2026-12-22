@@ -68,7 +68,13 @@ Item {
     // with the GUI thread and the watchdog killed the shell
     // mid-open. Prewarm is an optimisation, never urgent.
     Timer { interval: 45000; repeat: true
+            // Lane H: no panel prewarm on software/VM
+            // graphics -- hidden Search/CC delegates +
+            // icons held RSS/CPU before first click and
+            // starved the very opens prewarm meant to
+            // speed up (gen647). First open loads async.
             running: !ShellState.locked
+                     && !ShellPrefs.softwareGlass()
         property int step: 0
         onTriggered: {
             if (ShellState.locked) return

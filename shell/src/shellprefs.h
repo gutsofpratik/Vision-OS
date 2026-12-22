@@ -147,6 +147,56 @@ public:
     // when it paints (app windows behind the Dock included),
     // in-scene wallpaper copy when it does not (software
     // backend / effect not landing, Dec 18 VM state).
+    // Lane H Dec 22 (gen647 VM: panels never mapped, shell
+    // RSS 142->584 MB, CPU 50-95%, Search black+restart):
+    // the in-scene Canvas backdrop is the cost centre on
+    // software/VM graphics. Every GlassBackdrop instance
+    // loadImage()s the full wallpaper into 3 canvases +
+    // a probe (CC ~15 instances, prewarmed hidden), then
+    // paints 26 filtered drawImage taps in software on
+    // open -- under TCG/vmwgfx/llvmpipe that starves the
+    // GUI thread past the heartbeat watchdog, so the
+    // panel surface never gets to map. On such drivers
+    // the backdrop stands down entirely: panels map
+    // instantly on the low-alpha Clear veil (transparency
+    // already passes veil-only) and the KWin effect, when
+    // it can paint, still adds real cross-window blur.
+    // Real GPUs (i915/amdgpu/nouveau/nvidia) keep Canvas.
+    // GLASS_CANVAS_BACKDROP=0/1 forces either way (QA).
+    Q_INVOKABLE bool softwareGlass() const {
+        static const bool v = [] {
+            const QByteArray force =
+                qgetenv("GLASS_CANVAS_BACKDROP");
+            if (force == "0") return true;
+            if (force == "1") return false;
+            if (qgetenv("QT_QUICK_BACKEND") == "software"
+                    || qgetenv("LIBGL_ALWAYS_SOFTWARE") == "1")
+                return true;
+            static const QStringList vmDrivers{
+                QStringLiteral("vmwgfx"),
+                QStringLiteral("bochs-drm"),
+                QStringLiteral("virtio-pci"),
+                QStringLiteral("simpledrm"),
+                QStringLiteral("vboxvideo"),
+                QStringLiteral("qxl"),
+                QStringLiteral("cirrus")};
+            const QDir drm(QStringLiteral("/sys/class/drm"));
+            for (const QString& card : drm.entryList(
+                     {QStringLiteral("card[0-9]*")},
+                     QDir::Dirs | QDir::NoDotAndDotDot)) {
+                if (card.contains(QLatin1Char('-'))) continue;
+                const QString drv = QFileInfo(
+                    drm.filePath(card
+                        + QStringLiteral("/device/driver")))
+                    .symLinkTarget();
+                if (vmDrivers.contains(
+                        QFileInfo(drv).fileName()))
+                    return true;
+            }
+            return false;
+        }();
+        return v;
+    }
     Q_INVOKABLE bool glassEffectDockActive() const {
         return glassEffectActive(QStringLiteral("dock"));
     }
