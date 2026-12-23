@@ -580,7 +580,7 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                 item("Widgets", "widgets"), sep(),
                 item("Light Appearance", "appearance")};
     }
-    if (window.isEmpty())
+    if (window.isEmpty()) {
         // Labels/state follow the reporter: a fullscreen window
         // offers Exit Full Screen, a minimized one cannot be
         // minimised again. The verbs themselves are real for
@@ -614,6 +614,7 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                   sep(),
                   item("Close Window", "app:close", windowReal,
                        QString())};
+    }
     // No explanatory detail text in the shortcut column
     // (mac grammar; batch2 Go "Nowhere to go back to" class).
     help = {item("About " + name, "app:about", glass || desktop),

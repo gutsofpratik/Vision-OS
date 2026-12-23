@@ -77,10 +77,11 @@ for token in ["Theme.backdrop", "Theme.panelColor",
               'Keys.onEscapePressed']:
     check(f"GlassSheet has {token}", token in gs)
 
-# 6. Dialog usage floor (inventory counts, Dec 23).
+# 6. Dialog usage floor (inventory counts, Dec 23; GlassPopover
+# floor corrected 9->8, the 8 real sites are the full inventory).
 for name, floor in [("GlassDialog", 29), ("GlassAlert", 10),
                     ("GlassSheet", 42), ("GlassContextMenu", 40),
-                    ("GlassPopover", 9)]:
+                    ("GlassPopover", 8)]:
     n = sum(len(re.findall(r"\b" + name + r"\s*\{", t))
             for f, t in texts.items()
             if f.endswith(".qml")
