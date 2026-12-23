@@ -3112,44 +3112,12 @@ void SettingsBackend::checkSystemUpdates() {
             + staleNote + restartLatchNote();
         emit systemUpdateChanged();
     };
-    // Perms chicken-and-egg (Dec 22): /var/lib/pacman shipped
-    // 2770 root:nobody, so the user check fails "could not open
-    // database", no update is ever listed, Update Now never
-    // appears, and the perms heal inside the update never lands.
-    // When the failure is exactly that, re-check once as root
-    // (pkexec pacman -Qu, read-only): updates list honestly and
-    // applying them repairs the permissions. Any other failure
-    // keeps the plain failed-check state.
-    auto failCheck = [this, pac, finishCheck](const QString& error) {
-        const bool dbUnreadable =
-            error.contains(QStringLiteral("could not open database"),
-                           Qt::CaseInsensitive)
-            || error.contains(QStringLiteral("Permission denied"),
-                              Qt::CaseInsensitive);
-        if (dbUnreadable && !pac.isEmpty()
-                && !trustedExe(QStringLiteral("pkexec")).isEmpty()) {
-            m_sysStatus = tr("The pacman database is not readable by your account (permissions) — authorise once to check as administrator. Applying the update repairs the permissions.");
-            emit systemUpdateChanged();
-            run(QStringLiteral("pkexec"),
-                {pac, QStringLiteral("-Qu")}, 120000, tr("pkexec"),
-                [this, finishCheck, error](const CmdResult& rr) {
-                    const bool noneR = !rr.ok && rr.exitCode == 1
-                        && rr.out.trimmed().isEmpty()
-                        && rr.err.trimmed().isEmpty();
-                    if (rr.ok || noneR) {
-                        finishCheck(rr, noneR,
-                            tr(" (Checked as administrator: the pacman database permissions are broken for your account — applying the update repairs them.)"));
-                        return;
-                    }
-                    m_sysBusy = false; m_sysChecking = false;
-                    m_sysChecked = true; m_sysCheckFailed = true;
-                    m_sysUpdates.clear();
-                    m_sysStatus = tr("Update check failed: %1 Administrator check also failed: %2")
-                        .arg(error, rr.error) + restartLatchNote();
-                    emit systemUpdateChanged();
-                });
-            return;
-        }
+    // Read-only check NEVER prompts (Pratik Dec 23: password
+    // dialog at multiple areas / unprompted). /var/lib/pacman
+    // perms are healed by tmpfiles + glass-store scriptlet;
+    // if still unreadable, report honestly -- applying an
+    // update (one explicit pkexec) repairs them.
+    auto failCheck = [this](const QString& error) {
         m_sysBusy = false; m_sysChecking = false;
         m_sysChecked = true; m_sysCheckFailed = true;
         m_sysUpdates.clear();
@@ -10653,21 +10621,18 @@ void SettingsBackend::setBlockAllIncoming(bool on) {
         ? QStringLiteral("public") : m_firewallZone;
     const QString target = on ? QStringLiteral("DROP")
                               : QStringLiteral("default");
-    run(QStringLiteral("firewall-cmd"),
-        {QStringLiteral("--zone=%1").arg(zone),
-         QStringLiteral("--set-target=%1").arg(target)},
+    // One pkexec for runtime+permanent: one prompt per
+    // explicit toggle, never two auth checks in a row.
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("firewall-cmd --zone=\"$1\" "
+                        "--set-target=\"$2\" && "
+                        "firewall-cmd --permanent --zone=\"$1\" "
+                        "--set-target=\"$2\""),
+         QStringLiteral("sh"), zone, target},
         120000, tr("Install firewalld for the firewall backend."),
-        [this, zone, target, settle](const CmdResult& r) {
-        if (!r.ok) { settle(r.error); return; }
-        run(QStringLiteral("firewall-cmd"),
-            {QStringLiteral("--permanent"),
-             QStringLiteral("--zone=%1").arg(zone),
-             QStringLiteral("--set-target=%1").arg(target)},
-            120000,
-            tr("Install firewalld for the firewall backend."),
-            [settle](const CmdResult& r2) {
-            settle(r2.ok ? QString() : r2.error);
-        });
+        [settle](const CmdResult& r) {
+        settle(r.ok ? QString() : r.error);
     });
 }
 
@@ -13622,25 +13587,19 @@ void SettingsBackend::setFirewallAppAllowed(int port,
             const QString verb = on
                 ? QStringLiteral("--add-port=%1").arg(spec)
                 : QStringLiteral("--remove-port=%1").arg(spec);
-            // Runtime now, permanent so it survives reload/reboot.
-            // firewall-cmd asks polkit itself.
-            run(QStringLiteral("firewall-cmd"),
-                {QStringLiteral("--zone=%1").arg(zone), verb},
+            // Runtime+permanent in ONE pkexec: one prompt.
+            run(QStringLiteral("pkexec"),
+                {QStringLiteral("sh"), QStringLiteral("-c"),
+                 QStringLiteral("firewall-cmd --zone=\"$1\" \"$2\" && "
+                                "firewall-cmd --permanent "
+                                "--zone=\"$1\" \"$2\""),
+                 QStringLiteral("sh"), zone, verb},
                 120000,
                 QStringLiteral("Install firewalld for per-app "
                                "firewall rules."),
-                [this, zone, verb, settle](const CmdResult& r3) {
-                if (!r3.ok) { settle(r3.error); return; }
-                run(QStringLiteral("firewall-cmd"),
-                    {QStringLiteral("--permanent"),
-                     QStringLiteral("--zone=%1").arg(zone), verb},
-                    120000,
-                    QStringLiteral("Install firewalld for "
-                                   "per-app firewall rules."),
-                    [settle](const CmdResult& r4) {
-                        settle(r4.ok ? QString() : r4.error);
-                    });
-            });
+                [settle](const CmdResult& r3) {
+                    settle(r3.ok ? QString() : r3.error);
+                });
         });
     });
 }
@@ -14148,10 +14107,30 @@ void SettingsBackend::setAdminCheck(const QString& key, bool on) {
         any = true;
         content += QStringLiteral(
             "    // vision-admin-check: prefs\n"
+            // Narrow (Pratik Dec 23 unprompted dialogs): only
+            // system-wide preference changes, only for a local
+            // active session. Everyday actions -- NM connect/
+            // autoconnect/own-settings, logind suspend/power,
+            // udisks user mount -- must never prompt because
+            // of this rule.
+            "    if (!subject.local || !subject.active)\n"
+            "        return;\n"
+            "    var everyday = [\n"
+            "        \"org.freedesktop.NetworkManager.enable-disable-network\",\n"
+            "        \"org.freedesktop.NetworkManager.enable-disable-wifi\",\n"
+            "        \"org.freedesktop.NetworkManager.enable-disable-wwan\",\n"
+            "        \"org.freedesktop.NetworkManager.network-control\",\n"
+            "        \"org.freedesktop.NetworkManager.settings.modify.own\",\n"
+            "        \"org.freedesktop.login1.suspend\",\n"
+            "        \"org.freedesktop.login1.hibernate\",\n"
+            "        \"org.freedesktop.login1.power-off\",\n"
+            "        \"org.freedesktop.login1.reboot\",\n"
+            "        \"org.freedesktop.login1.lock-sessions\",\n"
+            "        \"org.freedesktop.udisks2.filesystem-mount\",\n"
+            "        \"org.freedesktop.udisks2.filesystem-mount-system\"];\n"
+            "    if (everyday.indexOf(action.id) >= 0) return;\n"
             "    if (action.id.indexOf("
-            "\"org.freedesktop.NetworkManager.\") == 0 ||\n"
-            "        action.id.indexOf("
-            "\"org.freedesktop.login1.\") == 0 ||\n"
+            "\"org.freedesktop.NetworkManager.settings.\") == 0 ||\n"
             "        action.id.indexOf("
             "\"org.freedesktop.timedate1.\") == 0 ||\n"
             "        action.id.indexOf("

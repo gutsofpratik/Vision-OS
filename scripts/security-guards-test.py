@@ -845,7 +845,7 @@ check("D23 settings kwinReconfigure uses trusted busctl",
       "trustedExe(QStringLiteral(\"busctl\"))" in settings_pi)
 # --- D24 backend batch40: preflight refusals keep latch note --
 check("D24 settings preflight refusals keep earlier restart note",
-      settings_be.count("restartLatchNote()") >= 9
+      settings_be.count("restartLatchNote()") >= 8  # Dec 23: read-only pkexec check removed (never prompt)
       and "pkexec is not installed" in settings_be
       and "cannot be checked" in settings_be)
 check("D24 store apply/check entry refreshes shared latch",
