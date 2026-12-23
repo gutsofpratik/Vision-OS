@@ -3,6 +3,9 @@
 #include <QtQml/qqmlregistration.h>
 #include <QString>
 
+class QQmlEngine;
+class QJSEngine;
+
 // Personal + Input rows that SettingsBackend does not cover yet,
 // kept in their own file pair so the shared backend stays untouched
 // while other pane work lands in it. Every row here is a real store
