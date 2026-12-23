@@ -50,6 +50,24 @@ systemctl --user daemon-reload 2>/dev/null || true
 # --no-block: a slow/failed autostart unit (installer, polkit
 # agent) must never delay or block the shell itself painting.
 systemctl --user start --no-block glass-session.target 2>/dev/null || true
+# Polkit authentication agent (Dec 23 VM proof): the KDE agent's
+# autostart entry carries X-systemd-skip=true + OnlyShowIn=KDE,
+# so the xdg-autostart generator never creates a unit for it in
+# a Glass session and nothing else started it -- every pkexec
+# (Store install/update, Settings admin rows) died with "Error
+# creating textual authentication agent: /dev/tty: No such
+# device or address". Start it explicitly here, after KWin is
+# up (WAYLAND_DISPLAY live), as a transient user unit so it
+# dies with the session; --no-block so it can never delay the
+# shell painting. Absolute path: trusted-dirs rule above.
+if [[ -x /usr/lib/polkit-kde-authentication-agent-1 ]]; then
+  systemctl --user start --no-block \
+    glass-polkit-agent.service 2>/dev/null \
+    || systemd-run --user --no-block --collect \
+         --unit=glass-polkit-agent \
+         /usr/lib/polkit-kde-authentication-agent-1 \
+         >/dev/null 2>&1 || true
+fi
 # Supervisor/watchdog: glass-lockguard (fail-closed lock cover)
 # + shell. Locking persists a marker in $XDG_RUNTIME_DIR
 # (shell/src/lockstate.h). While that marker exists the session
