@@ -1,0 +1,84 @@
+/* Vision glass tokens for foreign GTK surfaces (Dec 23 2026,
+ * Pratik: browser right-click context dialog in Vision glass
+ * grammar -- glass plate, radius, typography, hover,
+ * separators, submenu chevrons, disabled fade).
+ * Honest scope: Firefox renders its own context menu
+ * (app-rendered, not a KWin/portal surface), so no compositor
+ * rule can restyle it; this sheet is the best available
+ * theming -- it governs GTK menus/dialogs outright and the
+ * GTK-theme colours Firefox derives its menu plate from.
+ * Tokens mirror apps/glass-ui Theme.qml: radiusMenu 14,
+ * radiusRow 9, menuRow 28, accent #0a84ff, dark body #262626,
+ * light body #ffffff, hairline separators. Dark is the
+ * default appearance; light follows prefers-color-scheme. */
+menu, .menu, popover.menu, popover.background {
+  background-color: rgba(38, 38, 38, 0.96);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 6px;
+  font-family: Inter, sans-serif;
+  font-size: 13px;
+}
+menuitem, modelbutton, popover.menu button {
+  min-height: 28px;
+  padding: 2px 12px;
+  border-radius: 9px;
+  color: #ffffff;
+}
+menuitem:hover, modelbutton:hover, popover.menu button:hover {
+  background-color: #0a84ff;
+  color: #ffffff;
+}
+menuitem:disabled, modelbutton:disabled {
+  opacity: 0.4;
+}
+menu separator, popover.menu separator {
+  background-color: rgba(255, 255, 255, 0.14);
+  min-height: 1px;
+  margin: 5px 12px;
+}
+menuitem arrow {
+  min-width: 12px;
+  min-height: 12px;
+  color: rgba(255, 255, 255, 0.55);
+}
+dialog, filechooser, messagedialog {
+  background-color: #262626;
+  color: #ffffff;
+  font-family: Inter, sans-serif;
+  font-size: 13px;
+}
+dialog button, filechooser button {
+  border-radius: 8px;
+  min-height: 28px;
+  padding: 2px 14px;
+}
+dialog button.suggested-action, filechooser button.suggested-action {
+  background-color: #0a84ff;
+  color: #ffffff;
+}
+entry {
+  border-radius: 8px;
+  min-height: 28px;
+}
+@media (prefers-color-scheme: light) {
+  menu, .menu, popover.menu, popover.background {
+    background-color: rgba(255, 255, 255, 0.96);
+    color: #1c1c20;
+    border-color: rgba(0, 0, 0, 0.12);
+  }
+  menuitem, modelbutton, popover.menu button { color: #1c1c20; }
+  menuitem:hover, modelbutton:hover, popover.menu button:hover {
+    background-color: #0a84ff;
+    color: #ffffff;
+  }
+  menu separator, popover.menu separator {
+    background-color: rgba(0, 0, 0, 0.12);
+  }
+  menuitem arrow { color: rgba(0, 0, 0, 0.45); }
+  dialog, filechooser, messagedialog {
+    background-color: #ffffff;
+    color: #1c1c20;
+  }
+}

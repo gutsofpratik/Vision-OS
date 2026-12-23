@@ -1,7 +1,7 @@
 pkgbase = glass-files
 	pkgdesc = Vision OS Files: Finder-like file manager
 	pkgver = 0.1.0
-	pkgrel = 57
+	pkgrel = 58
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

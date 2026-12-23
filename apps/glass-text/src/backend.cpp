@@ -1576,6 +1576,7 @@ void TextBackend::clearSession() {
 // ---- Depth batch 3: depth2 ops, navigation, extraction,
 // spell suggestions, print -------------------------------------
 #include <QPrintDialog>
+#include <QPrinterInfo>
 #include <QPrinter>
 #include <QSettings>
 #include <QUuid>
@@ -1717,6 +1718,45 @@ QVariant TextBackend::printDocument(const QString& text,
             {QStringLiteral("ok"), false},
             {QStringLiteral("cancelled"), true},
             {QStringLiteral("error"), QString()}});
+    QTextDocument doc;
+    if (markdown) doc.setMarkdown(text);
+    else doc.setPlainText(text);
+    doc.setPageSize(printer.pageRect(QPrinter::DevicePixel).size());
+    doc.print(&printer);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("cancelled"), false},
+        {QStringLiteral("error"), QString()}});
+}
+
+QVariantList TextBackend::printers() const {
+    QVariantList out;
+    const QString def = QPrinterInfo::defaultPrinterName();
+    for (const QPrinterInfo& info : QPrinterInfo::availablePrinters()) {
+        QVariantMap m;
+        m[QStringLiteral("name")] = info.printerName();
+        m[QStringLiteral("description")] = info.description();
+        m[QStringLiteral("isDefault")] = info.printerName() == def;
+        out << m;
+    }
+    return out;
+}
+
+QVariant TextBackend::printToPrinter(const QString& printerName,
+                                     int copies, const QString& text,
+                                     const QString& title,
+                                     bool markdown) const {
+    const QPrinterInfo info = QPrinterInfo::printerInfo(printerName);
+    if (info.isNull())
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("cancelled"), false},
+            {QStringLiteral("error"),
+             QStringLiteral("printer not found: %1").arg(printerName)}});
+    QPrinter printer(info, QPrinter::HighResolution);
+    printer.setDocName(title);
+    printer.setCreator(QStringLiteral("Vision OS Text Editor"));
+    printer.setCopyCount(qBound(1, copies, 99));
     QTextDocument doc;
     if (markdown) doc.setMarkdown(text);
     else doc.setPlainText(text);

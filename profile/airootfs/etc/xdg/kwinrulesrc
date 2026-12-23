@@ -46,14 +46,23 @@
 # authoritative, so do NOT add rules=/count= here).
 # decorationpolicyrule=2 is Force; wmclassmatch=3 is regex
 # (QRegularExpression partial match, hence the ^ anchors);
-# types=1 restricts to normal windows (dialogs/splash/popups keep
-# the client's own preference).
+# types is the NET window-type mask (Normal=1, Dialog=32,
+# Utility=256): both rules cover normal+dialog (+utility for
+# foreign tool windows/palettes, e.g. Wine) since Dec 23 2026 --
+# dialogs were excluded before, so a foreign file/print/
+# permission dialog kept the client's own preference: GTK/Qt
+# dialogs could opt out of the VisionGlass titlebar, shadow and
+# corners entirely, and a first-party dialog could grow a second
+# server titlebar above its own sheet. Splash/menu/dock/popup
+# types stay excluded: menus and popups are not windows to
+# decorate (browser context menus are app-rendered; see
+# gtk-{3,4}.0/gtk.css for the glass menu tokens).
 [General]
 Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d,vision-foreign-server-decoration
 
 [de649d4a-8e17-43d8-a8a2-18bf60bf892d]
 Description=Vision OS first-party apps: no server-side titlebar (own toolbar is the titlebar)
-types=1
+types=33
 wmclass=^org\\.glassos\\..*
 wmclasscomplete=false
 wmclassmatch=3
@@ -61,8 +70,8 @@ decorationpolicy=none
 decorationpolicyrule=2
 
 [vision-foreign-server-decoration]
-Description=Vision OS compat layer: foreign windows get VisionGlass titlebar (3 traffic lights + shadow)
-types=1
+Description=Vision OS compat layer: foreign windows and dialogs get VisionGlass titlebar (3 traffic lights + shadow)
+types=289
 wmclass=^(?!org\\.glassos\\.).+
 wmclasscomplete=false
 wmclassmatch=3

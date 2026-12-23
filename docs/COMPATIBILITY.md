@@ -96,3 +96,38 @@ Update delegates here.
   creation wiring.
 
 - `scripts/waydroid-preflight.sh` (read-only): binder device/kernel, GPU render node (Intel iGPU preferred, NVIDIA proprietary unsupported), Wayland session, init state — exit 0 ready / 2 blocked / 3 lane-missing, blockers named before first `waydroid init`.
+
+## Foreign dialogs + context menus (Dec 23 2026)
+
+- **Decoration**: the kwinrulesrc foreign rule covers normal +
+  dialog + utility windows (`types=289`), so file/print/
+  permission dialogs and Wine tool windows get the VisionGlass
+  titlebar (three traffic lights left), shadow and corners
+  instead of the client's own preference; the first-party rule
+  covers normal+dialog (`types=33`) so a Vision sheet never
+  grows a second server titlebar. Splash/menu/dock/popup types
+  stay undecorated.
+- **File chooser**: `glass-file-portal` (in glass-files)
+  implements `org.freedesktop.impl.portal.FileChooser`;
+  glass-portals.conf prefers it with KDE fallback, and Firefox
+  is policy-defaulted to the portal file picker, so Save Image
+  As / Open / Save show the Vision picker (sidebar places,
+  filename field, Cancel/Save mac grammar, inline Replace
+  confirm, Esc/Enter). Honest limits: no xdg-foreign transient
+  parent, so it is a centred dialog, not a sheet attached to
+  the browser window, and the parent is not dimmed by us;
+  portal "choices" are not rendered (empty result, app
+  defaults apply); MIME filters map common families only.
+- **Context menus**: Firefox renders its own right-click menu;
+  no KWin/portal surface exists to restyle, and that gap is
+  named, not faked. Best available theming ships instead:
+  `/etc/xdg/gtk-{3,4}.0/gtk.css` glass menu tokens (14px plate,
+  28px rows, accent hover, hairline separators, submenu
+  chevron tint, disabled fade, dark + light) governing GTK
+  menus/dialogs and the GTK colours Firefox derives from.
+- **Wine/Proton + Waydroid chrome**: Wine normal/dialog/utility
+  XWayland windows fall under the foreign rule above. Waydroid
+  is one host surface -- Android dialogs inside it are rendered
+  by Android and cannot take Vision chrome; only the host
+  window does. Wine/Waydroid are not in the current package
+  closure, so their in-guest proof is owed when the lanes ship.

@@ -20,6 +20,10 @@
       "font.default.x-western": {
         "Value": "sans-serif",
         "Status": "default"
+      },
+      "widget.use-xdg-desktop-portal.file-picker": {
+        "Value": 1,
+        "Status": "default"
       }
     }
   }

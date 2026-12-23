@@ -1,7 +1,7 @@
 pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-	pkgrel = 278
+	pkgrel = 279
 	backup = etc/sddm.conf.d/vision-theme.conf
 	backup = etc/sddm.conf.d/zz-vision-greeter.conf
 	backup = etc/xdg/kwinrc
@@ -11,6 +11,8 @@ pkgbase = glass-shell
 	backup = etc/xdg/mimeapps.list
 	backup = etc/xdg/gtk-3.0/settings.ini
 	backup = etc/xdg/gtk-4.0/settings.ini
+	backup = etc/xdg/gtk-3.0/gtk.css
+	backup = etc/xdg/gtk-4.0/gtk.css
 	backup = etc/firefox/policies/policies.json
 	install = glass-shell.install
 	url = https://openhorizonlab.org

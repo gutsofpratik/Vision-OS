@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.freedesktop.impl.portal.desktop.glass
+Exec=/usr/bin/glass-file-portal

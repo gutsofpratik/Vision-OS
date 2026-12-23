@@ -34,6 +34,18 @@ need "$R" 'wmclass=^(?!org\\.glassos\\.).+' 'foreign rule excludes org.glassos'
 need profile/airootfs/etc/xdg/gtk-3.0/settings.ini 'gtk-decoration-layout=:' 'GTK3 no CSD buttons'
 need profile/airootfs/etc/xdg/gtk-4.0/settings.ini 'gtk-decoration-layout=:' 'GTK4 no CSD buttons'
 need profile/airootfs/etc/firefox/policies/policies.json 'browser.tabs.inTitlebar' 'Firefox system title bar'
+# Dialog compat (Dec 23 2026): foreign dialogs/tool windows in
+# the decoration rule, first-party dialogs frameless, Vision
+# portal picker preferred for FileChooser, Firefox routed to
+# the portal, GTK glass menu tokens shipped.
+need "$R" 'types=289' 'foreign normal+dialog+utility decoration rule'
+need "$R" 'types=33' 'first-party normal+dialog frameless rule'
+need profile/airootfs/etc/xdg/xdg-desktop-portal/glass-portals.conf 'org.freedesktop.impl.portal.FileChooser=glass;kde' 'Vision file-chooser portal preferred, KDE fallback'
+need profile/airootfs/etc/firefox/policies/policies.json 'widget.use-xdg-desktop-portal.file-picker' 'Firefox file dialogs via portal picker'
+need profile/airootfs/etc/xdg/gtk-3.0/gtk.css 'border-radius: 14px' 'GTK3 glass menu plate'
+need profile/airootfs/etc/xdg/gtk-4.0/gtk.css 'border-radius: 14px' 'GTK4 glass menu plate'
+need apps/glass-files/data/glass.portal 'org.freedesktop.impl.portal.FileChooser' 'Vision portal registration'
+need "$P" 'gtk.css' 'glass-shell installs GTK glass css'
 # kwinrc/kwinrulesrc/gtk settings install via loops over the
 # profile files; the Firefox policy installs by literal path.
 need "$P" 'for f in kwinrc kwinrulesrc' 'glass-shell installs kwinrc+kwinrulesrc'

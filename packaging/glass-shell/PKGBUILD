@@ -2,12 +2,13 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=278
+pkgrel=279
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
         'etc/xdg/kscreenlockerrc' 'etc/xdg/mimeapps.list'
         'etc/xdg/gtk-3.0/settings.ini' 'etc/xdg/gtk-4.0/settings.ini'
+        'etc/xdg/gtk-3.0/gtk.css' 'etc/xdg/gtk-4.0/gtk.css'
         'etc/firefox/policies/policies.json')
 install=glass-shell.install
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
@@ -110,6 +111,10 @@ package() {
   for d in gtk-3.0 gtk-4.0; do
     install -Dm644 "$startdir/../../profile/airootfs/etc/xdg/$d/settings.ini" \
       "$pkgdir/etc/xdg/$d/settings.ini"
+    # Glass menu/dialog tokens for foreign GTK surfaces
+    # (context menus, GTK dialogs; Dec 23 2026).
+    install -Dm644 "$startdir/../../profile/airootfs/etc/xdg/$d/gtk.css" \
+      "$pkgdir/etc/xdg/$d/gtk.css"
   done
   # Selected-font fontconfig (Pratik, Dec 23: no stock-font areas
   # anywhere, incl. foreign/compat chrome). This lived ONLY as
@@ -199,6 +204,20 @@ package() {
     || { echo "glass-shell GTK CSD button layout missing"; return 1; }
   grep -q 'browser.tabs.inTitlebar' "$pkgdir/etc/firefox/policies/policies.json" \
     || { echo "glass-shell Firefox title-bar policy missing"; return 1; }
+  # Dialog compat (Dec 23 2026): foreign dialogs/tool windows
+  # get the VisionGlass decoration too (types mask includes
+  # Dialog=32 + Utility=256), Firefox file dialogs route to
+  # the Vision portal picker, GTK menus carry glass tokens.
+  grep -q '^types=289$' "$pkgdir/etc/xdg/kwinrulesrc" \
+    || { echo "glass-shell foreign dialog decoration rule missing"; return 1; }
+  grep -q 'widget.use-xdg-desktop-portal.file-picker' \
+    "$pkgdir/etc/firefox/policies/policies.json" \
+    || { echo "glass-shell Firefox portal file-picker policy missing"; return 1; }
+  grep -q 'FileChooser=glass;kde' \
+    "$pkgdir/usr/share/glassos/defaults/etc/xdg/xdg-desktop-portal/glass-portals.conf" \
+    || { echo "glass-shell Vision file-chooser portal preference missing"; return 1; }
+  test -f "$pkgdir/etc/xdg/gtk-3.0/gtk.css" \
+    || { echo "glass-shell GTK glass menu css missing"; return 1; }
   # Auto-update lock fix (Pratik VM Dec 21 23:10 IST): the
   # package units + script must be present and must never be
   # raw pacman again.

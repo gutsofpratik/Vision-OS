@@ -1099,18 +1099,35 @@ GlassWindow {
         Doc.copyText(win.doc.path)
         win.setStatus(win.current,
                       qsTr("copied %1").arg(win.doc.path)) }
+    // Vision print sheet, not the stock Qt print dialog
+    // (Dec 23 2026 dialog audit): real CUPS queues, copies,
+    // Cancel/Print mac grammar over the dimmed document.
+    property var printQueues: []
+    property string printQueue: ""
+    property int printCopies: 1
     function printDoc() {
         if (!win.doc) return
+        win.printQueues = Doc.printers()
+        win.printQueue = ""
+        for (var i = 0; i < win.printQueues.length; i++)
+            if (win.printQueues[i].isDefault)
+                win.printQueue = win.printQueues[i].name
+        if (!win.printQueue && win.printQueues.length > 0)
+            win.printQueue = win.printQueues[0].name
+        win.printCopies = 1
+        printSheet.open() }
+    function confirmPrint() {
         var lower = win.doc.path.toLowerCase()
         var markdown = lower.slice(-3) === ".md"
             || lower.slice(-9) === ".markdown"
-        var r = Doc.printDocument(editor.text,
-                                  win.baseName(win.doc.path),
-                                  markdown)
+        var r = Doc.printToPrinter(win.printQueue, win.printCopies,
+                                   editor.text,
+                                   win.baseName(win.doc.path),
+                                   markdown)
+        printSheet.close()
         win.setStatus(win.current, r.ok
             ? qsTr("sent to printer")
-            : r.cancelled ? qsTr("printing cancelled")
-                          : qsTr("could not print: %1").arg(r.error)) }
+            : qsTr("could not print: %1").arg(r.error)) }
     function spellPick(wordData) {
         win.spellSel = wordData
         var r = Doc.spellSuggest(wordData.word)
@@ -2965,6 +2982,60 @@ GlassWindow {
     // Preferences — a sheet is the mac grammar here (TextEdit
     // Settings); every control writes the same saved settings the
     // format capsule uses, so the two never disagree.
+    GlassSheet { id: printSheet; title: qsTr("Print")
+                 sheetWidth: 440; sheetHeight: 340
+        Column { anchors.fill: parent; spacing: 14
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.printQueues.length > 0
+                       ? qsTr("Choose a printer for this document.")
+                       : qsTr("No printers are set up yet. Add one in Settings, or export as PDF instead.") }
+            Repeater { model: win.printQueues
+                Rectangle { width: parent.width; height: 36
+                            radius: Theme.radiusRow
+                            color: win.printQueue === modelData.name
+                                ? Theme.selection : Theme.capsule
+                            border.color: Theme.hairline; border.width: 1
+                    Text { anchors.left: parent.left
+                           anchors.leftMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: modelData.description
+                               ? modelData.description
+                               : modelData.name
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Text { anchors.right: parent.right
+                           anchors.rightMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           visible: modelData.isDefault
+                           text: qsTr("Default")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
+                    MouseArea { anchors.fill: parent
+                        onClicked: win.printQueue = modelData.name } } }
+            Row { spacing: 10
+                Text { text: qsTr("Copies")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { label: "−"; small: true
+                              enabled: win.printCopies > 1
+                              onClicked: win.printCopies-- }
+                Text { text: win.printCopies
+                       color: Theme.text; font.family: Theme.monoFont
+                       font.pixelSize: Theme.fontSize
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { label: "+"; small: true
+                              enabled: win.printCopies < 99
+                              onClicked: win.printCopies++ } }
+            Item { width: parent.width; height: 1 }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: printSheet.close() }
+                GlassButton { label: qsTr("Print"); primary: true
+                              enabled: win.printQueue.length > 0
+                              onClicked: win.confirmPrint() } } } }
     GlassSheet { id: prefsSheet; title: qsTr("Preferences")
                  sheetWidth: 480
                  sheetHeight: Math.min(624, win.height - 96)

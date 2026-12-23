@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
 qt_add_executable(glass-files src/main.cpp src/filesmodel.cpp src/contextmenu.cpp src/archivebrowse.cpp src/openwith.cpp src/savedsearch.cpp src/grouping.cpp src/permissions.cpp src/filekind.cpp src/contentsniff.cpp src/tagscan.cpp src/mimeicon.cpp src/mimeiconprovider.cpp)
 qt_add_qml_module(glass-files
@@ -27,3 +27,18 @@ install(FILES data/org.glassos.Files.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/org.glassos.Files.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+
+# File-chooser portal backend (Dec 23 2026): foreign apps'
+# Open/Save/Save-Image-As through xdg-desktop-portal get the
+# Vision picker instead of the raw KDE/GTK chooser. Same QML
+# module (PortalPicker.qml above), own D-Bus service binary.
+qt_add_executable(glass-file-portal src/portalmain.cpp)
+target_include_directories(glass-file-portal PRIVATE src
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../common)
+target_link_libraries(glass-file-portal PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus GlassUI::glass-ui)
+install(TARGETS glass-file-portal RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/glass.portal
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/xdg-desktop-portal/portals)
+install(FILES data/org.freedesktop.impl.portal.desktop.glass.service
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)

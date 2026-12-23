@@ -308,6 +308,15 @@ public:
     Q_INVOKABLE QVariant printDocument(const QString& text,
                                        const QString& title,
                                        bool markdown) const;
+    // Vision print sheet (Dec 23 2026: no raw stock dialogs):
+    // real CUPS queues for the GlassSheet picker, then print
+    // to the chosen queue. printDocument above stays for the
+    // platform-dialog fallback/tests; the UI uses these.
+    Q_INVOKABLE QVariantList printers() const;
+    Q_INVOKABLE QVariant printToPrinter(const QString& printerName,
+                                        int copies, const QString& text,
+                                        const QString& title,
+                                        bool markdown) const;
     // Depth batch 4 (src/depth3.h): invert/smart-title case,
     // capitalise lines, numeric sort, paragraph dedupe/
     // numbering, line affixes, sentence split, accent fold,
