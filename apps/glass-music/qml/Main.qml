@@ -18,6 +18,10 @@ import GlassMusic
 // (ID3/FLAC/Ogg/Opus/MP4/WAV) from the backend, synced lines
 // highlight and auto-scroll,
 // click a synced line to seek; no lyrics is stated, never invented.
+// Radio: live public stations (backend catalogue, fallback stream
+// URLs, connecting/Live/stopped/unavailable stated honestly, the
+// stream's own title when it sends one) above stations mixed from
+// the local library. Volume lives in the Radio header + now bar.
 // Genres / Composers group the embedded genre/composer tags the
 // backend reads at scan time (ID3/FLAC/Ogg/Opus/MP4/WAV);
 // untagged tracks stay out of those views and the empty state says where tags come from.
@@ -101,12 +105,17 @@ GlassWindow {
         for (var i = 0; i < args.length; i++) {
             if (args[i].indexOf("--view=") === 0) {
                 var v = args[i].substring(7)
-                if (["home","songs","albums","artists","genres",
+                if (["home","radio","songs","albums","artists","genres",
                      "composers","favourites","recent",
                      "allplaylists"].indexOf(v) >= 0)
                     win.view = v
             }
         }
+        for (var r = 0; r < args.length; r++)
+            if (args[r].indexOf("--play-radio=") === 0) {
+                win.view = "radio"
+                Music.playRadio(args[r].substring(13))
+            }
         if (args.indexOf("--mini") >= 0) win.toggleMini()
         if (args.indexOf("--mini-large") >= 0) {
             if (!win.mini) win.toggleMini()
@@ -456,7 +465,15 @@ GlassWindow {
         else if (kind === "favourites") win.view = "favourites"
         win.play(list[Math.floor(Math.random() * list.length)].path)
     }
+    function radioStateLabel() {
+        if (Music.radioState === "playing") return qsTr("Live")
+        if (Music.radioState === "connecting") return qsTr("Connecting…")
+        if (Music.radioState === "unavailable") return qsTr("Unavailable")
+        if (Music.radioState === "stopped") return qsTr("Stopped")
+        return ""
+    }
     function togglePlay() {
+        if (Music.isRadio) { Music.togglePlayPause(); return }
         // Play/Pause acts on PLAYBACK, never on the selection:
         // selecting another row then pressing Play used to hijack
         // the playing track. Selection only seeds a cold start.
@@ -468,6 +485,7 @@ GlassWindow {
         else Music.togglePlayPause()
     }
     function nextTrack() {
+        if (Music.isRadio) return // live station: no next track
         // Fresh launch: backend has no context yet, Next was dead
         // while enabled. Seed from the visible list instead.
         if (!win.nowPath && win.queue.length > 0) Music.next()
@@ -1086,14 +1104,147 @@ GlassWindow {
                     contentHeight: radioCol.implicitHeight + 36
                     Column { id: radioCol; x: 20
                              width: mainArea.width - 40; spacing: 18
+                        Row { width: parent.width; spacing: 12
+                            Text { text: qsTr("Live Stations")
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.title2
+                                font.weight: Font.DemiBold
+                                anchors.verticalCenter: parent.verticalCenter }
+                            Item { width: parent.width - 330; height: 1 }
+                            GlassIcon { name: Music.muted || Music.volume === 0
+                                             ? "mute" : "sound"
+                                width: 18; height: 18; color: Theme.muted
+                                anchors.verticalCenter: parent.verticalCenter }
+                            GlassSlider { width: 150; label: qsTr("Volume")
+                                anchors.verticalCenter: parent.verticalCenter
+                                value: Music.muted ? 0 : Music.volume
+                                onMoved: value => {
+                                    Music.setVolume(value)
+                                    if (value > 0) Music.setMuted(false)
+                                } } }
+                        // Now-playing station strip: real state, the
+                        // stream's own title, Play/Stop. Unavailable
+                        // says why and tapping Play retries.
+                        Rectangle { visible: Music.radioStationId.length > 0
+                            width: parent.width; height: 64
+                            radius: Theme.radiusCard; color: Theme.grouped
+                            border.width: 1; border.color: Theme.hairline
+                            Row { anchors.fill: parent
+                                  anchors.leftMargin: 16
+                                  anchors.rightMargin: 16; spacing: 14
+                                GlassIcon { name: "radio"; width: 26; height: 26
+                                    color: win.musicRed
+                                    anchors.verticalCenter: parent.verticalCenter }
+                                Column { anchors.verticalCenter: parent.verticalCenter
+                                         width: parent.width - 190; spacing: 1
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        text: Music.radioTitle
+                                              ? Music.radioTitle
+                                              : Music.radioStationName
+                                        color: Theme.text; font.family: Theme.font
+                                        font.pixelSize: Theme.title3
+                                        font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        text: Music.radioState === "unavailable"
+                                              ? Music.playbackError
+                                              : qsTr("%1 · %2")
+                                                    .arg(Music.radioStationName)
+                                                    .arg(win.radioStateLabel())
+                                        color: Music.radioState === "unavailable"
+                                               ? Theme.dangerText : Theme.muted
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.callout } }
+                                GlassButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    label: Music.radioState === "playing"
+                                           || Music.radioState === "connecting"
+                                           ? qsTr("Stop") : qsTr("Play")
+                                    primary: true
+                                    onClicked: Music.toggleRadio(Music.radioStationId) } } }
+                        Grid { id: liveGrid; width: parent.width; spacing: 14
+                            columns: Math.max(2, Math.floor(parent.width / 190))
+                            readonly property real cellW:
+                                (parent.width - (columns - 1) * spacing) / columns
+                            Repeater { model: Music.radioStations
+                                delegate: Rectangle { id: liveTile
+                                    required property var modelData
+                                    readonly property bool current:
+                                        Music.radioStationId === modelData.id
+                                    width: liveGrid.cellW; height: 118
+                                    radius: Theme.radiusCard; clip: true
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: Music.toggleRadio(modelData.id)
+                                    Keys.onReturnPressed: Music.toggleRadio(modelData.id)
+                                    Keys.onEnterPressed: Music.toggleRadio(modelData.id)
+                                    color: Theme.grouped
+                                    border.width: liveTile.current ? 2 : 1
+                                    border.color: liveTile.activeFocus ? Theme.focusRing
+                                        : liveTile.current ? win.musicRed
+                                        : Theme.hairline
+                                    scale: liveArea.pressed && !Theme.reduceMotion
+                                           ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
+                                    Column { anchors.left: parent.left
+                                             anchors.leftMargin: 14
+                                             anchors.right: parent.right
+                                             anchors.rightMargin: 14
+                                             anchors.bottom: parent.bottom
+                                             anchors.bottomMargin: 12; spacing: 1
+                                        Row { spacing: 8
+                                            GlassIcon { name: "radio"; width: 20; height: 20
+                                                color: win.musicRed }
+                                            Text { visible: liveTile.current
+                                                text: win.radioStateLabel()
+                                                color: Music.radioState === "playing"
+                                                       ? win.musicRed : Theme.muted
+                                                font.family: Theme.font
+                                                font.pixelSize: Theme.callout
+                                                font.weight: Font.DemiBold } }
+                                        Text { width: parent.width; elide: Text.ElideRight
+                                            text: liveTile.modelData.name
+                                            color: Theme.text; font.family: Theme.font
+                                            font.pixelSize: Theme.title3
+                                            font.weight: Font.DemiBold }
+                                        Text { width: parent.width; elide: Text.ElideRight
+                                            text: liveTile.modelData.genre
+                                            color: Theme.muted; font.family: Theme.font
+                                            font.pixelSize: Theme.callout }
+                                        Text { width: parent.width; elide: Text.ElideRight
+                                            maximumLineCount: 1
+                                            text: liveTile.modelData.description
+                                            color: Theme.muted; font.family: Theme.font
+                                            font.pixelSize: Theme.subhead } }
+                                    GlassIcon { anchors.top: parent.top
+                                        anchors.topMargin: 12
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 12
+                                        width: 22; height: 22; color: win.musicRed
+                                        name: liveTile.current
+                                              && (Music.radioState === "playing"
+                                                  || Music.radioState === "connecting")
+                                              ? "stop" : "play" }
+                                    MouseArea { id: liveArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: Music.toggleRadio(liveTile.modelData.id) }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: liveTile.current
+                                        && Music.radioState === "playing"
+                                        ? qsTr("Stop %1").arg(modelData.name)
+                                        : qsTr("Play %1, %2").arg(modelData.name)
+                                              .arg(modelData.genre)
+                                    Accessible.onPressAction:
+                                        Music.toggleRadio(modelData.id) } } }
                         Text { text: qsTr("Stations from your library")
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.title2
                             font.weight: Font.DemiBold }
-                        EmptyState { width: Math.min(340, mainArea.width - 24)
-                            visible: Music.tracks.length === 0
-                            icon: "radio"; title: qsTr("No stations yet")
-                            detail: qsTr("Add audio to your Music folder and stations appear here.") }
+                        Text { visible: Music.tracks.length === 0
+                            width: parent.width; wrapMode: Text.Wrap
+                            text: qsTr("Add audio to your Music folder and library stations appear here. Live stations above work either way.")
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: Theme.callout }
                         Grid { id: radioGrid; width: parent.width; spacing: 14
                             columns: Math.max(2, Math.floor(parent.width / 152))
                             readonly property real cellW:
@@ -2202,29 +2353,31 @@ GlassWindow {
                            font.pixelSize: Theme.caption } } }
             Row { anchors.horizontalCenter: parent.horizontalCenter
                   spacing: 4
-                IconBtn { icon: "shuffle"; label: qsTr("Shuffle")
+                IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); btnEnabled: !Music.isRadio
                           tipBelow: false; active: win.shuffle
                           onClicked: Music.setShuffle(!win.shuffle) }
                 IconBtn { icon: "prev"; label: qsTr("Previous track")
-                          tipBelow: false; btnEnabled: !!win.nowPath
+                          tipBelow: false; btnEnabled: !!win.nowPath && !Music.isRadio
                           onClicked: Music.previous() }
-                IconBtn { icon: Music.playing ? "pause" : "play"
-                          label: Music.playing ? qsTr("Pause") : qsTr("Play")
+                IconBtn { icon: Music.isRadio && Music.playing ? "stop"
+                          : Music.playing ? "pause" : "play"
+                          label: Music.isRadio && Music.playing ? qsTr("Stop")
+                             : Music.playing ? qsTr("Pause") : qsTr("Play")
                           tipBelow: false; width: 40
                           btnEnabled: !!(win.selected || win.nowPath
                                          || win.queue.length > 0)
                           onClicked: win.togglePlay() }
                 IconBtn { icon: "next"; label: qsTr("Next track")
                           tipBelow: false
-                          btnEnabled: win.currentTracks.length > 0
-                                      || win.queue.length > 0
+                          btnEnabled: !Music.isRadio && (win.currentTracks.length > 0
+                                      || win.queue.length > 0)
                           onClicked: win.nextTrack() }
-                IconBtn { icon: "repeat"; label: qsTr("Repeat")
+                IconBtn { icon: "repeat"; label: qsTr("Repeat"); btnEnabled: !Music.isRadio
                           tipBelow: false; active: win.repeat
                           onClicked: Music.setRepeatOne(!win.repeat) }
                 Item { width: 10; height: 1 }
                 IconBtn { icon: "lyrics"; label: qsTr("Lyrics")
-                          tipBelow: false; btnEnabled: !!win.nowPath
+                          tipBelow: false; btnEnabled: !!win.nowPath && !Music.isRadio
                           active: win.showLyrics
                           onClicked: win.toggleMiniPanel("lyrics") }
                 IconBtn { icon: "queue"; label: qsTr("Up Next")
@@ -2256,24 +2409,26 @@ GlassWindow {
         Row { id: transportRow
               anchors.left: parent.left; anchors.leftMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); tipBelow: false
+            IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); btnEnabled: !Music.isRadio; tipBelow: false
                       toggle: true
                       visible: !win.mini
                       active: win.shuffle
                       onClicked: Music.setShuffle(!win.shuffle) }
             IconBtn { icon: "prev"; label: qsTr("Previous track"); tipBelow: false
-                      btnEnabled: !!win.nowPath
+                      btnEnabled: !!win.nowPath && !Music.isRadio
                       onClicked: Music.previous() }
-            IconBtn { icon: Music.playing ? "pause" : "play"
-                      label: Music.playing ? qsTr("Pause") : qsTr("Play")
+            IconBtn { icon: Music.isRadio && Music.playing ? "stop"
+                          : Music.playing ? "pause" : "play"
+                      label: Music.isRadio && Music.playing ? qsTr("Stop")
+                             : Music.playing ? qsTr("Pause") : qsTr("Play")
                       tipBelow: false; width: 40
                       btnEnabled: !!(win.selected || win.nowPath
                                      || win.queue.length > 0)
                       onClicked: win.togglePlay() }
             IconBtn { icon: "next"; label: qsTr("Next track"); tipBelow: false
-                      btnEnabled: win.currentTracks.length > 0 || win.queue.length > 0
+                      btnEnabled: !Music.isRadio && (win.currentTracks.length > 0 || win.queue.length > 0)
                       onClicked: win.nextTrack() }
-            IconBtn { icon: "repeat"; label: qsTr("Repeat"); tipBelow: false
+            IconBtn { icon: "repeat"; label: qsTr("Repeat"); btnEnabled: !Music.isRadio; tipBelow: false
                       toggle: true
                       visible: !win.mini
                       active: win.repeat
@@ -2291,7 +2446,8 @@ GlassWindow {
             Artwork { id: nowArt; width: 36; height: 36; corner: 8
                 visible: !win.mini && !!win.nowPath
                 anchors.verticalCenter: parent.verticalCenter
-                seed: win.trackByPath(win.nowPath)
+                seed: Music.isRadio ? Music.radioStationName
+                      : win.trackByPath(win.nowPath)
                       ? win.trackByPath(win.nowPath).album : "Music"
                 opacity: win.nowPath ? 1 : 0.45
                 GlassIcon { anchors.centerIn: parent; name: "expand"
@@ -2317,7 +2473,9 @@ GlassWindow {
                 Text { width: parent.width; elide: Text.ElideRight
                     visible: !!win.nowPath || !!Music.playbackError
                     horizontalAlignment: Text.AlignHCenter
-                    text: Music.metaTitle ? Music.metaTitle
+                    text: Music.isRadio
+                          ? (Music.radioTitle || Music.radioStationName)
+                          : Music.metaTitle ? Music.metaTitle
                           : win.trackByPath(win.nowPath)
                           ? win.trackByPath(win.nowPath).title
                           : qsTr("Not Playing")
@@ -2326,7 +2484,10 @@ GlassWindow {
                 Text { width: parent.width; elide: Text.ElideRight
                     visible: !!win.nowPath || !!Music.playbackError
                     horizontalAlignment: Text.AlignHCenter
-                    text: Music.playbackError ? Music.playbackError
+                    text: Music.isRadio && Music.radioState !== "unavailable"
+                          ? qsTr("%1 · %2").arg(Music.radioStationName)
+                                .arg(win.radioStateLabel())
+                          : Music.playbackError ? Music.playbackError
                           : win.trackByPath(win.nowPath)
                           ? qsTr("%1 — %2")
                                 .arg(Music.metaArtist
@@ -2339,8 +2500,18 @@ GlassWindow {
                     font.pixelSize: Theme.subhead }
                 // Seek: real position/duration; dim and inert until
                 // the player reports a seekable stream.
+                Text { width: parent.width
+                    visible: Music.isRadio
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Music.radioState === "playing"
+                          ? qsTr("LIVE · %1").arg(win.fmtTime(Music.positionMs))
+                          : win.radioStateLabel()
+                    color: Music.radioState === "playing"
+                           ? win.musicRed : Theme.muted
+                    font.family: Theme.font; font.pixelSize: Theme.caption
+                    font.weight: Font.DemiBold }
                 Row { width: parent.width; spacing: 6
-                    visible: !!win.nowPath
+                    visible: !!win.nowPath && !Music.isRadio
                     Text { width: 34; anchors.verticalCenter: parent.verticalCenter
                            horizontalAlignment: Text.AlignRight
                            text: win.fmtTime(win.seekDrag >= 0
@@ -2450,7 +2621,7 @@ GlassWindow {
             IconBtn { toggle: true; icon: "lyrics"
                       label: win.showLyrics ? qsTr("Hide lyrics")
                                             : qsTr("Lyrics")
-                      tipBelow: false; btnEnabled: !!win.nowPath
+                      tipBelow: false; btnEnabled: !!win.nowPath && !Music.isRadio
                       active: win.showLyrics
                       visible: !win.mini
                       onClicked: {
@@ -2506,16 +2677,22 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter
                  width: Math.min(360, parent.width * 0.42); spacing: 18
             Artwork { width: parent.width; height: parent.width; corner: 14
-                seed: win.trackByPath(win.nowPath)
+                seed: Music.isRadio ? Music.radioStationName
+                      : win.trackByPath(win.nowPath)
                       ? win.trackByPath(win.nowPath).album : "Music" }
             Column { width: parent.width; spacing: 2
                 Text { width: parent.width; elide: Text.ElideRight
-                    text: Music.metaTitle || (win.trackByPath(win.nowPath)
+                    text: Music.isRadio
+                          ? (Music.radioTitle || Music.radioStationName)
+                          : Music.metaTitle || (win.trackByPath(win.nowPath)
                           ? win.trackByPath(win.nowPath).title : qsTr("Not Playing"))
                     color: "white"; font.family: Theme.font
                     font.pixelSize: Theme.title1; font.weight: Font.Bold }
                 Text { width: parent.width; elide: Text.ElideRight
-                    text: win.trackByPath(win.nowPath)
+                    text: Music.isRadio
+                          ? qsTr("%1 · %2").arg(Music.radioStationName)
+                                .arg(win.radioStateLabel())
+                          : win.trackByPath(win.nowPath)
                           ? (Music.metaArtist || win.trackByPath(win.nowPath).artist)
                             + " — " + (Music.metaAlbum || win.trackByPath(win.nowPath).album) : ""
                     color: Qt.rgba(1,1,1,0.66); font.family: Theme.font
@@ -2537,18 +2714,21 @@ GlassWindow {
                     color: Qt.rgba(1,1,1,0.66); font.family: Theme.monoFont
                     font.pixelSize: Theme.caption } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
-                IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); ink: "white"
+                IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); btnEnabled: !Music.isRadio; ink: "white"
                     toggle: true; active: win.shuffle
                     onClicked: Music.setShuffle(!win.shuffle) }
                 IconBtn { icon: "prev"; label: qsTr("Previous track"); ink: "white"
-                    btnEnabled: !!win.nowPath; onClicked: Music.previous() }
-                IconBtn { icon: Music.playing ? "pause" : "play"
-                    label: Music.playing ? qsTr("Pause") : qsTr("Play")
+                    btnEnabled: !!win.nowPath && !Music.isRadio; onClicked: Music.previous() }
+                IconBtn { icon: Music.isRadio && Music.playing ? "stop"
+                          : Music.playing ? "pause" : "play"
+                    label: Music.isRadio && Music.playing ? qsTr("Stop")
+                             : Music.playing ? qsTr("Pause") : qsTr("Play")
                     ink: "white"; width: 48
                     onClicked: win.togglePlay() }
                 IconBtn { icon: "next"; label: qsTr("Next track"); ink: "white"
+                    btnEnabled: !Music.isRadio
                     onClicked: win.nextTrack() }
-                IconBtn { icon: "repeat"; label: qsTr("Repeat"); ink: "white"
+                IconBtn { icon: "repeat"; label: qsTr("Repeat"); btnEnabled: !Music.isRadio; ink: "white"
                     toggle: true; active: win.repeat
                     onClicked: Music.setRepeatOne(!win.repeat) } } }
         Column { anchors.right: parent.right; anchors.rightMargin: 56

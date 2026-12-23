@@ -126,6 +126,18 @@ class MusicBackend : public QObject {
     // playing track without a restart.
     Q_PROPERTY(bool captionsPreferred READ captionsPreferred
                NOTIFY captionsPreferredChanged)
+    // Live radio (src/radiostations.h): curated public streams.
+    // radioStations is the shelf [{id,name,genre,description}];
+    // radioState is idle|connecting|playing|stopped|unavailable,
+    // "playing" only from the player's own buffered report, and
+    // radioTitle is the stream's own now-playing title when it
+    // sends one (never invented). isRadio: currentPath is a station.
+    Q_PROPERTY(QVariantList radioStations READ radioStations CONSTANT)
+    Q_PROPERTY(bool isRadio READ isRadio NOTIFY radioChanged)
+    Q_PROPERTY(QString radioStationId READ radioStationId NOTIFY radioChanged)
+    Q_PROPERTY(QString radioStationName READ radioStationName NOTIFY radioChanged)
+    Q_PROPERTY(QString radioState READ radioState NOTIFY radioChanged)
+    Q_PROPERTY(QString radioTitle READ radioTitle NOTIFY radioChanged)
 public:
     explicit MusicBackend(QObject* parent = nullptr);
     ~MusicBackend() override;
@@ -243,6 +255,19 @@ public:
     QVariantMap trackFacts(const QString& path) const;
     Q_INVOKABLE void playTrack(const QString& path,
                                const QStringList& contextPaths = {});
+    // Radio transport: playRadio connects (fallback URLs in order,
+    // then honest unavailable); stopRadio halts the stream but keeps
+    // the station current so Play reconnects live. toggleRadio is
+    // the tile tap: same station playing/connecting stops, else plays.
+    QVariantList radioStations() const;
+    bool isRadio() const;
+    QString radioStationId() const { return m_radioId; }
+    QString radioStationName() const;
+    QString radioState() const { return m_radioState; }
+    QString radioTitle() const { return m_radioTitle; }
+    Q_INVOKABLE void playRadio(const QString& stationId);
+    Q_INVOKABLE void stopRadio();
+    Q_INVOKABLE void toggleRadio(const QString& stationId);
     Q_INVOKABLE void togglePlayPause();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void stop();
@@ -268,6 +293,7 @@ signals:
     void currentPathChanged();
     void lyricsChanged();
     void captionsPreferredChanged();
+    void radioChanged();
     // MPRIS Raise: the window lives in QML, so it listens for this.
     void raiseRequested();
 private:
@@ -288,6 +314,10 @@ private:
     void handlePlaybackFailure(const QString& error); // stop+skip-on-error, bounded
     void publishMpris(); // PropertiesChanged for the player interface
     void loadLyrics(const QString& path); // sidecar/embedded, on track change
+    void startRadioUrl(); // connect m_radioUrlIndex of m_radioId
+    void failRadio(const QString& error); // next fallback or unavailable
+    void setRadioState(const QString& state); // + guest-visible log line
+    void clearRadio(); // local playback takes over
     void watchCaptionsPref();
     // Embedded tags, cached by path and validated by size+mtime
     // (src/libraryscan.*): handed to the scan worker by value and
@@ -327,6 +357,12 @@ private:
     int m_consecutiveFailures = 0;
     QSet<QString> m_failedPaths; // skip-on-error run, cleared on load
     bool m_captionsPreferred = false;
+    QString m_radioId;                 // "" = local playback
+    QString m_radioState = QStringLiteral("idle");
+    QString m_radioTitle;              // stream-reported, may stay ""
+    int m_radioUrlIndex = 0;           // fallback being tried
+    QTimer* m_radioTimer = nullptr;    // connecting timeout
+    bool m_radioFailing = false; // one failure per URL (error+status both fire)
     QFileSystemWatcher* m_prefWatcher = nullptr;
     QFileSystemWatcher* m_libraryWatcher = nullptr;
     QTimer* m_watchTimer = nullptr;

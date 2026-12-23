@@ -5,7 +5,7 @@ lights, 13px density, hairlines, blue ON, dark + light via Theme,
 original drawn icons and generated-gradient artwork (deterministic per
 album; no borrowed artwork). GlassWindow root.
 
-Real function, nothing streamed or seeded:
+Real function, nothing seeded (Radio streams real public stations, below):
 - Sidebar: Songs / Albums (grid) / Artists / Favourites / Recently
   Added, plus Playlists (create/delete, add/remove tracks, persisted
   JSON in the app data dir; right-click a playlist to delete it).
@@ -588,3 +588,25 @@ multiplexed Ogg and fragmented/encrypted MP4 refused, APE
 tags neither read nor written, and a FLAC YEAR entry or an
 ID3 original-release date (TDOR/TORY) is preserved rather
 than folded into Date.
+
+Live Radio (Dec 23, 2026): the Radio sidebar view is real radio,
+not only library mixes. A curated catalogue of public internet
+stations (`src/radiostations.h`: Radio Paradise + Mellow, KEXP,
+WNYC, SomaFM Groove Salad/Drone Zone/Secret Agent/Lush, Nightride,
+Chillsynth, Plaza One, NPO 3FM/Radio 2/Radio 4) plays on the same
+backend player as the library, so volume/mute, the now-playing bar,
+mini player, Now Playing and MPRIS are one transport. Each station
+carries fallback stream URLs tried in order (20 s connecting
+timeout per URL); Connecting is stated until the player reports
+buffered media, then Live with elapsed time, the stream's own
+now-playing title when it sends one (never invented), Stop keeps
+the station current and Play reconnects to the live edge (no
+pause-buffer, seek/next/previous/shuffle/repeat/lyrics disabled
+for radio rather than dead). Every URL failing -- or no audio
+device -- lands in an honest Unavailable state with the reason and
+tap-to-retry. Library genre/artist/favourites mixes remain below
+the live shelf. Volume slider sits in the Radio header. Harness:
+`tests/run-radiostations-test.sh` (catalogue https-only, unique
+ids/URLs, fallback walk, radio identity, known states). State
+changes log `glass-music radio: state=... station=...` for VM
+guest-log proof.

@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "albumgroup.h"
 #include "playbackrate.h"
+#include "radiostations.h"
 #include "glassa11y.h"
 #include "libraryscan.h"
 #include "lyrics.h"
@@ -26,6 +27,7 @@
 #include <QTimer>
 #include <QFileInfo>
 #include <QUrl>
+#include <QDebug>
 
 #include <QDir>
 #include <QFile>
@@ -186,12 +188,35 @@ bool MusicBackend::ensurePlayer() {
             if (!author.isEmpty()) artists << author;
         }
         m_metaArtist = artists.join(QStringLiteral(", "));
+        if (isRadio() && m_metaTitle != m_radioTitle) {
+            // The stream's own now-playing title (ICY StreamTitle
+            // arrives as Title); empty stays empty, never invented.
+            m_radioTitle = m_metaTitle;
+            emit radioChanged();
+            qInfo().noquote() << QStringLiteral(
+                "glass-music radio: title station=%1 title=%2")
+                .arg(m_radioId, m_radioTitle);
+        }
         emit playbackChanged();
         publishMpris();
     });
     connect(m_player, &QMediaPlayer::mediaStatusChanged, this,
             [this](QMediaPlayer::MediaStatus status) {
-        if (status == QMediaPlayer::EndOfMedia && !m_advancing) {
+        if (isRadio()
+                && (status == QMediaPlayer::BufferedMedia
+                    || status == QMediaPlayer::LoadedMedia)) {
+            // The stream really is flowing: only now may the UI
+            // say Live. Buffered can precede the Playing state.
+            if (m_radioTimer) m_radioTimer->stop();
+            m_consecutiveFailures = 0;
+            m_failedPaths.clear();
+            m_playbackError.clear();
+            setRadioState(QStringLiteral("playing"));
+        } else if (isRadio() && status == QMediaPlayer::EndOfMedia) {
+            // A live stream ending is a dropped connection, not a
+            // track finishing: fall back or report unavailable.
+            failRadio(QStringLiteral("The station stream ended."));
+        } else if (status == QMediaPlayer::EndOfMedia && !m_advancing) {
             m_advancing = true;
             advance(false);
             m_advancing = false;
@@ -257,6 +282,14 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     m_watchTimer->setSingleShot(true);
     connect(m_watchTimer, &QTimer::timeout, this,
             [this] { runWatchRescan(); });
+    m_radioTimer = new QTimer(this);
+    m_radioTimer->setSingleShot(true);
+    m_radioTimer->setInterval(20000);
+    connect(m_radioTimer, &QTimer::timeout, this, [this] {
+        // Still connecting after 20 s: this URL is not answering.
+        if (isRadio() && m_radioState == QStringLiteral("connecting"))
+            failRadio(QStringLiteral("The station did not answer."));
+    });
     refreshLibraryWatch();
     rescan();
 }
@@ -817,7 +850,8 @@ qint64 MusicBackend::durationMs() const {
     return m_player ? m_player->duration() : 0;
 }
 bool MusicBackend::seekable() const {
-    return m_player && m_player->isSeekable() && m_player->duration() > 0;
+    return !isRadio() && m_player && m_player->isSeekable()
+        && m_player->duration() > 0;
 }
 bool MusicBackend::mprisAvailable() const {
     return m_mpris && m_mpris->available();
@@ -835,6 +869,15 @@ void MusicBackend::setPlaybackRate(double rate) {
     publishMpris();
 }
 QVariantMap MusicBackend::trackFacts(const QString& path) const {
+    if (RadioStations::isRadioPath(path)) {
+        const auto* st = RadioStations::find(
+            RadioStations::idFromPath(path));
+        return QVariantMap{
+            {QStringLiteral("title"),
+             m_radioTitle.isEmpty() ? st->name : m_radioTitle},
+            {QStringLiteral("artist"), st->name},
+            {QStringLiteral("album"), QStringLiteral("Radio")}};
+    }
     for (const QVariant& v : m_tracks) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("path")).toString() == path) return m;
@@ -864,6 +907,7 @@ void MusicBackend::playTrack(const QString& path,
     startPlayback(path, false);
 }
 void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
+    clearRadio(); // a local track replaces any station
     if (!QFileInfo::exists(path)) {
         if (m_player) m_player->stop(); // never old audio, new identity
         if (m_currentPath != path) {
@@ -920,6 +964,7 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
     publishMpris();
 }
 void MusicBackend::handlePlaybackFailure(const QString& error) {
+    if (isRadio()) { failRadio(error); return; }
     if (m_handlingFailure) return;
     m_handlingFailure = true;
     if (m_player) m_player->stop();
@@ -947,6 +992,15 @@ void MusicBackend::handlePlaybackFailure(const QString& error) {
     }
 }
 void MusicBackend::togglePlayPause() {
+    if (isRadio()) {
+        // Live radio has no pause-buffer: Play reconnects to the
+        // live edge, Pause stops the stream (station stays current).
+        if (playing() || m_radioState == QStringLiteral("connecting"))
+            stopRadio();
+        else
+            playRadio(m_radioId);
+        return;
+    }
     if (!m_player) {
         if (!m_currentPath.isEmpty()) startPlayback(m_currentPath, true);
         return;
@@ -968,9 +1022,11 @@ void MusicBackend::togglePlayPause() {
     }
 }
 void MusicBackend::pause() {
+    if (isRadio()) { stopRadio(); return; }
     if (m_player) m_player->pause();
 }
 void MusicBackend::stop() {
+    clearRadio();
     if (m_player) { m_player->stop(); m_player->setSource(QUrl()); }
     m_currentPath.clear();
     m_metaTitle.clear(); m_metaArtist.clear(); m_metaAlbum.clear();
@@ -991,6 +1047,7 @@ void MusicBackend::finishPlayback() {
     publishMpris();
 }
 void MusicBackend::advance(bool manual) {
+    if (isRadio()) return; // no next station; UI disables it too
     if (m_repeatOne && !manual && !m_currentPath.isEmpty()
             && !m_failedPaths.contains(m_currentPath)) {
         startPlayback(m_currentPath, true);
@@ -1044,6 +1101,7 @@ void MusicBackend::advance(bool manual) {
 }
 void MusicBackend::next() { advance(true); }
 void MusicBackend::previous() {
+    if (isRadio()) return;
     // Standard transport: >3 s in, Previous restarts the track.
     if (seekable() && positionMs() > 3000) { seek(0); return; }
     if (!m_history.isEmpty()) {
@@ -1058,7 +1116,7 @@ void MusicBackend::previous() {
     startPlayback(m_context[pick], true);
 }
 void MusicBackend::seek(qint64 positionMs) {
-    if (!seekable()) return;
+    if (isRadio() || !seekable()) return; // live edge, not seekable
     qint64 target = qBound(qint64(0), positionMs, durationMs());
     // Scrubbing to the very end while playing finishes the track
     // (advance/repeat like natural end); setPosition(duration)
@@ -1117,6 +1175,138 @@ void MusicBackend::clearQueue() {
     m_queue.clear();
     emit queueChanged();
     publishMpris();
+}
+
+// ---- live radio -------------------------------------------------------
+// Curated public streams (src/radiostations.h) on the same player as
+// the library, so volume/mute/MPRIS/now-playing stay one transport.
+// Connecting is stated until the player reports buffered media;
+// every fallback URL is tried before "unavailable" is shown, with
+// the reason in playbackError. State changes log one line each
+// (glass-music radio: ...) so a VM guest log proves stream state.
+QVariantList MusicBackend::radioStations() const {
+    QVariantList out;
+    for (const auto& st : RadioStations::catalog())
+        out << QVariantMap{{QStringLiteral("id"), st.id},
+                           {QStringLiteral("name"), st.name},
+                           {QStringLiteral("genre"), st.genre},
+                           {QStringLiteral("description"), st.description}};
+    return out;
+}
+bool MusicBackend::isRadio() const { return !m_radioId.isEmpty(); }
+QString MusicBackend::radioStationName() const {
+    const auto* st = RadioStations::find(m_radioId);
+    return st ? st->name : QString();
+}
+void MusicBackend::setRadioState(const QString& state) {
+    if (m_radioState == state) { emit radioChanged(); return; }
+    m_radioState = state;
+    qInfo().noquote() << QStringLiteral(
+        "glass-music radio: state=%1 station=%2 url=%3")
+        .arg(state, m_radioId).arg(m_radioUrlIndex);
+    emit radioChanged();
+    emit playbackChanged();
+    publishMpris();
+}
+void MusicBackend::clearRadio() {
+    if (m_radioTimer) m_radioTimer->stop();
+    if (m_radioId.isEmpty() && m_radioState == QStringLiteral("idle"))
+        return;
+    m_radioId.clear();
+    m_radioTitle.clear();
+    m_radioUrlIndex = 0;
+    m_radioState = QStringLiteral("idle");
+    emit radioChanged();
+}
+void MusicBackend::playRadio(const QString& stationId) {
+    const auto* st = RadioStations::find(stationId);
+    if (!st) return;
+    m_radioId = stationId;
+    m_radioUrlIndex = 0;
+    m_radioFailing = false;
+    m_radioTitle.clear();
+    m_queue.clear(); emit queueChanged();
+    m_context.clear();
+    m_playbackError.clear();
+    m_metaTitle.clear(); m_metaArtist.clear(); m_metaAlbum.clear();
+    const QString path = RadioStations::pathFor(stationId);
+    if (m_currentPath != path) {
+        m_currentPath = path;
+        loadLyrics(QString());
+        emit currentPathChanged();
+    }
+    if (QMediaDevices::audioOutputs().isEmpty()) {
+        if (m_player) m_player->stop();
+        setPlaybackError(QStringLiteral(
+            "No audio output device is available, so Music cannot "
+            "play radio in-app."));
+        setRadioState(QStringLiteral("unavailable"));
+        return;
+    }
+    startRadioUrl();
+}
+void MusicBackend::startRadioUrl() {
+    const auto* st = RadioStations::find(m_radioId);
+    if (!st || m_radioUrlIndex >= st->urls.size()) {
+        failRadio(QStringLiteral("No stream URL left to try."));
+        return;
+    }
+    if (!ensurePlayer()) {
+        setPlaybackError(QStringLiteral(
+            "No audio output device is available, so Music cannot "
+            "play radio in-app."));
+        setRadioState(QStringLiteral("unavailable"));
+        return;
+    }
+    m_radioFailing = false;
+    m_audio->setDevice(QMediaDevices::defaultAudioOutput());
+    m_player->setPlaybackRate(1.0); // live edge is always 1x
+    setRadioState(QStringLiteral("connecting"));
+    m_player->setSource(QUrl(st->urls[m_radioUrlIndex]));
+    m_player->play();
+    if (m_radioTimer) m_radioTimer->start();
+    emit playbackChanged();
+    publishMpris();
+}
+void MusicBackend::failRadio(const QString& error) {
+    if (!isRadio() || m_radioFailing) return;
+    m_radioFailing = true;
+    if (m_radioTimer) m_radioTimer->stop();
+    const auto* st = RadioStations::find(m_radioId);
+    const int next = st ? RadioStations::nextUrlIndex(*st, m_radioUrlIndex)
+                        : -1;
+    qInfo().noquote() << QStringLiteral(
+        "glass-music radio: failed station=%1 url=%2 next=%3 error=%4")
+        .arg(m_radioId).arg(m_radioUrlIndex).arg(next).arg(error);
+    if (next >= 0) {
+        m_radioUrlIndex = next;
+        // Deferred: never setSource re-entrantly from a player signal.
+        QTimer::singleShot(0, this, [this] {
+            if (isRadio()) startRadioUrl();
+        });
+        return;
+    }
+    if (m_player) m_player->stop();
+    setPlaybackError(QStringLiteral(
+        "%1 is unavailable right now. Check your connection, then "
+        "tap the station to try again.").arg(radioStationName()));
+    setRadioState(QStringLiteral("unavailable"));
+}
+void MusicBackend::stopRadio() {
+    if (!isRadio()) return;
+    if (m_radioTimer) m_radioTimer->stop();
+    if (m_player) { m_player->stop(); m_player->setSource(QUrl()); }
+    m_playbackError.clear();
+    setRadioState(QStringLiteral("stopped"));
+    emit positionChanged();
+}
+void MusicBackend::toggleRadio(const QString& stationId) {
+    if (m_radioId == stationId
+            && (m_radioState == QStringLiteral("playing")
+                || m_radioState == QStringLiteral("connecting")))
+        stopRadio();
+    else
+        playRadio(stationId);
 }
 
 // ---- lyrics -----------------------------------------------------------
