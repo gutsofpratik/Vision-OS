@@ -38,6 +38,9 @@
 #include <unistd.h>
 #include <cmath>
 #include <memory>
+#include <mutex>
+#include <thread>
+#include <QPointer>
 
 // Defined with the network section below; declared here so the
 // Bluetooth wake sysfs read (earlier in the file) can use it.
@@ -474,9 +477,11 @@ QVariantList SettingsBackend::paneGroups() const {
             group(QString(), {tr("General"), tr("Accessibility"),
                               tr("Appearance"), tr("Desktop & Dock"),
                               tr("Displays"), tr("Menu Bar"),
-                              tr("Search"), tr("Wallpaper"),
-                              tr("Notifications")}),
-            group(QString(), {tr("Sound"), tr("Focus"),
+                              tr("Search"), tr("Wallpaper")}),
+            // Notifications heads the Sound/Focus section
+            // (frame f-1486 grouping, Dec 23 audit).
+            group(QString(), {tr("Notifications"), tr("Sound"),
+                              tr("Focus"),
                               tr("Screen Time"), tr("Lock Screen"),
                               tr("Privacy"), tr("Security"),
                               tr("Users"), tr("Family")}),
@@ -3820,6 +3825,13 @@ static QStringList xdgDirs(const char* env, const QString& fallback) {
                                               Qt::SkipEmptyParts);
 }
 static QMap<QString, DesktopApp> scanApplications() {
+    // Cached by applications-dir mtimes (Dec 23 audit): this
+    // recursive .desktop parse ran synchronously on the GUI
+    // thread on every cold open. Installs/removals touch the
+    // dir, so mtime is a sound invalidation key here.
+    static std::mutex cacheMutex;
+    static QString cacheKey;
+    static QMap<QString, DesktopApp> cache;
     QStringList dirs;
     const QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
     dirs << (dataHome.isEmpty()
@@ -3828,6 +3840,19 @@ static QMap<QString, DesktopApp> scanApplications() {
     for (const QString& d : xdgDirs("XDG_DATA_DIRS",
                                     QStringLiteral("/usr/local/share:/usr/share")))
         dirs << d + QStringLiteral("/applications");
+    QString key;
+    for (const QString& dir : dirs) {
+        const QFileInfo fi(dir);
+        key += dir + QLatin1Char('@')
+             + QString::number(fi.exists()
+                                   ? fi.lastModified().toMSecsSinceEpoch()
+                                   : -1)
+             + QLatin1Char(';');
+    }
+    {
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        if (key == cacheKey && !cache.isEmpty()) return cache;
+    }
     QMap<QString, DesktopApp> apps; // first (highest precedence) wins
     for (const QString& dir : dirs) {
         QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files,
@@ -3856,6 +3881,11 @@ static QMap<QString, DesktopApp> scanApplications() {
                              .toLower() == QStringLiteral("true");
             apps[id] = app;
         }
+    }
+    {
+        std::lock_guard<std::mutex> lock(cacheMutex);
+        cacheKey = key;
+        cache = apps;
     }
     return apps;
 }
@@ -3901,59 +3931,71 @@ void SettingsBackend::readDefaultApps(std::function<void()> done) {
     // whose read fails keeps its previous value and says why.
     auto errors = std::make_shared<QStringList>();
     auto finish = [this, errors, done] {
-        const auto apps = scanApplications();
-        auto nameFor = [&apps](const QString& id) {
-            if (id.isEmpty()) return tr("Not set");
+        // Scan off the GUI thread (Dec 23 audit); apply on GUI.
+        QPointer<SettingsBackend> self(this);
+        std::thread([self, errors, done] {
+            const auto apps = scanApplications();
+            if (!self) return;
+            QMetaObject::invokeMethod(
+                self.data(),
+                [self, errors, done, apps] {
+                    if (!self) return;
+                    SettingsBackend* th = self.data();
+        auto nameFor = [&apps, th](const QString& id) {
+            if (id.isEmpty()) return th->tr("Not set");
             const auto it = apps.constFind(id);
             return it == apps.constEnd() ? id : it.value().name;
         };
-        m_defaultBrowserName = nameFor(m_defaultBrowserId);
-        m_defaultMailName = nameFor(m_defaultMailId);
-        m_defaultFileManagerName = nameFor(m_defaultFileManagerId);
-        m_defaultCalendarName = nameFor(m_defaultCalendarId);
-        m_defaultMusicName = nameFor(m_defaultMusicId);
-        m_defaultPhotosName = nameFor(m_defaultPhotosId);
-        m_defaultTerminalName = nameFor(m_defaultTerminalId);
-        m_browserApps = candidateList(apps, [](const DesktopApp& a) {
+        th->m_defaultBrowserName = nameFor(th->m_defaultBrowserId);
+        th->m_defaultMailName = nameFor(th->m_defaultMailId);
+        th->m_defaultFileManagerName = nameFor(th->m_defaultFileManagerId);
+        th->m_defaultCalendarName = nameFor(th->m_defaultCalendarId);
+        th->m_defaultMusicName = nameFor(th->m_defaultMusicId);
+        th->m_defaultPhotosName = nameFor(th->m_defaultPhotosId);
+        th->m_defaultTerminalName = nameFor(th->m_defaultTerminalId);
+        th->m_browserApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("x-scheme-handler/http"))
                 || a.mimeTypes.contains(QStringLiteral("x-scheme-handler/https"))
                 || a.mimeTypes.contains(QStringLiteral("text/html"))
                 || a.categories.contains(QStringLiteral("WebBrowser")));
-        }, m_defaultBrowserId);
-        m_mailApps = candidateList(apps, [](const DesktopApp& a) {
+        }, th->m_defaultBrowserId);
+        th->m_mailApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("x-scheme-handler/mailto"))
                 || a.categories.contains(QStringLiteral("Email")));
-        }, m_defaultMailId);
-        m_fileManagerApps = candidateList(apps, [](const DesktopApp& a) {
+        }, th->m_defaultMailId);
+        th->m_fileManagerApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("inode/directory"))
                 || a.categories.contains(QStringLiteral("FileManager")));
-        }, m_defaultFileManagerId);
-        m_calendarApps = candidateList(apps, [](const DesktopApp& a) {
+        }, th->m_defaultFileManagerId);
+        th->m_calendarApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay
                 && (a.mimeTypes.contains(QStringLiteral("text/calendar"))
                     || a.categories.contains(QStringLiteral("Calendar")));
-        }, m_defaultCalendarId);
-        m_musicApps = candidateList(apps, [](const DesktopApp& a) {
+        }, th->m_defaultCalendarId);
+        th->m_musicApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay
                 && (a.mimeTypes.contains(QStringLiteral("audio/mpeg"))
                     || a.mimeTypes.contains(QStringLiteral("audio/flac"))
                     || a.categories.contains(QStringLiteral("AudioPlayer"))
                     || a.categories.contains(QStringLiteral("Music")));
-        }, m_defaultMusicId);
-        m_photosApps = candidateList(apps, [](const DesktopApp& a) {
+        }, th->m_defaultMusicId);
+        th->m_photosApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay
                 && (a.mimeTypes.contains(QStringLiteral("image/png"))
                     || a.mimeTypes.contains(QStringLiteral("image/jpeg"))
                     || a.categories.contains(QStringLiteral("Photography")));
-        }, m_defaultPhotosId);
-        m_terminalApps = candidateList(apps, [](const DesktopApp& a) {
+        }, th->m_defaultPhotosId);
+        th->m_terminalApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay
                 && a.categories.contains(QStringLiteral("TerminalEmulator"));
-        }, m_defaultTerminalId);
+        }, th->m_defaultTerminalId);
         errors->removeDuplicates();
-        m_defaultsError = errors->join(QLatin1Char('\n'));
-        emit defaultsChanged();
+        th->m_defaultsError = errors->join(QLatin1Char('\n'));
+        emit th->defaultsChanged();
         if (done) done();
+                },
+                Qt::QueuedConnection);
+        }).detach();
     };
     auto readMime = [this, errors, finish](const QString& mime,
                                            QString* slot,

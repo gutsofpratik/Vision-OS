@@ -7,8 +7,11 @@ import GlassUI
 Rectangle {
     id: root
     property string pane: ""
-    width: Theme.sidebarChip; height: Theme.sidebarChip
-    radius: Theme.sidebarChipRadius
+    // Settings sidebar passes 24 (audit target, 30px row);
+    // other callers keep the shared Theme chip.
+    property int chipSize: Theme.sidebarChip
+    width: chipSize; height: chipSize
+    radius: Math.round(chipSize * 0.29)
     readonly property color chip: ({
         "Appearance": "#48484a", "Accessibility": "#0a84ff",
         "Wi-Fi": "#0a84ff", "Bluetooth": "#3a6ff7",
@@ -68,6 +71,6 @@ Rectangle {
     })[root.pane] || "gear-six"
     GlassIcon { anchors.centerIn: parent
         name: root.iconName; weight: "fill"; color: root.glyphInk
-        width: Math.round(root.width * 0.62)
-        height: Math.round(root.height * 0.62) }
+        width: Math.round(root.width * 0.66)
+        height: Math.round(root.height * 0.66) }
 }

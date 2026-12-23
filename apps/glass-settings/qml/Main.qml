@@ -7,7 +7,19 @@ import GlassSettings
 // (Hinglish included). No Windows layout or naming.
 GlassWindow {
     id: win
-    sidebarPaneWidth: Theme.sidebarWidth
+    // Sidebar metrics (Pratik Dec 23: "sidebar look compact,
+    // add space, font better, icons too"; ref f-1486). Local to
+    // Settings: Theme sidebar tokens are shared by Files/Notes.
+    // Before: width 196, row 26 (+2 gap), chip 22, label 1px
+    // from chip, 13px. After (testing audit vs f-1486): width
+    // 224, row 30 (pitch 32), chip 24 r7 with 16px glyph, 8px
+    // chip->label, 14px label, 10px insets, pill radius 10.
+    readonly property int sideWidth: 224
+    readonly property int sideRowH: 30
+    readonly property int sidePad: 10
+    readonly property int sideChip: 24
+    readonly property int sideLabelX: 42 // pad + chip + 8
+    sidebarPaneWidth: win.sideWidth
     // Tall, narrow pane column like the reference, not a wide
     // landscape slab: label and value stay neighbours.
     width: 800; height: 660; minimumWidth: 760; minimumHeight: 560; visible: true; title: qsTr("Settings")
@@ -54,6 +66,24 @@ GlassWindow {
     // colours (yellow/teal) where white text is unreadable.
     readonly property color onAccent: Theme.accentInk
     property string pane: Backend.initialPane
+    // Open lag round 2 (Pratik Dec 23: still 3-4s): the wanted
+    // pane Loader used to incubate from the first binding pass,
+    // competing with the window/sidebar's first paint. Now the
+    // shell paints first (frameSwapped), then pane creation
+    // starts; bespoke sections inside panes are lazy Loaders.
+    property bool shellPainted: false
+    // True only after a frame actually swapped with the wanted
+    // pane's content laid out. The old spinner keyed off
+    // contentHeight alone, which flips before paint, so it hid
+    // during exactly the blank window it exists for.
+    property bool contentPainted: false
+    onPaneChanged: win.contentPainted = false
+    Connections { target: win
+        function onFrameSwapped() {
+            if (!win.shellPainted) win.shellPainted = true
+            if (!win.contentPainted && win.activePaneItem
+                    && win.activePaneItem.contentHeight > 200)
+                win.contentPainted = true } }
     // Internal pane names stay stable for deep links; the sidebar
     // and header show the video names.
     function displayName(name) {
@@ -231,7 +261,7 @@ GlassWindow {
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left
-                 width: Theme.sidebarWidth
+                 width: win.sideWidth
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
@@ -247,12 +277,12 @@ GlassWindow {
 
                     contentHeight: sideCol.y + sideCol.implicitHeight + 20
             Column { id: sideCol; anchors.left: parent.left; anchors.right: parent.right
-                     anchors.leftMargin: Theme.sidebarPad
-                     anchors.rightMargin: Theme.sidebarPad
-                     y: 46; spacing: 1
+                     anchors.leftMargin: win.sidePad
+                     anchors.rightMargin: win.sidePad
+                     y: 48; spacing: 2
                 Item { width: 1; height: 2 }
                 Rectangle { id: search; width: parent.width
-                                 height: Theme.searchHeight; radius: height / 2
+                                 height: 30; radius: height / 2
                                  color: Theme.capsule
                                  border.width: 1
                                  border.color: searchInput.activeFocus
@@ -316,7 +346,7 @@ GlassWindow {
                                     anchors.margins: -6
                                     hoverEnabled: true
                                     onClicked: clearSearchBtn.clear() } } }
-                Item { id: profileRow; width: parent.width; height: 48
+                Item { id: profileRow; width: parent.width; height: 54
                 Rectangle { anchors.fill: parent; radius: Theme.radiusRow
                     color: profileArea.pressed
                            ? Theme.sidebarSelectionHover
@@ -335,8 +365,8 @@ GlassWindow {
                     ? Backend.userDisplayName
                     : qsTr("Local account")
                 Accessible.onPressAction: win.goPane("Users")
-                Row { spacing: 10; height: 48; leftPadding: 8
-                    Rectangle { width: 36; height: 36; radius: 18
+                Row { spacing: 11; height: 54; leftPadding: 8
+                    Rectangle { width: 38; height: 38; radius: 19
                         anchors.verticalCenter: parent.verticalCenter
                         gradient: Gradient {
                             GradientStop { position: 0; color: Theme.dark ? "#636366" : "#aeaeb2" }
@@ -354,7 +384,7 @@ GlassWindow {
                                name: "user"; width: 18; height: 18
                                color: "white" } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                             width: 132
+                             width: 148
                         Text { text: Backend.userDisplayName.length > 0
                                      ? Backend.userDisplayName
                                      : qsTr("Local account")
@@ -378,11 +408,11 @@ GlassWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: win.goPane("Users") } }
-                Item { width: 1; height: 10 }
+                Item { width: 1; height: 8 }
                 // Software Update row (no fake badge: checks live in
                 // General / Store, nothing claims an update exists).
                 Rectangle { id: updateRow
-                    width: parent.width; height: 44; radius: Theme.radiusRow
+                    width: parent.width; height: 48; radius: Theme.radiusRow
                     color: updateArea.pressed
                            ? Theme.sidebarSelectionHover
                            : updateArea.containsMouse ? Theme.hover
@@ -398,12 +428,12 @@ GlassWindow {
                     Accessible.onPressAction: win.openUpdate()
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
-                    PaneIcon { pane: "General"
+                    PaneIcon { pane: "General"; chipSize: win.sideChip
                                anchors.left: parent.left
-                               anchors.leftMargin: Theme.sidebarPad
+                               anchors.leftMargin: win.sidePad
                                anchors.verticalCenter: parent.verticalCenter }
                     Column { anchors.left: parent.left
-                             anchors.leftMargin: Theme.sidebarLabelX
+                             anchors.leftMargin: win.sideLabelX
                              anchors.right: parent.right
                              anchors.rightMargin: 30
                              anchors.verticalCenter: parent.verticalCenter
@@ -421,28 +451,28 @@ GlassWindow {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: win.openUpdate() } }
-                Item { width: 1; height: 6 }
+                Item { width: 1; height: 4 }
                 Repeater { model: Backend.paneGroups()
                     delegate: Column { id: grp
                         required property var modelData
                         required property int index
-                        width: parent ? parent.width : 208; spacing: 2
+                        width: parent ? parent.width : 204; spacing: 2
                         Item { visible: grp.index > 0
-                               width: 1; height: 7 }
+                               width: 1; height: 14 }
                         Text { visible: grp.modelData.title.length > 0
                                text: grp.modelData.title
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold
-                               leftPadding: Theme.sidebarPad
+                               leftPadding: win.sidePad
                                topPadding: grp.index > 0 ? 2 : 14
                                bottomPadding: 4 }
                         Repeater { model: grp.modelData.panes
                             delegate: Rectangle { id: item
                                 required property string modelData
-                                width: parent ? parent.width : 208
-                                height: Theme.sidebarRow
-                                radius: Theme.sidebarRowRadius
+                                width: parent ? parent.width : 204
+                                height: win.sideRowH
+                                radius: 10
                                 border.width: item.activeFocus ? 1 : 0
                                 border.color: Theme.focusRing
                                 activeFocusOnTab: true
@@ -465,11 +495,12 @@ GlassWindow {
                                        : (area.containsMouse ? Theme.hover : "transparent")
                                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                 PaneIcon { pane: item.modelData
+                                           chipSize: win.sideChip
                                            anchors.left: parent.left
-                                           anchors.leftMargin: Theme.sidebarPad
+                                           anchors.leftMargin: win.sidePad
                                            anchors.verticalCenter: parent.verticalCenter }
                                 Text { anchors.left: parent.left
-                                       anchors.leftMargin: Theme.sidebarLabelX
+                                       anchors.leftMargin: win.sideLabelX
                                        anchors.right: parent.right
                                        anchors.rightMargin: 8
                                        elide: Text.ElideRight
@@ -477,7 +508,8 @@ GlassWindow {
                                        text: win.displayName(item.modelData)
                                        color: win.pane === item.modelData && search.text.length === 0
                                               ? win.onAccent : Theme.text
-                                       font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                       font.family: Theme.font; font.pixelSize: 14
+                                       font.letterSpacing: -0.15
                                        font.weight: win.pane === item.modelData
                                                     ? Font.DemiBold : Font.Normal }
                                 MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
@@ -575,11 +607,12 @@ GlassWindow {
                         Accessible.onPressAction:
                             win.openResult(hit.modelData)
                         PaneIcon { pane: hit.modelData.split(" › ")[0]
+                                   chipSize: win.sideChip
                                    anchors.left: parent.left
-                                   anchors.leftMargin: Theme.sidebarPad
+                                   anchors.leftMargin: win.sidePad
                                    anchors.verticalCenter: parent.verticalCenter }
                         Text { anchors.left: parent.left
-                               anchors.leftMargin: Theme.sidebarLabelX
+                               anchors.leftMargin: win.sideLabelX
                                anchors.right: parent.right
                                anchors.rightMargin: 36
                                anchors.verticalCenter: parent.verticalCenter
@@ -633,7 +666,7 @@ GlassWindow {
             Loader { id: connectLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
-                     active: wanted || parent.preload >= 1
+                     active: win.shellPainted && (wanted || parent.preload >= 1)
                      visible: search.text.length === 0 && wanted
                      source: "Team1ConnectPane.qml"
                      // Bound components cannot capture win from an
@@ -645,7 +678,7 @@ GlassWindow {
             Loader { id: personalLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
-                     active: wanted || parent.preload >= 2
+                     active: win.shellPainted && (wanted || parent.preload >= 2)
                      visible: search.text.length === 0 && wanted
                      source: "Team1PersonalPane.qml"
                      // Bound components cannot capture win from an
@@ -657,7 +690,7 @@ GlassWindow {
             Loader { id: systemLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
-                     active: wanted || parent.preload >= 3
+                     active: win.shellPainted && (wanted || parent.preload >= 3)
                      visible: search.text.length === 0 && wanted
                      source: "Team1SystemPane.qml"
                      // Bound components cannot capture win from an
@@ -669,7 +702,7 @@ GlassWindow {
             Loader { id: inputLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
-                     active: wanted || parent.preload >= 4
+                     active: win.shellPainted && (wanted || parent.preload >= 4)
                      visible: search.text.length === 0 && wanted
                      source: "Team1InputPane.qml"
                      // Bound components cannot capture win from an
@@ -690,9 +723,7 @@ GlassWindow {
                    duration: Theme.fadeMs } }
                Timer { interval: 350; repeat: false
                        running: search.text.length === 0
-                                && (!win.activePaneItem
-                                    || win.activePaneItem.contentHeight
-                                       <= 200)
+                                && !win.contentPainted
                        onTriggered: paneSpinner.opacity = 1
                        onRunningChanged: if (!running)
                            paneSpinner.opacity = 0 }

@@ -275,14 +275,20 @@ Flickable {
     // Defer until the column has real height, then refresh once;
     // values update live via changed() when probes land.
     property bool _firstPaintDone: false
-    onContentHeightChanged: {
-        if (!root._firstPaintDone && root.contentHeight > 200) {
-            root._firstPaintDone = true
-            root.refreshReal() } }
+    // Real first frame, not contentHeight: height flips during
+    // incubation, before paint, and probes then competed with
+    // first paint (Dec 23 audit). frameSwapped = painted.
+    Connections { target: root.Window.window
+        function onFrameSwapped() {
+            if (!root._firstPaintDone && root.visible
+                    && root.contentHeight > 200) {
+                root._firstPaintDone = true
+                root.refreshReal() } } }
     function refreshReal() {
         if (!root.visible) return
         if (!root._firstPaintDone && root.contentHeight <= 200)
             return
+        if (!root._firstPaintDone) return
         // onPaneChanged + onVisibleChanged both fire on a
         // cross-group select; without this guard every select
         // spawned the backend refresh set twice (Dec 20 2026
@@ -291,18 +297,25 @@ Flickable {
         var nowMs = Date.now()
         if (nowMs - root._lastRefreshMs < 120) return
         root._lastRefreshMs = nowMs
-        PersonalInput.refresh()
+        // General root is nav rows + hero: none of the probe
+        // chains below feed it. Defer to subpage entry (goSub
+        // calls refreshReal) instead of cold-open (Dec 23).
+        var generalRoot = root.pane === "General"
+                          && root.sub.length === 0
+        if (!generalRoot) PersonalInput.refresh()
         if (root.sub === "login-items") Backend.refreshLoginItems()
         if (root.pane === "Appearance" || root.pane === "Desktop & Dock"
-                || root.pane === "General")
+                || (root.pane === "General" && !generalRoot))
             Backend.refreshDefaultApps()
         else if (root.pane === "Displays") { Backend.refreshDisplay(); Backend.refreshKScreen() }
         // Accessibility balance is the live audio balance.
         if (root.pane === "Accessibility") Backend.refreshSound()
-        if (root.inList(root.pane, ["Accessibility", "Displays", "General",
-                                    "Wallpaper"]))
+        if (root.inList(root.pane, ["Accessibility", "Displays",
+                                    "Wallpaper"])
+                || (root.pane === "General" && !generalRoot))
             Backend.refreshWired()
-        if (root.pane === "General") Backend.refreshNetwork()
+        if (root.pane === "General" && !generalRoot)
+            Backend.refreshNetwork()
         if (root.sub === "sharing") Backend.refreshSharingExtras()
         if (root.sub === "handoff") {
             Backend.refreshBluetooth(); Backend.refreshNetwork() }
@@ -648,6 +661,8 @@ Flickable {
         Row { id: rwControl
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Loader { active: rw.kind === "toggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "toggle"
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "toggle"
@@ -655,6 +670,9 @@ Flickable {
                 on: val
                 onToggled: v => {
                     rw.setPref(v) } }
+                     } }
+            Loader { active: rw.kind === "realToggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "realToggle"
                 on: rw.key === "wifi" ? Backend.wifiEnabled
                   : rw.key === "bt" ? Backend.bluetoothPowered
@@ -839,12 +857,18 @@ Flickable {
                         Prefs.reduceTransparency = v
                         Theme.reduceTransparency = v }
                     else Backend.setInputMuted(v) } }
+                     } }
+            Loader { active: rw.kind === "sharedToggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "sharedToggle"
                 on: rw.kind === "sharedToggle"
                     ? Backend.sharedGet("notifications/" + rw.key, rw.def)
                     : false
                 onToggled: v => { Backend.sharedSet(
                     "notifications/" + rw.key, v); root.prefRev++ } }
+                     } }
+            Loader { active: rw.kind === "sharedPicker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "sharedPicker"
                 label: rw.label
                 options: rw.kind === "sharedPicker" ? rw.def : []
@@ -853,6 +877,9 @@ Flickable {
                                         rw.def[0]) : ""
                 onPicked: v => { Backend.sharedSet(
                     "notifications/" + rw.key, v); root.prefRev++ } }
+                     } }
+            Loader { active: rw.kind === "picker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "picker"
                 label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
@@ -862,6 +889,9 @@ Flickable {
                 value: val
                 onPicked: v => {
                     rw.setPref(v) } }
+                     } }
+            Loader { active: rw.kind === "defaultApp"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "defaultApp"
                 label: rw.label
                 options: rw.kind === "defaultApp"
@@ -874,6 +904,9 @@ Flickable {
                     ? root.defaultAppId(rw.key) : ""
                 enabled: !Backend.defaultsBusy
                 onPicked: v => Backend.setDefaultApp(rw.key, v) }
+                     } }
+            Loader { active: rw.kind === "realPicker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "realPicker"
                 label: rw.label
                 options: rw.key === "efiBootNext"
@@ -1000,6 +1033,9 @@ Flickable {
                         Backend.refreshBluetooth()
                         Backend.refreshNetwork() }
                     else Backend.setTimeZone(v) } }
+                     } }
+            Loader { active: rw.kind === "slider"
+                     sourceComponent: Component {
             GlassSlider { visible: rw.kind === "slider"; width: 150
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
@@ -1009,6 +1045,9 @@ Flickable {
                 onValChanged: value = val
                 onMoved: v => {
                     rw.setPref(v) } }
+                     } }
+            Loader { active: rw.kind === "realSlider"
+                     sourceComponent: Component {
             GlassSlider { visible: rw.kind === "realSlider"; width: 150
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
@@ -1046,6 +1085,9 @@ Flickable {
                                 else if (rw.key === "zoomStep")
                                     PersonalInput.setZoomStep(v)
                                 else Backend.setInputVolume(v) } }
+                     } }
+            Loader { active: rw.kind === "check"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "check"
                 activeFocusOnTab: visible
                 Keys.onSpacePressed: checkArea.clicked(null)
@@ -1074,6 +1116,9 @@ Flickable {
                     anchors.margins: -6; hoverEnabled: true
                     onClicked: {
                         rw.setPref(!parent.val) } } }
+                     } }
+            Loader { active: rw.kind === "info"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "info"
                                  && rw.def === "Backend pending"
                 anchors.verticalCenter: parent.verticalCenter
@@ -1085,6 +1130,9 @@ Flickable {
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold } }
+                     } }
+            Loader { active: rw.kind === "realInfo" || rw.kind === "info"
+                     sourceComponent: Component {
             Text { visible: rw.kind === "realInfo"
                             || (rw.kind === "info"
                                 && rw.def !== "Backend pending")
@@ -1095,6 +1143,9 @@ Flickable {
                 font.pixelSize: Theme.fontSize
                 width: Math.min(implicitWidth, 280); elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight }
+                     } }
+            Loader { active: rw.kind === "nav" || rw.kind === "action"
+                     sourceComponent: Component {
             GlassIcon { visible: rw.kind === "nav"
                                  || rw.kind === "action"
                 anchors.verticalCenter: parent.verticalCenter
@@ -1106,7 +1157,7 @@ Flickable {
                     Behavior on x { NumberAnimation {
                         duration: Theme.reduceMotion ? 0
                                               : Theme.fadeMs
-                        easing.type: Easing.OutCubic } } } } }
+                        easing.type: Easing.OutCubic } } } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left
             anchors.leftMargin: rw.icon.length > 0 ? 52 : 14
@@ -1768,6 +1819,15 @@ Flickable {
         // General › Software Update (ref: update card, Installed,
         // Automatic Updates, licence note, ? help). Real check/apply,
         // snapshot-first; nothing claims an update exists unchecked.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "General" && root.sub === "update"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { id: updSection
                  visible: root.pane === "General" && root.sub === "update"
                  width: parent.width; spacing: 16
@@ -2075,10 +2135,20 @@ Flickable {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: licenceText.toggle()
                     } } } }
+                 } }
         // Appearance: Auto/Light/Dark + Clear/Tinted thumbnails
         // (video 24:45), Color dots with Multicolor + name caption.
         // Auto = Light 07:00-19:00, Dark otherwise (Main.qml timer
         // re-applies every minute; Prefs.dark persists the result).
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Appearance" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { id: appearanceCol
                  visible: root.pane === "Appearance" && root.sub.length === 0
                  width: parent.width; spacing: 22
@@ -2454,7 +2524,17 @@ Flickable {
                                             Prefs.accent = sw.modelData
                                             Theme.accent = sw.modelData
                                             root.prefRev++ } } } } } } } } }
+                 } }
         // Displays: live screens + backlights
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Displays" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Displays" && root.sub.length === 0
                  width: parent.width; spacing: 22
             Flow { width: parent.width; spacing: 18
@@ -2548,9 +2628,19 @@ Flickable {
                                                      : qsTr("Refresh")
                           enabled: !Backend.displayBusy
                           onClicked: Backend.refreshDisplay() } }
+                 } }
         // General › Storage (ref: disk + used/total + All Volumes,
         // segmented bar with free label inside, legend, Recommendations
         // cards, category rows). All figures are real Backend reads.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "General" && root.sub === "storage"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { id: storeSection
                  visible: root.pane === "General" && root.sub === "storage"
                  width: parent.width; spacing: 16
@@ -2787,8 +2877,18 @@ Flickable {
                    text: qsTr("Review large files and downloads before deleting — review tool backend pending. Nothing is deleted from here.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead } }
+                 } }
         // Wallpaper: compact current-picture header (video
         // 27:10), then category grids below.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Wallpaper" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Wallpaper" && root.sub.length === 0
                  width: parent.width; spacing: 16
             Row { width: parent.width; spacing: 16
@@ -2923,7 +3023,17 @@ Flickable {
                               + "dark/light variant above.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead } }
+                 } }
         // Notifications: per-app list, identical page per app
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Notifications" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Notifications" && root.sub.length === 0
                  width: parent.width; spacing: 6
             Text { text: qsTr("Application Notifications"); color: Theme.muted
@@ -3038,8 +3148,18 @@ Flickable {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: appRow.activate()
                             } } } } } }
+                 } }
 
         // General › About hero (centred device identity, real facts)
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "General" && root.sub === "about"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "General" && root.sub === "about"
                  width: parent.width; spacing: 6; topPadding: 8; bottomPadding: 4
             Rectangle { width: 72; height: 72; radius: 18
@@ -3063,7 +3183,17 @@ Flickable {
                    text: Backend.processor + " · " + Backend.memory
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout } }
+                 } }
         // General › Vision Care & Warranty hero (honest: no cover backend)
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "General" && root.sub === "warranty"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "General" && root.sub === "warranty"
                  width: parent.width; spacing: 6; topPadding: 8; bottomPadding: 4
             Rectangle { width: 64; height: 64; radius: 16
@@ -3086,6 +3216,7 @@ Flickable {
                    text: qsTr("Coverage for this device. Vision Care has no backend yet, so no cover is claimed here — status will appear when it lands.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout } }
+                 } }
         BackendError { messages: [
             root.sub.length === 0
                 && (root.pane === "Appearance"
@@ -3101,11 +3232,30 @@ Flickable {
                leftPadding: 14; rightPadding: 14
                text: PersonalInput.status; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "General" && root.sub === "login-items"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         LoginItemsSection { width: parent.width
             visible: root.pane === "General" && root.sub === "login-items" }
+                 } }
 
         // Displays: live KScreen outputs (kscreen-doctor). Every
         // control applies immediately and re-reads compositor truth.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Displays" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Displays" && root.sub.length === 0
                  width: parent.width; spacing: 6
             Text { text: qsTr("Outputs"); color: Theme.muted
@@ -3272,6 +3422,7 @@ Flickable {
                               ? qsTr("Working…") : qsTr("Refresh")
                           enabled: !Backend.displayBusy
                           onClicked: Backend.refreshKScreen() } }
+                 } }
 
         Repeater { model: root.sections
             delegate: T1Section { id: s

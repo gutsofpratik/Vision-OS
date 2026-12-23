@@ -240,14 +240,20 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
     // Defer until the column has real height, then refresh once;
     // values update live via changed() when probes land.
     property bool _firstPaintDone: false
-    onContentHeightChanged: {
-        if (!root._firstPaintDone && root.contentHeight > 200) {
-            root._firstPaintDone = true
-            root.refreshReal() } }
+    // Real first frame, not contentHeight: height flips during
+    // incubation, before paint, and probes then competed with
+    // first paint (Dec 23 audit). frameSwapped = painted.
+    Connections { target: root.Window.window
+        function onFrameSwapped() {
+            if (!root._firstPaintDone && root.visible
+                    && root.contentHeight > 200) {
+                root._firstPaintDone = true
+                root.refreshReal() } } }
     function refreshReal() {
         if (!root.visible) return
         if (!root._firstPaintDone && root.contentHeight <= 200)
             return
+        if (!root._firstPaintDone) return
         // onPaneChanged + onVisibleChanged both fire on a
         // cross-group select; without this guard every select
         // spawned the backend refresh set twice (Dec 20 2026
@@ -757,12 +763,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Row { id: rwControl
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Loader { active: rw.kind === "toggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "toggle"
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "toggle"
                     ? rw.getPref(rw.def) : false }
                 on: val
                 onToggled: v => rw.setPref(v) }
+                     } }
+            Loader { active: rw.kind === "realToggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "realToggle"
                 on: rw.key === "wifi" ? Backend.wifiEnabled
                   : rw.key === "bt" ? Backend.bluetoothPowered
@@ -971,6 +982,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         Prefs.reduceTransparency = v
                         Theme.reduceTransparency = v }
                     else Backend.setInputMuted(v) } }
+                     } }
+            Loader { active: rw.kind === "picker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "picker"
                 label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
@@ -999,6 +1013,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         Backend.prefSet("glass-settings-team1",
                                         rw.key, v)
                     root.prefRev++ } }
+                     } }
+            Loader { active: rw.kind === "realPicker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "realPicker"
                 label: rw.label
                 // Power profile ids come from powerprofilesctl;
@@ -1279,6 +1296,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                             : v === qsTr("1 minute") ? 60
                             : v === qsTr("5 minutes") ? 300 : 600)
                     } } }
+                     } }
+            Loader { active: rw.kind === "slider"
+                     sourceComponent: Component {
             GlassSlider { visible: rw.kind === "slider"; width: 150
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
@@ -1289,6 +1309,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 onMoved: v => {
                     Backend.prefSet("glass-settings-team1", rw.key, v)
                     root.prefRev++ } }
+                     } }
+            Loader { active: rw.kind === "realSlider"
+                     sourceComponent: Component {
             GlassSlider { visible: rw.kind === "realSlider"; width: 150
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
@@ -1302,6 +1325,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 else if (rw.key === "chargeLimit")
                                     Backend.setChargeLimit(v)
                                 else Backend.setInputVolume(v) } }
+                     } }
+            Loader { active: rw.kind === "check"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "check"
                 activeFocusOnTab: visible
                 Keys.onSpacePressed: checkArea.clicked(null)
@@ -1331,6 +1357,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     onClicked: {
                         Backend.prefSet("glass-settings-team1", rw.key, !parent.val)
                         root.prefRev++ } } }
+                     } }
+            Loader { active: rw.kind === "realText"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "realText"
                 width: 230; height: 30; radius: 15
                 anchors.verticalCenter: parent.verticalCenter
@@ -1362,6 +1391,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                             Backend.setBluetoothAlias(v)
                         else Backend.setHostName(v)
                         text = val } } }
+                     } }
+            Loader { active: rw.kind === "realCheck"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "realCheck"
                 activeFocusOnTab: visible
                 Keys.onSpacePressed: realCheckArea.clicked(null)
@@ -1395,6 +1427,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     anchors.margins: -6; hoverEnabled: true
                     onClicked: Backend.setWifiAdminCheck(
                         parent.adminKey, !parent.val) } }
+                     } }
+            Loader { active: rw.kind === "info"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "info"
                                  && rw.def === "Backend pending"
                 anchors.verticalCenter: parent.verticalCenter
@@ -1406,6 +1441,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold } }
+                     } }
+            Loader { active: rw.kind === "realInfo" || rw.kind === "info"
+                     sourceComponent: Component {
             Text { visible: rw.kind === "realInfo"
                             || (rw.kind === "info"
                                 && rw.def !== "Backend pending")
@@ -1416,6 +1454,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 font.pixelSize: Theme.fontSize
                 width: Math.min(implicitWidth, 280); elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight }
+                     } }
+            Loader { active: rw.kind === "nav" || rw.kind === "action"
+                     sourceComponent: Component {
             GlassIcon { visible: rw.kind === "nav"
                                  || rw.kind === "action"
                 anchors.verticalCenter: parent.verticalCenter
@@ -1427,7 +1468,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     Behavior on x { NumberAnimation {
                         duration: Theme.reduceMotion ? 0
                                               : Theme.fadeMs
-                        easing.type: Easing.OutCubic } } } } }
+                        easing.type: Easing.OutCubic } } } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left; anchors.leftMargin: 14
             anchors.right: parent.right; height: 1; color: Theme.separator }
@@ -1561,6 +1602,15 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
 } } }
 
         // Live Wi-Fi networks (nmcli via Backend)
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Wi-Fi" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Wi-Fi" && root.sub.length === 0
                  width: parent.width; spacing: 6
             id: wifiLive
@@ -1667,7 +1717,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                               onClicked: root.openSheetSub(
                                   "wifi-advanced", qsTr("Advanced")) } }
             BackendError { message: Backend.wifiError } }
+                 } }
         // Join other network: real join by name
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "join-other"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "join-other"
                  width: parent.width; spacing: 10
             Row { spacing: 8
@@ -1716,7 +1776,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 false) === true)
                         otherPw.text = "" } } }
             BackendError { message: Backend.wifiError } }
+                 } }
         // Live Bluetooth devices (bluetoothctl via Backend)
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Bluetooth" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Bluetooth" && root.sub.length === 0
                  width: parent.width; spacing: 22
             Repeater { model: [
@@ -1833,7 +1903,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 GlassButton { label: qsTr("Advanced…")
                     onClicked: root.goSub(qsTr("Advanced"), "bt-advanced") } }
             BackendError { message: Backend.bluetoothError } }
+                 } }
         // Live network interfaces
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Network" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Network" && root.sub.length === 0
                  width: parent.width; spacing: 6
             Text { text: qsTr("Interfaces"); color: Theme.muted
@@ -1924,10 +2004,20 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: iface.activate() } } } } } }
+                 } }
 
         // Known networks: saved NetworkManager profiles (nmcli via
         // Backend). Auto-join writes connection.autoconnect and is
         // confirmed by re-reading; Forget deletes the profile.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "wifi-known"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "wifi-known"
                  width: parent.width; spacing: 6
             Row { width: parent.width
@@ -2051,7 +2141,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead }
             BackendError { message: Backend.knownWifiError } }
+                 } }
         // Energy: profile/battery/sleep errors + refresh (real reads)
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Energy"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Energy"
                  width: parent.width; spacing: 10
             BackendError { messages: [Backend.powerError,
@@ -2061,8 +2161,18 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                                    : qsTr("Refresh")
                           enabled: !Backend.powerBusy
                           onClicked: Backend.refreshPower() } }
+                 } }
         // Bluetooth device: trust is a real BlueZ verb, verified by
         // re-reading the device; errors stay verbatim.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "bt-device"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "bt-device"
                  width: parent.width; spacing: 10
             Row { spacing: 10
@@ -2081,8 +2191,18 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     onClicked: Backend.refreshBluetoothDevice(
                         root.btDeviceAddress) } }
             BackendError { message: Backend.bluetoothError } }
+                 } }
         // Live VPN profiles (nmcli): connect/disconnect is confirmed
         // by re-reading the profile list.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "VPN" || root.sub === "vpn-main"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "VPN" || root.sub === "vpn-main"
                  width: parent.width; spacing: 6
             Text { text: qsTr("Configurations"); color: Theme.muted
@@ -2146,7 +2266,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 visible: vpn.index
                                     < Backend.vpnConnections.length - 1 } } } } }
             BackendError { message: Backend.networkError } }
+                 } }
         // Network detail errors (addressing/metered/hotspot/SSH).
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Network" || (root.pane === "Wi-Fi" && root.sub.length === 0) || root.inList(root.sub, ["wifi-details", "wifi-advanced", "net-iface", "net-details", "dns", "hotspot", "sharing", "dot1x", "vpn-add"])
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Network"
                           || (root.pane === "Wi-Fi"
                               && root.sub.length === 0)
@@ -2161,7 +2291,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     && root.sub.length === 0
                     ? "" : Backend.networkError,
                 Backend.knownWifiError ] } }
+                 } }
         // Firewall / Help failures, verbatim from the backend.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Network" || root.sub === "firewall" || root.sub === "fw-apps" || (root.sub.length === 0 && root.inList(root.pane, ["Wi-Fi", "Bluetooth"]))
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Network"
                           || root.sub === "firewall"
                           || root.sub === "fw-apps"
@@ -2171,9 +2311,19 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                  width: parent.width; spacing: 6
             BackendError { messages: [Backend.firewallError,
                                       Backend.helpError] } }
+                 } }
         // Per-app firewall rules: listening apps (ss) crossed with
         // the firewalld default zone's open ports. Allow/Block
         // writes that port runtime + permanent, re-read confirmed.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "fw-apps"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "fw-apps"
                  width: parent.width; spacing: 6
             Row { width: parent.width
@@ -2259,9 +2409,19 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 visible: fwApp.index
                                     < Backend.firewallAppRules.length - 1 } } } } }
             BackendError { message: Backend.firewallError } }
+                 } }
         // Manual DNS editor: prefilled from the active profile's
         // ipv4.dns each time the subpage opens; Apply writes the
         // profile + reapplies the device (Backend.setDnsServers).
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "dns"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "dns"
                  width: parent.width; spacing: 10
             onVisibleChanged: if (visible) {
@@ -2302,10 +2462,20 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     text: qsTr("Short hostnames are tried under these domains on this connection only.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } } }
+                 } }
         // Proxies editor: fields prefill from kioslaverc each time
         // the subpage opens; Apply writes kioslaverc (KDE apps,
         // immediate) + environment.d (other apps, next sign-in)
         // and the rows above settle on the re-read values.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "proxy"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "proxy"
                  width: parent.width; spacing: 10
             onVisibleChanged: if (visible) {
@@ -2337,6 +2507,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } }
             BackendError { message: Backend.proxyError } }
+                 } }
         Repeater { model: root.sections
             delegate: T1Section { id: s
                 required property var modelData
@@ -2348,6 +2519,15 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // imported through NetworkManager and confirmed in the
         // VPN list. WireGuard imports a .conf (keys included);
         // creating one from a server address is refused honestly.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "vpn-add"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "vpn-add"
                  width: parent.width; spacing: 10
             ProxyField { id: vpnName; label: qsTr("Display name")
@@ -2386,9 +2566,19 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     text: qsTr("WireGuard .conf or OpenVPN .ovpn, matching the Type above. Imported profiles do not auto-connect.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } } }
+                 } }
         // 802.1X identity editor: prefilled from the joined
         // profile each time the subpage opens; Apply writes
         // 802-1x.identity + 802-1x.ca-cert and settles on re-read.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "dot1x"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "dot1x"
                  width: parent.width; spacing: 10
             onVisibleChanged: if (visible) {
@@ -2411,6 +2601,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     text: qsTr("Empty fields clear the saved value. Applies to the joined Wi-Fi network; reconnect to use it.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } } }
+                 } }
         Text { width: parent.width; wrapMode: Text.WordWrap
             text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
             color: Theme.muted; font.family: Theme.font

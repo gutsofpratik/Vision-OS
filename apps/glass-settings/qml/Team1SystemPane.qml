@@ -212,14 +212,20 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
     // Defer until the column has real height, then refresh once;
     // values update live via changed() when probes land.
     property bool _firstPaintDone: false
-    onContentHeightChanged: {
-        if (!root._firstPaintDone && root.contentHeight > 200) {
-            root._firstPaintDone = true
-            root.refreshReal() } }
+    // Real first frame, not contentHeight: height flips during
+    // incubation, before paint, and probes then competed with
+    // first paint (Dec 23 audit). frameSwapped = painted.
+    Connections { target: root.Window.window
+        function onFrameSwapped() {
+            if (!root._firstPaintDone && root.visible
+                    && root.contentHeight > 200) {
+                root._firstPaintDone = true
+                root.refreshReal() } } }
     function refreshReal() {
         if (!root.visible) return
         if (!root._firstPaintDone && root.contentHeight <= 200)
             return
+        if (!root._firstPaintDone) return
         // onPaneChanged + onVisibleChanged both fire on a
         // cross-group select; without this guard every select
         // spawned the backend refresh set twice (Dec 20 2026
@@ -569,6 +575,8 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         Row { id: rwControl
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Loader { active: rw.kind === "toggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "toggle"
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "toggle"
@@ -576,6 +584,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 on: val
                 onToggled: v => {
                     rw.setPref(v) } }
+                     } }
+            Loader { active: rw.kind === "privacyMaster"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "privacyMaster"
                 on: rw.kind === "privacyMaster"
                     ? root.privacyMaster(rw.ctx).on : true
@@ -583,6 +594,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 label: rw.label
                 onToggled: v => { Backend.setPrivacyMaster(rw.ctx, v)
                                   root.prefRev++ } }
+                     } }
+            Loader { active: rw.kind === "realToggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "realToggle"
                 on: rw.key === "wifi" ? Backend.wifiEnabled
                   : rw.key === "bt" ? Backend.bluetoothPowered
@@ -694,17 +708,26 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                         Prefs.reduceTransparency = v
                         Theme.reduceTransparency = v }
                     else Backend.setInputMuted(v) } }
+                     } }
+            Loader { active: rw.kind === "focusToggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "focusToggle"
                 on: rw.kind === "focusToggle"
                     ? Backend.focusOption(root.focusId(rw.ctx), rw.key,
                                           rw.def) : false
                 onToggled: v => Backend.setFocusOption(
                     root.focusId(rw.ctx), rw.key, v) }
+                     } }
+            Loader { active: rw.kind === "sharedToggle"
+                     sourceComponent: Component {
             GlassToggle { visible: rw.kind === "sharedToggle"
                 on: rw.kind === "sharedToggle"
                     ? Backend.sharedGet("privacy/" + rw.key, rw.def) : false
                 onToggled: v => { Backend.sharedSet("privacy/" + rw.key, v)
                                   root.prefRev++ } }
+                     } }
+            Loader { active: rw.kind === "focusPicker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "focusPicker"
                 label: rw.label
                 options: rw.kind === "focusPicker" ? rw.def : []
@@ -715,6 +738,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     : ""
                 onPicked: v => Backend.setFocusOption(
                     root.focusId(rw.ctx), rw.key, v) }
+                     } }
+            Loader { active: rw.kind === "picker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "picker"
                 label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
@@ -724,6 +750,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 value: val
                 onPicked: v => {
                     rw.setPref(v) } }
+                     } }
+            Loader { active: rw.kind === "text"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "text"
                 width: 230; height: 30; radius: 15
                 anchors.verticalCenter: parent.verticalCenter
@@ -743,6 +772,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     onValChanged: if (!activeFocus) text = val
                     Component.onCompleted: text = val
                     onEditingFinished: rw.setPref(text.trim()) } }
+                     } }
+            Loader { active: rw.kind === "realPicker"
+                     sourceComponent: Component {
             Picker { visible: rw.kind === "realPicker"
                 label: rw.label
                 options: rw.kind === "realPicker" ? rw.def : []
@@ -809,6 +841,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     else if (rw.key === "commDowntime")
                         Backend.setCommLimitLevel("downtime", v)
                     else Backend.setRequirePasswordAfter(v) } }
+                     } }
+            Loader { active: rw.kind === "slider"
+                     sourceComponent: Component {
             GlassSlider { visible: rw.kind === "slider"; width: 150
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
@@ -818,6 +853,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 onValChanged: value = val
                 onMoved: v => {
                     rw.setPref(v) } }
+                     } }
+            Loader { active: rw.kind === "realSlider"
+                     sourceComponent: Component {
             GlassSlider { visible: rw.kind === "realSlider"; width: 150
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
@@ -833,6 +871,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 else if (rw.key === "soundBalance")
                                     Backend.setOutputBalance(v)
                                 else Backend.setInputVolume(v) } }
+                     } }
+            Loader { active: rw.kind === "check"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "check"
                 activeFocusOnTab: visible
                 Keys.onSpacePressed: checkArea.clicked(null)
@@ -861,6 +902,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     anchors.margins: -6; hoverEnabled: true
                     onClicked: {
                         rw.setPref(!parent.val) } } }
+                     } }
+            Loader { active: rw.kind === "info"
+                     sourceComponent: Component {
             Rectangle { visible: rw.kind === "info"
                                  && rw.def === "Backend pending"
                 anchors.verticalCenter: parent.verticalCenter
@@ -872,6 +916,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold } }
+                     } }
+            Loader { active: rw.kind === "realInfo" || rw.kind === "info"
+                     sourceComponent: Component {
             Text { visible: rw.kind === "realInfo"
                             || (rw.kind === "info"
                                 && rw.def !== "Backend pending")
@@ -882,6 +929,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 font.pixelSize: Theme.fontSize
                 width: Math.min(implicitWidth, 280); elide: Text.ElideRight
                 horizontalAlignment: Text.AlignRight }
+                     } }
+            Loader { active: rw.kind === "nav" || rw.kind === "action"
+                     sourceComponent: Component {
             GlassIcon { visible: rw.kind === "nav"
                                  || rw.kind === "action"
                 anchors.verticalCenter: parent.verticalCenter
@@ -893,7 +943,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     Behavior on x { NumberAnimation {
                         duration: Theme.reduceMotion ? 0
                                               : Theme.fadeMs
-                        easing.type: Easing.OutCubic } } } } }
+                        easing.type: Easing.OutCubic } } } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left; anchors.leftMargin: 14
             anchors.right: parent.right; height: 1; color: Theme.separator }
@@ -953,6 +1003,15 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                    anchors.verticalCenter: parent.verticalCenter } }
 
         // Sound: live devices (wpctl via Backend)
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Sound" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Sound" && root.sub.length === 0
                  width: parent.width; spacing: 22
             Repeater { model: [
@@ -1078,10 +1137,20 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                                    : qsTr("Refresh")
                           enabled: !Backend.soundBusy
                           onClicked: Backend.refreshSound() } }
+                 } }
 
         // Users: real accounts (getent + id via Backend). The
         // sheets below create accounts / change the password via
         // one pkexec each; status and exact errors land here.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Users" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Users" && root.sub.length === 0
                  width: parent.width; spacing: 6
             Text { text: qsTr("Accounts"); color: Theme.muted
@@ -1154,8 +1223,18 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                                    : qsTr("Refresh")
                           enabled: !Backend.usersBusy
                           onClicked: Backend.refreshUsers() } }
+                 } }
 
         // Focus: live modes from the shared store the shell enforces.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.pane === "Focus" && root.sub.length === 0
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.pane === "Focus" && root.sub.length === 0
                  width: parent.width; spacing: 6
             Text { text: qsTr("Focus Modes"); color: Theme.muted
@@ -1261,9 +1340,19 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     onClicked: if (Backend.addFocusMode(newFocusName.text))
                                    newFocusName.text = "" } }
             BackendError { message: Backend.focusError } }
+                 } }
 
         // Focus mode detail: allowed apps editor (comma-separated
         // app names / desktop-entry fragments the shell matches).
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "focus-mode"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "focus-mode"
                  width: parent.width; spacing: 6
             Text { text: qsTr("Allowed Apps"); color: Theme.muted
@@ -1383,11 +1472,21 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                             "filteredApps", filterInput.text) }
                     Item { width: 1; height: 2 } } }
             BackendError { message: Backend.focusError } }
+                 } }
 
         // Communication Limits / Always Allowed editors:
         // comma-separated process names the watcher exempts.
         // Names are validated in the backend before they are
         // written into the timer script.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "st-comms" || root.sub === "st-always"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "st-comms"
                           || root.sub === "st-always"
                  width: parent.width; spacing: 6
@@ -1443,8 +1542,18 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                             commAppsInput.text.split(",")) }
                     Item { width: 1; height: 2 } } }
             BackendError { message: Backend.wiredError } }
+                 } }
 
         // Privacy capability: portal ledger entries for this table.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "privacy-cap"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "privacy-cap"
                  width: parent.width; spacing: 6
             Text { text: qsTr("Apps"); color: Theme.muted
@@ -1531,9 +1640,19 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                               ? qsTr("Working…") : qsTr("Refresh")
                           enabled: !Backend.privacyBusy
                           onClicked: Backend.refreshPrivacy() } }
+                 } }
 
         // Per-app firewall rules: listening apps (ss) crossed with
         // the firewalld default zone's open ports.
+        // Lazy section (Dec 23 open-lag round 2): created
+        // on first show, then kept; not at pane load.
+        Loader { width: parent.width
+                 visible: root.sub === "fw-apps"
+                 asynchronous: true
+                 property bool keep: false
+                 active: visible || keep
+                 onLoaded: keep = true
+                 sourceComponent: Component {
         Column { visible: root.sub === "fw-apps"
                  width: parent.width; spacing: 6
             Row { width: parent.width
@@ -1619,6 +1738,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 visible: fwApp.index
                                     < Backend.firewallAppRules.length - 1 } } } } }
             BackendError { message: Backend.firewallError } }
+                 } }
 
         BackendError { messages: [
             root.pane === "Lock Screen"

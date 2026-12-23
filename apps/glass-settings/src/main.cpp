@@ -1,15 +1,26 @@
 // Glass Settings: System-Settings-like first-party settings (skeleton).
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickWindow>
 #include <QUrl>
 #include "glassscreenshot.h"
 #include "settingsbackend.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
+    // Open-lag profiling (Dec 23 round 2): GLASS_SETTINGS_TIMING=1
+    // logs process start -> QML load -> first frame swapped, so
+    // shell paint can be separated from pane-content paint.
+    QElapsedTimer clock;
+    clock.start();
+    const bool timing = qEnvironmentVariableIsSet("GLASS_SETTINGS_TIMING");
     QGuiApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-settings"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Settings"));
+    if (timing)
+        qWarning("settings-timing app-created %lld ms",
+                 (long long)clock.elapsed());
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
 
@@ -18,6 +29,22 @@ int main(int argc, char* argv[]) {
     // Load the same module resource by URL (proven on Qt 6.4 + 6.12).
     engine.load(QUrl(QStringLiteral("qrc:/GlassSettings/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 1;
+    if (timing) {
+        qWarning("settings-timing qml-loaded %lld ms",
+                 (long long)clock.elapsed());
+        if (auto* win = qobject_cast<QQuickWindow*>(
+                engine.rootObjects().first())) {
+            QObject::connect(win, &QQuickWindow::frameSwapped, win,
+                             [&clock] {
+                                 static bool once = false;
+                                 if (once) return;
+                                 once = true;
+                                 qWarning("settings-timing first-frame "
+                                          "%lld ms",
+                                          (long long)clock.elapsed());
+                             });
+        }
+    }
     glassInstallScreenshotHook(engine);
     return app.exec();
 }
