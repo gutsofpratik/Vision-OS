@@ -55,6 +55,7 @@ pkgbase = glass-shell
 	depends = plasma-integration
 	depends = breeze
 	depends = sddm
+	depends = polkit-kde-agent
 	depends = xorg-server
 	depends = xf86-input-libinput
 	optdepends = whisper-cpp: dictation speech-to-text (whisper-cli)
