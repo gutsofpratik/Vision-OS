@@ -11,6 +11,7 @@
 #include <QQmlApplicationEngine>
 #include <QUrl>
 #include "glassscreenshot.h"
+#include "glassfont.h"
 #include "glasswallpaper.h"
 #include <QQuickWindow>
 #include <QRegion>
@@ -129,6 +130,7 @@ int main(int argc, char* argv[]) {
         if (vm) qputenv("QT_QUICK_BACKEND", "software");
     }
     QGuiApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     // The shell owns the session: closing/hiding the last QML
     // window (output unplug in a VM, surface teardown) must
     // NEVER quit the process. Qt's default

@@ -261,7 +261,7 @@ GlassWindow {
                         duration: Theme.pressMs
                         easing.type: Easing.OutCubic } }
             Text { anchors.centerIn: parent; text: "✕"; color: Theme.text
-                   font.pixelSize: 11; font.weight: Font.Bold }
+                   font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
             MouseArea { id: clearArea; anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
@@ -351,6 +351,7 @@ GlassWindow {
                             duration: Theme.pressMs
                             easing.type: Easing.OutCubic } }
                 Text { anchors.centerIn: parent; text: "✓"; color: "white"
+                       font.family: Theme.font
                        opacity: checkRoot.checked ? 1 : 0
                        scale: checkRoot.checked || Theme.reduceMotion
                               ? 1 : 0.6
@@ -536,7 +537,8 @@ GlassWindow {
                                 width: 24; height: 24; radius: 12
                                 color: Theme.accent
                                 Text { anchors.centerIn: parent; text: "✓"
-                                       color: "white"; font.pixelSize: 13
+                                       color: "white"; font.family: Theme.font
+                                       font.pixelSize: 13
                                        font.weight: Font.Bold } }
                             Rectangle { anchors.bottom: parent.bottom
                                         x: win.inset
@@ -583,7 +585,7 @@ GlassWindow {
                                             color: Theme.selection
                                     Text { anchors.centerIn: parent
                                            text: modelData[0]
-                                           color: Theme.text
+                                           color: Theme.text; font.family: Theme.font
                                            font.pixelSize: 17 } }
                                 Column { width: 684; spacing: 2
                                          anchors.verticalCenter: parent.verticalCenter
@@ -727,6 +729,7 @@ GlassWindow {
                                             color: Theme.accent
                                             Text { anchors.centerIn: parent
                                                    text: "✓"; color: "white"
+                                                   font.family: Theme.font
                                                    font.pixelSize: 13
                                                    font.weight: Font.Bold } }
                                         MouseArea { id: diskArea
@@ -987,6 +990,7 @@ GlassWindow {
                                    anchors.rightMargin: win.inset
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: "✓"; color: Theme.accent
+                                   font.family: Theme.font
                                    font.pixelSize: 17; font.weight: Font.Bold }
                             MouseArea { id: tzArea; anchors.fill: parent
                                         hoverEnabled: true
@@ -1087,6 +1091,7 @@ GlassWindow {
                                                         win.username)
                         Row { required property string modelData; spacing: 12
                             Text { text: "•"; color: Theme.accent
+                                   font.family: Theme.font
                                    width: 12
                                    horizontalAlignment: Text.AlignHCenter
                                    font.pixelSize: 14 }
@@ -1163,6 +1168,7 @@ GlassWindow {
                                            horizontalAlignment: Text.AlignHCenter
                                            color: phase < Installer.phaseIndex
                                                   ? Theme.accent : Theme.muted
+                                           font.family: Theme.font
                                            font.pixelSize: 13
                                            Behavior on color { ColorAnimation {
                                                duration: Theme.fadeMs } }
@@ -1227,6 +1233,7 @@ GlassWindow {
                             Behavior on opacity { NumberAnimation {
                                 duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent; text: "✓"; color: "white"
+                           font.family: Theme.font
                            font.pixelSize: 44; font.weight: Font.Bold } } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: 620; horizontalAlignment: Text.AlignHCenter

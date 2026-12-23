@@ -2,3 +2,18 @@
 # MacTahoe icon theme (glass-icon-theme package, GPL-3.0 upstream).
 # Dark is the default appearance; light appearance uses MacTahoe-light.
 Theme=MacTahoe-dark
+
+[General]
+# Selected Vision font for every KDE/Qt foreign surface (file
+# chooser, polkit agent, KWin titlebars, compat apps): without
+# these keys KDE falls back to its stock Noto Sans (Pratik,
+# Dec 23: no stock-font areas). Inter/JetBrains Mono are the
+# project-selected faces Theme.qml names.
+font=Inter,10,-1,5,50,0,0,0,0,0
+fixed=JetBrains Mono,10,-1,5,50,0,0,0,0,0
+menuFont=Inter,10,-1,5,50,0,0,0,0,0
+toolBarFont=Inter,10,-1,5,50,0,0,0,0,0
+smallestReadableFont=Inter,8,-1,5,50,0,0,0,0,0
+
+[WM]
+activeFont=Inter,10,-1,5,50,0,0,0,0,0

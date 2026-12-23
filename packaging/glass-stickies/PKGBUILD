@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-stickies && makepkg -f   (glass-ui first)
 pkgname=glass-stickies
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Vision OS Stickies: Sticky notes that stay on this device"
 arch=('x86_64')
 url="https://openhorizonlab.org"

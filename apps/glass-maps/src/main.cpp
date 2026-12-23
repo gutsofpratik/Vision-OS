@@ -3,10 +3,12 @@
 #include <QQmlApplicationEngine>
 #include <QUrl>
 #include "glassscreenshot.h"
+#include "glassfont.h"
 #include "backend.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-maps"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Maps"));

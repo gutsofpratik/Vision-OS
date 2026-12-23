@@ -36,6 +36,7 @@
 #include <LayerShellQt/Window>
 #endif
 #include "lockstate.h"
+#include "glassfont.h"
 
 namespace {
 // Crash-loop message from the supervisor marker; empty in
@@ -156,6 +157,7 @@ void evaluate(const char* why) {
 
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-lockguard"));
     // The guard must never quit because its covers hid (unlock):

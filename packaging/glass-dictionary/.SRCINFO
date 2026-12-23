@@ -1,7 +1,7 @@
 pkgbase = glass-dictionary
 	pkgdesc = Vision OS Dictionary: Offline word lookup plus your own words
 	pkgver = 0.1.0
-	pkgrel = 4
+	pkgrel = 5
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

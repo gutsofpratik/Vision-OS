@@ -22,7 +22,8 @@ Column {
             weight: "regular"
             width: 36; height: 36; color: Theme.muted }
         Text { visible: root._hasGlyph; anchors.centerIn: parent
-            text: root._hasGlyph ? root.glyph : ""; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
+            text: root._hasGlyph ? root.glyph : ""; color: Theme.muted
+            font.family: Theme.font; font.pixelSize: Theme.largeTitle } }
     Text { visible: root._hasTitle
            width: root.width; elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter

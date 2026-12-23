@@ -1,7 +1,7 @@
 pkgbase = glass-books
 	pkgdesc = Vision OS Books: Local library from your Books folder, with a text reader
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

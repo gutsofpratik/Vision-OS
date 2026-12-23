@@ -1,7 +1,7 @@
 pkgbase = glass-notes
 	pkgdesc = Vision OS Notes: Notes with search and pins
 	pkgver = 0.1.0
-	pkgrel = 39
+	pkgrel = 40
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

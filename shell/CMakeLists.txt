@@ -31,7 +31,7 @@ qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontrolle
 # desktop. No QML/auth -- it can only paint black.
 qt_add_executable(glass-lockguard src/lockguard.cpp)
 target_link_libraries(glass-lockguard PRIVATE Qt6::Core Qt6::Gui)
-target_include_directories(glass-lockguard PRIVATE src)
+target_include_directories(glass-lockguard PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common) # glassfont.h
 # Singleton marking must precede qt_add_qml_module (see glass-ui).
 set_source_files_properties(qml/Theme.qml qml/ShellState.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -91,6 +91,8 @@ if(TARGET PolkitQt6-1::Agent)
     target_link_libraries(glass-polkit-agent PRIVATE
         Qt6::Core Qt6::Gui Qt6::Widgets
         PolkitQt6-1::Agent PolkitQt6-1::Core)
+    target_include_directories(glass-polkit-agent PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/../common) # glassfont.h
     install(TARGETS glass-polkit-agent
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 else()

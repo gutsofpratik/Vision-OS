@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-passwords && makepkg -f   (glass-ui first)
 pkgname=glass-passwords
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Vision OS Passwords: Local password vault (not yet encrypted — labelled in-app)"
 arch=('x86_64')
 url="https://openhorizonlab.org"

@@ -374,6 +374,7 @@ private:
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     app.setApplicationName(QStringLiteral("glass-polkit-agent"));
     app.setQuitOnLastWindowClosed(false);
     GlassListener listener;
@@ -402,3 +403,4 @@ int main(int argc, char** argv) {
 }
 
 #include "polkitagent.moc"
+#include "glassfont.h"

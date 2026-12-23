@@ -4,6 +4,22 @@
       "browser.tabs.inTitlebar": {
         "Value": 0,
         "Status": "default"
+      },
+      "font.name.sans-serif.x-western": {
+        "Value": "Inter",
+        "Status": "default"
+      },
+      "font.name.serif.x-western": {
+        "Value": "Noto Serif",
+        "Status": "default"
+      },
+      "font.name.monospace.x-western": {
+        "Value": "JetBrains Mono",
+        "Status": "default"
+      },
+      "font.default.x-western": {
+        "Value": "sans-serif",
+        "Status": "default"
       }
     }
   }

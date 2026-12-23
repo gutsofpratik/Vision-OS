@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=276
+pkgrel=277
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
@@ -111,6 +111,14 @@ package() {
     install -Dm644 "$startdir/../../profile/airootfs/etc/xdg/$d/settings.ini" \
       "$pkgdir/etc/xdg/$d/settings.ini"
   done
+  # Selected-font fontconfig (Pratik, Dec 23: no stock-font areas
+  # anywhere, incl. foreign/compat chrome). This lived ONLY as
+  # profile local.conf, so installed systems never got it and
+  # GTK/KDE-chooser/polkit/Firefox/greeter text fell back to
+  # DejaVu/Noto Sans stock. conf.d is package-owned (no airootfs
+  # copy at this path, so no pacman conflict on live Syu).
+  install -Dm644 "$startdir/../../shell/data/fonts/60-vision-fonts.conf" \
+    "$pkgdir/etc/fonts/conf.d/60-vision-fonts.conf"
   install -Dm644 \
     "$startdir/../../profile/airootfs/etc/xdg/xdg-desktop-portal/glass-portals.conf" \
     "$pkgdir/usr/share/glassos/defaults/etc/xdg/xdg-desktop-portal/glass-portals.conf"
@@ -170,6 +178,14 @@ package() {
     || { echo "glass-shell kwinrc traffic-light buttons missing"; return 1; }
   grep -q '^Theme=MacTahoe-dark' "$pkgdir/etc/xdg/kdeglobals" \
     || { echo "glass-shell kdeglobals icon theme missing"; return 1; }
+  grep -q '^font=Inter,' "$pkgdir/etc/xdg/kdeglobals" \
+    || { echo "glass-shell kdeglobals Inter font missing (stock KDE font)"; return 1; }
+  grep -q '^activeFont=Inter,' "$pkgdir/etc/xdg/kdeglobals" \
+    || { echo "glass-shell kdeglobals titlebar font missing"; return 1; }
+  grep -qx 'gtk-font-name=Inter 10' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
+    || { echo "glass-shell GTK font missing (stock GTK font)"; return 1; }
+  grep -q '<family>Inter</family>' "$pkgdir/etc/fonts/conf.d/60-vision-fonts.conf" \
+    || { echo "glass-shell fontconfig Inter alias missing"; return 1; }
   # Compat chrome specifics (Dec 20 Firefox): CSD apps forced to
   # server decoration, maximised keeps titlebar, Aurorae v2 id,
   # no duplicate GTK CSD buttons, Firefox title-bar policy.

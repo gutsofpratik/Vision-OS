@@ -4,11 +4,13 @@
 #include <QUrl>
 #include <QQmlContext>
 #include "glassscreenshot.h"
+#include "glassfont.h"
 #include "filesmodel.h"
 #include "mimeiconprovider.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-files"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Files"));

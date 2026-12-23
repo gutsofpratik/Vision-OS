@@ -5,6 +5,7 @@
 #include <QQuickWindow>
 #include <QUrl>
 #include "glassscreenshot.h"
+#include "glassfont.h"
 #include "settingsbackend.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
@@ -15,6 +16,7 @@ int main(int argc, char* argv[]) {
     clock.start();
     const bool timing = qEnvironmentVariableIsSet("GLASS_SETTINGS_TIMING");
     QGuiApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-settings"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Settings"));

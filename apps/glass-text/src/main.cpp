@@ -3,10 +3,12 @@
 #include <QQmlApplicationEngine>
 #include <QUrl>
 #include "glassscreenshot.h"
+#include "glassfont.h"
 #include "backend.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
+    glassApplyVisionFont(); // selected font default, never stock
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-text"));
     app.setDesktopFileName(QStringLiteral("org.glassos.TextEditor"));

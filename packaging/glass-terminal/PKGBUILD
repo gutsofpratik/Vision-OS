@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-terminal && makepkg -f   (glass-ui first)
 pkgname=glass-terminal
 pkgver=0.1.0
-pkgrel=32
+pkgrel=33
 pkgdesc="Vision OS Terminal: Command line, tabs and shell integration"
 arch=('x86_64')
 url="https://openhorizonlab.org"

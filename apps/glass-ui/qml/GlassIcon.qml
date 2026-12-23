@@ -241,7 +241,7 @@ Item {
             border.color: "#ff00ff"; border.width: 2
             Text {
                 anchors.centerIn: parent; text: "?"
-                color: "#ff00ff"; font.bold: true
+                color: "#ff00ff"; font.bold: true; font.family: Theme.font
                 font.pixelSize: Math.max(10, parent.height * 0.8)
             }
         }

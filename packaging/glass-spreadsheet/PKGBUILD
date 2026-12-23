@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-spreadsheet && makepkg -f   (glass-ui first)
 pkgname=glass-spreadsheet
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Vision OS Spreadsheet: Grid with formulas, saved as CSV or JSON"
 arch=('x86_64')
 url="https://openhorizonlab.org"

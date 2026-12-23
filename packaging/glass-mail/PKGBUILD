@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-mail && makepkg -f   (glass-ui first)
 pkgname=glass-mail
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Vision OS Mail: Mail drafts and account setup"
 arch=('x86_64')
 url="https://openhorizonlab.org"

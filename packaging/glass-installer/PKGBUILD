@@ -1,13 +1,17 @@
 # Vision OS glass-installer package. Monorepo PKGBUILD.
+# inter-font/ttf-jetbrains-mono are explicit: the installer names
+# Inter in every Text, but its package never depended on the font
+# itself (only Noto), so a bare installer install rendered stock.
 pkgname=glass-installer
 pkgver=0.1.0
-pkgrel=47
+pkgrel=48
 pkgdesc="Vision OS custom macOS-style GUI installer (not Calamares)"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'util-linux' 'gptfdisk'
          'dosfstools' 'btrfs-progs' 'parted' 'e2fsprogs' 'xfsprogs' 'arch-install-scripts' 'polkit'
+         'inter-font' 'ttf-jetbrains-mono'
          'noto-fonts' 'noto-fonts-cjk' 'noto-fonts-emoji' 'curl' 'efibootmgr')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 install=glass-installer.install
