@@ -1649,6 +1649,8 @@ private:
     // Async, timeout-guarded, never through a shell (args stay args, so
     // SSIDs/device names cannot inject). missingHint names the package
     // to install when the tool is absent.
+    // One pkexec prompt at a time across both backends:
+    // GlassWallpaper::adminPromptInFlight() (Dec 23 freeze).
     void run(const QString& program, const QStringList& args, int timeoutMs,
              const QString& missingHint, CmdCallback cb,
              const QByteArray& stdinData = {});

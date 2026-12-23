@@ -1,4 +1,5 @@
 #include "glasspreferences.h"
+#include <QColor>
 #include <QSettings>
 #include <QTimer>
 namespace {
@@ -84,14 +85,24 @@ void GlassPreferences::writeNow() {
     if (dirty & 8) s.setValue(kReduceTransparency, m_reduceTransparency);
     if (dirty & 16) s.setValue(kReduceMotion, m_reduceMotion);
     if (dirty & 32) s.setValue(kIncreaseContrast, m_increaseContrast);
+    // Land it now: without sync() appearance writes reached
+    // disk only when another QSettings synced the same file
+    // or the process exited, so Dark/RT/RM/IC could apply
+    // late and stacked with the next toggle (batch214).
+    s.sync();
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
-void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }
+void GlassPreferences::setAccent(const QString& v) {
+    const QString valid = QColor(v).isValid() ? v
+                                              : QStringLiteral("#0a84ff");
+    if (m_accent != valid) { m_accent = valid; save(2); }
+}
 void GlassPreferences::setGlassAlpha(double v) {
     // Slider ticks can repeat the same value at double precision;
     // a fuzzy-equal write must not emit + reschedule a disk flush.
-    if (!qFuzzyCompare(m_glassAlpha + 1.0, v + 1.0)) {
-        m_glassAlpha = v; save(4);
+    const double clamped = qBound(0.0, v, 1.0);
+    if (!qFuzzyCompare(m_glassAlpha + 1.0, clamped + 1.0)) {
+        m_glassAlpha = clamped; save(4);
     }
 }
 void GlassPreferences::setReduceTransparency(bool v) { if (m_reduceTransparency != v) { m_reduceTransparency = v; save(8); } }

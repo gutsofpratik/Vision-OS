@@ -1369,6 +1369,21 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
     QStringList runArgs = args;
     const bool privileged =
         program == QStringLiteral("pkexec");
+    // Never invoke cb synchronously inside run(): callers set
+    // busy flags around the call and a re-entrant settle
+    // (busy=true -> emit -> cb -> busy=false) churned state
+    // inside onToggled. Defer every immediate result.
+    auto defer = [this, cb](const CmdResult& r) {
+        QTimer::singleShot(0, this, [cb, r] { cb(r); });
+    };
+    if (privileged && GlassWallpaper::adminPromptInFlight()) {
+        CmdResult r;
+        r.error = tr("Another administrator approval is "
+                     "already waiting — answer or cancel that "
+                     "prompt first, then try again.");
+        defer(r);
+        return;
+    }
     if (privileged && !hardenPkexec(exe, runArgs)) {
         // Never fall back to a PATH-resolved pkexec/root tool.
         CmdResult r;
@@ -1376,7 +1391,7 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
                      "run was not found in a trusted system "
                      "directory, so this change was not attempted. %1")
                       .arg(missingHint);
-        cb(r);
+        defer(r);
         return;
     }
     if (exe.isEmpty()) {
@@ -1391,7 +1406,7 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
             Q_UNUSED(missingHint)
             r.error = tr("This setting is unavailable on this computer.");
         }
-        cb(r);
+        defer(r);
         return;
     }
     // A tool must never echo a stdin secret (Wi-Fi password,
@@ -1416,10 +1431,12 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
         proc->setProcessEnvironment(sanitizedPkexecEnv());
     else if (trustedOnly)
         proc->setProcessEnvironment(trustedToolEnv(exe));
+    if (privileged) GlassWallpaper::adminPromptInFlight() = true;
     auto done = std::make_shared<bool>(false);
-    auto finish = [this, proc, done, cb](CmdResult r) {
+    auto finish = [this, proc, done, cb, privileged](CmdResult r) {
         if (*done) return;
         *done = true;
+        if (privileged) GlassWallpaper::adminPromptInFlight() = false;
         proc->deleteLater();
         cb(r);
     };
@@ -9680,12 +9697,15 @@ void SettingsBackend::setFocusActive(const QString& mode, bool on) {
         m_focusError = tr("Invalid Focus mode: %1").arg(mode);
         emit focusChanged(); return;
     }
-    GlassWallpaper::sharedSet(QStringLiteral("focus/activeMode"),
-                              on ? mode : QString());
-    // Manual choice wins over a running schedule until it ends; the
-    // shell records the override expiry itself. Clear stale override.
-    GlassWallpaper::sharedSet(QStringLiteral("focus/manualOverrideUntil"),
-                              QString());
+    // One sync for both keys: two sharedSets were two full
+    // shell watcher fan-outs per Focus toggle. Manual choice
+    // wins over a running schedule until it ends; the shell
+    // records the override expiry itself. Clear stale override.
+    GlassWallpaper::sharedSetMany({
+        {QStringLiteral("focus/activeMode"),
+         on ? mode : QString()},
+        {QStringLiteral("focus/manualOverrideUntil"), QString()},
+    });
     if (focusActiveMode() != (on ? mode : QString()))
         m_focusError = tr("Focus change did not save — check ~/.config/GlassOS.");
     emit focusChanged();

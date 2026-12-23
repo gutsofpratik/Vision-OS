@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus Widgets)
 # LayerShellQt (Qt6/KF6) is required for real layer-shell surfaces on Arch.
 # Ubuntu noble ships only the Qt5/KF5 build, so allow a compile/test fallback:
 # plain windows, loudly warned, never presented as layer-shell.
@@ -76,6 +76,26 @@ if(TARGET LayerShellQt::Interface)
     target_compile_definitions(glass-shell PRIVATE GLASS_HAVE_LAYER_SHELL)
     target_link_libraries(glass-lockguard PRIVATE LayerShellQt::Interface)
     target_compile_definitions(glass-lockguard PRIVATE GLASS_HAVE_LAYER_SHELL)
+endif()
+# Administrator authentication agent (Dec 23 Settings freeze):
+# plain Widgets so the password dialog paints on the first
+# frame -- the KDE agent's Kirigami dialog took minutes on
+# the VM while Settings sat input-dead behind pkexec.
+# QUIET find like LayerShellQt: compile-test hosts without
+# polkit-qt6 still build the shell; Arch packaging depends
+# on polkit-qt6 and ships the agent, session script falls
+# back to the KDE agent when the binary is absent.
+find_package(PolkitQt6-1 QUIET COMPONENTS Agent Core)
+if(TARGET PolkitQt6-1::Agent)
+    qt_add_executable(glass-polkit-agent src/polkitagent.cpp)
+    target_link_libraries(glass-polkit-agent PRIVATE
+        Qt6::Core Qt6::Gui Qt6::Widgets
+        PolkitQt6-1::Agent PolkitQt6-1::Core)
+    install(TARGETS glass-polkit-agent
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+else()
+    message(WARNING "PolkitQt6-1 not found: glass-polkit-agent "
+        "not built; session falls back to the KDE polkit agent.")
 endif()
 install(TARGETS glass-shell glass-lockguard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/glass-shell.desktop

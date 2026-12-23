@@ -1,4 +1,5 @@
 #include "personalinputbackend.h"
+#include "glasswallpaper.h"
 #include <QDateTime>
 #include <QDir>
 #include <QUrl>
@@ -19,6 +20,9 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QTimer>
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QThread>
 #include <memory>
 #include <thread>
 #include <pwd.h>
@@ -883,6 +887,72 @@ static const QString kRootInstallFn = QStringLiteral(
     "printf %s \"$c\" > \"$t\" && chmod \"$m\" \"$t\" "
     "&& mv -f \"$t\" \"$d\" || { rm -f \"$t\"; return 1; }; }; ");
 
+
+// --- live wait (Dec 23 Settings freeze, Pratik: "turned on the
+// fre settings and the shell crashed") ---------------------------
+// runCapture/runTool used QProcess::waitForFinished on the GUI
+// thread: every pkexec admin toggle (firewall block-all, Family
+// sharing, backup, timezone, ...) froze Settings solid for the
+// whole password prompt -- up to 120 s, input-dead, no paint --
+// and queued clicks then fired more prompts back to back. The
+// shell never crashed; Settings looked crashed. Wait on a nested
+// event loop instead: painting and input stay live while the
+// tool (or the auth dialog) runs. Depth-capped so timer-driven
+// refresh probes re-entering during a long auth wait cannot
+// recurse without bound; past the cap the short probe falls
+// back to a plain bounded wait. Worker threads (readAll
+// snapshot) keep the plain wait -- no event loop there.
+static bool waitProcessLive(QProcess& proc, int timeoutMs) {
+    if (proc.state() == QProcess::NotRunning) return true;
+    static thread_local int depth = 0;
+    QCoreApplication* app = QCoreApplication::instance();
+    if (!app || depth >= 3
+        || QThread::currentThread() != app->thread())
+        return proc.waitForFinished(timeoutMs);
+    ++depth;
+    QEventLoop loop;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &loop,
+                     &QEventLoop::quit);
+    QObject::connect(&proc, &QProcess::finished, &loop,
+                     &QEventLoop::quit);
+    QObject::connect(&proc, &QProcess::errorOccurred, &loop,
+                     [&loop](QProcess::ProcessError e) {
+                         if (e == QProcess::FailedToStart)
+                             loop.quit();
+                     });
+    timer.start(qMax(timeoutMs, 0));
+    loop.exec();
+    --depth;
+    return proc.state() == QProcess::NotRunning;
+}
+// One administrator prompt at a time: with input live during a
+// prompt, a second admin toggle must not queue a second pkexec
+// behind the first (the Dec 23 VM queue of surprise prompts).
+// It fails honestly and its toggle reverts; retry after the
+// open prompt is answered or cancelled.
+static bool& adminPromptInFlight() {
+    return GlassWallpaper::adminPromptInFlight();
+}
+struct AdminPromptGuard {
+    bool held = false;
+    explicit AdminPromptGuard(bool privileged) {
+        if (privileged && !adminPromptInFlight()) {
+            adminPromptInFlight() = true;
+            held = true;
+        }
+    }
+    ~AdminPromptGuard() {
+        if (held) adminPromptInFlight() = false;
+    }
+    AdminPromptGuard(const AdminPromptGuard&) = delete;
+    AdminPromptGuard& operator=(const AdminPromptGuard&) = delete;
+};
+static const char* kAdminBusyText =
+    "Another administrator approval is already waiting — "
+    "answer or cancel that prompt first, then try again.";
+
 // Run a tool capturing stdout and stderr separately (the read-only
 // secret-service / Wi-Fi / firewall probes below need stdout even
 // when the tool also warns on stderr). False on timeout/non-zero.
@@ -894,6 +964,13 @@ static bool runCapture(const QString& program, const QStringList& args,
     // any of them, /bin/sh and resolved absolute paths included).
     Q_UNUSED(trustedOnlyTool(program))
     const bool trustedOnly = true;
+    const bool privileged =
+        program == QStringLiteral("pkexec");
+    if (privileged && adminPromptInFlight()) {
+        err = QObject::tr(kAdminBusyText);
+        return false;
+    }
+    AdminPromptGuard adminGuard(privileged);
     QString exe = trustedExe(program);
     QStringList runArgs = args;
     QProcess p;
@@ -915,9 +992,10 @@ static bool runCapture(const QString& program, const QStringList& args,
         p.setProcessEnvironment(sanitizedPkexecEnv());
     }
     p.start(exe, runArgs);
-    if (!p.waitForFinished(timeoutMs)) {
+    if (!waitProcessLive(p, timeoutMs)) {
         err = QObject::tr("%1 did not finish.").arg(program);
         p.kill();
+        waitProcessLive(p, 3000);
         return false;
     }
     out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
@@ -938,6 +1016,13 @@ static bool runCaptureStdin(const QString& program,
     // any of them, /bin/sh and resolved absolute paths included).
     Q_UNUSED(trustedOnlyTool(program))
     const bool trustedOnly = true;
+    const bool privileged =
+        program == QStringLiteral("pkexec");
+    if (privileged && adminPromptInFlight()) {
+        err = QObject::tr(kAdminBusyText);
+        return false;
+    }
+    AdminPromptGuard adminGuard(privileged);
     QString exe = trustedExe(program);
     QStringList runArgs = args;
     QProcess p;
@@ -961,9 +1046,10 @@ static bool runCaptureStdin(const QString& program,
     p.start(exe, runArgs);
     p.write(stdinData);
     p.closeWriteChannel();
-    if (!p.waitForFinished(timeoutMs)) {
+    if (!waitProcessLive(p, timeoutMs)) {
         err = QObject::tr("%1 did not finish.").arg(program);
         p.kill();
+        waitProcessLive(p, 3000);
         return false;
     }
     out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
@@ -3473,7 +3559,7 @@ void PersonalInputBackend::setManageDefaultPrinter(bool on) {
         QProcess lpstat;
         lpstat.setProcessEnvironment(trustedToolEnv(lpstatExe));
         lpstat.start(lpstatExe, {QStringLiteral("-d")});
-        if (!lpstat.waitForFinished(5000)
+        if (!waitProcessLive(lpstat, 5000)
             || lpstat.exitCode() != 0) {
             fail(tr("lpstat could not report a default printer to "
                     "pin: %1")
@@ -3504,7 +3590,7 @@ void PersonalInputBackend::setManageDefaultPrinter(bool on) {
             trustedToolEnv(lpoptionsExe));
         lpoptions.start(lpoptionsExe,
                         {QStringLiteral("-d"), printer});
-        if (!lpoptions.waitForFinished(5000)
+        if (!waitProcessLive(lpoptions, 5000)
             || lpoptions.exitCode() != 0) {
             fail(tr("lpoptions could not pin %1: %2")
                      .arg(printer,
@@ -3587,6 +3673,13 @@ static bool runTool(const QString& program, const QStringList& args,
     // any of them, /bin/sh and resolved absolute paths included).
     Q_UNUSED(trustedOnlyTool(program))
     const bool trustedOnly = true;
+    const bool privileged =
+        program == QStringLiteral("pkexec");
+    if (privileged && adminPromptInFlight()) {
+        output = QObject::tr(kAdminBusyText);
+        return false;
+    }
+    AdminPromptGuard adminGuard(privileged);
     QString exe = trustedExe(program);
     QStringList runArgs = args;
     QProcess p;
@@ -3609,8 +3702,10 @@ static bool runTool(const QString& program, const QStringList& args,
         p.setProcessEnvironment(sanitizedPkexecEnv());
     }
     p.start(exe, runArgs);
-    if (!p.waitForFinished(timeoutMs)) {
+    if (!waitProcessLive(p, timeoutMs)) {
         output = QObject::tr("%1 did not finish.").arg(program);
+        p.kill();
+        waitProcessLive(p, 3000);
         return false;
     }
     output = QString::fromUtf8(p.readAllStandardError()).trimmed();
@@ -3638,11 +3733,11 @@ static bool stopA11yProcess(const QString& name) {
     p.setStandardErrorFile(QProcess::nullDevice());
     p.start();
     if (!p.waitForStarted(3000)) {
-        p.kill(); p.waitForFinished(1000);
+        p.kill(); waitProcessLive(p, 1000);
         return false;
     }
-    if (!p.waitForFinished(3000)) {
-        p.kill(); p.waitForFinished(1000);
+    if (!waitProcessLive(p, 3000)) {
+        p.kill(); waitProcessLive(p, 1000);
         return false;
     }
     return p.exitStatus() == QProcess::NormalExit
@@ -3667,11 +3762,11 @@ static int systemctlUserExit(const QStringList& args,
     p.setArguments(args);
     p.start();
     if (!p.waitForStarted(3000)) {
-        p.kill(); p.waitForFinished(1000);
+        p.kill(); waitProcessLive(p, 1000);
         return -1;
     }
-    if (!p.waitForFinished(5000)) {
-        p.kill(); p.waitForFinished(1000);
+    if (!waitProcessLive(p, 5000)) {
+        p.kill(); waitProcessLive(p, 1000);
         return -1;
     }
     output = QString::fromUtf8(p.readAllStandardOutput())
@@ -3973,7 +4068,11 @@ void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
     if (confirmed != on)
         fail(tr("The setting did not re-read as written in %1.")
                  .arg(QFileInfo(path).fileName()));
-    else emit changed();
+    else {
+        emit changed();
+        if (key == QStringLiteral("invertColours"))
+            verifyKwinEffectStuck(key, on, tr("Invert colours"));
+    }
 }
 
 void PersonalInputBackend::setTextHighlight(const QString& label) {
@@ -5143,6 +5242,32 @@ void PersonalInputBackend::resetNetwork() {
     }
 }
 
+// KWin can silently revert an effect flag it cannot load
+// (invert / colour-blindness shaders on VM renderers): the
+// ini re-read right after writing confirms, then reconfigure
+// flips it back and the toggle just never stays on, with no
+// error (Dec 23 VM sweep). Re-read once KWin has settled and
+// say so honestly instead of leaving a dead toggle.
+void PersonalInputBackend::verifyKwinEffectStuck(
+        const QString& key, bool on, const QString& label) {
+    const int gen = ++m_kwinVerifyGen;
+    QTimer::singleShot(2500, this, [this, key, on, label, gen] {
+        if (gen != m_kwinVerifyGen) return; // newer toggle won
+        readAll();
+        const bool now = key == QStringLiteral("invertColours")
+                ? m_invertColours : m_colourFilters;
+        if (now != on) {
+            fail(tr("%1 could not stay %2 — KWin turned the "
+                    "effect back off, which happens when its "
+                    "shader cannot run on this graphics "
+                    "driver.")
+                     .arg(label, on ? tr("on") : tr("off")));
+        } else {
+            emit changed();
+        }
+    });
+}
+
 void PersonalInputBackend::setKwinToggle(const QString& key, bool on) {
     m_error.clear(); m_status.clear();
     QString error;
@@ -5194,7 +5319,11 @@ void PersonalInputBackend::setKwinToggle(const QString& key, bool on) {
                                                 : m_separateSpaces;
     if (confirmed != on)
         fail(tr("The setting did not re-read as written in kwinrc."));
-    else emit changed();
+    else {
+        emit changed();
+        if (key == QStringLiteral("colourFilters"))
+            verifyKwinEffectStuck(key, on, tr("Colour filters"));
+    }
 }
 
 void PersonalInputBackend::setZoomStyle(const QString& label) {

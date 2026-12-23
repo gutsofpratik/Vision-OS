@@ -22,7 +22,7 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
          'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole'
-         'plasma-integration' 'breeze' 'sddm' 'polkit-kde-agent' 'xorg-server' 'xf86-input-libinput')
+         'plasma-integration' 'breeze' 'sddm' 'polkit-kde-agent' 'polkit-qt6' 'xorg-server' 'xf86-input-libinput')
 optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'alsa-utils: aplay fallback sound player'
             'glass-about: menu About entry' 'glass-settings: menu Settings entry'
@@ -34,7 +34,7 @@ optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'glass-monitor: menu Activity Monitor entry')
 # layer-shell-qt/pam are QUIET finds: without them the shell builds
 # degraded (plain windows, prototype unlock) under the same pkgrel.
-makedepends=('cmake' 'ninja' 'layer-shell-qt' 'pam' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja' 'layer-shell-qt' 'pam' 'qt6-base' 'qt6-declarative' 'polkit-qt6')
 source=()
 sha256sums=()
 options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')

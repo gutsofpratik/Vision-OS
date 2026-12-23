@@ -26,6 +26,8 @@
 #include <QString>
 #include <QUrl>
 #include <QVariant>
+#include <QVector>
+#include <QPair>
 
 namespace GlassWallpaper {
 
@@ -68,6 +70,14 @@ inline QVariant sharedGet(const QString& key, const QVariant& fallback) {
     store.refreshIfChanged();
     return store.settings.value(key, fallback);
 }
+// One administrator (pkexec) prompt at a time across BOTH
+// Settings backends (Dec 23 freeze): with input live during a
+// prompt, a second admin toggle must fail honestly instead of
+// queueing a surprise prompt behind the open one.
+inline bool& adminPromptInFlight() {
+    static bool inFlight = false;
+    return inFlight;
+}
 inline void sharedSet(const QString& key, const QVariant& value) {
     SharedStore& store = sharedStore();
     QMutexLocker lock(&store.mutex);
@@ -76,6 +86,27 @@ inline void sharedSet(const QString& key, const QVariant& value) {
         return; // unchanged: no write, no watcher storm in the shell
     store.settings.setValue(key, value);
     store.settings.sync(); // shell watches the file; land it now
+    store.noteWritten();
+}
+
+// Batch write, ONE sync: Focus used to write activeMode and
+// manualOverrideUntil as two syncs = two full shell watcher
+// fan-outs per toggle (plus the shell's statusMode write-back).
+inline void sharedSetMany(
+        const QVector<QPair<QString, QVariant>>& entries) {
+    SharedStore& store = sharedStore();
+    QMutexLocker lock(&store.mutex);
+    store.refreshIfChanged();
+    bool changed = false;
+    for (const auto& e : entries) {
+        if (store.settings.value(e.first) == e.second
+            && e.second.isValid())
+            continue;
+        store.settings.setValue(e.first, e.second);
+        changed = true;
+    }
+    if (!changed) return;
+    store.settings.sync();
     store.noteWritten();
 }
 

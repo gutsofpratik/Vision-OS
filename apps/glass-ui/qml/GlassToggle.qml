@@ -152,10 +152,18 @@ Rectangle {
         // Signal first (state commits frame 1); spring follows when
         // the parent writes `on` back. If the parent declines, the
         // spring returns to the unchanged state — no stuck thumb.
+        // The handler may destroy this delegate synchronously
+        // (Focus modes list rebuilds on setFocusActive): _spring
+        // is then a zombie and setTarget threw TypeError on
+        // every Focus toggle (Dec 23 journal). Capture + guard.
+        var spring = toggle._spring
         if (value !== toggle.on)
             toggle.toggled(value)
-        toggle._spring.setTarget(toggle.on ? 1 : 0,
+        try {
+            if (spring && typeof spring.setTarget === "function")
+                spring.setTarget(toggle.on ? 1 : 0,
                                  toggle._velX / 18)
+        } catch (e) { /* delegate destroyed by the handler */ }
     }
 
     // preventStealing on every control MouseArea (toggle/slider/

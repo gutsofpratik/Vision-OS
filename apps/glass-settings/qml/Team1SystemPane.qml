@@ -605,7 +605,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                   : rw.key === "spatial" ? Backend.spatialAudio
                   : rw.key === "stealth" ? Backend.stealthEnabled
                   : rw.key === "firewallBlockAll"
-                      ? PersonalInput.firewallBlockAll
+                      ? Backend.blockAllEnabled
                   : rw.key === "screenTimeShare"
                       ? PersonalInput.screenTimeShare
                   : rw.key === "familyLocationSharing"
@@ -656,7 +656,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     else if (rw.key === "spatial") Backend.setSpatialAudio(v)
                     else if (rw.key === "stealth") Backend.setStealthMode(v)
                     else if (rw.key === "firewallBlockAll")
-                        PersonalInput.setFirewallBlockAll(v)
+                        Backend.setBlockAllIncoming(v)
                     else if (rw.key === "screenTimeShare")
                         PersonalInput.setScreenTimeShare(v)
                     else if (rw.key === "familyLocationSharing")

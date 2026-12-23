@@ -798,6 +798,8 @@ public:
     // key: colourFilters | zoomFocusTracking | zoomScrollGesture |
     // groupWindows | separateSpaces (kwinrc, see header).
     Q_INVOKABLE void setKwinToggle(const QString& key, bool on);
+    void verifyKwinEffectStuck(const QString& key, bool on,
+                               const QString& label);
     // label: Full screen | Magnify region | Off (zoom/magnifier).
     Q_INVOKABLE void setZoomStyle(const QString& label);
     // Slider 0..1 -> [Effect-zoom] ZoomFactor 1.05..2.0.
@@ -941,6 +943,7 @@ private:
     bool m_archiveUnused = false, m_fnStandardKeys = false;
     bool m_tiledMargins = false;
     bool m_colourFilters = false, m_zoomFocusTracking = false;
+    int m_kwinVerifyGen = 0; // stale effect-verify guard
     bool m_zoomScrollGesture = true, m_groupWindows = false;
     bool m_separateSpaces = false, m_trackpadGuard = false;
     QString m_zoomStyle, m_overviewGesture, m_perAppRules;
