@@ -523,6 +523,7 @@ SceneEffect {
                                     anchors.centerIn: parent
                                     text: "×"
                                     color: "white"
+                                    font.family: "Inter"
                                     font.pixelSize: 14
                                 }
                                 MouseArea {
@@ -541,6 +542,7 @@ SceneEffect {
                             text: spaceTile.modelData.name
                                 || ("Desktop " + (spaceTile.index + 1))
                             color: "white"
+                            font.family: "Inter"
                             font.pixelSize: 12
                             font.weight: spaceTile.isCurrent
                                 ? Font.DemiBold : Font.Normal
@@ -570,6 +572,7 @@ SceneEffect {
                             anchors.centerIn: parent
                             text: "+"
                             color: "white"
+                            font.family: "Inter"
                             font.pixelSize: 34
                             font.weight: Font.Light
                         }
@@ -601,6 +604,7 @@ SceneEffect {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "New Space"
                         color: Qt.rgba(1, 1, 1, 0.85)
+                        font.family: "Inter"
                         font.pixelSize: 12
                         style: Text.Outline
                         styleColor: Qt.rgba(0, 0, 0, 0.45)
@@ -634,6 +638,7 @@ SceneEffect {
                 visible: gridArea.count === 0
                 text: "No windows on this Space"
                 color: Qt.rgba(1, 1, 1, 0.9)
+                font.family: "Inter"
                 font.pixelSize: 20
                 style: Text.Outline
                 styleColor: Qt.rgba(0, 0, 0, 0.45)
@@ -722,6 +727,7 @@ SceneEffect {
                             font.family: "Inter"
                             anchors.centerIn: parent
                             text: "×"; color: "white"
+                            font.family: "Inter"
                             font.pixelSize: 16
                         }
                         MouseArea {
@@ -743,6 +749,7 @@ SceneEffect {
                         elide: Text.ElideRight
                         text: thumb.win.caption || ""
                         color: "white"
+                        font.family: "Inter"
                         font.pixelSize: 13
                         style: Text.Outline
                         styleColor: Qt.rgba(0, 0, 0, 0.5)
@@ -847,6 +854,7 @@ SceneEffect {
                             elide: Text.ElideRight
                             text: zone.modelData.label
                             color: Qt.rgba(1, 1, 1, 0.9)
+                            font.family: "Inter"
                             font.pixelSize: 9
                             style: Text.Outline
                             styleColor: Qt.rgba(0, 0, 0, 0.45)
