@@ -9,7 +9,7 @@ import GlassTextEditor
 // recents, find & replace, word count, syntax tint. UTF-8 plain text.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
+    sidebarPaneWidth: sidebarItem.width
     width: 980; height: 660; minimumWidth: 720; minimumHeight: 480
     visible: true; title: qsTr("Text Editor")
     property bool closeArmed: false
@@ -40,6 +40,11 @@ GlassWindow {
     // shell. The native QTextDocument stack cannot be used: one
     // editor surface serves every tab and assigning text on a tab
     // switch clears it, which used to lose undo across switches.
+    // Undo/Redo are top-toolbar buttons (below); without this
+    // GlassWindow injects its floating bottom-right
+    // back/undo/redo capsule over the page (Pratik Dec 23:
+    // buttons belong at the top, not the bottom).
+    glassControls: false
     canUndo: (win.historyRev, win.doc
               ? Doc.historyCanUndo(win.doc.id) : false)
     canRedo: (win.historyRev, win.doc
@@ -88,15 +93,35 @@ GlassWindow {
         win.refreshSidebar()
         // Open a file passed on the command line (desktop Exec %f).
         var args = Qt.application.arguments
+        var wantEditorFocus = true
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--find") win.findOpen = true
-            else if (args[i] === "--open") win.openDialogFor()
-            else if (args[i] === "--save-as") win.saveAsDialogFor()
+            else if (args[i] === "--open") {
+                wantEditorFocus = false; win.openDialogFor() }
+            else if (args[i] === "--save-as") {
+                wantEditorFocus = false; win.saveAsDialogFor() }
             else if (args[i] === "--goto") win.openGoTo()
-            else if (args[i] === "--prefs") prefsSheet.open()
-            else win.openPath(args[i])
+            else if (args[i] === "--prefs") {
+                wantEditorFocus = false; prefsSheet.open() }
+            // Unknown --flags are launcher/QA switches, never
+            // documents: opening one as a path only produced a
+            // spurious "could not open" on an otherwise fine launch.
+            else if (args[i].indexOf("-") !== 0) win.openPath(args[i])
         }
+        // Typing must work the moment the window opens: caret in
+        // the document, no click first (unless a dialog/sheet/
+        // find bar was explicitly requested above).
+        if (wantEditorFocus && !win.findOpen && !win.gotoOpen)
+            Qt.callLater(function() { editor.forceActiveFocus() })
     }
+    // Returning to the window with nothing focused (click on
+    // chrome, Alt-Tab back) must not leave typing dead.
+    onActiveChanged: if (win.active
+                            && (!win.activeFocusItem
+                                || win.activeFocusItem
+                                   === win.contentItem)
+                            && !win.findOpen && !win.gotoOpen)
+                         editor.forceActiveFocus()
     // docs: [{path, text, savedText, dirty, status, format}]
     // savedText is the last loaded/saved content; dirty is always
     // "editor differs from savedText", so undoing back to the saved
@@ -214,7 +239,13 @@ GlassWindow {
         Doc.historyBreakGroup(win.doc.id)
         win.historyRev++
         win.outlineList = win.outline()
-        win.refreshSidebar() }
+        win.refreshSidebar()
+        // Every caller is a document operation (open, tab
+        // switch, new, save, close): land keyboard focus in
+        // the text so typing continues without a click.
+        // Find/Go-to keep their field focus.
+        if (!win.findOpen && !win.gotoOpen)
+            editor.forceActiveFocus() }
     function stash() {
         if (!win.doc) return
         // No churn when nothing changed: the session timer and
@@ -1414,9 +1445,18 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         Row { anchors.left: parent.left
-              anchors.leftMargin: win.sidebarOpen ? 106 + 162 * (sidebarItem.width / 248) : 124
+              // Title clears the sidebar (or the traffic lights
+              // when hidden) by a constant 16/12px and rides the
+              // sidebar spring: sidebarItem.width is the real
+              // animated width (the old 106+162*(w/248) formula
+              // assumed a 248 sidebar that does not exist and
+              // parked the title ~22px too far right, drifting
+              // while the pane animated).
+              anchors.leftMargin: Math.max(76, sidebarItem.width + 16)
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Text { text: (win.doc ? (/^untitled/.test(win.baseName(win.doc.path)) ? qsTr("Untitled") : win.baseName(win.doc.path)) : qsTr("Untitled")) + "  ⌄"
+            // No chevron: it promised a title menu that does not
+            // exist (clicking it did nothing).
+            Text { text: (win.doc ? (/^untitled/.test(win.baseName(win.doc.path)) ? qsTr("Untitled") : win.baseName(win.doc.path)) : qsTr("Untitled"))
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                    elide: Text.ElideRight
@@ -1431,8 +1471,18 @@ GlassWindow {
                             easing.type: Easing.OutCubic } }
                         width: 8; height: 8; radius: 4; color: Theme.accent
                         anchors.verticalCenter: parent.verticalCenter } }
-        Row { anchors.right: parent.right; anchors.rightMargin: 20
+        Row { anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            // Undo/Redo at the top (Pratik Dec 23), availability
+            // from the same per-tab history as the Edit menu;
+            // applyHistory returns focus to the editor.
+            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                GlassIconButton { icon: "undo"; label: qsTr("Undo")
+                                  enabled: win.canUndo
+                    onClicked: win.undoEdit() }
+                GlassIconButton { icon: "redo"; label: qsTr("Redo")
+                                  enabled: win.canRedo
+                    onClicked: win.redoEdit() } }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "plus"; label: qsTr("New document")
                     onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } }
@@ -1447,6 +1497,7 @@ GlassWindow {
     Row { anchors.fill: parent; spacing: 0
         // ---- Floating documents sidebar ----
         Item { id: sidebarItem; visible: width > 1; clip: true
+               enabled: win.sidebarOpen // hidden pane takes no Tab focus
                width: win.sidebarOpen ? Theme.sidebarWidth : 0
                Behavior on width { NumberAnimation { duration: Theme.springMs
                                                      easing.type: Easing.OutCubic } }

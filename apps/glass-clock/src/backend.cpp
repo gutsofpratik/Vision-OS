@@ -64,6 +64,7 @@ bool alarmOnDay(const QVariantMap& m, int weekday) { // 1=Mon..7=Sun
 } // namespace
 
 ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
+    m_monotonic.start();
     // Blocking D-Bus ListNames (300 ms worst case) must not
     // delay first paint; daemon state lands right after.
     QTimer::singleShot(0, this,
@@ -738,41 +739,47 @@ QString ClockBackend::dueAlarm() {
     const QString stamp = now.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
     if (!m_snoozeAt.isEmpty() && m_snoozeAt == stamp) {
         m_snoozeAt.clear();
-        m_lastFiredKey = QStringLiteral("snooze@") + stamp;
+        m_firedKeys.insert(QStringLiteral("snooze@") + stamp);
+        playAlarmSound(); // ring, never a silent banner
         return m_snoozeLabel.isEmpty() ? QStringLiteral("Alarm (snoozed)")
                                        : m_snoozeLabel + QStringLiteral(" (snoozed)");
     }
-    const QString hhmm = now.toString(QStringLiteral("HH:mm"));
-    for (const QVariant& v : m_alarms) {
-        const QVariantMap m = v.toMap();
-        if (!m.value(QStringLiteral("enabled")).toBool()) continue;
-        if (m.value(QStringLiteral("time")).toString() != hhmm) continue;
-        if (!alarmOnDay(m, now.date().dayOfWeek())) continue;
-        const QString key = m.value(QStringLiteral("id")).toString()
-                          + QLatin1Char('@') + stamp;
-        if (m_lastFiredKey == key) return QString();
-        m_lastFiredKey = key;
-        m_lastFiredId = m.value(QStringLiteral("id")).toString();
-        if (m.value(QStringLiteral("days")).toString()
-                == QStringLiteral("never")) {
-            // One-time alarm: disable after firing (Repeat: Never).
-            for (QVariant& av : m_alarms) {
-                QVariantMap am = av.toMap();
-                if (am.value(QStringLiteral("id")).toString()
-                        == m_lastFiredId) {
-                    am[QStringLiteral("enabled")] = false;
-                    av = am;
-                    break;
-                }
+    // Prune fired keys from earlier minutes so the set stays tiny.
+    for (auto it = m_firedKeys.begin(); it != m_firedKeys.end();)
+        it = it->endsWith(stamp) ? std::next(it) : m_firedKeys.erase(it);
+    const QStringList due = GlassAlarm::dueAlarmIds(m_alarms, now, m_firedKeys);
+    if (due.isEmpty()) return QString();
+    // Fire every alarm due this minute (banner names the first;
+    // the rest are in the same ring, not suppressed).
+    QString banner;
+    bool changed = false;
+    for (const QString& id : due) {
+        m_firedKeys.insert(id + QLatin1Char('@') + stamp);
+        for (QVariant& av : m_alarms) {
+            QVariantMap am = av.toMap();
+            if (am.value(QStringLiteral("id")).toString() != id) continue;
+            m_lastFiredId = id;
+            const QString label =
+                am.value(QStringLiteral("label")).toString();
+            if (banner.isEmpty()) {
+                m_snoozeLabel = label;
+                banner = (label.isEmpty() ? QStringLiteral("Alarm")
+                                          : label)
+                    + QStringLiteral(" · ")
+                    + am.value(QStringLiteral("time")).toString();
             }
-            persist();
+            if (am.value(QStringLiteral("days")).toString()
+                    == QStringLiteral("never")) {
+                am[QStringLiteral("enabled")] = false; // one-time: off after firing
+                av = am;
+                changed = true;
+            }
+            break;
         }
-        const QString label = m.value(QStringLiteral("label")).toString();
-        m_snoozeLabel = label;
-        return label.isEmpty() ? QStringLiteral("Alarm · ") + hhmm
-                               : label + QStringLiteral(" · ") + hhmm;
     }
-    return QString();
+    if (changed) persist();
+    playAlarmSound();
+    return banner;
 }
 void ClockBackend::snoozeLastAlarm() {
     const QDateTime at = QDateTime::currentDateTime().addSecs(9 * 60);
@@ -859,6 +866,16 @@ void ClockBackend::killTimerProc() {
 }
 
 void ClockBackend::startTimerTone(bool repeat) {
+    startTone(repeat, m_timerSound, QString());
+}
+void ClockBackend::playAlarmSound() {
+    startTone(true, m_alarmSound,
+              m_settingsExtra.value(QStringLiteral("alarmSoundFile"))
+                  .toString());
+}
+void ClockBackend::stopAlarmSound() { stopTimerSound(); }
+void ClockBackend::startTone(bool repeat, const QString& soundName,
+                             const QString& soundFile) {
     // A repeat restart keeps the original 60 s deadline; only the
     // first ring (or a preview, which never rings) resets it.
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -867,10 +884,11 @@ void ClockBackend::startTimerTone(bool repeat) {
                                    : now + 60 * 1000;
     killTimerProc();
     m_timerRingUntilMs = 0;
-    if (m_timerSound == QStringLiteral("none") || m_alarmVolume <= 0)
+    if (soundName == QStringLiteral("none") || m_alarmVolume <= 0)
         return; // the user's own silent choice, not a failure
     GlassAlarm::AlarmSettings settings;
-    settings.soundName = m_timerSound;
+    settings.soundName = soundName;
+    settings.soundFile = soundFile;
     settings.volume = m_alarmVolume;
     bool silent = false;
     const QString file = GlassAlarm::resolveAlarmSoundFile(settings, &silent);
@@ -939,7 +957,7 @@ void ClockBackend::startTimerTone(bool repeat) {
                 }
                 // Ring again until dismissed or the 60 s cap passes.
                 if (m_timerRingUntilMs > QDateTime::currentMSecsSinceEpoch())
-                    startTimerTone(true);
+                    startTone(true, soundName, soundFile);
                 else
                     m_timerRingUntilMs = 0;
             });

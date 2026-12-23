@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <climits>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
 #ifdef GLASS_HAVE_QTDBUS
@@ -701,6 +702,14 @@ bool RemindersBackend::validDue(const QString& due) {
 
 QString RemindersBackend::initialState() const {
     return QString::fromLocal8Bit(qgetenv("GLASS_REM_STATE"));
+}
+QString RemindersBackend::setting(const QString& key,
+                                  const QString& fallback) const {
+    return QSettings().value(key, fallback).toString();
+}
+void RemindersBackend::setSetting(const QString& key,
+                                  const QString& value) {
+    QSettings s; s.setValue(key, value); s.sync();
 }
 bool RemindersBackend::notificationDaemonRunning() const {
 #ifdef GLASS_HAVE_QTDBUS

@@ -82,6 +82,12 @@ public:
     // QA hook: GLASS_REM_STATE env (today|scheduled|all|flagged|
     // completed|list|new) for screenshot states; empty normally.
     Q_INVOKABLE QString initialState() const;
+    // Small UI preferences (sidebar visibility) in QSettings,
+    // same shape as Text Editor's Doc.setting/setSetting.
+    Q_INVOKABLE QString setting(const QString& key,
+                                const QString& fallback) const;
+    Q_INVOKABLE void setSetting(const QString& key,
+                                const QString& value);
     // True when glass-remindd currently owns its D-Bus name
     // (ListNames only — checking never activates the daemon).
     // False also when this build has no QtDBus or no session bus,

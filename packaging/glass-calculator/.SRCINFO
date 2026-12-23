@@ -1,7 +1,7 @@
 pkgbase = glass-calculator
 	pkgdesc = Vision OS Calculator: Basic and scientific, with tape and memory
 	pkgver = 0.1.0
-	pkgrel = 28
+	pkgrel = 29
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

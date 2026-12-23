@@ -1,6 +1,8 @@
 #pragma once
 #include <QObject>
+#include <QElapsedTimer>
 #include <QProcess>
+#include <QSet>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
@@ -176,6 +178,17 @@ public:
     // once per minute per alarm), "" otherwise. Also fires a snooze.
     Q_INVOKABLE QString dueAlarm();
     Q_INVOKABLE void snoozeLastAlarm();   // re-fire the last alarm in 9 min
+    // Alarm ring (in-app path, daemon absent): repeating alarm tone
+    // until stopAlarmSound() or the 60 s cap. dueAlarm() starts it
+    // itself so a fired alarm is never a silent banner.
+    Q_INVOKABLE void playAlarmSound();
+    Q_INVOKABLE void stopAlarmSound();
+    // Monotonic ms since backend start (QElapsedTimer): stopwatch /
+    // timer measure against this in-session so wall-clock changes
+    // (NTP, manual set) cannot skew them. Wall anchors are still
+    // persisted for relaunch.
+    Q_INVOKABLE double monotonicMs() const {
+        return double(m_monotonic.elapsed()); }
     Q_INVOKABLE void saveTimerSeconds(int seconds);
     // A timer was started: remember duration + label as a recent
     // (also updates lastTimerSeconds). Remove/clear are explicit.
@@ -219,13 +232,16 @@ private:
     // the Wake Up row while Clock was closed, deleted row, ...).
     void reconcileSleepAlarm();
     void refreshDaemonState();
+    void startTone(bool repeat, const QString& soundName,
+                   const QString& soundFile);
     void startTimerTone(bool repeat);
     void killTimerProc();
     bool validAlarmTime(const QString& time);
     QVariantList m_alarms;
     QStringList m_zones;
     QString m_error;
-    QString m_lastFiredKey;    // "id@yyyy-MM-dd HH:mm" of the last firing
+    QSet<QString> m_firedKeys; // "id@yyyy-MM-dd HH:mm" fired this session
+    QElapsedTimer m_monotonic;
     QString m_lastFiredId;
     QString m_snoozeAt;        // "yyyy-MM-dd HH:mm", "" = no snooze pending
     bool m_daemonRunning = false;

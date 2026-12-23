@@ -49,6 +49,7 @@ done
 grep -q 'Theme.dark ? "graphite" : "glass-light"' apps/glass-terminal/qml/Main.qml \
   || { echo "CHROME GUARD: glass-terminal default profile no longer follows appearance"; fail=1; }
 [ "$fail" = 0 ] && echo "chrome/light guards OK (3 discs, IconTint self-import, Calc/Clock/Terminal follow appearance)"
+python3 scripts/sidebar-typing-guard-test.py || fail=1
 for f in scripts/check-apps.sh packaging/*/PKGBUILD; do
   bash -n "$f" || { echo "bash -n FAILED: $f"; fail=1; }
 done

@@ -1656,6 +1656,11 @@ GlassWindow {
                                         clip: true
                                         contentHeight: Math.max(height, notesEdit.implicitHeight)
                                 TextEdit { id: notesEdit; width: notesFlick.width
+                                           // Fill the pane: clicks below
+                                           // the last line must focus too.
+                                           height: Math.max(notesFlick.height,
+                                                            implicitHeight)
+                                           selectByMouse: true
                                            color: Theme.text; selectionColor: Theme.selection
                                            font.family: Theme.font; font.pixelSize: Theme.title3
                                            wrapMode: TextEdit.NoWrap

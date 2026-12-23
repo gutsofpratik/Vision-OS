@@ -57,6 +57,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QProcessEnvironment>
 #include <algorithm>
 #include <QSaveFile>
@@ -380,6 +381,32 @@ struct Alarm {
 inline bool alarmOnDay(const QString& days, int weekday) { // 1=Mon..7=Sun
     if (days.isEmpty() || days == QStringLiteral("never")) return true;
     return days.split(QLatin1Char(',')).contains(QString::number(weekday));
+}
+
+// In-app due check (Clock open, daemon absent): ids of enabled alarms
+// whose HH:mm is `now`'s minute, repeat day honoured, excluding ids
+// already fired this minute (firedKeys holds "id@yyyy-MM-dd HH:mm").
+// Every due alarm is returned -- two alarms in the same minute both
+// fire; the old single last-fired key suppressed the second.
+inline QStringList dueAlarmIds(const QVariantList& alarms,
+                               const QDateTime& now,
+                               const QSet<QString>& firedKeys) {
+    const QString hhmm = now.toString(QStringLiteral("HH:mm"));
+    const QString stamp = now.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    QStringList out;
+    for (const QVariant& v : alarms) {
+        const QVariantMap m = v.toMap();
+        const QString id = m.value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || !m.value(QStringLiteral("enabled")).toBool())
+            continue;
+        if (m.value(QStringLiteral("time")).toString() != hhmm) continue;
+        if (!alarmOnDay(m.value(QStringLiteral("days")).toString(),
+                        now.date().dayOfWeek()))
+            continue;
+        if (firedKeys.contains(id + QLatin1Char('@') + stamp)) continue;
+        out << id;
+    }
+    return out;
 }
 
 // First occurrence strictly after `from` (invalid if none in 8 days,

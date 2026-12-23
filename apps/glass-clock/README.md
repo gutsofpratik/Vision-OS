@@ -304,3 +304,22 @@ refusals); backend syntax-compiles, qmllint parses
 (missing-module warnings only). Still missing: live
 compositor proof of the menu-bar item on the VM; meeting
 times are stated, not saved as alarms/calendar events.
+
+Clock redesign (Dec 23, 2026, Pratik: Alarm not Mac-like, Timer/
+Stopwatch unnecessary things): all four tabs cut to Mac grammar —
+World Clock map + clean city rows (day · difference, hover remove,
+empty state; Meeting Time card removed from UI, backend kept);
+Alarms = Sleep Schedule card (bedtime/wake/days/toggle) + "Other"
+list (row click edits, toggle only; per-day editor, reminder/Focus
+rows, sound/volume/wake footer, next-alarm line removed; Sound
+moved into the edit sheet, repeat is day chips only); Stopwatch =
+big digits, plain laps, Lap/Reset + Start/Stop (header, fastest/
+slowest, empty text removed); Timers = hr/min/sec + Cancel/
+Start-Pause, ring while running (presets, Recents, label, sound
+picker, explainer removed). Alarm firing fixed: in-app due alarm
+now actually rings the alarm tone (was a silent banner), the 1 s
+alarm check runs even minimised/inactive, and two alarms in the
+same minute both fire (GlassAlarm::dueAlarmIds, harness
+tests/run-alarm-due-test.sh). Stopwatch/timer measure on a
+monotonic clock in-session (Clock.monotonicMs, QElapsedTimer);
+wall anchors still persist for relaunch; centiseconds tick 33 ms.

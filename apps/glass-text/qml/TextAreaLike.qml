@@ -54,14 +54,12 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true
-    // Clicking the empty page below/right of the text must
-    // focus the editor (cursor to end), as in TextEdit: the
-    // TextEdit only spans its implicit height, so most of a
-    // fresh document was a dead zone. Behind the Flickable;
-    // clicks on text still hit the TextEdit first.
-    MouseArea { anchors.fill: parent; z: -1
-        onClicked: { area.forceActiveFocus()
-                     area.cursorPosition = area.length } }
+    // The whole page is the editor (see TextEdit height below):
+    // a previous empty-page MouseArea sat at z:-1 BEHIND the
+    // Flickable, which consumed every press on the empty page
+    // first, so clicks below the text never focused anything
+    // and typing stayed dead on a fresh document (Pratik
+    // Dec 23, after the Dec 20 attempt).
     Flickable { id: flick; anchors.fill: parent; clip: true
         contentWidth: root.wrap ? width
                                 : Math.max(width, area.implicitWidth + 96)
@@ -74,7 +72,16 @@ Rectangle {
             y: 8
             width: root.wrap ? flick.width - 24
                              : Math.max(flick.width - 24, implicitWidth)
+            // Fill the page height, not just the text height:
+            // clicking anywhere on the page focuses and places
+            // the caret (Translate/Notes grammar), instead of
+            // only the lines that already contain text.
+            height: Math.max(flick.height - 16, implicitHeight)
             readOnly: root.readOnly
+            selectByMouse: true
+            selectByKeyboard: true
+            activeFocusOnTab: true
+            cursorVisible: true
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Document text")
             // No TextEdit.lineHeight in QML (fatal); leading is

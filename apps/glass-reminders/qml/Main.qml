@@ -11,7 +11,7 @@ import GlassReminders
 // shows in-app. Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
+    sidebarPaneWidth: sidebarItem.width
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -32,6 +32,7 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+        win.sidebarOpen = Reminders.setting("sidebar", "1") === "1"
         // Blocking D-Bus ListNames after first paint (perf Dec 23)
         Qt.callLater(function() {
             win.notifyDaemonOn = Reminders.notificationDaemonRunning() })
@@ -76,7 +77,12 @@ GlassWindow {
         }
     }
 
+    // Sidebar visibility (toolbar toggle + Ctrl+Alt+S), persisted
+    // across launches; default shown, mac Reminders grammar.
     property bool sidebarOpen: true
+    function toggleSidebar() {
+        win.sidebarOpen = !win.sidebarOpen
+        Reminders.setSetting("sidebar", win.sidebarOpen ? "1" : "0") }
     property string mode: "today"      // today|scheduled|all|flagged|completed|list|smart
     property string selectedListId: ""
     property string selectedSmartId: ""
@@ -638,6 +644,7 @@ GlassWindow {
                         hoverEnabled: true
                         onClicked: subDueOpt.pick() } } } } }
     Shortcut { sequence: "Ctrl+N"; onActivated: win.openInspector(null) }
+    Shortcut { sequence: "Ctrl+Alt+S"; onActivated: win.toggleSidebar() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
     Shortcut { sequence: "Delete"
                enabled: win.selectedId.length > 0 && !win.inspectorOpen
@@ -765,8 +772,17 @@ GlassWindow {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 124
         Behavior on anchors.leftMargin { NumberAnimation {
-            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            duration: Theme.reduceMotion ? 0 : Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
+        // Traffic lights live inside the sidebar while it is
+        // shown; hidden sidebar needs its own cluster (x=16).
+        TrafficLights { visible: !win.sidebarOpen
+                        anchors.left: parent.left
+                        anchors.leftMargin: -68
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
         // No app-title header (mac grammar: the list title below
         // is the title); overdue count only, quiet, when nonzero.
         Row { anchors.right: parent.right; anchors.rightMargin: 16
@@ -788,18 +804,22 @@ GlassWindow {
                     onZoomClicked: win.toggleMaximised() }
     GlassGroup { x: 78; y: 5; z: 60
         GlassSidebarToggle { sidebarOpen: win.sidebarOpen
-            onToggled: win.sidebarOpen = !win.sidebarOpen } }
+            onToggled: win.toggleSidebar() } }
     Row {
         anchors.fill: parent
 
         // ================= Floating sidebar =================
-        Item {
+        Item { id: sidebarItem; visible: width > 1; clip: true
+               enabled: win.sidebarOpen // hidden pane takes no Tab focus
             width: win.sidebarOpen ? Theme.sidebarWidth : 0
-            height: parent.height; clip: true
-            visible: width > 1
-            Behavior on width { NumberAnimation { duration: Theme.springMs
-                                                  easing.type: Easing.OutCubic } }
-            GlassSidebar { anchors.fill: parent
+            Behavior on width { NumberAnimation {
+                duration: Theme.reduceMotion ? 0 : Theme.springMs
+                easing.type: Easing.OutCubic } }
+            height: parent.height
+            // Fixed inner width: content slides/clips instead of
+            // squashing while the pane collapses.
+            GlassSidebar { width: Theme.sidebarWidth
+                           height: parent.height; x: 0; y: 0
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
                     Column { id: sideCol
@@ -1343,7 +1363,7 @@ GlassWindow {
 
         // ================= Main list =================
         Column {
-            width: parent.width - Theme.sidebarWidth - 16
+            width: parent.width - sidebarItem.width - 16
                    - (win.inspectorOpen ? 302 : 0)
             height: parent.height; spacing: 0; topPadding: Theme.toolbarHeight
             Behavior on width { NumberAnimation { duration: Theme.springMs
