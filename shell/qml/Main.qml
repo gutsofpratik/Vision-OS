@@ -124,8 +124,27 @@ Item {
             System.logShellEvent("systemdialog action=\""
                 + ShellState.systemDialogAction + "\" visible="
                 + systemDialog.visible)
-        }
-        function onOpenPanelChanged() {
+        } }
+    // Reentry guard (Dec 23 crash audit candidate 4): hide()
+    // inside the sync loop can synchronously emit
+    // activeChanged -> panelActiveChanged -> closePanel ->
+    // onOpenPanelChanged, re-entering this loop while the
+    // outer pass still iterates the wins map. A nested call
+    // only marks pending; the outer pass re-runs once via
+    // callLater against the then-current openPanel.
+    property bool _panelSyncing: false
+    property bool _panelSyncPending: false
+    function syncPanels() {
+        if (root._panelSyncing) {
+            root._panelSyncPending = true; return }
+        root._panelSyncing = true
+        root._syncPanelsNow()
+        root._panelSyncing = false
+        if (root._panelSyncPending) {
+            root._panelSyncPending = false
+            Qt.callLater(function() { root.syncPanels() }) }
+    }
+    function _syncPanelsNow() {
             System.logShellEvent("panel toggle openPanel=\""
                 + ShellState.openPanel + "\"")
             // Imperative show/hide (Dec 23 gen663 VM proof):
@@ -157,7 +176,9 @@ Item {
                     + " open=" + win.open + " size="
                     + win.width + "x" + win.height)
             }
-        } }
+    }
+    Connections { target: ShellState
+        function onOpenPanelChanged() { root.syncPanels() } }
     // First-run hello: once per installed user (marker in
     // state, written on finish only). Never while locked --
     // the lock owns the machine then; it appears after

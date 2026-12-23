@@ -423,13 +423,21 @@ Window {
     property real stackPanelCentre: 0
     function closeStack() { win.stackShown = false
                             win.stackOpen = false
+                            if (win.contextName === "")
+                                ShellState.releaseOverlay("dock")
                             win.trackRects() }
     function activateStack(name) {
         win.closeContext()
         if (name === "Trash") { win.closeStack(); Apps.openTrash(); return }
         if (win.stackOpen) { win.closeStack(); return }
+        // Single overlay owner (ShellState, Dec 23 crash
+        // family): stack/context claim "dock", closing menu /
+        // panel / desktop menus before mapping.
+        ShellState.claimOverlay("dock")
         win.stackItems = Apps.downloadsItems(12)
-        if (win.stackItems.length === 0) { Apps.openDownloads(); return }
+        if (win.stackItems.length === 0) {
+            ShellState.releaseOverlay("dock")
+            Apps.openDownloads(); return }
         win.stackPanelCentre = win.stackCentreFor(0)
         win.hoverLabel = ""; win.hoverStack = ""
         win.stackShown = true
@@ -676,6 +684,13 @@ Window {
                 && exec !== "glass-launcher")
             running = Apps.isRunningApp(exec)
         win.closeStack()
+        // Claim before mapping: top-bar menu / panel / desktop
+        // menus close synchronously before this dialog shows.
+        // Dock right-click dialog + click anywhere was a
+        // Dec 23 crash report; two live overlays was the
+        // mechanism. (After closeStack: its idle-release must
+        // not clear the fresh claim.)
+        ShellState.claimOverlay("dock")
         // Geometry/items first, contextName LAST: name drives
         // dockThickness + onContextNameChanged->publishRects,
         // so setting it first resized the surface twice (old
@@ -699,6 +714,7 @@ Window {
         win.contextName = ""; win.contextConfirmEmpty = false
         win.contextMessage = ""; win.contextHighlight = -1
         win.typeBuffer = ""
+        if (!win.stackOpen) ShellState.releaseOverlay("dock")
     }
     function contextAction(action) {
         if (action === "empty") {
@@ -2314,11 +2330,21 @@ Window {
                       win.hoverLabel = ""; win.hoverStack = ""
                       win.hoverLarge = false
                       if (win.dwellKey !== "")
-                          win.dwellCancel(win.dwellKey) } }
+                          win.dwellCancel(win.dwellKey) }
+                  // Another overlay claimed ownership (menu,
+                  // panel, desktop context) or desktop
+                  // click-away dismissed all: close cleanly,
+                  // regardless of the activation grace below.
+                  function onCloseOverlayRequested(owner) {
+                      if (owner === "dock") {
+                          win.closeContext(); win.closeStack() } } }
     // Click-away inside the surface + a quiet timeout remain as
-    // backstops (e.g. focus never granted).
+    // backstops (e.g. focus never granted). BOTH buttons:
+    // right-click on empty Dock surface dismisses too (icon
+    // right-clicks sit above this area and switch context).
     MouseArea { anchors.fill: parent; z: -1
         visible: win.contextName !== "" || win.stackOpen
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: { win.closeContext(); win.closeStack() } }
     Timer { interval: 8000; running: win.contextName !== ""
             onTriggered: win.closeContext() }

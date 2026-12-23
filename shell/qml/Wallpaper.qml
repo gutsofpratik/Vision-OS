@@ -57,6 +57,26 @@ Window {
     // submenus, floating inspector. View prefs persist in the
     // shared store and drive the icon delegate live.
     property bool deskCtxOpen: false
+    // Single overlay owner (ShellState, Dec 23 crash family):
+    // desktop context (empty-desktop + item menu) claims
+    // "desktop" ownership, closing top-bar menu / panel / Dock
+    // context first; another overlay claiming closes these.
+    // Desktop right-click used to open this menu while the
+    // top-bar dropdown stayed live -- the reported crash.
+    function _syncDesktopOverlay() {
+        if (win.deskCtxOpen || win.deskMenuPath !== "")
+            ShellState.claimOverlay("desktop")
+        else ShellState.releaseOverlay("desktop")
+    }
+    onDeskCtxOpenChanged: win._syncDesktopOverlay()
+    onDeskMenuPathChanged: win._syncDesktopOverlay()
+    function closeDesktopMenus() {
+        win.deskCtxOpen = false; win.deskMenuPath = ""
+        win.deskSubMenu = "" }
+    Connections { target: ShellState
+                  function onCloseOverlayRequested(owner) {
+                      if (owner === "desktop")
+                          win.closeDesktopMenus() } }
     // Batch49: the desktop context menus (empty-desktop +
     // submenu + item menu) are single weak Theme.glass veil
     // panels (dark 0.30 Clear, same as MenuBar dropdowns
@@ -421,22 +441,32 @@ Window {
         onClicked: mouse => {
             if (ShellState.locked) return
             if (mouse.button === Qt.RightButton) {
+                // Claim FIRST: closes top-bar menu / panel /
+                // Dock context synchronously before this menu
+                // opens. Right-click used to close nothing --
+                // menu + desktop menu live together was the
+                // Dec 23 shell crash (Pratik report).
+                ShellState.claimOverlay("desktop")
                 win.deskMenuPath = ""; win.deskSubMenu = ""
                 win.deskMenuX = mouse.x; win.deskMenuY = mouse.y
                 win.deskCtxOpen = true
                 return
             }
-            win.deskCtxOpen = false; win.deskSubMenu = ""
-            win.selectedDesktopItem = ""
             // Desktop click-away (mac grammar, VM proof Dec 23):
-            // panels are narrow top-right surfaces, so a click
-            // on the desktop never reaches their click-away
-            // MouseArea, and the wallpaper surface (keyboard
-            // None) does not deactivate the OnDemand panel --
-            // NC/Widgets stayed open on outside click. The
-            // desktop owns that click: close the open panel
-            // and consume it (no reveal/showDesktop this click).
-            if (ShellState.openPanel !== "") {
+            // panels are narrow top-right surfaces and the
+            // grown menu-bar strip covers only the top, so a
+            // click on the desktop never reaches their
+            // click-away MouseAreas, and the wallpaper surface
+            // (keyboard None) does not deactivate OnDemand
+            // overlays. The desktop owns that click: dismiss
+            // EVERY overlay family (menu, panel, Dock context,
+            // desktop menus) and consume it -- no reveal/
+            // showDesktop on the dismissing click.
+            var hadOverlay = ShellState.overlayOwner !== ""
+                || win.deskCtxOpen || win.deskMenuPath !== ""
+            win.closeDesktopMenus()
+            win.selectedDesktopItem = ""
+            if (hadOverlay) {
                 ShellState.closeOverlays()
                 return
             }
@@ -771,11 +801,23 @@ Window {
                                 && !ShellState.locked) {
                             var pt = deskItem.mapToItem(null,
                                                         mouse.x, mouse.y)
+                            // Claim first (closes menu/panel/Dock
+                            // context), then open the item menu.
+                            ShellState.claimOverlay("desktop")
                             win.deskCtxOpen = false
                             win.deskMenuPath = deskItem.filePath
                             win.deskMenuName = deskItem.fileName
                             win.deskMenuX = pt.x; win.deskMenuY = pt.y
-                        } else win.deskMenuPath = "" }
+                        } else {
+                            win.deskMenuPath = ""
+                            // Left-click an icon while another
+                            // overlay is up dismisses it (mac);
+                            // selection above still lands.
+                            if (ShellState.overlayOwner !== ""
+                                    && ShellState.overlayOwner
+                                       !== "desktop")
+                                ShellState.closeOverlays()
+                        } }
                     onDoubleClicked: if (!ShellState.locked)
                         Apps.openPath(deskItem.filePath) } } } }
         // Context menu: Open / Move to Trash (recoverable).
@@ -783,7 +825,19 @@ Window {
         // positioner overrode x/y and anchors.fill meant the grid.
         MouseArea { anchors.fill: parent; z: 40
             visible: win.deskMenuPath !== ""
-            onClicked: win.deskMenuPath = "" }
+            // Both buttons: right-click outside the item menu
+            // is a fresh desktop right-click (empty-desktop
+            // menu at the pointer), not a dead click.
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: mouse => {
+                win.deskMenuPath = ""
+                if (mouse.button === Qt.RightButton
+                        && !ShellState.locked) {
+                    win.deskSubMenu = ""
+                    win.deskMenuX = mouse.x
+                    win.deskMenuY = mouse.y
+                    win.deskCtxOpen = true
+                } } }
         // Batch102: desktop menus + View Options were the only
         // GlassPanels that popped in/out instantly (visible:
         // toggle, no fade/scale) while MenuBar/Dock menus fade+

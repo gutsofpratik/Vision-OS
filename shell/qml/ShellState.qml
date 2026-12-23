@@ -19,6 +19,38 @@ import GlassShell
 // the same panel. Every other close (Esc, click-away inside
 // the surface, picking an item) leaves toggling untouched.
 QtObject {
+    // Single overlay owner (Dec 23 crash family, Pratik:
+    // top-bar menu hover -> desktop right-click crashed the
+    // shell; Dock/desktop context -> click anywhere crashed
+    // it). Four overlay families used to track themselves
+    // independently -- MenuBar.openMenu, openPanel below,
+    // Wallpaper deskCtxOpen/deskMenuPath, Dock contextName/
+    // stackOpen -- with NO mutual exclusion: a desktop
+    // right-click opened its menu while the top-bar dropdown
+    // stayed grown, keyboard-OnDemand and mid-hover, and the
+    // next press crossed two live layer surfaces fighting
+    // activation/resize. Now exactly one owner at a time:
+    // opening any overlay claims ownership here FIRST, which
+    // synchronously tells the previous owner to close before
+    // the new surface maps. Owners: "menu" | "panel" |
+    // "desktop" | "dock". Each owner connects to
+    // closeOverlayRequested and closes itself; release is a
+    // no-op unless the caller still owns, so a close handler
+    // running inside claimOverlay cannot clear the new owner.
+    property string overlayOwner: ""
+    signal closeOverlayRequested(string owner)
+    function claimOverlay(owner) {
+        if (overlayOwner === owner) return
+        var prev = overlayOwner
+        overlayOwner = owner
+        // Panel state lives here, so ShellState closes it
+        // itself; the other three owners close on the signal.
+        if (prev === "panel") openPanel = ""
+        else if (prev !== "") closeOverlayRequested(prev)
+    }
+    function releaseOverlay(owner) {
+        if (overlayOwner === owner) overlayOwner = ""
+    }
     property string openPanel: ""
     // Compatibility views for MenuBar/Dock/QA bindings.
     readonly property bool searchOpen: openPanel === "search"
@@ -57,17 +89,22 @@ QtObject {
             togglePanel("controlcentre")
     }
     function isOpen(id) { return openPanel === id }
-    function showPanel(id) { if (!locked) openPanel = id }
+    function showPanel(id) { if (!locked) {
+        claimOverlay("panel"); openPanel = id } }
     property string _outsideClosedId: ""
     property double _outsideClosedMs: 0
     function togglePanel(id) {
-        if (openPanel === id) { openPanel = ""; return }
+        if (openPanel === id) {
+            openPanel = ""; releaseOverlay("panel"); return }
         if (locked) return
         if (id === _outsideClosedId
                 && Date.now() - _outsideClosedMs < 350) {
             _outsideClosedId = ""
             return
         }
+        // Claim before mapping: closes menu/desktop/Dock
+        // context synchronously, never two overlays live.
+        claimOverlay("panel")
         openPanel = id
     }
     function closePanel(id, reason) {
@@ -77,6 +114,7 @@ QtObject {
             _outsideClosedMs = Date.now()
         }
         openPanel = ""
+        releaseOverlay("panel")
     }
     function toggleSearch() { togglePanel("search") }
     function toggleLauncher() { togglePanel("launcher") }
@@ -84,7 +122,17 @@ QtObject {
     function toggleNotifications() { togglePanel("notifications") }
     function toggleWidgets() { togglePanel("widgets") }
     function toggleAccessibility() { togglePanel("accessibility") }
-    function closeOverlays() { openPanel = "" }
+    // Dismiss EVERY overlay family (desktop click-away, lock,
+    // menu "close panels"): panel state here, the other three
+    // via closeOverlayRequested. Owner cleared first so the
+    // owners' releaseOverlay calls are no-ops.
+    function closeOverlays() {
+        var prev = overlayOwner
+        overlayOwner = ""
+        if (openPanel !== "") openPanel = ""
+        if (prev !== "" && prev !== "panel")
+            closeOverlayRequested(prev)
+    }
     // System dialog (Restart/Shut Down/Log Out, Dec 23 Mac
     // redesign): "" = closed, else the pending action. The
     // dialog surface (SystemDialog.qml) owns countdown +

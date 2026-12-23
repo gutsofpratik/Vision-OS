@@ -59,9 +59,18 @@ Window {
     // move allocated the menu ~5x and any dependency flip inside
     // itemsFor (Theme.light, ShellState panels)
     // handed the Repeater a new model identity, recreating every
-    // row delegate. One cached property: rebuilt only when a real
-    // input changes, shared by pill and rows.
-    readonly property var shownItems: {
+    // row delegate. Snapshot, rebuilt imperatively ONLY on
+    // deliberate in-menu changes (open/switch, confirm arm,
+    // appearance flip, display-mode refill) -- never by binding.
+    // A binding also re-ran on FocusedApp.changed, so a desktop
+    // click flipping focus to the Files fallback destroyed every
+    // row delegate while hover handlers were still on the stack
+    // (Dec 23 crash family; same "object destroyed while one of
+    // its QML signal handlers is in progress" as the Settings
+    // SIGABRT). While a menu is open its rows are frozen, like
+    // macOS; the next open rebuilds from live state.
+    property var shownItems: []
+    function rebuildShownItems() {
         var items = win.itemsFor(win.shownMenu)
         // Type-ahead lowercased every label per keystroke;
         // cache it on the row once per rebuild (Dock's
@@ -69,8 +78,14 @@ Window {
         for (var i = 0; i < items.length; ++i)
             if (items[i].label && items[i].labelLower === undefined)
                 items[i].labelLower = items[i].label.toLowerCase()
-        return items
+        win.shownItems = items
     }
+    onConfirmActionChanged: if (win.openMenu !== "")
+                                win.rebuildShownItems()
+    Connections { target: Theme
+                  function onLightChanged() {
+                      if (win.openMenu !== "")
+                          win.rebuildShownItems() } }
     property var lastSubmenu: []
     readonly property var shownSubmenu: win.submenu.length > 0
                                         ? win.submenu : win.lastSubmenu
@@ -125,7 +140,15 @@ Window {
             .replace(/^&(?=[^&])|^_(?=[^_])/, "").trim()
     }
     function _titleKey(s) { return win._titleLabel(s).toLowerCase() }
+    // Focus churn while a menu is open (desktop click flipping
+    // to the Files fallback, dbusmenu republish) must not swap
+    // the titles model under live hover handlers -- delegate
+    // destruction mid-handler is the Dec 23 crash family.
+    // Queue the refresh; onOpenMenuChanged applies it on close.
+    property bool _titlesRefreshPending: false
     function refreshTitles() {
+        if (win.openMenu !== "") {
+            win._titlesRefreshPending = true; return }
         var appLabel = win._titleLabel(FocusedApp.appName)
         var t = [{ id: "Vision", label: "Vision" },
                  { id: "__app__", label: appLabel }]
@@ -146,6 +169,18 @@ Window {
         if (sig === win._titlesSig) return
         win._titlesSig = sig
         win.titles = t
+        // Stale-openMenu validation: an app menu whose title
+        // vanished (app quit / republished without it) must not
+        // stay "open" over rows that no longer exist. Deferred:
+        // refresh can run inside a FocusedApp signal handler.
+        if (win.openMenu.indexOf("menu:") === 0) {
+            var alive = false
+            for (var j = 0; j < t.length; ++j)
+                if (t[j].id === win.openMenu) alive = true
+            if (!alive) Qt.callLater(function() {
+                if (win.openMenu.indexOf("menu:") === 0)
+                    win.closeAll() })
+        }
     }
     Connections { target: FocusedApp
                   function onChanged() { win.refreshTitles() } }
@@ -621,9 +656,10 @@ Window {
     // open Display menu when the probe lands.
     Connections { target: System
                   function onPanelDataChanged() {
-                      if (win.openMenu === "DisplayModes")
+                      if (win.openMenu === "DisplayModes") {
                           win.displayModeItems
-                              = System.displayModeList } }
+                              = System.displayModeList
+                          win.rebuildShownItems() } } }
     // Reduce-flashing is applied to Theme by Main.qml on the same
     // watcher; re-read once it lands so the clock gate is exact.
     Connections { target: Theme
@@ -650,13 +686,42 @@ Window {
     // title toggle / click-away / Esc close it.
     property bool _menuWasActive: false
     property double _menuOpenedAtMs: 0
-    onOpenMenuChanged: { win.publishRects(); win.trackRects()
+    onOpenMenuChanged: {
+                         // Single overlay owner (ShellState): opening
+                         // or tracking a menu closes panel/desktop/
+                         // Dock context first, in this same stack,
+                         // before any frame can show two overlays.
+                         if (win.openMenu !== "")
+                             ShellState.claimOverlay("menu")
+                         else ShellState.releaseOverlay("menu")
+                         // Stale pending submenu state never survives
+                         // a switch/close: a hover queued in menu A
+                         // used to fire inside menu B (wrong rows/Y),
+                         // and the close timer could clear B's fresh
+                         // submenu (Dec 23 audit candidate 5).
+                         submenuOpenTimer.stop()
+                         submenuCloseTimer.stop()
+                         win.pendingSubmenuItem = null
+                         win.pendingSubmenuIndex = -1
+                         win.pendingSubmenuOwner = ""
+                         win.publishRects(); win.trackRects()
                          if (win.openMenu !== "") {
                              win.lastMenu = win.openMenu
                              win._menuWasActive = win.active
                              win._menuOpenedAtMs = Date.now() }
                          win.submenu = []; win.submenuFor = ""
-                         win.subHighlight = -1; win.typeBuffer = "" }
+                         win.subHighlight = -1; win.typeBuffer = ""
+                         // Snapshot rows for the newly shown menu.
+                         // On close keep the snapshot: shownMenu
+                         // falls back to lastMenu and the same rows
+                         // render through the exit fade, with no
+                         // delegate churn from focus flips.
+                         if (win.openMenu !== "")
+                             win.rebuildShownItems()
+                         if (win.openMenu === ""
+                                 && win._titlesRefreshPending) {
+                             win._titlesRefreshPending = false
+                             win.refreshTitles() } }
     onSubmenuChanged: { win.trackRects()
                         if (win.submenu.length > 0)
                             win.lastSubmenu = win.submenu }
@@ -684,17 +749,29 @@ Window {
     function closeAll() { win.openMenu = ""; win.highlight = -1
                           win.titlePillShown = false
                           submenuOpenTimer.stop()
-                          submenuCloseTimer.stop() }
+                          submenuCloseTimer.stop()
+                          win.pendingSubmenuItem = null
+                          win.pendingSubmenuIndex = -1
+                          win.pendingSubmenuOwner = "" }
     // Hover intent: opening waits a beat (sweeping across rows does
     // not flash submenus), closing grants diagonal-travel grace.
     // Keyboard open (Right/Return) stays instant via openSubmenu.
+    // Pending state carries its owning menu id and is cleared on
+    // every switch/close (onOpenMenuChanged + closeAll), and the
+    // zero-delay open is deferred with Qt.callLater: firing
+    // the open timer synchronously inside a row's onEntered
+    // rebuilt submenu delegates inside that handler --
+    // the delegate-destruction crash family (Dec 23 audit).
     property var pendingSubmenuItem: null
     property int pendingSubmenuIndex: -1
+    property string pendingSubmenuOwner: ""
+    function _firePendingSubmenu() {
+        if (win.pendingSubmenuItem && win.openMenu !== ""
+                && win.pendingSubmenuOwner === win.openMenu)
+            win.openSubmenu(win.pendingSubmenuItem,
+                            win.pendingSubmenuIndex) }
     Timer { id: submenuOpenTimer; interval: Theme.submenuOpenMs
-        onTriggered: if (win.pendingSubmenuItem
-                         && win.openMenu !== "")
-                         win.openSubmenu(win.pendingSubmenuItem,
-                                         win.pendingSubmenuIndex) }
+        onTriggered: win._firePendingSubmenu() }
     Timer { id: submenuCloseTimer; interval: Theme.submenuCloseMs
         onTriggered: { win.submenu = []; win.submenuFor = ""
                        win.subHighlight = -1 } }
@@ -702,10 +779,13 @@ Window {
         submenuCloseTimer.stop()
         if (win.submenuFor === (item.label || "")) return
         win.pendingSubmenuItem = item; win.pendingSubmenuIndex = idx
-        if (Theme.submenuOpenMs === 0) submenuOpenTimer.triggered()
+        win.pendingSubmenuOwner = win.openMenu
+        if (Theme.submenuOpenMs === 0)
+            Qt.callLater(function() { win._firePendingSubmenu() })
         else submenuOpenTimer.restart() }
     function hoverNoSubmenu() {
         submenuOpenTimer.stop(); win.pendingSubmenuItem = null
+        win.pendingSubmenuIndex = -1; win.pendingSubmenuOwner = ""
         if (win.submenu.length > 0) submenuCloseTimer.restart() }
 
     // No Undo/Redo in the menu bar (Pratik Dec 19): strip them
@@ -1460,7 +1540,14 @@ Window {
     // to reappear (still holding keyboard focus) after unlock.
     Connections { target: ShellState
                   function onLockedChanged() {
-                      if (ShellState.locked) win.closeAll() } }
+                      if (ShellState.locked) win.closeAll() }
+                  // Another overlay claimed ownership (panel,
+                  // desktop/Dock context): close now, regardless
+                  // of the 600ms activation grace -- that grace
+                  // only covers focus loss to apps, never a
+                  // shell surface taking the click.
+                  function onCloseOverlayRequested(owner) {
+                      if (owner === "menu") win.closeAll() } }
 
     // Settings > Menu Bar > Automatically hide and show the menu
     // bar (customize/menu-bar-automatically-*): Always (and In
@@ -1540,9 +1627,15 @@ Window {
                                  || Theme.increaseContrast)
                     color: Theme.hairline } }
     // Click-away covers the whole (grown) surface, not just the
-    // 28px barContent wrapper.
+    // 28px barContent wrapper. BOTH buttons: right-click inside
+    // the grown strip but outside the dropdown used to hit no
+    // handler at all (LeftButton-only default) and Wayland does
+    // not redeliver to the desktop below -- a dead zone that
+    // left the menu up while the user right-clicked again
+    // (Dec 23 crash report). Right-click dismisses like macOS.
     MouseArea { width: win.width; height: win.height
                 visible: win.openMenu !== ""
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: win.closeAll() }
     // Tracking pill sits behind the open/hovered title. It SNAPS:
     // the old spring glide (x+width) lagged the pointer by up to
