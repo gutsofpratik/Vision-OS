@@ -2519,6 +2519,45 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
          archTarget(remote, appId)},
         QStringLiteral("Arch install of %1").arg(archTarget(remote, appId)), pk);
 }
+void StoreBackend::reinstallApp(const QString& source, const QString& remote, const QString& appId) {
+    if (source == QStringLiteral("Flatpak")) {
+        if (remote.isEmpty()) {
+            m_status = QStringLiteral("No source is known for %1 — not guessing one.").arg(appId);
+            emit changed(); return;
+        }
+        QString err;
+        if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+        m_pendingJobKind = QStringLiteral("install");
+        m_pendingJobSource = source; m_pendingJobRemote = remote;
+        m_pendingJobAppId = appId;
+        run({QStringLiteral("install"), QStringLiteral("--user"),
+             QStringLiteral("--reinstall"), QStringLiteral("--noninteractive"),
+             remote, appId},
+            QStringLiteral("install of %1 from %2").arg(appId, remote));
+        return;
+    }
+    if (source != QStringLiteral("Arch")) {
+        m_status = QStringLiteral("Reinstall source for %1 is unknown — not guessing one.").arg(appId);
+        emit changed(); return;
+    }
+    QString err;
+    if (!checkArchIds(remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; reinstall is unavailable, nothing faked.");
+        emit changed(); return;
+    }
+    const QString pk = pkexecPath();
+    if (pk.isEmpty()) {
+        m_status = QStringLiteral("pkexec not found; reinstall needs admin authorisation, nothing faked.");
+        emit changed(); return;
+    }
+    m_pendingJobKind = QStringLiteral("install");
+    m_pendingJobSource = source; m_pendingJobRemote = remote;
+    m_pendingJobAppId = appId;
+    run({m_pacman, QStringLiteral("-S"), QStringLiteral("--noconfirm"),
+         archTarget(remote, appId)},
+        QStringLiteral("Arch install of %1").arg(archTarget(remote, appId)), pk);
+}
 void StoreBackend::removeApp(const QString& source, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { uninstall(appId); return; }
     if (source != QStringLiteral("Arch")) {
@@ -2841,12 +2880,12 @@ QString StoreBackend::busyLabel() const {
 }
 QVariantList StoreBackend::discoverRows() {
     m_appStream.load(); // lazy, once
-    // Catalogue rows hardcode installed:false; cross-check the
-    // real installed list every read so Explore excludes apps
-    // already on the machine once refresh lands (Dec 22).
-    return markInstalled(m_appStream.catalogRows(24));
+    if (m_discoverCache.isEmpty())
+        m_discoverCache = m_appStream.catalogRows(48);
+    return markInstalled(m_discoverCache);
 }
 void StoreBackend::refreshAppStream() {
+    m_discoverCache.clear();
     m_appStream.load(true);
     m_results = m_appStream.enrichAll(m_results);
     m_installed = m_appStream.enrichAll(m_installed);

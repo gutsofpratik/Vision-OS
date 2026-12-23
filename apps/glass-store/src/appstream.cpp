@@ -1045,6 +1045,9 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
         const bool ai = !a->iconSource.isEmpty();
         const bool bi = !b->iconSource.isEmpty();
         if (ai != bi) return ai;
+        const bool as = !a->screenshots.isEmpty();
+        const bool bs = !b->screenshots.isEmpty();
+        if (as != bs) return as;
         return a->name.localeAwareCompare(b->name) < 0;
     });
     QVariantList out;
@@ -1061,13 +1064,7 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
         // else is shown with no source and Get disabled.
         const bool flatpak = !c.flatpakRemote.isEmpty();
         const bool arch = !flatpak && !c.pkgname.isEmpty();
-        // Defer remote https icons: opening Store must not ping
-        // catalog icon hosts before any user action. Local
-        // cached/stock icons still show; the gradient tile
-        // covers the rest until a search/detail enriches.
-        const QString icon = c.iconSource.startsWith(
-                QStringLiteral("https://"))
-            ? QString() : c.iconSource;
+        const QString icon = c.iconSource;
         QVariantMap row{
             {QStringLiteral("name"), c.name},
             {QStringLiteral("appId"), arch ? c.pkgname : c.id},
@@ -1093,6 +1090,29 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
             {QStringLiteral("iconSource"), icon},
             {QStringLiteral("iconName"), c.iconName},
         };
+        QVariantList shots;
+        for (const Shot& sh : c.screenshots) {
+            QString url = sh.url;
+            if (!url.startsWith(QStringLiteral("https://"))
+                    && !url.startsWith(QStringLiteral("http://"))) {
+                const QString local = QFileInfo(url).isAbsolute()
+                    ? url : QFileInfo(c.sourceFile).absolutePath()
+                          + QLatin1Char('/') + url;
+                url = QFileInfo::exists(local)
+                    ? QUrl::fromLocalFile(
+                          QFileInfo(local).absoluteFilePath()).toString()
+                    : QString();
+            }
+            if (!url.isEmpty())
+                shots.append(QVariantMap{
+                    {QStringLiteral("url"), url},
+                    {QStringLiteral("thumbnail"), sh.thumbnail},
+                    {QStringLiteral("caption"), sh.caption}});
+        }
+        row[QStringLiteral("screenshots")] = shots;
+        row[QStringLiteral("screenshot")] = shots.isEmpty()
+            ? QString()
+            : shots.first().toMap().value(QStringLiteral("url")).toString();
         out.append(row);
     }
     return out;

@@ -197,6 +197,7 @@ public:
     Q_INVOKABLE void detailApp(const QString& source, const QString& remote, const QString& appId);
     Q_INVOKABLE void dryRunApp(const QString& source, const QString& remote, const QString& appId);
     Q_INVOKABLE void installApp(const QString& source, const QString& remote, const QString& appId);
+    Q_INVOKABLE void reinstallApp(const QString& source, const QString& remote, const QString& appId);
     Q_INVOKABLE void removeApp(const QString& source, const QString& appId);
     Q_INVOKABLE void updateApp(const QString& source, const QString& appId);
     // System Update: ALL Arch-related updates (pacman + AUR helper),
@@ -243,6 +244,7 @@ private:
     // behind a Flatpak-only success (Dec 22).
     QString m_stageErrorNote;
     QVariantList m_installed, m_updates, m_results, m_remotes;
+    QVariantList m_discoverCache;
     QVariantList m_familyShared;
     QVariantList m_systemUpdates;
     QStringList m_archRepos;
