@@ -108,3 +108,23 @@ source. The Other Folder row is Tab-focusable. Verified:
 tests/run-captureoptions-test.sh 43 checks 0 failures. Still
 missing: portal capture (spectacle backend), OCR; spectacle
 absent in sandbox so live capture remains unexercised.
+
+Spectacle-parity overlay (Dec 23, 2026, Pratik photo + clarification):
+clicking Screenshot no longer opens a black window with a fake
+in-window selection (the overlay lived inside the opaque
+GlassWindow body). It opens a fullscreen transparent overlay over
+the real screen — dim fades in, pill slides up — carrying
+Spectacle's options in Vision design: modes Full Screen / Current
+Monitor / Active Window / Window Under Cursor / Rectangular
+Region, timer None/3/5/10 s or Wait for a Click, Include Mouse
+Pointer, Include Window Decorations, Include Pop-up Parents,
+Save to, Copy after capture (all persisted). Capture hides this
+window and hands the pick to spectacle unchanged (region drag /
+window hover on the real screen in its selector); Esc cancels
+(launch overlay closes, markup-opened overlay returns); the saved
+capture returns as thumbnail card + markup stage. A selector
+dismissed with Esc (spectacle exit 0, no file) now reads as
+"cancelled", not failure. The duplicate Spectacle launcher entry
+is hidden by a NoDisplay shadow in /usr/local/share/applications
+(binary + shortcuts untouched). GlassWindow gains bodyTransparent
+for overlay windows. Verified: captureoptions harness 56 checks.

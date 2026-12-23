@@ -80,6 +80,12 @@ Options load(QSettings& settings) {
         settings.value(QStringLiteral("capture/includePointer"), false).toBool();
     options.copyAfter =
         settings.value(QStringLiteral("capture/copyAfter"), false).toBool();
+    options.includeDecorations = settings.value(
+        QStringLiteral("capture/includeDecorations"), true).toBool();
+    options.onClick =
+        settings.value(QStringLiteral("capture/onClick"), false).toBool();
+    options.includePopupParents = settings.value(
+        QStringLiteral("capture/includePopupParents"), true).toBool();
     return options;
 }
 void save(QSettings& settings, const Options& options) {
@@ -91,26 +97,57 @@ void save(QSettings& settings, const Options& options) {
     settings.setValue(QStringLiteral("capture/includePointer"),
                       options.includePointer);
     settings.setValue(QStringLiteral("capture/copyAfter"), options.copyAfter);
+    settings.setValue(QStringLiteral("capture/includeDecorations"),
+                      options.includeDecorations);
+    settings.setValue(QStringLiteral("capture/onClick"), options.onClick);
+    settings.setValue(QStringLiteral("capture/includePopupParents"),
+                      options.includePopupParents);
 }
 
 QString modeLabel(const QString& mode) {
     if (mode == QStringLiteral("full")) return QStringLiteral("full screen");
-    if (mode == QStringLiteral("window")) return QStringLiteral("window");
-    if (mode == QStringLiteral("region")) return QStringLiteral("region");
+    if (mode == QStringLiteral("monitor"))
+        return QStringLiteral("current monitor");
+    if (mode == QStringLiteral("window"))
+        return QStringLiteral("active window");
+    if (mode == QStringLiteral("cursor"))
+        return QStringLiteral("window under cursor");
+    if (mode == QStringLiteral("region"))
+        return QStringLiteral("rectangular region");
     return QString();
 }
 QStringList captureArgs(const QString& mode, int delaySeconds,
                         bool includePointer, const QString& outputFile) {
+    return captureArgs(mode, delaySeconds, includePointer, true, false,
+                       true, outputFile);
+}
+QStringList captureArgs(const QString& mode, int delaySeconds,
+                        bool includePointer, bool includeDecorations,
+                        bool onClick, bool includePopupParents,
+                        const QString& outputFile) {
     QStringList args;
+    const bool windowMode = mode == QStringLiteral("window")
+        || mode == QStringLiteral("cursor");
     if (mode == QStringLiteral("window")) args << QStringLiteral("-a");
+    else if (mode == QStringLiteral("cursor"))
+        args << (includePopupParents ? QStringLiteral("-u")
+                                     : QStringLiteral("-t"));
+    else if (mode == QStringLiteral("monitor")) args << QStringLiteral("-m");
     else if (mode == QStringLiteral("region")) args << QStringLiteral("-r");
     else if (mode == QStringLiteral("full")) args << QStringLiteral("-f");
     else return QStringList(); // unknown mode: run nothing
-    const int delay = qBound(0, delaySeconds, 60);
-    // spectacle's -d delay is in milliseconds, not seconds.
-    if (delay > 0)
-        args << QStringLiteral("-d") << QString::number(delay * 1000);
+    if (onClick) {
+        // spectacle -w: wait for a click; invalidates the delay.
+        args << QStringLiteral("-w");
+    } else {
+        const int delay = qBound(0, delaySeconds, 60);
+        // spectacle's -d delay is in milliseconds, not seconds.
+        if (delay > 0)
+            args << QStringLiteral("-d") << QString::number(delay * 1000);
+    }
     if (includePointer) args << QStringLiteral("--pointer");
+    if (!includeDecorations && windowMode)
+        args << QStringLiteral("-e"); // --no-decoration
     args << QStringLiteral("-b") << QStringLiteral("-o") << outputFile;
     return args;
 }

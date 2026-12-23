@@ -156,6 +156,7 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
             m_pendingFile.clear();
             setStatus(QStringLiteral("Capture timed out — the capture tool did not answer. Nothing was saved."), true);
             emit changed();
+            emit captureFinished(false);
         } else {
             m_proc.kill();
         }
@@ -189,6 +190,11 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
                 : QStringLiteral("Saved “%1” to %2 — annotate it, or capture again.")
                       .arg(lastName(), saveLocationLabel()),
                 m_copyAfter && !copied);
+        } else if (es == QProcess::NormalExit && code == 0) {
+            // The selector was dismissed (Esc in region / window
+            // pick): spectacle exits 0 and writes no file. That is
+            // a cancel, not a failure.
+            setStatus(QStringLiteral("Capture cancelled. Nothing was saved."), false);
         } else {
             if (!m_pendingFile.isEmpty()) QFile::remove(m_pendingFile);
             setStatus(QStringLiteral("Capture failed (exit %1)%2. Nothing was saved.")
@@ -196,8 +202,11 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
                           .arg(err.isEmpty() ? QString()
                                : QStringLiteral(": ") + err.left(300)), true);
         }
+        const bool ok = !m_lastFile.isEmpty()
+            && m_lastFile == m_pendingFile;
         m_pendingFile.clear();
         emit changed();
+        emit captureFinished(ok);
     });
     connect(&m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError e) {
@@ -212,6 +221,7 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
             m_pendingFile.clear();
             setStatus(QStringLiteral("Capture could not start. Nothing was saved."), true);
             emit changed();
+            emit captureFinished(false);
         }
     });
     refreshRecents();
@@ -334,6 +344,33 @@ void ShotBackend::setCopyAfter(bool on) {
               false);
     emit changed();
 }
+void ShotBackend::setIncludeDecorations(bool on) {
+    if (on == m_options.includeDecorations) return;
+    m_options.includeDecorations = on;
+    persistOptions();
+    setStatus(on ? QStringLiteral("Window titlebars and borders will be included in window captures.")
+                 : QStringLiteral("Window titlebars and borders will be left out of window captures."),
+              false);
+    emit changed();
+}
+void ShotBackend::setOnClick(bool on) {
+    if (on == m_options.onClick) return;
+    m_options.onClick = on;
+    persistOptions();
+    setStatus(on ? QStringLiteral("Capture will wait for a click instead of using the timer.")
+                 : QStringLiteral("Capture will use the timer again."),
+              false);
+    emit changed();
+}
+void ShotBackend::setIncludePopupParents(bool on) {
+    if (on == m_options.includePopupParents) return;
+    m_options.includePopupParents = on;
+    persistOptions();
+    setStatus(on ? QStringLiteral("Window-under-cursor captures will include pop-up menus and their parents.")
+                 : QStringLiteral("Window-under-cursor captures will take the pop-up window only."),
+              false);
+    emit changed();
+}
 void ShotBackend::refreshRecents() {
     m_recents.clear();
     QDir dir(saveDir());
@@ -409,7 +446,9 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     const QString file = shotoptions::uniqueCapturePath(dir, stamp);
     const QString label = shotoptions::modeLabel(mode);
     const QStringList args = shotoptions::captureArgs(
-        mode, delaySeconds, m_options.includePointer, file);
+        mode, delaySeconds, m_options.includePointer,
+        m_options.includeDecorations, m_options.onClick,
+        m_options.includePopupParents, file);
     if (args.isEmpty()) {
         setStatus(QStringLiteral("That capture mode is not available."), true);
         emit changed(); return;
@@ -417,7 +456,9 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     const int delay = qBound(0, delaySeconds, 60);
     m_pendingFile = file;
     m_busy = true; m_cancelled = false; m_timedOut = false;
-    setStatus(delay > 0
+    setStatus(m_options.onClick
+        ? QStringLiteral("Capturing %1 — click when you are ready.").arg(label)
+        : delay > 0
         ? QStringLiteral("Capturing %1 in %2 s — arrange your windows now, or cancel.")
               .arg(label).arg(delay)
         : QStringLiteral("Capturing %1…").arg(label), false);
@@ -426,9 +467,10 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     // delay plus 30 s for the capture itself.
     // GLASS_SCREENSHOT_CAPTURE_TIMEOUT_MS overrides the total
     // (test harness / very slow machines; Photos pattern).
-    // Region capture waits for the user's selection, so it
-    // is never armed.
-    if (mode == QStringLiteral("region")) {
+    // Region / window-under-cursor selection and on-click
+    // captures wait for the user, so they are never armed.
+    if (mode == QStringLiteral("region")
+        || mode == QStringLiteral("cursor") || m_options.onClick) {
         m_captureTimeout.stop();
     } else {
         bool ok = false;

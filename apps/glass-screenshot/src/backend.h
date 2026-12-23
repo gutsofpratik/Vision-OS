@@ -15,7 +15,8 @@
 // 60 s, plus the capture itself), so a hung spectacle is
 // watchdog-killed instead of wedging busy forever; region capture
 // legitimately waits for the user's selection and carries no
-// watchdog. Annotation is native QML
+// watchdog; window-under-cursor and on-click captures likewise
+// wait for the user. Annotation is native QML
 // Canvas over the captured file and saves a separate "-annotated" PNG
 // — the capture itself is never modified. Recent captures are the
 // real files in the chosen save folder, newest first. Capture
@@ -40,6 +41,9 @@ class ShotBackend : public QObject {
     Q_PROPERTY(QString saveLocationLabel READ saveLocationLabel NOTIFY changed)
     Q_PROPERTY(bool includePointer READ includePointer NOTIFY changed)
     Q_PROPERTY(bool copyAfter READ copyAfter NOTIFY changed)
+    Q_PROPERTY(bool includeDecorations READ includeDecorations NOTIFY changed)
+    Q_PROPERTY(bool onClick READ onClick NOTIFY changed)
+    Q_PROPERTY(bool includePopupParents READ includePopupParents NOTIFY changed)
     Q_PROPERTY(QVariantList locations READ locations NOTIFY changed)
     // Human folder name only -- the full path never reaches QML.
     Q_PROPERTY(QString customDirLabel READ customDirLabel NOTIFY changed)
@@ -58,6 +62,9 @@ public:
     QString saveDir() const;
     bool includePointer() const { return m_options.includePointer; }
     bool copyAfter() const { return m_options.copyAfter; }
+    bool includeDecorations() const { return m_options.includeDecorations; }
+    bool onClick() const { return m_options.onClick; }
+    bool includePopupParents() const { return m_options.includePopupParents; }
     QVariantList locations() const; // [{key,label,checked}] menu order
     QString customDirLabel() const {
         return QFileInfo(m_options.customDir).fileName();
@@ -70,6 +77,9 @@ public:
     Q_INVOKABLE bool setCustomSaveFolder(const QString& url);
     Q_INVOKABLE void setIncludePointer(bool on);
     Q_INVOKABLE void setCopyAfter(bool on);
+    Q_INVOKABLE void setIncludeDecorations(bool on);
+    Q_INVOKABLE void setOnClick(bool on);
+    Q_INVOKABLE void setIncludePopupParents(bool on);
     Q_INVOKABLE void capture(const QString& mode, int delaySeconds,
                              bool copyAfter = false);
     Q_INVOKABLE void cancelCapture();
@@ -94,7 +104,13 @@ public:
     Q_INVOKABLE bool copyToClipboard(const QString& path);
     Q_INVOKABLE bool revealInFolder(const QString& path);
     Q_INVOKABLE bool moveToTrash(const QString& path);
-signals: void changed();
+signals:
+    void changed();
+    // One capture attempt settled (saved / cancelled / failed).
+    // QML hides this window while spectacle works (so the pill and
+    // dim are never captured and the previous window is active),
+    // and re-shows the markup window on this signal.
+    void captureFinished(bool ok);
 private:
     QString expand(const QString& p) const;
     void setStatus(const QString& text, bool error);

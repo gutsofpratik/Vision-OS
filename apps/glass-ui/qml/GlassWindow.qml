@@ -98,6 +98,16 @@ Window {
     property int sidebarPaneWidth: 0
     property bool resizable: true
     property bool animateTransitions: true
+    // Overlay windows (Screenshot capture pill): the opaque
+    // content body, frame, rim, resize edges, titlebar drag,
+    // F11/Esc-fullscreen shortcuts and edge-reveal strips all
+    // stand down, so the real screen shows through the
+    // transparent window (dimmed by the app itself). Without
+    // this, a capture overlay inside a GlassWindow is a black
+    // slab with the selection trapped inside it (Pratik
+    // Dec 23 photo). The app owns entering/leaving fullscreen
+    // and Esc while this is on.
+    property bool bodyTransparent: false
     readonly property bool isMaximised: win.visibility === Window.Maximized
     readonly property bool isFullScreen: win.visibility === Window.FullScreen
     readonly property bool chromeActive: !win.isMaximised && !win.isFullScreen
@@ -515,11 +525,12 @@ Window {
     }
     // F11 exists only where fullscreen is possible (fixed-size
     // windows carried a dead Shortcut for their whole life).
-    Loader { active: win.resizable || win.isFullScreen
+    Loader { active: (win.resizable || win.isFullScreen)
+                     && !win.bodyTransparent
              sourceComponent: Shortcut { sequence: "F11"
                                          onActivated: win.toggleFullScreen() } }
     // Escape-to-exit exists only in fullscreen (its only use).
-    Loader { active: win.isFullScreen
+    Loader { active: win.isFullScreen && !win.bodyTransparent
              sourceComponent: Shortcut { sequence: "Escape"
                                          onActivated: win.exitFullScreen() } }
 
@@ -705,6 +716,7 @@ Window {
     // nothing new". Sidebar stays flush attached (no floating
     // pane, no gap); only the material differs.
     Loader { id: bodyLoader; anchors.fill: parent; z: -10
+        visible: !win.bodyTransparent
         anchors.leftMargin: win.sidebarPaneWidth
         source: win._cornerRectSource
         Binding { target: bodyLoader.item; property: "gradient"
@@ -712,6 +724,7 @@ Window {
     // Square off the content body's left corners at the divider
     // (its rounded corners would notch wallpaper into content).
     Rectangle { z: -9; visible: win.sidebarPaneWidth > 0
+                                 && !win.bodyTransparent
         x: win.sidebarPaneWidth; y: 0
         width: Theme.windowRadius; height: parent.height
         color: Theme.contentSurface }
@@ -722,7 +735,7 @@ Window {
         // full-screen scene node there instead of repainting a
         // transparent rect per resize. Maximised keeps it: the
         // bottom radius + hairline survive (see header spec).
-        visible: !win.isFullScreen
+        visible: !win.isFullScreen && !win.bodyTransparent
         anchors.fill: parent; z: 99990
         source: win._cornerRectSource
         Binding { target: frameLoader.item; property: "color"
@@ -741,7 +754,7 @@ Window {
     // fake-shadow substitute. Normal chrome state only.
     Loader { anchors.left: parent.left; anchors.right: parent.right
              anchors.top: parent.top; height: 2; z: 99989
-        active: win.chromeActive && Theme.edgesOn
+        active: win.chromeActive && Theme.edgesOn && !win.bodyTransparent
         sourceComponent: Item { Rectangle {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: Theme.windowRadius
@@ -777,7 +790,7 @@ Window {
     }
     Loader {
         anchors.fill: parent; z: 9990
-        active: win.isFullScreen
+        active: win.isFullScreen && !win.bodyTransparent
         sourceComponent: Item {
             MouseArea { anchors.top: parent.top; anchors.left: parent.left
                         anchors.right: parent.right; height: 4
@@ -805,7 +818,7 @@ Window {
         id: hint
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top; anchors.topMargin: 10; z: 99996
-        active: win.isFullScreen
+        active: win.isFullScreen && !win.bodyTransparent
         function show(t) { if (hint.item) hint.item.show(t) }
         function hide() { if (hint.item) hint.item.hide() }
         sourceComponent: Rectangle {
@@ -970,13 +983,15 @@ Window {
         height: win.toolbarHeight
         z: -2
         acceptedButtons: Qt.LeftButton
-        onPressed: if (!win.isFullScreen) win.startSystemMove()
+        onPressed: if (!win.isFullScreen && !win.bodyTransparent)
+                       win.startSystemMove()
         // Deferred: each press of the double-click also started
         // a system move; issuing maximise inside the same event
         // raced KWin's interactive-move grab teardown
         // (window-move crash audit Dec 23). callLater lands it
         // after the grab is gone. Fullscreen never toggles.
-        onDoubleClicked: if (win.resizable && !win.isFullScreen)
+        onDoubleClicked: if (win.resizable && !win.isFullScreen
+                             && !win.bodyTransparent)
                              Qt.callLater(function() {
                                  win.toggleMaximised() })
     }
@@ -992,7 +1007,7 @@ Window {
         anchors.fill: parent; z: 9990
         active: win.resizable
         sourceComponent: Item {
-        visible: win.chromeActive
+        visible: win.chromeActive && !win.bodyTransparent
         MouseArea { anchors.left: parent.left; anchors.top: parent.top
             anchors.bottom: parent.bottom; width: 6; z: 9990
             cursorShape: Qt.SizeHorCursor

@@ -18,6 +18,15 @@ struct Options {
     // User-chosen folder for saveLocation == "custom" (macOS
     // Options > Other Location…). Absolute, cleaned; "" = none.
     QString customDir;
+    // Spectacle grammar (Pratik Dec 23: same options as the
+    // Spectacle app, in our own design): include the window
+    // titlebar/borders, wait for a click instead of a timer,
+    // and include pop-up parents for window-under-cursor.
+    // (After customDir: aggregate initialisers in tests rely on
+    // the original field order.)
+    bool includeDecorations = true;
+    bool onClick = false;
+    bool includePopupParents = true;
 };
 
 // Save-location catalog in menu order (macOS Options lists Desktop
@@ -40,7 +49,8 @@ QString locationDir(const QString& key, const QString& home,
                     const QString& customDir = QString());
 
 // QSettings keys: capture/saveLocation, capture/includePointer,
-// capture/copyAfter, capture/customDir. load() sanitizes (a stored
+// capture/copyAfter, capture/customDir, capture/includeDecorations,
+// capture/onClick, capture/includePopupParents. load() sanitizes (a stored
 // "custom" whose folder no longer validates heals to Pictures);
 // save() writes all four, sanitized.
 Options load(QSettings& settings);
@@ -53,6 +63,16 @@ void save(QSettings& settings, const Options& options);
 // spectacle releases: -i in old builds, -p in current ones).
 QStringList captureArgs(const QString& mode, int delaySeconds,
                         bool includePointer, const QString& outputFile);
+// Full Spectacle option set. Modes: full (-f), monitor (-m,
+// current monitor), window (-a, active window), cursor (-u
+// window under cursor, or -t transient-only when pop-up parents
+// are excluded), region (-r). onClick adds -w and replaces the
+// delay (spectacle: "Invalidates delay"). Excluding decorations
+// adds -e for the window modes only.
+QStringList captureArgs(const QString& mode, int delaySeconds,
+                        bool includePointer, bool includeDecorations,
+                        bool onClick, bool includePopupParents,
+                        const QString& outputFile);
 QString modeLabel(const QString& mode); // "full screen" … ("" if unknown)
 
 // "Glass Screenshot <stamp>.png" inside dir, with " 2", " 3", …

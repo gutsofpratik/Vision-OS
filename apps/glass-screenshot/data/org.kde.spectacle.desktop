@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Spectacle
+Comment=Screenshot capture backend for Vision Screenshot
+Exec=/usr/bin/spectacle
+Icon=org.kde.spectacle
+Terminal=false
+Categories=Utility;
+# Vision Screenshot carries Spectacle's options/animation in our
+# own design (Pratik Dec 23), so the duplicate Spectacle launcher
+# entry is hidden. Installed to /usr/local/share/applications,
+# which shadows /usr/share/applications by desktop-file id
+# without a pacman file conflict; the spectacle binary and its
+# global shortcuts are untouched.
+NoDisplay=true

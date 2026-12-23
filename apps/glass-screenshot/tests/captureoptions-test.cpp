@@ -141,10 +141,62 @@ int main(int argc, char** argv) {
               {"-f", "-b", "-o", "/x/a.png"}, "negative delay = none");
     check(captureArgs("sideways", 0, true, "/x/a.png").isEmpty(),
           "unknown mode builds no command");
-    check(modeLabel("full") == "full screen" && modeLabel("window") == "window"
-              && modeLabel("region") == "region"
+    check(modeLabel("full") == "full screen"
+              && modeLabel("monitor") == "current monitor"
+              && modeLabel("window") == "active window"
+              && modeLabel("cursor") == "window under cursor"
+              && modeLabel("region") == "rectangular region"
               && modeLabel("sideways").isEmpty(),
-          "mode labels");
+          "mode labels (Spectacle set)");
+
+    // Spectacle modes + options (Dec 23 parity).
+    checkList(captureArgs("monitor", 0, false, true, false, true, "/x/a.png"),
+              {"-m", "-b", "-o", "/x/a.png"}, "current monitor");
+    checkList(captureArgs("cursor", 0, false, true, false, true, "/x/a.png"),
+              {"-u", "-b", "-o", "/x/a.png"},
+              "window under cursor incl. pop-up parents");
+    checkList(captureArgs("cursor", 0, false, true, false, false, "/x/a.png"),
+              {"-t", "-b", "-o", "/x/a.png"},
+              "pop-up only = transient-only");
+    checkList(captureArgs("window", 0, false, false, false, true, "/x/a.png"),
+              {"-a", "-e", "-b", "-o", "/x/a.png"},
+              "no decorations on active window");
+    checkList(captureArgs("cursor", 0, true, false, false, true, "/x/a.png"),
+              {"-u", "--pointer", "-e", "-b", "-o", "/x/a.png"},
+              "pointer + no decorations on cursor window");
+    checkList(captureArgs("full", 0, false, false, false, true, "/x/a.png"),
+              {"-f", "-b", "-o", "/x/a.png"},
+              "decorations flag never sent for full screen");
+    checkList(captureArgs("region", 0, false, false, false, true, "/x/a.png"),
+              {"-r", "-b", "-o", "/x/a.png"},
+              "decorations flag never sent for region");
+    checkList(captureArgs("full", 10, false, true, true, true, "/x/a.png"),
+              {"-f", "-w", "-b", "-o", "/x/a.png"},
+              "on-click replaces the delay");
+    checkList(captureArgs("region", 3, true, true, true, true, "/x/a.png"),
+              {"-r", "-w", "--pointer", "-b", "-o", "/x/a.png"},
+              "on-click region + pointer, no delay arg");
+    check(captureArgs("sideways", 0, false, false, true, false, "/x/a.png")
+              .isEmpty(),
+          "unknown mode with options builds no command");
+    check(Options{}.includeDecorations && !Options{}.onClick
+              && Options{}.includePopupParents,
+          "Spectacle option defaults");
+    {
+        QSettings s(ini, QSettings::IniFormat);
+        Options o; o.includeDecorations = false; o.onClick = true;
+        o.includePopupParents = false;
+        save(s, o); s.sync();
+        Options back = load(s);
+        check(!back.includeDecorations && back.onClick
+                  && !back.includePopupParents,
+              "Spectacle options round-trip");
+        save(s, Options{}); s.sync();
+        Options healed = load(s);
+        check(healed.includeDecorations && !healed.onClick
+                  && healed.includePopupParents,
+              "defaults round-trip");
+    }
 
     // Never-overwrite naming against real files.
     const QString dir = tmp.path();

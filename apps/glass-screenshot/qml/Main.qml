@@ -3,8 +3,17 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import GlassUI
 import GlassScreenshot
-// Screenshot — full screen, window or region capture with an optional
-// delay, markup (pen, highlight, rectangle, ellipse, arrow, text) and
+// Screenshot — Spectacle's options and animation in Vision design
+// (Pratik Dec 23): clicking the app opens a fullscreen transparent
+// overlay over the REAL screen (dim fades in, pill slides up) with
+// Spectacle's capture modes (full screen / current monitor / active
+// window / window under cursor / rectangular region), timer or
+// on-click, pointer/decorations/pop-up-parents options. Capture
+// hides this window and hands the actual pick to spectacle (region
+// drag and window hover happen on the real screen in its selector;
+// the capture engine itself is unchanged), then this window returns
+// with the saved capture as thumbnail + markup stage. Markup
+// (pen, highlight, rectangle, ellipse, arrow, text) and
 // crop-before-export (drag handles, aspect presets, Return applies,
 // Esc cancels — Preview grammar), each saved as a separate copy, and
 // recent captures from the save folder. The Options popover (macOS
@@ -15,7 +24,10 @@ import GlassScreenshot
 // beside their source. The original capture is never modified.
 GlassWindow {
     id: win
-    width: 1080; height: 740; visible: true; title: qsTr("Screenshot")
+    width: 1080; height: 740; visible: false; title: qsTr("Screenshot")
+    // Overlay = transparent body over the real screen; the opaque
+    // GlassWindow body was the black slab in Pratik's Dec 23 photo.
+    bodyTransparent: win.captureOverlay
     minimumWidth: 1020; minimumHeight: 600
     color: "transparent"
     Component.onCompleted: {
@@ -25,24 +37,70 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         var args = Qt.application.arguments
+        var qaOptions = false
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--crop") win.tool = "crop" // QA render
-            else if (args[i] === "--overlay") win.captureOverlay = true // QA render
-            else if (args[i] === "--options") // QA render
-                optionsPopover.openAt(optionsButton)
+            else if (args[i] === "--overlay") { /* QA: overlay is the launch default */ }
+            else if (args[i] === "--options") qaOptions = true // QA render
             else { Shot.openExisting(args[i]); win.openedFile = true }
         }
-        if (!win.openedFile) win.captureOverlay = true
+        if (win.openedFile || qaOptions) {
+            win.visible = true
+            if (qaOptions) optionsPopover.openAt(optionsButton)
+        } else {
+            // Clicked in the launcher: straight to the capture
+            // overlay on the real screen, no black window first.
+            win.openOverlay(true)
+        }
     }
     property bool openedFile: false
-    property string mode: "full" // full | window | region
-    // Capture is an overlay, not a form (video 14:49-15:01): dimmed
-    // stage, dashed selection with handles, floating pill at the
-    // bottom. The window below is markup/recents only; pressing
-    // Capture opens the overlay, and Capture inside it runs the
-    // backend (spectacle still does the real region/window pick).
+    // Spectacle modes: full | monitor | window | cursor | region
+    property string mode: "region"
+    // Capture is a fullscreen transparent overlay over the real
+    // screen (Spectacle/Mac grammar): dim fades in, floating pill
+    // slides up at the bottom. There is NO fake selection inside a
+    // window any more: Capture hides this window and spectacle's
+    // own selector does the region drag / window hover on the real
+    // screen, exactly as Spectacle itself behaves when clicked.
     property bool captureOverlay: false
-    property rect selRect: Qt.rect(0.19, 0.16, 0.62, 0.52)
+    property bool overlayFromLaunch: false
+    property bool capturing: false // window hidden, spectacle working
+    property bool thumbVisible: false
+    function openOverlay(fromLaunch) {
+        win.overlayFromLaunch = fromLaunch
+        win.captureOverlay = true
+        win.showFullScreen()
+        overlay.forceActiveFocus()
+    }
+    function closeOverlay() {
+        // Esc / X: launched straight into the overlay with nothing
+        // captured yet -> close (Mac grammar); opened from the
+        // markup window -> back to it.
+        if (win.overlayFromLaunch && Shot.lastFile.length === 0) {
+            win.close()
+            return
+        }
+        win.captureOverlay = false
+        win.showNormal()
+        win.width = 1080; win.height = 740
+    }
+    function showMarkupWindow() {
+        win.captureOverlay = false
+        win.showNormal()
+        win.width = 1080; win.height = 740
+        win.visible = true
+    }
+    function modeHint() {
+        if (win.mode === "full")
+            return qsTr("Full Screen — every monitor, captured as one image.")
+        if (win.mode === "monitor")
+            return qsTr("Current Monitor — only the screen your pointer is on.")
+        if (win.mode === "window")
+            return qsTr("Active Window — the window you were just using.")
+        if (win.mode === "cursor")
+            return qsTr("Window Under Cursor — press Capture, then hover a window and click it.")
+        return qsTr("Rectangular Region — press Capture, then drag on your screen to select.")
+    }
     property int delay: 0
     property int countdown: 0
     property string tool: "pen" // pen | highlight | rect | ellipse | arrow | text | crop
@@ -56,9 +114,37 @@ GlassWindow {
     property var currentStroke: null
     function redraw() { canvas.requestPaint() }
     function startCapture() {
-        win.countdown = win.delay
-        Shot.capture(win.mode, win.delay, Shot.copyAfter)
+        if (Shot.busy || win.capturing) return
+        win.countdown = Shot.onClick ? 0 : win.delay
+        win.capturing = true
+        optionsPopover.close()
+        win.captureOverlay = false
+        // Hide first (Spectacle hides itself too): the dim/pill are
+        // never in the shot, and the previous window becomes the
+        // active one for Active Window mode. The short timer lets
+        // the compositor unmap us before spectacle looks.
+        win.hide()
+        captureStartTimer.restart()
     }
+    Timer { id: captureStartTimer; interval: 350
+        onTriggered: {
+            Shot.capture(win.mode, win.delay, Shot.copyAfter)
+            if (!Shot.busy) { // refused (unavailable): come back
+                win.capturing = false
+                win.showMarkupWindow()
+            }
+        } }
+    Connections { target: Shot
+        function onCaptureFinished(ok) {
+            win.capturing = false
+            win.showMarkupWindow()
+            if (ok) {
+                win.thumbVisible = true
+                thumbTimer.restart()
+            }
+        } }
+    Timer { id: thumbTimer; interval: 5000
+            onTriggered: win.thumbVisible = false }
     function saveAnnotated(thenCopy) {
         var dest = Shot.annotatedPath()
         if (!dest) return
@@ -272,7 +358,7 @@ GlassWindow {
                                  : qsTr("Capture")
                           primary: true
                           enabled: !Shot.busy && Shot.available
-                          onClicked: win.captureOverlay = true }
+                          onClicked: win.openOverlay(false) }
             GlassButton { anchors.verticalCenter: parent.verticalCenter
                           label: qsTr("Cancel"); visible: Shot.busy
                           onClicked: Shot.cancelCapture() }
@@ -1074,8 +1160,10 @@ GlassWindow {
                enabled: Shot.lastFile.length > 0 && win.textDraft === null
                onActivated: win.copyCurrent() }
     Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = "full" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "window" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "region" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "monitor" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "window" }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.mode = "cursor" }
+    Shortcut { sequence: "Ctrl+5"; onActivated: win.mode = "region" }
     Shortcut { sequence: "Return"
                enabled: !Shot.busy && Shot.available
                         && win.textDraft === null && openField.text.length === 0
@@ -1090,82 +1178,77 @@ GlassWindow {
                         && win.focusIsBare()
                onActivated: win.startCapture() }
 
-    // ---- Capture overlay (video 14:49 grammar) ----
-    // Dimmed stage, bright dashed selection with handles, one
-    // floating frosted pill: close, capture modes, Options, blue
-    // Capture. Dragging the selection moves it and switches to
-    // Region; the backend picker still makes the real selection.
+    // ---- Capture overlay (Spectacle grammar, Vision design) ----
+    // Fullscreen + transparent body: the real screen stays visible
+    // under a fading dim, the pill slides up (Spectacle's entrance),
+    // Esc cancels. No fake in-window selection: Capture hides this
+    // window and spectacle's selector does the drag/hover pick.
     Item { id: overlay; anchors.fill: parent; z: 50000
            visible: win.captureOverlay
            focus: visible
-           Keys.onEscapePressed: win.captureOverlay = false
-        readonly property real sx: win.selRect.x * width
-        readonly property real sy: win.selRect.y * height
-        readonly property real sw: win.selRect.width * width
-        readonly property real sh: win.selRect.height * height
-        // Dim everything except the selection (four rects, no mask).
-        Rectangle { anchors.top: parent.top; anchors.left: parent.left
-                    anchors.right: parent.right; height: overlay.sy
-                    color: Qt.rgba(0, 0, 0, 0.45) }
-        Rectangle { y: overlay.sy + overlay.sh; x: 0
-                    width: parent.width
-                    height: parent.height - y
-                    color: Qt.rgba(0, 0, 0, 0.45) }
-        Rectangle { y: overlay.sy; height: overlay.sh
-                    x: 0; width: overlay.sx
-                    color: Qt.rgba(0, 0, 0, 0.45) }
-        Rectangle { y: overlay.sy; height: overlay.sh
-                    x: overlay.sx + overlay.sw
-                    width: parent.width - x
-                    color: Qt.rgba(0, 0, 0, 0.45) }
-        Canvas { id: selCanvas
-                 x: overlay.sx; y: overlay.sy
-                 width: overlay.sw; height: overlay.sh
-                 onWidthChanged: requestPaint()
-                 onHeightChanged: requestPaint()
-                 onPaint: { var ctx = getContext("2d")
-                     ctx.clearRect(0, 0, width, height)
-                     ctx.strokeStyle = Qt.rgba(1, 1, 1, 0.95); ctx.lineWidth = 1.5
-                     ctx.setLineDash([3, 4])
-                     ctx.strokeRect(1, 1, width - 2, height - 2) }
-            Repeater { model: [[0,0],[0.5,0],[1,0],[0,0.5],
-                               [1,0.5],[0,1],[0.5,1],[1,1]]
-                delegate: Rectangle { required property var modelData
-                    width: 9; height: 9; radius: 2
-                    x: modelData[0] * selCanvas.width - 4.5
-                    y: modelData[1] * selCanvas.height - 4.5
-                    color: "white"
-                    border.color: Qt.rgba(0, 0, 0, 0.45)
-                    border.width: 1 } }
-            MouseArea { anchors.fill: parent
-                        cursorShape: Qt.SizeAllCursor
-                        property real gx: 0; property real gy: 0
-                        onPressed: function(m) { gx = m.x; gy = m.y
-                                                 win.mode = "region" }
-                        onPositionChanged: function(m) {
-                            var r = win.selRect
-                            r.x = Math.max(0, Math.min(1 - r.width,
-                                r.x + (m.x - gx) / overlay.width))
-                            r.y = Math.max(0, Math.min(1 - r.height,
-                                r.y + (m.y - gy) / overlay.height))
-                            win.selRect = r } } }
-        // Floating capture pill, bottom-centre above the status bar.
+           Keys.onEscapePressed: win.closeOverlay()
+           Keys.onReturnPressed: win.startCapture()
+           Keys.onEnterPressed: win.startCapture()
+        // Entrance driver: 0 -> 1 when the overlay opens.
+        property real anim: 0
+        onVisibleChanged: if (visible) { overlay.anim = 0
+                                         overlayAnim.restart()
+                                         overlay.forceActiveFocus() }
+        NumberAnimation { id: overlayAnim; target: overlay
+            property: "anim"; from: 0; to: 1
+            duration: Theme.reduceMotion ? 0 : 260
+            easing.type: Easing.OutCubic }
+        Rectangle { anchors.fill: parent
+                    color: Qt.rgba(0, 0, 0, 0.38 * overlay.anim) }
+        // Clicking the dimmed screen does nothing (Spectacle keeps
+        // its toolbar until Capture/Esc); crosshair in region mode
+        // signals the drag that follows Capture.
+        MouseArea { anchors.fill: parent
+                    cursorShape: win.mode === "region"
+                                 ? Qt.CrossCursor : Qt.ArrowCursor
+                    onClicked: overlay.forceActiveFocus() }
+        // Mode hint above the pill, crossfades on mode change.
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: pill.top; anchors.bottomMargin: 14
+                    width: hintText.implicitWidth + 28; height: 32
+                    radius: 16; opacity: overlay.anim
+                    color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.92)
+                                      : Qt.rgba(1, 1, 1, 0.92)
+                    border.color: Theme.hairline; border.width: 1
+            Text { id: hintText; anchors.centerIn: parent
+                   text: win.modeHint()
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   onTextChanged: hintFade.restart()
+                   NumberAnimation { id: hintFade; target: hintText
+                       property: "opacity"; from: 0.25; to: 1
+                       duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+                       easing.type: Easing.OutCubic } } }
+        // Floating capture pill, bottom-centre, slides up on open.
+        Rectangle { id: pill
+                    anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 64
-                    width: pillRow.implicitWidth + 24; height: 52
-                    radius: 26
+                    anchors.bottomMargin: 36 - 28 * (1 - overlay.anim)
+                    opacity: overlay.anim
+                    width: pillRow.implicitWidth + 24; height: 56
+                    radius: 28
                     color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.92)
                                       : Qt.rgba(1, 1, 1, 0.92)
                     border.color: Theme.hairline; border.width: 1
             Row { id: pillRow; anchors.centerIn: parent; spacing: 10
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
                     GlassIconButton { icon: "x"; label: qsTr("Cancel capture")
-                        onClicked: win.captureOverlay = false } }
+                        onClicked: win.closeOverlay() }
+                    GlassIconButton { icon: "folder"
+                        label: qsTr("Open Screenshot window")
+                        onClicked: win.showMarkupWindow() } }
                 GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                    equalWidths: false
                     value: win.mode
                     options: [ { label: qsTr("Full Screen"), value: "full" },
+                               { label: qsTr("Monitor"), value: "monitor" },
                                { label: qsTr("Window"), value: "window" },
+                               { label: qsTr("Cursor"), value: "cursor" },
                                { label: qsTr("Region"), value: "region" } ]
                     onChanged: function(v) { win.mode = v } }
                 GlassButton { id: overlayOptionsBtn
@@ -1177,8 +1260,7 @@ GlassWindow {
                 GlassButton { anchors.verticalCenter: parent.verticalCenter
                               label: qsTr("Capture"); primary: true
                               enabled: !Shot.busy && Shot.available
-                              onClicked: { win.captureOverlay = false
-                                           win.startCapture() } } } }
+                              onClicked: win.startCapture() } } }
     }
 
     // ---- Options popover (macOS Screenshot Options grammar) ----
@@ -1188,7 +1270,14 @@ GlassWindow {
     // Height from content: a custom save folder adds a location
     // row, and the old fixed 368 clipped the note under it.
     GlassPopover { id: optionsPopover; panelWidth: 308
-        panelHeight: optionsCol.implicitHeight + 28
+        // Spectacle option set is tall: cap at the window and
+        // scroll inside instead of clipping the last toggles.
+        panelHeight: Math.min(optionsCol.implicitHeight + 28,
+                              Math.max(320, win.height - 24))
+        Flickable { anchors.fill: parent; clip: true
+                    contentWidth: width
+                    contentHeight: optionsCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
         Column { id: optionsCol; width: parent.width; spacing: 4
             Text { text: qsTr("Save to"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -1277,6 +1366,7 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }
             Repeater { model: [ { label: qsTr("None"), value: 0 },
+                                { label: qsTr("3 Seconds"), value: 3 },
                                 { label: qsTr("5 Seconds"), value: 5 },
                                 { label: qsTr("10 Seconds"), value: 10 } ]
                 delegate: Rectangle { id: timerRow
@@ -1332,15 +1422,79 @@ GlassWindow {
                               label: qsTr("Copy after capture")
                               on: Shot.copyAfter
                               onToggled: v => Shot.setCopyAfter(v) } }
+            Item { width: parent.width; height: 38
+                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Wait for a Click")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                GlassToggle { anchors.right: parent.right
+                              anchors.rightMargin: 4
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Wait for a Click")
+                              on: Shot.onClick
+                              onToggled: v => Shot.setOnClick(v) } }
+            Item { width: parent.width; height: 38
+                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Include Window Decorations")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                GlassToggle { anchors.right: parent.right
+                              anchors.rightMargin: 4
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Include Window Decorations")
+                              on: Shot.includeDecorations
+                              onToggled: v => Shot.setIncludeDecorations(v) } }
+            Item { width: parent.width; height: 38
+                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Include Pop-up Parents")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                GlassToggle { anchors.right: parent.right
+                              anchors.rightMargin: 4
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Include Pop-up Parents")
+                              on: Shot.includePopupParents
+                              onToggled: v => Shot.setIncludePopupParents(v) } }
             Text { width: parent.width; wrapMode: Text.Wrap
                    leftPadding: 8; rightPadding: 8
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    text: Shot.available
-                         ? qsTr("Annotated copies stay beside their source image.")
+                         ? qsTr("Wait for a Click replaces the timer. Annotated copies stay beside their source image.")
                          : qsTr("Capture is unavailable on this system.") }
-        }
+        } }
     }
+    // Thumbnail preview of the just-saved capture (Mac grammar):
+    // slides up bottom-right, click dismisses, auto-hides.
+    Rectangle { id: thumbCard; z: 60000
+                visible: opacity > 0.01
+                opacity: win.thumbVisible && !win.captureOverlay ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : 220
+                    easing.type: Easing.OutCubic } }
+                anchors.right: parent.right; anchors.rightMargin: 20
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: win.thumbVisible ? 58 : 34
+                Behavior on anchors.bottomMargin { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : 260
+                    easing.type: Easing.OutCubic } }
+                width: 196; height: 138; radius: 14
+                color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.95)
+                                  : Qt.rgba(1, 1, 1, 0.95)
+                border.color: Theme.hairline; border.width: 1
+        Column { anchors.fill: parent; anchors.margins: 8; spacing: 6
+            Image { width: parent.width; height: 96
+                    fillMode: Image.PreserveAspectCrop
+                    source: Theme.fileUrl(Shot.lastFile)
+                    asynchronous: true }
+            Text { width: parent.width; elide: Text.ElideMiddle
+                   text: Shot.lastName; color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.subhead } }
+        MouseArea { anchors.fill: parent
+                    onClicked: win.thumbVisible = false } }
     Item { visible: !win.captureOverlay
            anchors.left: parent.left; anchors.right: parent.right
            anchors.bottom: parent.bottom; height: 44

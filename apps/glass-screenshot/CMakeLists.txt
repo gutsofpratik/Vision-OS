@@ -20,5 +20,11 @@ target_link_libraries(glass-screenshot PRIVATE
 install(TARGETS glass-screenshot RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.glassos.Screenshot.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+# NoDisplay shadow for the Spectacle backend's own launcher entry
+# (duplicate of Vision Screenshot): /usr/local/share/applications
+# wins desktop-id dedupe over /usr/share/applications and does
+# not file-conflict with the spectacle package.
+install(FILES data/org.kde.spectacle.desktop
+    DESTINATION ${CMAKE_INSTALL_PREFIX}/local/share/applications)
 install(FILES data/org.glassos.Screenshot.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
