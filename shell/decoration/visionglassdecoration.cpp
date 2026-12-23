@@ -10,6 +10,7 @@
 
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QFontMetricsF>
 #include <QLinearGradient>
 #include <QMap>

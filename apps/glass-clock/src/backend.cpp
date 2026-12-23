@@ -930,7 +930,7 @@ void ClockBackend::startTone(bool repeat, const QString& soundName,
                 emit changed();
             });
     connect(proc, &QProcess::finished, this,
-            [this, proc](int code, QProcess::ExitStatus status) {
+            [this, proc, soundName, soundFile](int code, QProcess::ExitStatus status) {
                 if (m_timerProc != proc) return;
                 m_timerProc = nullptr;
                 proc->deleteLater();
