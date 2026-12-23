@@ -80,8 +80,6 @@ Window {
                 items[i].labelLower = items[i].label.toLowerCase()
         win.shownItems = items
     }
-    onConfirmActionChanged: if (win.openMenu !== "")
-                                win.rebuildShownItems()
     Connections { target: Theme
                   function onLightChanged() {
                       if (win.openMenu !== "")

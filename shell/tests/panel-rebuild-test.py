@@ -106,6 +106,11 @@ check("backdrop release on hide", "releaseImages" in bd)
 
 menu = read("shell/qml/MenuBar.qml")
 check("menu no prewarm", "prewarmTimer" not in menu)
+# 3da2dea deleted MenuBar confirmAction but left its
+# onConfirmActionChanged handler: QML load failed, shell
+# crash-looped rc=1 on gen725.1 (VM proof Dec 23).
+check("menu no orphan confirmAction handler",
+      "confirmAction" not in menu)
 check("menu disabled faded",
       menu.count("Theme.menuDisabledOpacity") >= 2)
 dock = read("shell/qml/Dock.qml")
