@@ -341,6 +341,29 @@ public:
     Q_INVOKABLE bool openWithPaths(const QStringList& paths,
                                    const QString& appId, bool always);
     Q_INVOKABLE QString defaultAppName(const QString& path) const;
+    // Right-click menu construction (src/contextmenu.*): the
+    // ordered ids that apply to this selection / this pane's
+    // empty space. Inapplicable actions are absent from the
+    // list, never present-but-disabled (Dec 23 rule). QML maps
+    // ids to labels and builds the Open With / Set as
+    // Wallpaper submenus from real data at open time.
+    Q_INVOKABLE QStringList contextMenuIds(
+        const QStringList& paths) const;
+    Q_INVOKABLE QStringList backgroundMenuIds(int tabCount) const;
+    // Set as Wallpaper (image context menu): imports the
+    // picture exactly like Settings' Wallpaper pane (copy to
+    // GenericData/GlassOS/wallpapers, content-hash name, so
+    // moving/deleting the original cannot break the desktop)
+    // and writes the shared store the shell renders live
+    // (common/glasswallpaper.h): target "desktop" ->
+    // wallpaper/desktopId=custom + wallpaper/desktopCustom;
+    // target "lock" -> wallpaper/lockSame=false +
+    // wallpaper/lockId=custom + wallpaper/lockCustom. An
+    // image inside an archive is extracted to a temp copy
+    // first, then imported the same way. False + error() on
+    // any failure; notice() names the surface on success.
+    Q_INVOKABLE bool setAsWallpaper(const QString& path,
+                                    const QString& target);
     bool canUndo() const { return !s_undo.isEmpty(); }
     QString undoLabel() const { return s_undo.isEmpty() ? QString() : s_undo.last().label; }
     bool inTrash() const;

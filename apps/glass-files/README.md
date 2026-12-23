@@ -128,6 +128,25 @@ searches, disk-wide tag scan, D-Bus-activatable-only apps (no
 Exec = not listed), app icons in the chooser (drawn initial tile
 until an icon-theme lookup exists).
 
+Context menus per file type (Dec 23, 2026): right-click menus are
+built fresh at open time from `src/contextmenu.*` — only actions
+that apply to the selection appear; inapplicable actions are
+removed entirely, never faded/disabled. An image shows Open,
+Open With (submenu of real installed apps for the kind, default
+checked, Other… opens the chooser sheet) and Set as Wallpaper
+(Desktop / Lock Screen; jpg/png/webp/bmp only, the formats
+Settings' Wallpaper picker accepts — imported into
+`GlassOS/wallpapers` and written to the shared
+`wallpaper/desktop*` / `wallpaper/lock*` store the shell renders,
+lock also clearing `wallpaper/lockSame`), and never Browse
+Archive / Extract Here / Put Back. Browsable archives (zip/tar)
+keep Browse Archive + Extract Here; 7z/rar, folders (no
+Checksum), documents, audio/video, executables, unknown and
+special files, read-only archive entries, Trash items,
+multi-selections and the background menu each get exactly their
+applicable set. Harness: `tests/run-contextmenu-test.sh`
+(exact item sets per type + QML wiring guard).
+
 Saved searches (Dec 19, 2026, app-depth chunk): Finder smart
 folders, closing the "saved searches" gap. More/background menu >
 Save Search… (prefilled from the current filter) opens a criteria

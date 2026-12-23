@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Guard: Files context menus stay removal-based (Dec 23, 2026).
+
+The pure item sets are unit-tested in contextmenu-test.cpp;
+this guard pins the QML/backend wiring those sets depend on:
+menus built fresh from contextMenuIds/backgroundMenuIds, no
+enabled:/why: (faded) rows in either menu builder, Open With
+submenu from real installed apps, Set as Wallpaper submenu
+(Desktop / Lock Screen) wired to the shared wallpaper store
+keys the shell renders.
+"""
+import pathlib
+import sys
+
+app = pathlib.Path(__file__).resolve().parent.parent
+main_qml = (app / "qml" / "Main.qml").read_text()
+model_cpp = (app / "src" / "filesmodel.cpp").read_text()
+model_h = (app / "src" / "filesmodel.h").read_text()
+cmake = (app / "CMakeLists.txt").read_text()
+
+checks = 0
+failures = []
+
+
+def check(what, cond):
+    global checks
+    checks += 1
+    if not cond:
+        failures.append(what)
+
+
+def section(text, start, end):
+    i = text.index(start)
+    j = text.index(end, i)
+    return text[i:j]
+
+
+builders = section(main_qml, "function buildFileMenuModel()",
+                   "GlassContextMenu { id: fileMenu")
+check("file menu built from contextMenuIds",
+      "contextMenuIds(paths)" in builders)
+check("background menu built from backgroundMenuIds",
+      "backgroundMenuIds(win.tabs.length)" in builders)
+# Removal, never faded: no disabled-row grammar in either
+# context-menu builder.
+check("no enabled: rows in context menus",
+      "enabled:" not in builders)
+check("no why: rows in context menus", "why:" not in builders)
+# Image menu surface.
+check("Open With label", 'qsTr("Open With")' in builders)
+check("Open With submenu from real installed apps",
+      "openWithApps(paths[0])" in builders)
+check("Open With app leaf ids",
+      '"openwithapp:" + apps[a].id' in builders)
+check("Open With Other chooser kept",
+      'qsTr("Other…")' in builders)
+check("Set as Wallpaper label",
+      'qsTr("Set as Wallpaper")' in builders)
+check("wallpaper Desktop leaf",
+      'id: "wallpaper:desktop"' in builders)
+check("wallpaper Lock Screen leaf",
+      'id: "wallpaper:lock"' in builders)
+check("archive verbs still labelled for archives",
+      'qsTr("Browse Archive…")' in builders
+      and 'qsTr("Extract Here")' in builders)
+# Menus rebuild at open time (selection/apps are live data).
+check("file menu rebuilt on open",
+      "fileMenu.model = win.buildFileMenuModel()" in main_qml)
+check("background menu rebuilt on open",
+      "bgMenu.model = win.buildBgMenuModel()" in main_qml)
+check("both panes route through openFileMenu",
+      main_qml.count("win.openFileMenu(x, y)") == 2)
+check("both panes route through openBgMenu",
+      main_qml.count("win.openBgMenu(x, y)") == 2)
+check("no static fileMenu model left",
+      "fileMenu.openAt" not in main_qml.replace(
+          "fileMenu.openAt(x, y)\n    }", ""))
+# Leaf dispatch.
+check("openwithapp dispatch",
+      "openWithPaths(selectedPaths()" in main_qml)
+check("wallpaper dispatch",
+      "setAsWallpaper(selectedPaths()[0]" in main_qml)
+# Backend: shared wallpaper store keys (common/glasswallpaper.h)
+# exactly as Settings writes them, lockSame cleared for lock.
+for key in ("wallpaper/desktopCustom", "wallpaper/desktopId",
+            "wallpaper/lockCustom", "wallpaper/lockId",
+            "wallpaper/lockSame"):
+    check(f"shared key {key}", key in model_cpp)
+check("wallpaper import dir mirrors Settings",
+      '"/GlassOS/wallpapers"' in model_cpp)
+check("wallpaper formats gated to Settings picker set",
+      "isWallpaperSuffix" in model_cpp)
+check("contextMenuIds declared", "contextMenuIds" in model_h)
+check("setAsWallpaper declared", "setAsWallpaper" in model_h)
+check("contextmenu.cpp in build",
+      "src/contextmenu.cpp" in cmake)
+
+if failures:
+    print("FAILURES:")
+    for f in failures:
+        print(" -", f)
+    sys.exit(1)
+print(f"ALL PASS ({checks}/{checks} guard checks)")

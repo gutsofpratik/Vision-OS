@@ -709,8 +709,8 @@ GlassWindow {
             dual: win.dualPane; active: win.activePane === 0
             dropHandler: win.performDrop; springLoader: springLoader
             onActivated: win.activatePane(0)
-            onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
-            onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
+            onContextRequested: (row, x, y) => win.openFileMenu(x, y)
+            onBackgroundContext: (x, y) => win.openBgMenu(x, y)
             onNewFolderRequested: newFolderSheet.open() }
         // Draggable hairline divider (dual mode); ratio clamped so
         // neither pane collapses below a usable list width.
@@ -760,8 +760,8 @@ GlassWindow {
             dual: win.dualPane; active: win.activePane === 1
             dropHandler: win.performDrop; springLoader: springLoader
             onActivated: win.activatePane(1)
-            onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
-            onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
+            onContextRequested: (row, x, y) => win.openFileMenu(x, y)
+            onBackgroundContext: (x, y) => win.openBgMenu(x, y)
             onNewFolderRequested: newFolderSheet.open() } }
     GetInfo { id: info
         visible: win.inspectorOn && win.width >= 1120 && win.activeModel.viewMode !== "columns"
@@ -971,109 +971,150 @@ GlassWindow {
             if (id === "asc") win.activeModel.sortAscending = !win.activeModel.sortAscending
             else if (id.indexOf("group:") === 0) win.activeModel.groupBy = id.substring(6)
             else if (id.indexOf("sort:") === 0) win.activeModel.sortKey = id.substring(5) } }
+    // File + background context menus (Dec 23 rule): the model
+    // is built fresh at open time from the backend's applicable
+    // id list (src/contextmenu.*) -- an inapplicable action is
+    // absent entirely, never a faded/disabled row. An image
+    // shows Open / Open With > real installed apps / Set as
+    // Wallpaper > Desktop, Lock Screen and never Browse
+    // Archive / Extract Here / Put Back; an archive keeps its
+    // archive verbs; read-only/trash/batch selections lose the
+    // verbs that cannot act on them.
+    function buildFileMenuModel() {
+        const paths = win.selectedPaths()
+        const ids = win.activeModel.contextMenuIds(paths)
+        const labels = {
+            "open": { label: qsTr("Open"), shortcut: "Return" },
+            "quicklook": { label: qsTr("Quick Look"),
+                           shortcut: "Space" },
+            "duplicate": { label: qsTr("Duplicate"),
+                           shortcut: "Ctrl+D" },
+            "copy": { label: qsTr("Copy"), shortcut: "Ctrl+C" },
+            "cut": { label: qsTr("Cut"), shortcut: "Ctrl+X" },
+            "rename": { label: qsTr("Rename…"),
+                        shortcut: "Return" },
+            "info": { label: qsTr("Get Info"),
+                      shortcut: "Ctrl+I" },
+            "browsearchive": { label: qsTr("Browse Archive…") },
+            "extract": { label: qsTr("Extract Here") },
+            "compress": { label: qsTr("Compress…") },
+            "alias": { label: qsTr("Make Alias") },
+            "copypath": { label: qsTr("Copy Path"),
+                          shortcut: "Ctrl+Shift+C" },
+            "checksum": { label: qsTr("Checksum (SHA-256)…") },
+            "batchrename": { label: qsTr("Rename Items…") },
+            "putback": { label: qsTr("Put Back") },
+            "trash": { label: qsTr("Move to Trash"),
+                       shortcut: "Delete", danger: true } }
+        const model = []
+        for (let i = 0; i < ids.length; ++i) {
+            const id = String(ids[i])
+            if (id === "separator") { model.push({ separator: true }); continue }
+            if (id === "openwith") {
+                // Real installed apps for this kind (default
+                // checked), then Other… for the full chooser
+                // (show-all + always-open-with live there).
+                const apps = paths.length > 0
+                    ? win.activeModel.openWithApps(paths[0]) : []
+                const sub = []
+                for (let a = 0; a < apps.length; ++a)
+                    sub.push({ label: String(apps[a].name),
+                               id: "openwithapp:" + apps[a].id,
+                               checked: apps[a].isDefault === true })
+                if (sub.length > 0) sub.push({ separator: true })
+                sub.push({ label: qsTr("Other…"), id: "openwith" })
+                model.push({ label: qsTr("Open With"), id: "openwith",
+                             submenu: sub })
+                continue
+            }
+            if (id === "wallpaper") {
+                model.push({ label: qsTr("Set as Wallpaper"),
+                             id: "wallpaper", submenu: [
+                    { label: qsTr("Desktop"),
+                      id: "wallpaper:desktop" },
+                    { label: qsTr("Lock Screen"),
+                      id: "wallpaper:lock" } ] })
+                continue
+            }
+            const entry = labels[id]
+            if (entry) {
+                const row = { label: entry.label, id: id }
+                if (entry.shortcut) row.shortcut = entry.shortcut
+                if (entry.danger) row.danger = true
+                model.push(row)
+            }
+        }
+        return model
+    }
+    function buildBgMenuModel() {
+        const ids = win.activeModel.backgroundMenuIds(win.tabs.length)
+        const sortSub = [
+            { label: qsTr("Name"), id: "sort:name", checked: win.activeModel.sortKey === "name" },
+            { label: qsTr("Date Added"), id: "sort:added", checked: win.activeModel.sortKey === "added" },
+            { label: qsTr("Date Modified"), id: "sort:modified", checked: win.activeModel.sortKey === "modified" },
+            { label: qsTr("Size"), id: "sort:size", checked: win.activeModel.sortKey === "size" },
+            { label: qsTr("Kind"), id: "sort:kind", checked: win.activeModel.sortKey === "kind" } ]
+        const labels = {
+            "newtab": { label: qsTr("Open in New Tab"), icon: "plus",
+                        shortcut: "Ctrl+T" },
+            "sort": { label: qsTr("Sort By"), submenu: sortSub },
+            "inspector": { label: win.inspectorOn
+                               ? qsTr("Hide View Options")
+                               : qsTr("Show View Options"),
+                           icon: "info", checked: win.inspectorOn },
+            "newfolder": { label: qsTr("New Folder…"),
+                           shortcut: "Ctrl+Shift+N" },
+            "closetab": { label: qsTr("Close Tab"),
+                          shortcut: "Ctrl+W" },
+            "paste": { label: qsTr("Paste"), shortcut: "Ctrl+V" },
+            "selectall": { label: qsTr("Select All"),
+                           shortcut: "Ctrl+A" },
+            "hidden": { label: qsTr("Show Hidden Files"),
+                        checked: win.activeModel.showHidden },
+            "recursive": { label: qsTr("Search Subfolders"),
+                           checked: win.activeModel.searchRecursive },
+            "dual": { label: win.dualPane
+                          ? qsTr("Hide Second Pane")
+                          : qsTr("Show Second Pane"),
+                      shortcut: "Ctrl+\\", checked: win.dualPane },
+            "goto": { label: qsTr("Go to Folder…"),
+                      shortcut: "Ctrl+Shift+G" },
+            "savesearch": { label: win.activeModel.specialMode === "saved"
+                                ? qsTr("Edit Saved Search…")
+                                : qsTr("Save Search…") },
+            "findtags": { label: qsTr("Find Tags on This Computer") },
+            "terminal": { label: qsTr("Open Terminal Here") },
+            "undo": { label: qsTr("Undo %1").arg(win.activeModel.undoLabel),
+                      shortcut: "Ctrl+Z" },
+            "emptytrash": { label: qsTr("Empty Trash…"),
+                            danger: true } }
+        const model = []
+        for (let i = 0; i < ids.length; ++i) {
+            const id = String(ids[i])
+            if (id === "separator") { model.push({ separator: true }); continue }
+            const entry = labels[id]
+            if (!entry) continue
+            const row = { label: entry.label, id: id }
+            if (entry.icon) row.icon = entry.icon
+            if (entry.shortcut) row.shortcut = entry.shortcut
+            if (entry.checked !== undefined) row.checked = entry.checked
+            if (entry.danger) row.danger = true
+            if (entry.submenu) row.submenu = entry.submenu
+            model.push(row)
+        }
+        return model
+    }
+    function openFileMenu(x, y) {
+        fileMenu.model = win.buildFileMenuModel()
+        fileMenu.openAt(x, y)
+    }
+    function openBgMenu(x, y) {
+        bgMenu.model = win.buildBgMenuModel()
+        bgMenu.openAt(x, y)
+    }
     GlassContextMenu { id: fileMenu
-        model: [
-            { label: qsTr("Open"), id: "open", shortcut: "Return" },
-            { label: qsTr("Open With…"), id: "openwith" },
-            { label: qsTr("Quick Look"), id: "quicklook", shortcut: "Space" },
-            { separator: true },
-            { label: qsTr("Duplicate"), id: "duplicate", shortcut: "Ctrl+D",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") },
-            { label: qsTr("Copy"), id: "copy", shortcut: "Ctrl+C" },
-            { label: qsTr("Cut"), id: "cut", shortcut: "Ctrl+X",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only — copy out instead") },
-            { label: qsTr("Rename…"), id: "rename", shortcut: "Return",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") },
-            { separator: true },
-            { label: qsTr("Get Info"), id: "info", shortcut: "Ctrl+I" },
-            { separator: true },
-            { label: qsTr("Browse Archive…"), id: "browsearchive",
-              enabled: win.singleArchivePath().length > 0,
-              why: qsTr("Select one .zip or .tar archive") },
-            { label: qsTr("Compress…"), id: "compress",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") },
-            { label: qsTr("Extract Here"), id: "extract",
-              enabled: win.selectedPaths().length > 0
-                       && win.activeModel.pathIsArchive(
-                              win.selectedPaths()[0]),
-              why: qsTr("Only for .zip and .tar archives") },
-            { label: qsTr("Make Alias"), id: "alias",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") },
-            { label: qsTr("Copy Path"), id: "copypath", shortcut: "Ctrl+Shift+C" },
-            { label: qsTr("Checksum (SHA-256)…"), id: "checksum" },
-            { label: qsTr("Rename Items…"), id: "batchrename",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") },
-            { label: qsTr("Put Back"), id: "putback", enabled: win.activeModel.inTrash,
-              why: qsTr("Only for items in Trash") },
-            { separator: true },
-            { label: qsTr("Move to Trash"), id: "trash", shortcut: "Delete", danger: true,
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") } ]
         onTriggered: (index, id) => win.fileAction(id) }
     GlassContextMenu { id: bgMenu
-        model: [
-            { label: qsTr("Open in New Tab"), id: "newtab", icon: "plus",
-              shortcut: "Ctrl+T" },
-            { label: qsTr("Sort By"), id: "sort", submenu: [
-                { label: qsTr("Name"), id: "sort:name", checked: win.activeModel.sortKey === "name" },
-                { label: qsTr("Date Added"), id: "sort:added", checked: win.activeModel.sortKey === "added" },
-                { label: qsTr("Date Modified"), id: "sort:modified", checked: win.activeModel.sortKey === "modified" },
-                { label: qsTr("Size"), id: "sort:size", checked: win.activeModel.sortKey === "size" },
-                { label: qsTr("Kind"), id: "sort:kind", checked: win.activeModel.sortKey === "kind" } ] },
-            { label: win.inspectorOn ? qsTr("Hide View Options")
-                                     : qsTr("Show View Options"),
-              id: "inspector", icon: "info", checked: win.inspectorOn },
-            { separator: true },
-            { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Archives are read-only") },
-            { label: qsTr("Close Tab"), id: "closetab", shortcut: "Ctrl+W",
-              enabled: win.tabs.length > 1,
-              why: qsTr("Only one tab is open") },
-            { label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+V",
-              enabled: win.activeModel.clipboardHasFiles
-                       && !win.activeModel.inArchive,
-              why: win.activeModel.inArchive
-                   ? qsTr("Archives are read-only")
-                   : qsTr("Copy a file first") },
-            { separator: true },
-            { label: qsTr("Select All"), id: "selectall", shortcut: "Ctrl+A" },
-            { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
-            { label: qsTr("Search Subfolders"), id: "recursive", checked: win.activeModel.searchRecursive },
-            { separator: true },
-            { label: win.dualPane ? qsTr("Hide Second Pane")
-                                  : qsTr("Show Second Pane"),
-              id: "dual", shortcut: "Ctrl+\\", checked: win.dualPane },
-            { label: qsTr("Go to Folder…"), id: "goto", shortcut: "Ctrl+Shift+G" },
-            { label: win.activeModel.specialMode === "saved"
-                     ? qsTr("Edit Saved Search…") : qsTr("Save Search…"),
-              id: "savesearch",
-              enabled: !win.activeModel.inArchive
-                       && win.activeModel.tagFilter.length === 0
-                       && (win.activeModel.specialMode.length === 0
-                           || win.activeModel.specialMode === "saved"),
-              why: qsTr("Open a folder first") },
-            { label: win.activeModel.tagScanRunning
-                     ? qsTr("Searching for Tags…")
-                     : qsTr("Find Tags on This Computer"),
-              id: "findtags",
-              enabled: !win.activeModel.tagScanRunning,
-              why: qsTr("A tag search is already running") },
-            { label: qsTr("Open Terminal Here"), id: "terminal",
-              enabled: !win.activeModel.inArchive,
-              why: qsTr("Inside an archive — go up to its folder") },
-            { label: qsTr("Undo %1").arg(win.activeModel.undoLabel), id: "undo",
-              shortcut: "Ctrl+Z", enabled: win.activeModel.canUndo,
-              why: qsTr("Nothing to undo") },
-            { label: qsTr("Empty Trash…"), id: "emptytrash", danger: true,
-              enabled: win.activeModel.inTrash && win.activeModel.count > 0,
-              why: qsTr("Open Trash first") } ]
         onTriggered: (index, id) => {
             if (id === "newfolder") newFolderSheet.open()
             else if (id === "newtab") win.newTab()
@@ -1098,7 +1139,13 @@ GlassWindow {
     function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
         if (selected < 0) return
-        if (id === "open") win.activeModel.openIndex(selected)
+        if (id.indexOf("openwithapp:") === 0)
+            win.activeModel.openWithPaths(selectedPaths(),
+                                          id.substring(12), false)
+        else if (id.indexOf("wallpaper:") === 0)
+            win.activeModel.setAsWallpaper(selectedPaths()[0],
+                                           id.substring(10))
+        else if (id === "open") win.activeModel.openIndex(selected)
         else if (id === "openwith") openWithSheet.openForSelection()
         else if (id === "quicklook") quickLook.open()
         else if (id === "duplicate") win.activeModel.duplicateIndex(selected)

@@ -1,5 +1,7 @@
 #include "filesmodel.h"
 #include "archivebrowse.h"
+#include "contextmenu.h"
+#include "glasswallpaper.h"
 #include "contentsniff.h"
 #include "extractsweep.h"
 #include "filekind.h"
@@ -17,7 +19,9 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QImageReader>
 #include <QMimeData>
+#include <QRegularExpression>
 #include <QLocale>
 #include <QSet>
 #include <QSettings>
@@ -905,6 +909,219 @@ bool FilesModel::pathIsArchive(const QString& path) const {
             || ArchiveBrowse::isArchiveName(
                    QFileInfo(inner).fileName());
     return ArchiveBrowse::isArchiveName(QFileInfo(path).fileName());
+}
+// Formats Settings' Wallpaper picker accepts; Set as
+// Wallpaper is offered only for these (src/contextmenu.h).
+static bool isWallpaperSuffix(const QString& suffix) {
+    static const QSet<QString> exts = {
+        QStringLiteral("jpg"), QStringLiteral("jpeg"),
+        QStringLiteral("png"), QStringLiteral("webp"),
+        QStringLiteral("bmp")};
+    return exts.contains(suffix.toLower());
+}
+QStringList FilesModel::contextMenuIds(
+        const QStringList& paths) const {
+    FileContextMenu::Context ctx;
+    ctx.selectionCount = int(paths.size());
+    if (paths.isEmpty()) return {};
+    ctx.inTrash = inTrash();
+    ctx.inArchive = inArchive()
+        || isArchiveEntryPath(paths.first());
+    if (paths.size() > 1) {
+        if (ctx.inArchive) {
+            // Copy out is real only when every selected entry
+            // is a plain file (folders/links/specials refuse).
+            ctx.allCopyable = true;
+            for (const QString& p : paths) {
+                QString archive, inner;
+                const ArchiveBrowse::Entry* found = nullptr;
+                if (splitArchivePath(p, &archive, &inner)
+                    && !inner.isEmpty()) {
+                    const ArchiveBrowse::Listing listing =
+                        archive == m_archivePath
+                            ? ArchiveBrowse::Listing{
+                                  true, QString(), m_archiveAll,
+                                  m_archiveTruncated, 0}
+                            : listingFor(archive);
+                    for (const ArchiveBrowse::Entry& e
+                         : listing.entries)
+                        if (e.path == inner) found = &e;
+                }
+                if (!found || found->isDir || found->isSymlink
+                    || found->isHardlink || found->isSpecial) {
+                    ctx.allCopyable = false;
+                    break;
+                }
+            }
+        }
+        return FileContextMenu::itemIds(ctx);
+    }
+    const QString path = paths.first();
+    const QFileInfo fi(path);
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        const ArchiveBrowse::Entry* found = nullptr;
+        for (const ArchiveBrowse::Entry& e : listing.entries)
+            if (e.path == inner) found = &e;
+        if (!found) return {QStringLiteral("info")};
+        ctx.isDir = found->isDir;
+        ctx.regularFile = !found->isDir && !found->isSymlink
+            && !found->isHardlink && !found->isSpecial;
+        ctx.kind = found->isSymlink
+            ? tr("Alias")
+            : FileKind::kindFor(fi.fileName(), fi.suffix(),
+                                found->isDir);
+        ctx.isImage = ctx.regularFile
+            && isImageSuffix(fi.suffix());
+        ctx.browsableArchive = ctx.regularFile
+            && ArchiveBrowse::isArchiveName(fi.fileName());
+        ctx.wallpaperEligible = ctx.regularFile
+            && isWallpaperSuffix(fi.suffix());
+        ctx.executable = ctx.regularFile
+            && (found->mode & 0111) != 0;
+        return FileContextMenu::itemIds(ctx);
+    }
+    ctx.isDir = fi.isDir();
+    ctx.regularFile = fi.isFile();
+    ctx.kind = kindOf(fi);
+    ctx.isImage = isImageEntry(fi);
+    ctx.browsableArchive = ctx.regularFile
+        && ArchiveBrowse::isArchiveName(fi.fileName());
+    ctx.wallpaperEligible = ctx.regularFile
+        && isWallpaperSuffix(fi.suffix());
+    ctx.executable = ctx.regularFile && fi.isExecutable();
+    return FileContextMenu::itemIds(ctx);
+}
+QStringList FilesModel::backgroundMenuIds(int tabCount) const {
+    FileContextMenu::BackgroundContext ctx;
+    ctx.inArchive = inArchive();
+    ctx.inTrash = inTrash();
+    ctx.itemCount = rowCount();
+    ctx.tabCount = tabCount;
+    ctx.clipboardHasFiles = clipboardHasFiles();
+    ctx.canUndo = canUndo();
+    ctx.saveSearchApplicable = !inArchive()
+        && m_tagFilter.isEmpty()
+        && (m_special.isEmpty()
+            || m_special == QStringLiteral("saved"));
+    ctx.tagScanRunning = tagScanRunning();
+    return FileContextMenu::backgroundItemIds(ctx);
+}
+bool FilesModel::setAsWallpaper(const QString& path,
+                                const QString& target) {
+    if (target != QStringLiteral("desktop")
+        && target != QStringLiteral("lock")) {
+        emit error(tr("Unknown wallpaper target “%1”.")
+                       .arg(target));
+        return false;
+    }
+    // Resolve a real readable picture: an archive entry is
+    // extracted to a temp copy first (the import below then
+    // copies it into the wallpaper store for good).
+    QString src = path;
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        const ArchiveBrowse::Entry* found = nullptr;
+        for (const ArchiveBrowse::Entry& e : listing.entries)
+            if (e.path == inner) found = &e;
+        if (!found) {
+            emit error(tr("%1 is no longer inside %2.")
+                           .arg(QFileInfo(inner).fileName(),
+                                QFileInfo(archive).fileName()));
+            return false;
+        }
+        QString why;
+        src = extractEntryToTemp(archive, *found,
+                                 256 * 1024 * 1024, &why);
+        if (src.isEmpty()) { emit error(why); return false; }
+    }
+    const QFileInfo info(path);
+    if (!QFileInfo(src).isFile()
+        || !isWallpaperSuffix(info.suffix())) {
+        emit error(tr("“%1” is not a picture Vision can use "
+                      "as wallpaper (JPG, PNG, WebP or BMP).")
+                       .arg(info.fileName()));
+        return false;
+    }
+    QImageReader reader(src);
+    if (!reader.canRead()) {
+        emit error(tr("That file is not a picture Vision can "
+                      "use (%1).").arg(reader.errorString()));
+        return false;
+    }
+    // Import exactly like Settings' Wallpaper pane
+    // (settingsbackend importWallpaper): copy into
+    // GenericData/GlassOS/wallpapers under a content-hash
+    // name, so the desktop never points at a file the user
+    // later moves or deletes, and re-picking the same
+    // picture reuses the copy.
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/wallpapers");
+    if (!QDir().mkpath(dir)) {
+        emit error(tr("Could not create %1.").arg(dir));
+        return false;
+    }
+    QString base = info.completeBaseName();
+    base.replace(QRegularExpression(
+                     QStringLiteral("[^A-Za-z0-9._-]+")),
+                 QStringLiteral("-"));
+    if (base.isEmpty()) base = QStringLiteral("wallpaper");
+    QFile in(src);
+    if (!in.open(QIODevice::ReadOnly)) {
+        emit error(tr("That picture could not be read."));
+        return false;
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&in)) {
+        emit error(tr("That picture could not be read."));
+        return false;
+    }
+    in.close();
+    const QString dest = dir + QLatin1Char('/') + base
+        + QLatin1Char('-')
+        + QString::fromLatin1(hash.result().toHex().left(12))
+        + QLatin1Char('.') + info.suffix().toLower();
+    if (!QFile::exists(dest) && !QFile::copy(src, dest)) {
+        emit error(tr("Could not copy the picture into %1.")
+                       .arg(dir));
+        return false;
+    }
+    // The shared store the shell desktop + lock screen render
+    // live (common/glasswallpaper.h), one sync for the batch.
+    // Lock gets its own picture: lockSame must go false or
+    // the lock screen keeps following the desktop choice.
+    if (target == QStringLiteral("desktop")) {
+        GlassWallpaper::sharedSetMany({
+            {QStringLiteral("wallpaper/desktopCustom"), dest},
+            {QStringLiteral("wallpaper/desktopId"),
+             QStringLiteral("custom")}});
+        emit notice(tr("Desktop wallpaper set to “%1”.")
+                        .arg(info.fileName()));
+    } else {
+        GlassWallpaper::sharedSetMany({
+            {QStringLiteral("wallpaper/lockCustom"), dest},
+            {QStringLiteral("wallpaper/lockId"),
+             QStringLiteral("custom")},
+            {QStringLiteral("wallpaper/lockSame"), false}});
+        emit notice(tr("Lock screen wallpaper set to “%1”.")
+                        .arg(info.fileName()));
+    }
+    return true;
 }
 void FilesModel::reload() {
     if (inArchive()) {
