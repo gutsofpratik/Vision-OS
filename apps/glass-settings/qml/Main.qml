@@ -96,14 +96,34 @@ GlassWindow {
            || win.pane === "Printers & Scanners"
            || win.pane === "Advanced") ? inputLoader.item
         : personalLoader.item
-    readonly property string activeSub:
-        win.activePaneItem && win.activePaneItem.sub
-        ? win.activePaneItem.sub : ""
+    // Not a binding: QML does not track .sub through a var-held
+    // item, so the binding went stale and sidebar re-click /
+    // canBack missed open subpages (Dec 23 VM proof). Synced by
+    // the Connections below + direct reads in goBack/goPane.
+    property string activeSub: ""
+    function syncActiveSub() {
+        win.activeSub = win.activePaneItem
+                        && win.activePaneItem.sub
+                        ? win.activePaneItem.sub : "" }
+    onActivePaneItemChanged: win.syncActiveSub()
+    Connections { target: connectLoader.item
+                  ignoreUnknownSignals: true
+                  function onSubChanged() { win.syncActiveSub() } }
+    Connections { target: personalLoader.item
+                  ignoreUnknownSignals: true
+                  function onSubChanged() { win.syncActiveSub() } }
+    Connections { target: systemLoader.item
+                  ignoreUnknownSignals: true
+                  function onSubChanged() { win.syncActiveSub() } }
+    Connections { target: inputLoader.item
+                  ignoreUnknownSignals: true
+                  function onSubChanged() { win.syncActiveSub() } }
     function goPane(name) {
         if (name === win.pane) {
             // Sidebar re-click on the current pane returns to its
             // root (mac grammar) instead of stranding a subpage.
-            if (win.activePaneItem && win.activeSub.length > 0)
+            if (win.activePaneItem && win.activePaneItem.sub
+                    && win.activePaneItem.sub.length > 0)
                 win.activePaneItem.resetSub()
             return
         }
@@ -115,9 +135,10 @@ GlassWindow {
         // Subpage pops before pane history (mac grammar): the top
         // chevron is the only back affordance, no in-content
         // back-to-pane buttons (Pratik Dec 23).
-        if (win.activeSub.length > 0 && win.activePaneItem) {
+        if (win.activePaneItem && win.activePaneItem.sub
+                && win.activePaneItem.sub.length > 0) {
             win.forwardStack = win.forwardStack.concat(
-                [{ pane: win.pane, sub: win.activeSub,
+                [{ pane: win.pane, sub: win.activePaneItem.sub,
                    title: win.activePaneItem.subTitle }])
             win.activePaneItem.goBack()
             return

@@ -45,6 +45,9 @@ chk('forward re-enters popped subpage',
     'win.activePaneItem.goSub(next.title, next.sub)' in main)
 chk('sidebar same-pane re-click clears sub',
     'win.activePaneItem.resetSub()' in main)
+chk('activeSub synced via Connections (var binding goes stale)',
+    'function syncActiveSub()' in main
+    and main.count('function onSubChanged()') == 4)
 chk('View > Back wired', 'actionId === "back"' in main)
 chk('preload gated on painted wanted pane',
     'win.activePaneItem !== null' in main

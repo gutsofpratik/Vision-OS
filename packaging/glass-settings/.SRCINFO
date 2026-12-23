@@ -1,7 +1,7 @@
 pkgbase = glass-settings
 	pkgdesc = Vision OS Settings: System-Settings-like panes with search-to-row
 	pkgver = 0.1.0
-	pkgrel = 146
+	pkgrel = 147
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
