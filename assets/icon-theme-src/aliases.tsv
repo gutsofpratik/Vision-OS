@@ -2,8 +2,9 @@
 # SINGLE SOURCE OF TRUTH for org.glassos.* aliases (Dec 19, 2026):
 # install-theme.sh installs exactly these rows and fails the build
 # if a target is missing from the merged pinned tree; it carries no
-# hard-coded overrides. 20 shipped apps + Launchpad/AppMenu (Dock
-# Apps cell) + Installer + Downloads + Trash = 25 rows.
+# hard-coded overrides. 21 shipped apps (20 + Mirroring, Pratik
+# Dec 23, 2026) + Launchpad/AppMenu (Dock Apps cell) + Installer
+# + Downloads + Trash = 26 rows.
 # Installed as symlinks in both MacTahoe/apps/scalable/ and
 # hicolor/scalable/apps/ (the fallback every resolver walks).
 # Locked by Pratik Dec 18, 2026: use the repo, no recreation.
@@ -49,6 +50,7 @@ org.glassos.Terminal	apps/utilities-terminal
 org.glassos.TextEditor	apps/text-editor
 org.glassos.Translate	apps/translator
 org.glassos.Weather	apps/weather
+org.glassos.Mirror	apps/kdeconnect
 org.glassos.Launchpad	apps/view-app-grid
 org.glassos.AppMenu	apps/view-app-grid
 org.glassos.Downloads	places/folder-download

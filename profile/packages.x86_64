@@ -125,6 +125,7 @@ glass-translate
 glass-weather
 glass-disks
 glass-about
+glass-mirror
 glass-installer
 glass-keyring
 # Installer engine tools (partition/format/pacstrap); dosfstools +

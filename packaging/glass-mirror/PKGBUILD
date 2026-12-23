@@ -1,0 +1,27 @@
+# Vision OS glass-mirror package. Monorepo PKGBUILD: builds ../../apps/glass-mirror in place.
+# Build on Arch:  cd packaging/glass-mirror && makepkg -f   (glass-ui first)
+# KDE Connect redesigned as the Vision mirroring app (Pratik Dec 23, 2026):
+# stock KDE Connect windows are NoDisplay-shadowed from /usr/local/share.
+pkgname=glass-mirror
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Vision OS Mirroring: your phone on Vision OS (KDE Connect, redesigned)"
+arch=('x86_64')
+url="https://openhorizonlab.org"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kdeconnect')
+optdepends=('scrcpy: Android screen mirroring over USB')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
+source=()
+sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
+
+build() {
+  cmake -S "$startdir/../../apps/glass-mirror" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
+}

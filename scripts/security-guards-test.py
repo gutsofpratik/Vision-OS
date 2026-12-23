@@ -1256,7 +1256,7 @@ check("D62 daemon ring crash/nonzero honest, stale proc ignored",
 # genuine user apps (paplay etc.) stay PATH launches.
 check("D63 voice+launcher glass-* apps never PATH-resolved",
       all(f'QStringLiteral("{t}")' in shell_trusted
-          for t in ("glass-about", "glass-archive", "glass-books", "glass-browser", "glass-calculator", "glass-calendar", "glass-camera", "glass-clock", "glass-code", "glass-contacts", "glass-dictionary", "glass-disks", "glass-files", "glass-fonts", "glass-help", "glass-mail", "glass-maps", "glass-messages", "glass-monitor", "glass-music", "glass-notes", "glass-passwords", "glass-photos", "glass-podcasts", "glass-presentation", "glass-recorder", "glass-reminders", "glass-screenshot", "glass-settings", "glass-shell", "glass-spreadsheet", "glass-stickies", "glass-store", "glass-terminal", "glass-text", "glass-translate", "glass-weather", "glass-writer"))
+          for t in ("glass-about", "glass-archive", "glass-books", "glass-browser", "glass-calculator", "glass-calendar", "glass-camera", "glass-clock", "glass-code", "glass-contacts", "glass-dictionary", "glass-disks", "glass-files", "glass-fonts", "glass-help", "glass-mail", "glass-maps", "glass-messages", "glass-monitor", "glass-music", "glass-notes", "glass-passwords", "glass-photos", "glass-podcasts", "glass-presentation", "glass-recorder", "glass-reminders", "glass-screenshot", "glass-settings", "glass-shell", "glass-spreadsheet", "glass-stickies", "glass-store", "glass-terminal", "glass-text", "glass-translate", "glass-weather", "glass-writer", "glass-mirror"))
       and "startDetachedTrusted(cmd.mid(5),{})" in system
       and 'QProcess::startDetached(cmd.mid(5)' not in system
       and "GlassTrusted::isTrustedTool(program)" in apps

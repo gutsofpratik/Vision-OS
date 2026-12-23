@@ -2,7 +2,7 @@
 # Verify glass-icon-theme without makepkg/ISO: simulate the package
 # install into a temp dest (data copy only) and audit aliases,
 # dark/light variants, folders/mimetypes, and .desktop coverage
-# for the 20 shipped apps. Exit non-zero on any miss.
+# for the 21 shipped apps. Exit non-zero on any miss.
 # Upstream tree: $1, else $ICON_THEME_UPSTREAM, else
 # assets/icon-theme-src/upstream (pinned 839848b9; absent in a
 # fresh clone — fetch it there or pass a pinned checkout).
@@ -57,8 +57,8 @@ while IFS=$'\t' read -r alias target; do
         *) echo "MISS $alias target $target is not apps/*"; fail=1;; esac;;
   esac
 done < assets/icon-theme-src/aliases.tsv
-echo "aliases: $n (expect 25)"
-[ "$n" = 25 ] || fail=1
+echo "aliases: $n (expect 26)"
+[ "$n" = 26 ] || fail=1
 # Finder / Apps assertions (Dec 19, 2026 decision): Files is the
 # file-manager face, Launchpad/AppMenu the app grid — in the
 # table and in the installed symlinks alike.
@@ -75,13 +75,13 @@ for spec in "org.glassos.Files apps/file-manager" \
     echo "ok   installed $1 -> $2"
   else echo "MISS installed $1 -> $link (want $want)"; fail=1; fi
 done
-# shipped .desktop Icon= coverage (20 apps; eliminated apps excluded),
+# shipped .desktop Icon= coverage (21 apps; eliminated apps excluded),
 # metainfo stock icon, and no rejected hicolor tile/PNG left behind
 for d in glass-about glass-archive glass-calculator glass-calendar \
          glass-camera glass-clock glass-disks glass-files glass-monitor \
          glass-music glass-notes glass-photos glass-reminders \
          glass-screenshot glass-settings glass-store glass-terminal \
-         glass-text glass-translate glass-weather; do
+         glass-text glass-translate glass-weather glass-mirror; do
   icon=$(grep -h '^Icon=' apps/$d/data/*.desktop | head -1 | cut -d= -f2)
   check "$DEST/icons/MacTahoe/apps/scalable/$icon.svg" "$d Icon=$icon"
   if grep -q "<icon type=\"stock\">$icon</icon>" apps/$d/data/*.metainfo.xml; then

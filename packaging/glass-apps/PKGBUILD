@@ -2,9 +2,10 @@
 # exist, build, and are in the ISO (docs/GLASS_APPS_PACKAGING.md).
 # Dec 18 2026 elimination (Pratik 10:02 IST): 20 shipped apps only;
 # 17 eliminated apps removed from depends (source archived, not shipped).
+# Mirroring added Dec 23, 2026 (Pratik: KDE Connect redesigned).
 pkgname=glass-apps
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS first-party apps (metapackage)"
 arch=('any')
 url="https://openhorizonlab.org"
@@ -17,7 +18,7 @@ depends=('glass-keyring' 'glass-shell' 'glass-ui' 'kwin-effect-glass' 'glass-ico
   'glass-camera' 'glass-reminders'
   'glass-translate'
   'glass-weather'
-  'glass-disks' 'glass-about')
+  'glass-disks' 'glass-about' 'glass-mirror')
 # Data/metapackage: no ELF to strip; scanning thousands of
 # icon files for strip candidates only slows makepkg.
 options=('!strip')

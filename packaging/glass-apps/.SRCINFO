@@ -1,7 +1,7 @@
 pkgbase = glass-apps
 	pkgdesc = Vision OS first-party apps (metapackage)
 	pkgver = 0.1.0
-	pkgrel = 11
+	pkgrel = 12
 	url = https://openhorizonlab.org
 	arch = any
 	options = !strip
@@ -31,5 +31,6 @@ pkgbase = glass-apps
 	depends = glass-weather
 	depends = glass-disks
 	depends = glass-about
+	depends = glass-mirror
 
 pkgname = glass-apps

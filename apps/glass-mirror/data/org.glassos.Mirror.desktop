@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mirroring
+Comment=Your phone on Vision OS: notifications, clipboard, files and mirroring
+Exec=/usr/bin/glass-mirror
+Icon=org.glassos.Mirror
+Terminal=false
+Categories=Network;Utility;
+Keywords=phone;mirror;kdeconnect;android;notifications;clipboard;

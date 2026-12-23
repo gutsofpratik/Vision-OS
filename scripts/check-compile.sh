@@ -25,9 +25,10 @@ build_one() { # name source-dir [extra cmake args...]
     echo "$name: build+install OK"
 }
 
-# Shipped set only (Pratik elimination, Dec 18 2026): 20 apps.
+# Shipped set only (Pratik elimination, Dec 18 2026): 20 apps
+# + Mirroring (Pratik Dec 23, 2026: KDE Connect redesigned).
 # Eliminated source dirs stay archived in apps/ but are not built.
-SHIPPED="glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+SHIPPED="glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather glass-mirror"
 build_one glass-ui apps/glass-ui
 for n in $SHIPPED; do
     build_one "$n" "apps/$n" -DCMAKE_PREFIX_PATH="$PWD/build/prefix"

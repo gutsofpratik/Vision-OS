@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=KDE Connect
+Comment=Replaced by Mirroring on Vision OS
+Exec=/usr/bin/glass-mirror
+Icon=org.glassos.Mirror
+Terminal=false
+NoDisplay=true

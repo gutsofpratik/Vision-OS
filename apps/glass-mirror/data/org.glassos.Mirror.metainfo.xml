@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.glassos.Mirror</id>
+  <pkgname>glass-mirror</pkgname>
+  <name>Mirroring</name>
+  <summary>Your phone on Vision OS</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description><p>Pair your phone and use it from Vision OS: notifications, shared clipboard, file and text sending, ring and ping, with honest connected, nearby and unavailable states. Powered by KDE Connect; screen mirroring uses scrcpy over USB when installed.</p></description>
+  <launchable type="desktop-id">org.glassos.Mirror.desktop</launchable>
+  <icon type="stock">org.glassos.Mirror</icon>
+</component>

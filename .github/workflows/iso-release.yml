@@ -175,10 +175,10 @@ jobs:
       image: archlinux:latest
       options: --privileged
     env:
-      # Shipped set (20 apps + shell/ui/effect/icon/apps/installer).
+      # Shipped set (21 apps + shell/ui/effect/icon/apps/installer).
       # Keep in sync with packages.yml's SHIPPED; the guard step below
       # fails on drift vs the ISO profile list at the built commit.
-      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather glass-mirror"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

@@ -1,6 +1,6 @@
 name: Validate workflows, packaging and profile
 
-# Workflow edits used to be first exercised by the full 26-package
+# Workflow edits used to be first exercised by the full 28-package
 # build (packages.yml) or a release ISO build (iso-release.yml): a
 # YAML typo or broken run block surfaced only there. This checks
 # every workflow file in seconds whenever one changes. Packaging and
@@ -116,6 +116,8 @@ jobs:
         run: python3 scripts/font-audit-test.py
       - name: Dialog audit (Mac dialog grammar inventory)
         run: python3 scripts/dialog-audit-test.py
+      - name: Mirroring guard (KDE Connect redesign)
+        run: python3 apps/glass-mirror/tests/mirror-test.py
       - name: Validate packaging and profile
         shell: bash
         run: |
@@ -231,7 +233,7 @@ jobs:
                       errors.append(f'{mimeapps}: unknown default {target} (add to validate map)')
           # SHIPPED (packages.yml) must equal the profile glass-* list:
           # same guard packages.yml runs, but in seconds here instead
-          # of at the start of the 26-package build.
+          # of at the start of the 28-package build.
           wf = open('.github/workflows/packages.yml').read()
           m = re.search(r'SHIPPED: "([^"]+)"', wf)
           shipped = sorted(m.group(1).split()) if m else []

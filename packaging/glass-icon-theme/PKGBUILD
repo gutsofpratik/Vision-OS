@@ -17,7 +17,7 @@
 # theme dir + /usr/share/licenses; source = upstream repo + aliases.
 pkgname=glass-icon-theme
 pkgver=0.1.0
-pkgrel=18
+pkgrel=19
 pkgdesc="Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)"
 arch=('any')
 url="https://github.com/vinceliuice/MacTahoe-icon-theme"

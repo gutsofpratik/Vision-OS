@@ -42,7 +42,7 @@ mains = sorted(ROOT.glob("apps/*/src/main.cpp")) + [
     ROOT / "shell/src/lockguard.cpp",
     ROOT / "shell/src/polkitagent.cpp",
 ]
-check("41 entry points audited", len(mains) == 41)
+check("42 entry points audited", len(mains) == 42)
 for m in mains:
     s = m.read_text(errors="ignore")
     check(f"{m.relative_to(ROOT)} applies vision font",

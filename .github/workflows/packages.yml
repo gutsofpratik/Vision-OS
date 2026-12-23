@@ -4,7 +4,7 @@ on:
     branches: [main]
     # Docs/screenshots/markdown cannot change built packages or the
     # Pages landing (site/index.html is not ignored); skip the full
-    # 27-package build + asset prune for those pushes.
+    # 28-package build + asset prune for those pushes.
     paths-ignore:
       - 'docs/**'
       - 'screenshots/**'
@@ -17,7 +17,7 @@ on:
       # Profile inputs packages.yml never reads (only
       # profile/packages.x86_64 feeds the shipped-set guard):
       # airootfs/bootloader/profiledef edits are validate+ISO work,
-      # not a 27-package rebuild.
+      # not a 28-package rebuild.
       - 'profile/airootfs/**'
       - 'profile/efiboot/**'
       - 'profile/syslinux/**'
@@ -43,12 +43,12 @@ jobs:
       version: ${{ steps.buildpkgs.outputs.version }}
     container: archlinux:latest
     env:
-      # Single source for the shipped set (20 apps + shell/ui/effect/
+      # Single source for the shipped set (21 apps + shell/ui/effect/
       # icon/apps/installer; eliminated apps stay archived, never
       # published). Build loop and prune script both read this; the
       # guard step below fails on drift vs the ISO profile list.
       # Keep in sync with iso-release.yml's SHIPPED.
-      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather glass-mirror"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -59,7 +59,7 @@ jobs:
       - name: Guard shipped set matches ISO profile
         # Drift here ships an ISO whose profile names a package this
         # workflow never publishes (or publishes one the ISO omits).
-        # Fail in seconds, not after the 27-package build.
+        # Fail in seconds, not after the 28-package build.
         shell: bash
         run: |
           dupes=$(echo $SHIPPED | tr ' ' '\n' | sort | uniq -d)
@@ -84,7 +84,7 @@ jobs:
       # Build needs no pages:write; deploy holds it.
       - name: Cache pacman packages, ccache and sources
         # Every run used to re-download the full Qt/KWin dep tree and
-        # recompile 26 packages cold. Pacman reuses cached .pkg files
+        # recompile 27 packages cold. Pacman reuses cached .pkg files
         # only when the version still matches, ccache keyed on source
         # content, SRCDEST keeps the icon-theme git clone.
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -404,7 +404,7 @@ jobs:
           test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
             || { echo "::error::repo database incomplete"; ls -la; exit 1; }
       # Upload the publish artifact BEFORE retention below: publish
-      # verifies exactly the 27 current-generation packages, and the
+      # verifies exactly the 28 current-generation packages, and the
       # release attach must carry only the fresh generation.
       - name: Upload repo for publish job
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -430,7 +430,7 @@ jobs:
     permissions:
       contents: write
     env:
-      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather glass-mirror"
     steps:
       # No checkout: this job runs no repo code and reads no repo
       # files, only the built artifact. Skipping it also keeps any
