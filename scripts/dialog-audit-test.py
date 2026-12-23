@@ -5,8 +5,8 @@ Pins the dialog inventory in docs/DIALOGS.md: every modal
 surface uses the GlassDialog/GlassAlert/GlassSheet grammar
 (Inter, stacked pills, no "!" disc), the shell power/logout
 alert exists and is wired, and no new stock dialog sneaks in.
-Known gaps are allowlisted exactly: 12 FileDialog sites in
-5 apps (compat-dialogs lane) and glass-text QPrintDialog.
+Known gaps are allowlisted exactly: 13 FileDialog sites in
+6 apps (compat-dialogs lane; + Mirroring send-file, Dec 23) and glass-text QPrintDialog.
 A new stock site fails here until it is redesigned or the
 inventory is updated deliberately.
 """
@@ -54,12 +54,12 @@ check(f"QPrintDialog only glass-text gap ({hits})",
       set(hits) <= {"apps/glass-text/src/backend.cpp",
                     "apps/glass-text/src/main.cpp"})
 
-# 3. FileDialog: exactly the 12 known sites in 5 apps.
+# 3. FileDialog: exactly the 13 known sites in 6 apps.
 fd = {f: len(re.findall(r"\bFileDialog\s*\{", t))
       for f, t in texts.items() if f.endswith(".qml")}
 fd = {f: n for f, n in fd.items() if n}
-check(f"FileDialog sites == 12 known ({fd})",
-      sum(fd.values()) == 12 and len(fd) == 5)
+check(f"FileDialog sites == 13 known ({fd})",
+      sum(fd.values()) == 13 and len(fd) == 6)
 
 # 4. No deprecated "!" glyph disc on any dialog.
 hits = [f for f, t in texts.items() if 'glyph: "!"' in t]

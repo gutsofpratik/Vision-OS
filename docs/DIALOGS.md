@@ -27,7 +27,7 @@ Enter accepts, disabled fades).
 | Dialog | Path | Status |
 |---|---|---|
 | Foreign Open/Save/Save Image As | `glass-file-portal` (`apps/glass-files/src/portalmain.cpp` + `qml/PortalPicker.qml`), portals.conf `FileChooser=glass;kde`, Firefox policy `widget.use-xdg-desktop-portal.file-picker=1` | fixed Dec 23 |
-| First-party FileDialog (archive, notes export/attach, settings proof/profile/wallpaper, text open/save/PDF, translate image/import/export, screenshot) | QtQuick.Dialogs → xdg-desktop-portal → Vision picker above | fixed by portal |
+| First-party FileDialog (archive, notes export/attach, settings proof/profile/wallpaper, text open/save/PDF, translate image/import/export, screenshot, mirroring send-file) | QtQuick.Dialogs → xdg-desktop-portal → Vision picker above | fixed by portal |
 | Overwrite confirm | inline Replace state in the picker, not a second dialog | designed |
 | Print (Text Editor) | GlassSheet print UI (real CUPS queues, copies, Cancel/Print) replacing stock QPrintDialog in the UI path | fixed Dec 23 |
 | Print (other first-party apps) | no print entry point yet | gap named |
