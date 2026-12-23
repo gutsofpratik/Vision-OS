@@ -14,7 +14,7 @@ import GlassNotes
 // overwrite; locked notes sync as ciphertext only). Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
+    sidebarPaneWidth: sidebarItem.width
     width: 1120; height: 720
     minimumWidth: 880; minimumHeight: 540
     // Notes is yellow end-to-end (mac grammar), not system blue:
@@ -635,13 +635,13 @@ GlassWindow {
         color: srArea.pressed ? Theme.sidebarSelectionHover
              : sr.selected ? Theme.sidebarSelection
              : (srArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
-            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
             anchors.verticalCenter: parent.verticalCenter
-            width: 16; height: 16; color: win.notesAccent }
+            width: Theme.sidebarGlyph; height: Theme.sidebarGlyph; color: win.notesAccent }
         Text { anchors.left: parent.left
-               anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
+               anchors.leftMargin: sr.icon.length > 0 ? Theme.sidebarLabelX : Theme.sidebarPad
                anchors.right: parent.right
                anchors.rightMargin: sr.badge.length > 0 ? badgeText.width + 18 : 10
                anchors.verticalCenter: parent.verticalCenter
@@ -649,7 +649,7 @@ GlassWindow {
                text: sr.label
                color: sr.selected ? win.notesAccent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
-               font.weight: sr.selected ? Font.DemiBold : Font.Normal }
+               font.weight: sr.selected ? Font.DemiBold : Font.Medium }
         Text { id: badgeText
                visible: sr.badge.length > 0; anchors.right: parent.right
                anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
@@ -1309,15 +1309,15 @@ GlassWindow {
         // keys bubble here (text fields accept theirs first).
         Keys.onPressed: event => win.typeToCreate(event)
 
-        // Floating folders sidebar (animated collapse, interruptible)
-        Item {
+        // Integrated folders sidebar (animated collapse, interruptible)
+        Item { id: sidebarItem
             width: win.sidebarOpen ? Theme.sidebarWidth : 0
             height: parent.height; clip: true
-            Behavior on width { NumberAnimation { duration: Theme.springMs
+            Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
                                                   easing.type: Easing.OutCubic } }
-            GlassSidebar { anchors.fill: parent
+            GlassSidebar { anchors.fill: parent; scrollEdge: true
                 opacity: win.sidebarOpen ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                Behavior on opacity { NumberAnimation { duration: Theme.sidebarAnimMs } }
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
                             boundsBehavior: Flickable.DragAndOvershootBounds
@@ -1326,7 +1326,8 @@ GlassWindow {
                     Column { id: sideCol
                              anchors.left: parent.left
                              anchors.right: parent.right
-                             anchors.top: parent.top; anchors.margins: 12
+                             anchors.top: parent.top; anchors.topMargin: 12
+                             anchors.leftMargin: 10; anchors.rightMargin: 10
                              spacing: Theme.space12
                         Item { width: parent.width; height: 28
                             Row { anchors.right: parent.right; spacing: 2
@@ -1341,7 +1342,7 @@ GlassWindow {
                                             onMinimiseClicked: win.showMinimized()
                                             onZoomClicked: win.toggleMaximised() } }
                         Column { width: parent.width; spacing: 4
-                            SectionLabel { text: qsTr("On My Vision")
+                            GlassSidebarSection { text: qsTr("On My Vision"); topPadding: 2; bottomPadding: 2
                                            leftPadding: 8 }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: [
@@ -1356,7 +1357,7 @@ GlassWindow {
                                                  return Notes.folderCount(modelData.name) }
                                         onClicked: win.folder = modelData.name } } } }
                         Column { width: parent.width; spacing: 4
-                            SectionLabel { text: qsTr("Folders")
+                            GlassSidebarSection { text: qsTr("Folders"); topPadding: 2; bottomPadding: 2
                                            leftPadding: 8 }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.folders
@@ -1451,7 +1452,7 @@ GlassWindow {
                                             win.folder = fRow.modelData } } } }
                         Column { width: parent.width; spacing: 4
                             visible: Notes.smartFolders.length > 0
-                            SectionLabel { text: qsTr("Smart Folders")
+                            GlassSidebarSection { text: qsTr("Smart Folders"); topPadding: 2; bottomPadding: 2
                                            leftPadding: 8 }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.smartFolders
@@ -1548,7 +1549,7 @@ GlassWindow {
                                       onPicked: win.openSmartEditor(null, "") } }
                         Column { width: parent.width; spacing: 4
                             visible: Notes.tags.length > 0
-                            SectionLabel { text: qsTr("Tags")
+                            GlassSidebarSection { text: qsTr("Tags"); topPadding: 2; bottomPadding: 2
                                            leftPadding: 8 }
                             Text { visible: Notes.tags.length === 0
                                    width: parent.width; wrapMode: Text.Wrap

@@ -1422,10 +1422,8 @@ GlassWindow {
         Accessible.focusable: true
         Accessible.onPressAction: toggle.toggled() }
 
-    component SectionHeader: Text {
-        leftPadding: Theme.groupHeaderLeft
-        color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    component SectionHeader: GlassSidebarSection {
+        topPadding: 2; bottomPadding: 2
     }
 
     // Fixed left toggle both states (was right-side, the only
@@ -1495,17 +1493,19 @@ GlassWindow {
     }
 
     Row { anchors.fill: parent; spacing: 0
-        // ---- Floating documents sidebar ----
+        // ---- Integrated documents sidebar ----
         Item { id: sidebarItem; visible: width > 1; clip: true
                enabled: win.sidebarOpen // hidden pane takes no Tab focus
                width: win.sidebarOpen ? Theme.sidebarWidth : 0
-               Behavior on width { NumberAnimation { duration: Theme.springMs
+               Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
                                                      easing.type: Easing.OutCubic } }
                height: parent.height
-            GlassSidebar { width: Theme.sidebarWidth
+            GlassSidebar { width: Theme.sidebarWidth; scrollEdge: true
                            height: parent.height
                            x: 0; y: 0
-                Flickable { anchors.fill: parent; anchors.margins: 12
+                Flickable { anchors.fill: parent; anchors.leftMargin: 10
+                            anchors.rightMargin: 10; anchors.topMargin: 12
+                            anchors.bottomMargin: 12
                             clip: true; contentWidth: width
                             contentHeight: sideCol.implicitHeight
                     Column { id: sideCol; width: parent.width; spacing: 16

@@ -56,7 +56,7 @@ GlassWindow {
     // Mac sidebar motion: ~320ms on the mac ease curve, retargets
     // mid-flight from the current width, never snaps. Reduce
     // Motion = instant (Theme contract).
-    readonly property int sidebarFullWidth: 248
+    readonly property int sidebarFullWidth: Theme.sidebarWidth
     property real sidebarAnim: win.sidebarVisible
                                ? win.sidebarFullWidth : 0
     Behavior on sidebarAnim { NumberAnimation {
@@ -399,12 +399,12 @@ GlassWindow {
                 onClicked: win.infoVisible = !win.infoVisible }
         }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
+                    anchors.leftMargin: sidebarPane.width
                     anchors.right: parent.right; height: 1
                     color: Theme.separator }
     }
 
-    Item { anchors.fill: parent; anchors.topMargin: win.toolbarHeight
-           anchors.bottomMargin: 38
+    Item { anchors.fill: parent
         // ---- Sidebar tree: Internal → disk → Volumes → volume ----
         // Full-height flush frosted sidebar (f-0232/f-1486): the
         // pane runs under the traffic lights/View and to the
@@ -412,16 +412,14 @@ GlassWindow {
         // footer (Dec 23 photo). Material = shared Theme token
         // via GlassSidebar; width = the animated value.
         GlassSidebar { id: sidebarPane
-            visible: width > 1; clip: true
+            visible: width > 1; clip: true; scrollEdge: true
             anchors.left: parent.left
             anchors.top: parent.top
-            anchors.topMargin: -win.toolbarHeight
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: -38
             width: win.sidebarAnim
-            ListView { id: sidebar; width: win.sidebarFullWidth - 16
+            ListView { id: sidebar; width: win.sidebarFullWidth - 20
                        height: parent.height - win.toolbarHeight - 46
-                       x: 8; y: win.toolbarHeight + 8; clip: true
+                       x: 10; y: win.toolbarHeight + 8; clip: true
                        // Mac list motion: rows glide on model
                        // change, selection pill slides (below).
                        add: Transition { NumberAnimation {
@@ -460,9 +458,7 @@ GlassWindow {
                         duration: Theme.reduceMotion ? 0 : 160 } } }
                 delegate: Item { id: srow; required property var modelData
                     width: sidebar.width
-                    height: srow.modelData.kind === "header" ? 30
-                          : srow.modelData.kind === "volume"
-                            ? Theme.sidebarRow : 28
+                    height: Theme.sidebarRow
                     Accessible.role: srow.modelData.kind === "volume"
                                      ? Accessible.NoRole
                                      : Accessible.StaticText
@@ -481,7 +477,7 @@ GlassWindow {
                            font.weight: Font.DemiBold }
                     Row { visible: srow.modelData.kind === "disk"
                           x: 14; anchors.verticalCenter: parent.verticalCenter
-                          spacing: 7; width: parent.width - 20
+                          spacing: 8; width: parent.width - 20
                         GlassIcon { name: "disk"; width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter }
@@ -494,7 +490,7 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter } }
                     Row { visible: srow.modelData.kind === "volumes"
                           x: 28; anchors.verticalCenter: parent.verticalCenter
-                          spacing: 7; width: parent.width - 34
+                          spacing: 8; width: parent.width - 34
                         GlassIcon { name: "collections"
                                     width: Theme.sidebarGlyph
                                     height: Theme.sidebarGlyph
@@ -523,7 +519,7 @@ GlassWindow {
                         Row { x: srow.modelData.kind === "volume"
                                  && srow.modelData.indent ? 42 : 14
                               anchors.verticalCenter: parent.verticalCenter
-                              spacing: 7; width: parent.width - x - 8
+                              spacing: 8; width: parent.width - x - 8
                             GlassIcon { name: "disk"; width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: srow.modelData.kind === "volume"
@@ -653,8 +649,11 @@ GlassWindow {
                                     = win.keyOf(srow.modelData.vol) } } }
         }
 
-        Rectangle { anchors.fill: sidebarPane; anchors.margins: 2
-                    radius: Theme.radiusCard; color: "transparent"
+        Rectangle { anchors.fill: sidebarPane
+                    anchors.leftMargin: 8; anchors.rightMargin: 8
+                    anchors.topMargin: win.toolbarHeight + 6
+                    anchors.bottomMargin: 44
+                    radius: Theme.sidebarRowRadius; color: "transparent"
                     border.width: 1; border.color: Theme.focusRing
                     visible: sidebar.activeFocus && win.sidebarVisible
                     z: 3 }
@@ -665,7 +664,8 @@ GlassWindow {
                     // never clip at the window edge.
                     x: win.sidebarAnim + 20
                     width: Math.max(320, parent.width - x - 20)
-                    anchors.top: parent.top; anchors.bottom: parent.bottom
+                    anchors.top: parent.top; anchors.topMargin: win.toolbarHeight
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 38
                     clip: true; contentHeight: detailCol.implicitHeight + 48
                     objectName: "localFocus"
                     activeFocusOnTab: contentHeight > height

@@ -12,7 +12,7 @@ import GlassCalendar
 // Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarMode === "hidden" ? 0 : 216
+    sidebarPaneWidth: sidebar.width
     width: 1120; height: 740
     minimumWidth: 880; minimumHeight: 560
     visible: true; title: qsTr("Calendar")
@@ -793,17 +793,18 @@ GlassWindow {
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
 
-    // ---- floating sidebar (8px inset, lights inside) ------------------
-    // Width animates (interruptible Behavior) so the switch states
-    // slide instead of popping; content clips inside.
+    // ---- integrated sidebar (flush full height, lights inside) ----
+    // Full height (Dec 23 Disks photo: a sidebar stopping below
+    // the toolbar leaves the body cut-out clear above it).
+    // Width animates mac-smooth so switch states slide.
     GlassSidebar { id: sidebar
-        anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
-        anchors.left: parent.left; z: 5; clip: true
-        width: win.sidebarMode === "hidden" ? 0 : 216
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.left: parent.left; z: 5; clip: true; scrollEdge: true
+        width: win.sidebarMode === "hidden" ? 0 : Theme.sidebarWidth
         opacity: win.sidebarMode === "hidden" ? 0 : 1
-        Behavior on width { NumberAnimation { duration: Theme.springMs
+        Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
                                               easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } } }
+        Behavior on opacity { NumberAnimation { duration: Theme.sidebarAnimMs } } }
     // ---- toolbar: icon capsules + segmented, no slab -------------------
     GlassToolbar {
         id: toolbar
@@ -996,7 +997,7 @@ GlassWindow {
         property bool checked: true
         property bool selected: false
         signal toggled()
-        width: parent ? parent.width : 192; height: 28; radius: Theme.radiusRow
+        width: parent ? parent.width : 196; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: true
         Keys.onSpacePressed: crow.toggled()
@@ -1006,9 +1007,9 @@ GlassWindow {
         border.color: Theme.focusRing
         color: crow.selected ? Theme.sidebarSelection
              : (crowArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        Rectangle { width: 15; height: 15; radius: 4
-            anchors.left: parent.left; anchors.leftMargin: 8
+        Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
+        Rectangle { width: 16; height: 16; radius: 5
+            anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
             anchors.verticalCenter: parent.verticalCenter
             color: crow.checked ? crow.checkColor : "transparent"
             border.color: crow.checkColor; border.width: 1
@@ -1017,12 +1018,13 @@ GlassWindow {
                 visible: crow.checked; width: 10; height: 10
                 color: (0.299 * crow.checkColor.r + 0.587 * crow.checkColor.g
                         + 0.114 * crow.checkColor.b) > 0.62 ? "#1c1c20" : "white" } }
-        Text { anchors.left: parent.left; anchors.leftMargin: 30
+        Text { anchors.left: parent.left; anchors.leftMargin: 34
                anchors.verticalCenter: parent.verticalCenter
                text: crow.label
                color: crow.checked ? crow.labelColor : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.fontSize
-               elide: Text.ElideRight; width: parent.width - 38 }
+               font.weight: Font.Medium
+               elide: Text.ElideRight; width: parent.width - 42 }
         MouseArea { id: crowArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: { crow.forceActiveFocus(); crow.toggled() } }
         Accessible.role: Accessible.CheckBox; Accessible.name: crow.label
@@ -1108,7 +1110,8 @@ GlassWindow {
                                            win.viewMode = "day" } } } } }
     }
     Item {
-        anchors.fill: sidebar; z: 5; clip: true
+        anchors.fill: sidebar; anchors.topMargin: Theme.toolbarHeight
+        z: 5; clip: true
         enabled: win.sidebarMode !== "hidden"
         opacity: win.sidebarMode === "hidden" ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
@@ -1374,13 +1377,19 @@ GlassWindow {
                     color: Theme.muted; y: 6
                     rotation: win.onMyMacOpen ? 0 : -90
                     Behavior on rotation { NumberAnimation {
-                        duration: Theme.fadeMs; easing.type: Easing.OutCubic } } }
+                        duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } } }
                 MouseArea { id: onMyVisionArea; anchors.fill: parent
                     hoverEnabled: true
                     onClicked: { onMyVisionHead.forceActiveFocus()
                                  win.onMyMacOpen = !win.onMyMacOpen } } }
-            Column { width: parent.width; spacing: 2
-                     visible: win.onMyMacOpen
+            Column { width: parent.width; spacing: 2; clip: true
+                     height: win.onMyMacOpen ? implicitHeight : 0
+                     opacity: win.onMyMacOpen ? 1 : 0
+                     Behavior on height { NumberAnimation {
+                         duration: Theme.sidebarAnimMs
+                         easing.type: Easing.OutCubic } }
+                     Behavior on opacity { NumberAnimation {
+                         duration: Theme.sidebarFadeMs } }
                 CheckRow { label: qsTr("Calendar"); checkColor: "#0a84ff"
                            labelColor: win.calRedText; selected: true
                            checked: win.showCalendar

@@ -672,7 +672,7 @@ GlassWindow {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
         Behavior on anchors.leftMargin { NumberAnimation {
-            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
         Row { anchors.left: parent.left
               anchors.leftMargin: win.sidebarOpen ? -68 : 14
@@ -906,20 +906,18 @@ GlassWindow {
     }
 
     Row { anchors.fill: parent
-        // ---- Floating places sidebar ----------------------------------
-        Item { width: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
+        // ---- Integrated places sidebar (flush, full height) --------
+        Item { width: win.sidebarOpen ? Theme.sidebarWidth : 0
                height: parent.height; clip: true
                Behavior on width { NumberAnimation {
-                   duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            // Translucent dark-teal glass over the sky ground
-            // (Clear, not a hardcoded navy slab): sky colour
-            // carries the sidebar in both themes.
-            GlassSidebar { anchors.fill: parent; anchors.margins: 8
-                visible: win.sidebarOpen
-                color: Theme.dark ? Qt.rgba(0.03, 0.22, 0.32, 0.45)
-                                  : Qt.rgba(1, 1, 1, 0.55)
-                border.color: Theme.dark ? Qt.rgba(1,1,1,0.22)
-                                         : Qt.rgba(0,0,0,0.14)
+                   duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
+            // Frosted sky glass over the sky ground: sky colour
+            // carries the sidebar in both themes, flush to the
+            // window edge like every other sidebar (Dec 23).
+            GlassSidebar { anchors.fill: parent
+                visible: win.sidebarOpen; scrollEdge: true
+                color: Theme.dark ? Qt.rgba(0.03, 0.22, 0.32, 0.58)
+                                  : Qt.rgba(1, 1, 1, 0.66)
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.height + 24
                             boundsBehavior: Flickable.DragAndOvershootBounds
@@ -1490,7 +1488,7 @@ GlassWindow {
 
         // ---- Detail ---------------------------------------------------
         Flickable { id: detailFlick
-                    width: parent.width - (win.sidebarOpen ? Theme.sidebarWidth + 16 : 0); height: parent.height
+                    width: parent.width - (win.sidebarOpen ? Theme.sidebarWidth : 0); height: parent.height
                     clip: true; contentHeight: mainCol.height + 24
                     boundsBehavior: Flickable.DragAndOvershootBounds
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
@@ -3627,9 +3625,9 @@ GlassWindow {
         Rectangle { id: popCard
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: win.sidebarOpen
-                ? (Theme.sidebarWidth + 16) / 2 : 0
+                ? Theme.sidebarWidth / 2 : 0
             width: Math.min(430, parent.width
-                            - (win.sidebarOpen ? Theme.sidebarWidth + 64 : 48))
+                            - (win.sidebarOpen ? Theme.sidebarWidth + 48 : 48))
             height: Math.min(popCol.implicitHeight + 36, parent.height - 48)
             radius: 18; clip: true
             color: Qt.rgba(0.04, 0.20, 0.30, 0.94)

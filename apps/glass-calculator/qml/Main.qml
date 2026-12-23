@@ -1061,9 +1061,14 @@ GlassWindow {
         anchors.fill: parent; anchors.topMargin: 44
         // ---------- history sidebar ----------
         Item {
-            visible: win.showTape; width: 248; height: parent.height
-            GlassSidebar { anchors.fill: parent
-                           anchors.margins: Theme.sidebarInset
+            visible: width > 1; clip: true
+            width: win.showTape ? 248 : 0; height: parent.height
+            Behavior on width { NumberAnimation {
+                duration: Theme.sidebarAnimMs
+                easing.type: Easing.OutCubic } }
+            // Flush left/bottom under the toolbar (Dec 23: no
+            // floating inset); top corners squared at the seam.
+            GlassSidebar { anchors.fill: parent; squareTop: true
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 10
                     Row { width: parent.width
                           visible: Calc.tapeEntries.length > 0

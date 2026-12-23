@@ -533,7 +533,7 @@ GlassWindow {
                                         pillInput.forceActiveFocus() } }
     }
     // ---- Integrated sidebar (flush, traffic lights inside it) ----
-    Sidebar { id: sidebar
+    Sidebar { id: sidebar; scrollEdge: true
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left
         width: win.sidebarOpen ? Theme.sidebarWidth : 0

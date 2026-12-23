@@ -989,14 +989,17 @@ GlassWindow {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 14
         width: 300; z: 19; radius: Theme.radiusCard
         color: Theme.shadowSoft }
-    GlassSidebar {
+    // Inspector panel (floating, mac grammar) -- GlassPanel,
+    // not GlassSidebar: sidebars are flush, panels float.
+    GlassPanel {
         visible: opacity > 0.01
         opacity: win.panelOpen ? 1 : 0
+        radius: Theme.radiusCard
         Behavior on opacity { NumberAnimation {
-            duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+            duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
         transform: Translate {
             x: win.panelOpen || Theme.reduceMotion ? 0 : 24
-            Behavior on x { NumberAnimation { duration: Theme.springMs
+            Behavior on x { NumberAnimation { duration: Theme.sidebarAnimMs
                                               easing.type: Easing.OutCubic } } }
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 8
         anchors.right: parent.right; anchors.rightMargin: 20

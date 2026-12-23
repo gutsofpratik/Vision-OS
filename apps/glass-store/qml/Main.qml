@@ -358,17 +358,19 @@ GlassWindow {
     // light / charcoal dark), cut out under the sidebar so
     // only the sidebar is transparent (Pratik Dec 20). No
     // black shadow slab under the floating sidebar either.
-    // ---- Floating inset sidebar ----
-    GlassSidebar { id: sidebar; z: 2
+    // ---- Integrated sidebar (flush, full height) ----
+    GlassSidebar { id: sidebar; z: 2; scrollEdge: true
         color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: win.sidebarOpen ? 224 : 0
+        width: win.sidebarOpen ? Theme.sidebarWidth : 0
         visible: width > 1; clip: true
-        Behavior on width { NumberAnimation { duration: Theme.springMs
+        Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
                                               easing.type: Easing.OutCubic } }
-        Column { anchors.fill: parent; anchors.margins: 14; spacing: 4
+        Column { anchors.fill: parent; anchors.leftMargin: 10
+                 anchors.rightMargin: 10; anchors.topMargin: 12
+                 anchors.bottomMargin: 12; spacing: 2
             Item { width: parent.width; height: 30
                 TrafficLights { anchors.left: parent.left; anchors.leftMargin: 4
                                 anchors.verticalCenter: parent.verticalCenter
@@ -452,7 +454,6 @@ GlassWindow {
                     { id: "categories", label: qsTr("Categories"), icon: "grid" },
                     { id: "updates", label: qsTr("Updates"), icon: "download" } ]
                 delegate: SidebarItem { id: sideItem; required property var modelData
-                    height: 32
                     label: sideItem.modelData.label
                     icon: sideItem.modelData.icon
                     selected: win.page === sideItem.modelData.id

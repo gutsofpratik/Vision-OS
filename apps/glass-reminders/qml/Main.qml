@@ -694,13 +694,13 @@ GlassWindow {
         color: srArea.pressed ? Theme.sidebarSelectionHover
              : sr.selected ? Theme.selection
              : (srArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
-            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
             anchors.verticalCenter: parent.verticalCenter
-            width: 16; height: 16; color: Theme.accentText }
+            width: Theme.sidebarGlyph; height: Theme.sidebarGlyph; color: Theme.accentText }
         Text { anchors.left: parent.left
-               anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
+               anchors.leftMargin: sr.icon.length > 0 ? Theme.sidebarLabelX : Theme.sidebarPad
                anchors.right: parent.right
                anchors.rightMargin: sr.badge.length > 0
                                     ? badgeText.width + 18 : 10
@@ -709,7 +709,7 @@ GlassWindow {
                text: sr.label
                color: sr.selected ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
-               font.weight: sr.selected ? Font.DemiBold : Font.Normal }
+               font.weight: sr.selected ? Font.DemiBold : Font.Medium }
         Text { id: badgeText
                visible: sr.badge.length > 0; anchors.right: parent.right
                anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
@@ -772,7 +772,7 @@ GlassWindow {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 124
         Behavior on anchors.leftMargin { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : Theme.springMs; easing.type: Easing.OutCubic } }
+            duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
         // Traffic lights live inside the sidebar while it is
         // shown; hidden sidebar needs its own cluster (x=16).
@@ -808,24 +808,25 @@ GlassWindow {
     Row {
         anchors.fill: parent
 
-        // ================= Floating sidebar =================
+        // ================= Integrated sidebar =================
         Item { id: sidebarItem; visible: width > 1; clip: true
                enabled: win.sidebarOpen // hidden pane takes no Tab focus
             width: win.sidebarOpen ? Theme.sidebarWidth : 0
             Behavior on width { NumberAnimation {
-                duration: Theme.reduceMotion ? 0 : Theme.springMs
+                duration: Theme.sidebarAnimMs
                 easing.type: Easing.OutCubic } }
             height: parent.height
             // Fixed inner width: content slides/clips instead of
             // squashing while the pane collapses.
-            GlassSidebar { width: Theme.sidebarWidth
+            GlassSidebar { width: Theme.sidebarWidth; scrollEdge: true
                            height: parent.height; x: 0; y: 0
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
                     Column { id: sideCol
                              anchors.left: parent.left
                              anchors.right: parent.right
-                             anchors.top: parent.top; anchors.margins: 12
+                             anchors.top: parent.top; anchors.topMargin: 12
+                             anchors.leftMargin: 10; anchors.rightMargin: 10
                              spacing: Theme.space12
                         Item { width: parent.width; height: 28
                             TrafficLights { anchors.left: parent.left
@@ -904,7 +905,7 @@ GlassWindow {
                                 } }
                         }
                         Item { width: parent.width; height: 26
-                            SectionLabel { text: qsTr("My Lists")
+                            GlassSidebarSection { text: qsTr("My Lists"); topPadding: 2; bottomPadding: 2
                                            leftPadding: 8
                                            anchors.verticalCenter: parent.verticalCenter }
                             GlassGroup { anchors.right: parent.right
@@ -1098,7 +1099,7 @@ GlassWindow {
                         }
                         Item { width: parent.width; height: 26
                             visible: Reminders.smartLists.length > 0
-                            SectionLabel { text: qsTr("Smart Lists")
+                            GlassSidebarSection { text: qsTr("Smart Lists"); topPadding: 2; bottomPadding: 2
                                            leftPadding: 8
                                            anchors.verticalCenter: parent.verticalCenter }
                             GlassGroup { anchors.right: parent.right

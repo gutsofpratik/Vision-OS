@@ -48,11 +48,7 @@ GlassSidebar {
         }
         return entry.startsWith("/") ? entry : ""
     }
-    component Section: Text {
-        color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.Normal
-        topPadding: 12; bottomPadding: 3; leftPadding: 6
-    }
+    component Section: GlassSidebarSection { }
     // Sidebar row that also accepts file drops (empty dest = no drop,
     // e.g. Recents). Highlight is an accent ring, Finder-style.
     component DropRow: Item {
@@ -73,7 +69,7 @@ GlassSidebar {
             color: dropRow.selected ? Theme.sidebarSelection
                  : rowArea.pressed ? Theme.sidebarSelection
                  : rowArea.containsMouse ? Theme.hover : "transparent"
-            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+            Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
             GlassIcon { anchors.left: parent.left
                 anchors.leftMargin: Theme.sidebarPad
                 anchors.verticalCenter: parent.verticalCenter
@@ -88,7 +84,7 @@ GlassSidebar {
                 color: dropRow.selected ? Theme.accent : Theme.text
                 font.family: Theme.font; font.pixelSize: Theme.fontSize
                 font.weight: dropRow.selected ? Font.DemiBold
-                                              : Font.Normal }
+                                              : Font.Medium }
             MouseArea { id: rowArea; anchors.fill: parent
                 hoverEnabled: true; onClicked: dropRow.clicked() }
             Accessible.role: Accessible.ListItem
@@ -136,7 +132,7 @@ GlassSidebar {
     Flickable { id: sideFlick; anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 64
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: 10; anchors.rightMargin: 18
+            anchors.leftMargin: 10; anchors.rightMargin: 10
             y: 40; spacing: 0
             // Recents sits unheaded at the top (Finder grammar);
             // Favourites stays short so Tags fit at default height.
@@ -215,7 +211,7 @@ GlassSidebar {
                     border.width: volDrop.containsDrag
                                   || volItem.activeFocus ? 1 : 0
                     border.color: Theme.focusRing // focus + drop ring
-                    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                    Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
                     GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
                         name: "disk"; width: Theme.sidebarGlyph
@@ -232,7 +228,7 @@ GlassSidebar {
                         font.pixelSize: Theme.fontSize
                         font.weight: root.model.path
                                      === volItem.modelData.mount
-                                     ? Font.DemiBold : Font.Normal }
+                                     ? Font.DemiBold : Font.Medium }
                     Text { id: freeText
                         visible: volArea.containsMouse
                         anchors.right: ejectBtn.visible
@@ -358,10 +354,10 @@ GlassSidebar {
                                   || tagItem.activeFocus ? 1 : 0
                     border.color: Theme.focusRing // focus + drop ring
                     Behavior on color { ColorAnimation {
-                        duration: Theme.hoverMs } }
+                        duration: Theme.sidebarFadeMs } }
                     TagDots { anchors.left: parent.left
                         // centred in the 16px glyph column
-                        anchors.leftMargin: Theme.sidebarPad + 3
+                        anchors.leftMargin: Theme.sidebarPad + 4
                         anchors.verticalCenter: parent.verticalCenter
                         tags: [tagItem.modelData] }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
@@ -373,7 +369,7 @@ GlassSidebar {
                                ? Theme.accent : Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         font.weight: root.model.tagFilter === tagItem.modelData
-                                     ? Font.DemiBold : Font.Normal }
+                                     ? Font.DemiBold : Font.Medium }
                     MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: root.model.showTag(tagItem.modelData) }
                     // Dropping files on a tag tags them (no move).
@@ -461,7 +457,7 @@ GlassSidebar {
                            : (savedArea.containsMouse ? Theme.hover
                                                       : "transparent")
                     Behavior on color { ColorAnimation {
-                        duration: Theme.hoverMs } }
+                        duration: Theme.sidebarFadeMs } }
                     GlassIcon { anchors.left: parent.left
                         anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
@@ -479,7 +475,7 @@ GlassSidebar {
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.weight: savedItem.isActive
-                                     ? Font.DemiBold : Font.Normal }
+                                     ? Font.DemiBold : Font.Medium }
                     MouseArea { id: savedArea; anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton

@@ -1673,13 +1673,12 @@ GlassWindow {
             }
             }
         }
-        // ================= floating sidebar =================
+        // ================= history sidebar (flush right) =================
         Item { width: win.sideOpen ? 296 : 0; visible: width > 1; clip: true; height: parent.height
-               Behavior on width { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            // Floating sidebar inset on every side like the
-            // other apps (was flush to the left window edge,
-            // shadow clipped, corners squared by the frame).
-            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+               Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
+            // Flush to the right window edge, divider on the
+            // content side (Dec 23: no floating inset panes).
+            GlassSidebar { anchors.fill: parent; edge: "right"; scrollEdge: true
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
                     Row { id: sideHead; width: parent.width; spacing: 8
                         GlassSegmented { id: sideSeg

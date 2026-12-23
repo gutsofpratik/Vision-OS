@@ -7,18 +7,16 @@ import GlassSettings
 // (Hinglish included). No Windows layout or naming.
 GlassWindow {
     id: win
-    // Sidebar metrics (Pratik Dec 23: "sidebar look compact,
-    // add space, font better, icons too"; ref f-1486). Local to
-    // Settings: Theme sidebar tokens are shared by Files/Notes.
-    // Before: width 196, row 26 (+2 gap), chip 22, label 1px
-    // from chip, 13px. After (testing audit vs f-1486): width
-    // 224, row 30 (pitch 32), chip 24 r7 with 16px glyph, 8px
-    // chip->label, 14px label, 10px insets, pill radius 10.
-    readonly property int sideWidth: 224
-    readonly property int sideRowH: 30
-    readonly property int sidePad: 10
-    readonly property int sideChip: 24
-    readonly property int sideLabelX: 42 // pad + chip + 8
+    // Sidebar metrics: shared Theme tokens (Settings Dec 23
+    // local fix promoted Dec 23 evening, ref f-1486): width
+    // 216, row 30 (pitch 32), chip 24 r7, 8px chip->label,
+    // 10px insets, pill radius 10. Label stays 14px here
+    // (f-1486 Settings label is a step up from Finder 13).
+    readonly property int sideWidth: Theme.sidebarWidth
+    readonly property int sideRowH: Theme.sidebarRow
+    readonly property int sidePad: Theme.sidebarPad
+    readonly property int sideChip: Theme.sidebarChip
+    readonly property int sideLabelX: Theme.sidebarChipLabelX
     sidebarPaneWidth: win.sideWidth
     // Tall, narrow pane column like the reference, not a wide
     // landscape slab: label and value stay neighbours.
@@ -264,7 +262,7 @@ GlassWindow {
     // Flush sidebar (macOS System Settings grammar): full-height,
     // rounded left corners following the window, hairline separator;
     // traffic lights live inside it. Not a floating card.
-    GlassSidebar { id: sidebar
+    GlassSidebar { id: sidebar; scrollEdge: true
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left
                  width: win.sideWidth
@@ -465,20 +463,16 @@ GlassWindow {
                         width: parent ? parent.width : 204; spacing: 2
                         Item { visible: grp.index > 0
                                width: 1; height: 14 }
-                        Text { visible: grp.modelData.title.length > 0
+                        GlassSidebarSection {
+                               visible: grp.modelData.title.length > 0
                                text: grp.modelData.title
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: Theme.subhead
-                               font.weight: Font.DemiBold
-                               leftPadding: win.sidePad
-                               topPadding: grp.index > 0 ? 2 : 14
-                               bottomPadding: 4 }
+                               topPadding: grp.index > 0 ? 2 : 14 }
                         Repeater { model: grp.modelData.panes
                             delegate: Rectangle { id: item
                                 required property string modelData
                                 width: parent ? parent.width : 204
                                 height: win.sideRowH
-                                radius: 10
+                                radius: Theme.sidebarRowRadius
                                 border.width: item.activeFocus ? 1 : 0
                                 border.color: Theme.focusRing
                                 activeFocusOnTab: true
@@ -499,7 +493,7 @@ GlassWindow {
                                        : win.pane === item.modelData && search.text.length === 0
                                        ? Theme.accent
                                        : (area.containsMouse ? Theme.hover : "transparent")
-                                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
                                 PaneIcon { pane: item.modelData
                                            chipSize: win.sideChip
                                            anchors.left: parent.left

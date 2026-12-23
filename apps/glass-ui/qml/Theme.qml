@@ -236,10 +236,18 @@ QtObject {
     // which only happens if the window body is cut out under
     // the sidebar (GlassWindow sidebarPaneWidth) -- at 0.96
     // over an opaque body it was a flat tinted slab.
+    // Pratik photo Dec 23 (Disks, dark): 0.90 alpha of near-black
+    // over a blue-sky wallpaper read as an opaque black slab --
+    // no frost, no wallpaper hue. Lower alpha on a lighter base
+    // keeps the heavily-frosted step below content while the
+    // wallpaper hue still carries through (f-0232 light pink
+    // cast / dark Finder slate cast). Clear (glassAlpha 0.2)
+    // dark 0.84 / light 0.90; Tinted (0.78) dark 0.90 /
+    // light 0.95 -- Tinted is firmer, never a slab.
     readonly property color sidebarGlass: solidGlass
-        ? (dark ? "#191919" : "#f4f4f6")
-        : dark ? Qt.rgba(0.06, 0.06, 0.07, 0.88 + glassAlpha * 0.08)
-               : Qt.rgba(0.96, 0.96, 0.98, 0.90 + glassAlpha * 0.07)
+        ? (dark ? "#1b1b1d" : "#f4f4f6")
+        : dark ? Qt.rgba(0.10, 0.10, 0.11, 0.82 + glassAlpha * 0.10)
+               : Qt.rgba(0.97, 0.97, 0.98, 0.88 + glassAlpha * 0.09)
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
@@ -411,10 +419,16 @@ QtObject {
     readonly property int subhead: 11
     readonly property int caption: 10
     readonly property int margin: 20
-    readonly property int sidebarRow: 26 // video f-0232 row pitch ~22 frame px
+    // Sidebar metrics (Pratik Dec 23 19:03: "sidebar is not
+    // looking like Mac at all on all the apps"; Settings local
+    // fix same day promoted to shared tokens): width 216
+    // (f-0232 Finder ~175/1015 window at capture scale, f-1486
+    // Settings wider; mac default band 200-224), row 30,
+    // glyph 18, label 8 after glyph, pill radius 10.
+    readonly property int sidebarRow: 30
     readonly property int radius: 18
     readonly property int radiusSmall: 10
-    readonly property int sidebarWidth: 196 // video f-0232: ~175/1015 window
+    readonly property int sidebarWidth: 216
     readonly property int toolbarHeight: 42
     // Window chrome (GlassWindow): corner radius in normal state (0 when
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
@@ -440,13 +454,23 @@ QtObject {
     readonly property int formMargin: 28          // settings-form panes
     readonly property int sectionGap: 22
     readonly property int sectionHeaderGap: 6     // header -> card
-    readonly property int sidebarInset: 8         // floating sidebar inset
-    readonly property int sidebarPad: 8           // rows inset in sidebar
-    readonly property int sidebarRowRadius: 9
-    readonly property int sidebarChip: 22
-    readonly property int sidebarChipRadius: 6
-    readonly property int sidebarGlyph: 16
-    readonly property int sidebarLabelX: 31       // video: glyph 8 inset, label 30 from pill edge
+    readonly property int sidebarInset: 0         // flush, never floating (Dec 23)
+    readonly property int sidebarPad: 10          // glyph/chip inset inside pill
+    readonly property int sidebarRowRadius: 10
+    readonly property int sidebarChip: 24         // f-1486 coloured icon chip
+    readonly property int sidebarChipRadius: 7
+    readonly property int sidebarGlyph: 18
+    readonly property int sidebarLabelX: 36       // pad 10 + glyph 18 + gap 8
+    readonly property int sidebarChipLabelX: 42   // pad 10 + chip 24 + gap 8
+    readonly property int sidebarFontSize: 13
+    readonly property int sidebarSectionSize: 11
+    // Sidebar motion (Pratik Dec 23 19:19: mac-smooth sidebar
+    // show/hide, selection, hover, section expand everywhere):
+    // show/hide slide ~240ms critically-damped ease-out (mac
+    // sidebar toggle), selection/hover colour fades short.
+    // Reduce Motion collapses all of it to instant/opacity.
+    readonly property int sidebarAnimMs: reduceMotion ? 0 : 240
+    readonly property int sidebarFadeMs: reduceMotion ? reduceMotionColorMs : 110
     readonly property int groupHeaderLeft: 6
     readonly property int searchHeight: 32
     readonly property int rowHeight: 40           // grouped-list row

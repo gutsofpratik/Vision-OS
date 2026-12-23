@@ -25,7 +25,7 @@ import GlassPhotos
 // re-hashes each extra, so a copy edited since the scan is kept.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? 216 : 0
+    sidebarPaneWidth: sidebar.width
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -835,7 +835,7 @@ GlassWindow {
         property string trailing: ""
         signal clicked()
         objectName: "localFocus"
-        width: parent ? parent.width : 184; height: 30; radius: 9
+        width: parent ? parent.width : 196; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
         border.color: sideRow.activeFocus ? Theme.focusRing : "transparent"
         border.width: sideRow.activeFocus ? 1 : 0
         activeFocusOnTab: true
@@ -845,12 +845,12 @@ GlassWindow {
         color: sideArea.pressed ? Theme.sidebarSelectionHover
              : sideRow.active ? Theme.sidebarSelection
              : (sideArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
         Rectangle {
             id: coverBox
-            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
             anchors.verticalCenter: parent.verticalCenter
-            width: 24; height: 24; radius: 6; clip: true
+            width: Theme.sidebarChip; height: Theme.sidebarChip; radius: Theme.sidebarChipRadius; clip: true
             color: sideRow.cover ? Theme.capsule : "transparent"
             Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop
                     asynchronous: true
@@ -860,13 +860,13 @@ GlassWindow {
                    visible: !sideRow.cover
                    stroke: sideRow.active ? Theme.accentText : Theme.text }
         }
-        Text { anchors.left: coverBox.right; anchors.leftMargin: 9
+        Text { anchors.left: coverBox.right; anchors.leftMargin: 8
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
                color: sideRow.active ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
-               font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
+               font.weight: sideRow.active ? Font.DemiBold : Font.Medium }
         Text { id: countText
                // Count sits left of the trailing glyph when both show
                // (they used to overlap at the same right margin), and
@@ -974,13 +974,13 @@ GlassWindow {
             Accessible.name: qsTr("Clear search")
             Accessible.onPressAction: clearBtn.clear() }
     }
-    // ---- floating sidebar (8px inset, lights inside) -------------------
+    // ---- integrated sidebar (flush, lights inside) -------------------
     GlassSidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left
-        width: win.sidebarOpen ? 216 : 0
-        visible: width > 1; clip: true; z: 5
-        Behavior on width { NumberAnimation { duration: Theme.springMs
+        width: win.sidebarOpen ? Theme.sidebarWidth : 0
+        visible: width > 1; clip: true; z: 5; scrollEdge: true
+        Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
                                               easing.type: Easing.OutCubic } } }
     // Fixed after the traffic lights in BOTH states (was: x172
     // open -> x92 hidden, floating alone, centre 6px below the

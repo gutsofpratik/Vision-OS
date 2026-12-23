@@ -10,7 +10,7 @@ import GlassAbout
 // MAC or IP addresses are collected.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.details ? Theme.sidebarWidth : 0
+    sidebarPaneWidth: sidebar.width
     // Video f-0205: About opens as a tall narrow card (device art,
     // name, Processor/Graphics/Memory, More Info…). The full
     // System Information tree is behind More Info, not the face.
@@ -152,27 +152,27 @@ GlassWindow {
         color: tr.selected ? Theme.accent
              : trArea.pressed ? Theme.sidebarSelection
              : (trArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
         GlassIcon { visible: tr.isCategory
-            anchors.left: parent.left; anchors.leftMargin: 5
+            anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron-right"
             rotation: tr.isExpanded ? 90 : 0
-            Behavior on rotation { NumberAnimation { duration: Theme.springMs
+            Behavior on rotation { NumberAnimation { duration: Theme.sidebarAnimMs
                                                      easing.type: Easing.OutCubic } }
             width: 11; height: 11
             color: tr.selected ? tr.selectedFg : Theme.muted
             MouseArea { anchors.fill: parent; anchors.margins: -4
                         onClicked: tr.chevronClicked() } }
         Text { anchors.left: parent.left
-               anchors.leftMargin: tr.isCategory ? 21 : 34
+               anchors.leftMargin: tr.isCategory ? 24 : 38
                anchors.right: parent.right; anchors.rightMargin: 8
                elide: Text.ElideRight
                anchors.verticalCenter: parent.verticalCenter
                text: tr.label
                color: tr.selected ? tr.selectedFg : Theme.text
-               font.family: Theme.font; font.pixelSize: Theme.callout
-               font.weight: tr.isCategory ? Font.DemiBold : Font.Normal }
+               font.family: Theme.font; font.pixelSize: Theme.sidebarFontSize
+               font.weight: tr.isCategory || tr.selected ? Font.DemiBold : Font.Medium }
         MouseArea { id: trArea; anchors.fill: parent; hoverEnabled: true
                     z: -1
                     onClicked: { tr.forceActiveFocus(); tr.clicked() } }
@@ -186,11 +186,18 @@ GlassWindow {
         Accessible.onPressAction: if (tr.tabbable) tr.clicked()
     }
 
-    // Floating tree sidebar; traffic lights live inside it.
-    GlassSidebar { id: sidebar; visible: win.details
+    // Integrated tree sidebar; traffic lights live inside it.
+    GlassSidebar { id: sidebar; visible: width > 1; clip: true
+                 scrollEdge: true
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left
-                 width: Theme.sidebarWidth
+                 width: win.details ? Theme.sidebarWidth : 0
+                 opacity: win.details ? 1 : 0
+                 Behavior on width { NumberAnimation {
+                     duration: Theme.sidebarAnimMs
+                     easing.type: Easing.OutCubic } }
+                 Behavior on opacity { NumberAnimation {
+                     duration: Theme.sidebarAnimMs } }
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
@@ -224,10 +231,10 @@ GlassWindow {
                                  height: win.expanded[cat.modelData.name] === true
                                          ? implicitHeight : 0
                                  Behavior on height { NumberAnimation {
-                                     duration: Theme.springMs
+                                     duration: Theme.sidebarAnimMs
                                      easing.type: Easing.OutCubic } }
                                  Behavior on opacity { NumberAnimation {
-                                     duration: Theme.fadeMs } }
+                                     duration: Theme.sidebarFadeMs } }
                                  width: parent.width; spacing: 1
                             Repeater { model: cat.modelData.children
                                 delegate: TreeRow { id: childRow

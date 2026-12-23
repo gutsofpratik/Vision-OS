@@ -42,7 +42,7 @@ import GlassMusic
 // previous library, and results publish all at once on completion.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.mini || !win.sidebarOpen ? 0 : 207
+    sidebarPaneWidth: win.mini ? 0 : sidebar.width
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -649,8 +649,8 @@ GlassWindow {
         signal rightClicked(real mx, real my)
         objectName: "localFocus"
         readonly property bool isSideRow: true
-        width: parent ? Math.min(parent.width, 186) : 186
-        height: 30; radius: 9
+        width: parent ? parent.width : 196
+        height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
         border.color: sideRow.activeFocus ? Theme.focusRing : "transparent"
         border.width: sideRow.activeFocus ? 1 : 0
         activeFocusOnTab: true
@@ -674,20 +674,20 @@ GlassWindow {
                   ? Theme.sidebarSelectionHover : Theme.sidebarSelection)
              : sideArea.pressed ? Theme.sidebarSelection
              : (sideArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+        Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
+        GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
                anchors.verticalCenter: parent.verticalCenter
                name: sideRow.icon; width: 18; height: 18; weight: "bold"
                color: sideRow.active ? win.musicRed
                       : Theme.dark ? "white" : "#1c1c20" }
-        Text { anchors.left: parent.left; anchors.leftMargin: 38
+        Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
                color: sideRow.active ? win.musicRed
                       : Theme.dark ? "white" : "#1c1c20"
-               font.family: Theme.font; font.pixelSize: 15
-               font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
+               font.family: Theme.font; font.pixelSize: 14
+               font.weight: sideRow.active ? Font.DemiBold : Font.Medium }
         Text { id: countText
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
@@ -843,8 +843,9 @@ GlassWindow {
         color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left
-        width: win.sidebarOpen ? 207 : 0; z: 5; clip: true
-        Behavior on width { NumberAnimation { duration: Theme.springMs
+        width: win.sidebarOpen ? Theme.sidebarWidth : 0; z: 5; clip: true
+        scrollEdge: true
+        Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
                                               easing.type: Easing.OutCubic } } }
     GlassGroup { x: 78; y: 5; z: 60; visible: !win.mini
         GlassSidebarToggle { sidebarOpen: win.sidebarOpen
@@ -873,7 +874,9 @@ GlassWindow {
                 contentHeight: sideCol.implicitHeight + 68
                 Column {
                     id: sideCol
-                    width: 186; x: 10; y: 48; spacing: 2
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: 10; anchors.rightMargin: 10
+                    y: 48; spacing: 2
                     SideRow { label: qsTr("Search"); icon: "search"
                               active: win.view === "search"
                               onClicked: { win.setView("search")
@@ -885,10 +888,8 @@ GlassWindow {
                               active: win.view === "radio"
                               onClicked: win.setView("radio") }
                     Item { width: 1; height: 14 }
-                    Text { text: qsTr("Library"); color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold
-                           leftPadding: 10; bottomPadding: 4 }
+                    GlassSidebarSection { text: qsTr("Library")
+                                          topPadding: 2 }
                     SideRow { label: qsTr("Recently Added"); icon: "clock"
                               active: win.view === "recent"
                               onClicked: win.setView("recent") }
@@ -904,9 +905,8 @@ GlassWindow {
                               onClicked: win.setView("songs") }
                     Item { width: 1; height: 14 }
                     Item { width: parent.width; height: 28
-                        Text { text: qsTr("Playlists"); color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: Theme.subhead
-                               font.weight: Font.DemiBold; leftPadding: 10
+                        GlassSidebarSection { text: qsTr("Playlists")
+                               topPadding: 0; bottomPadding: 0
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                     }
