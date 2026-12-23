@@ -7,7 +7,7 @@
 // hee nhi rahi logout par"). This theme is the same presentation
 // as the shell lock, from the macOS video reference
 // (round2 f-0003/f-0004): full-bleed wallpaper, small date over a
-// huge pale-glass clock top-centre, avatar + name + dark
+// huge white-glass clock top-centre, avatar + name + dark
 // translucent password pill bottom-centre, nothing else — no
 // session picker, no power discs, no branding text. Wrong
 // password shakes the pill and clears it, like the shell lock.
@@ -35,10 +35,19 @@ Rectangle {
     readonly property string background: cfg && cfg.background
         ? String(cfg.background)
         : "/usr/share/backgrounds/glassos/glass-aurora-glass-dark.jpg"
-    // Design unit: sizes below are read off f-0003 at 540p and
-    // scale with the output, so every monitor SDDM puts a greeter
-    // view on gets the same proportions.
-    readonly property real u: Math.max(0.6, height / 540)
+    // Design unit (Pratik Dec 23: clock yellow + "not
+    // optimized for my screen, looking so big" on 1440p).
+    // The old u = height/540 scaled LINEARLY with physical
+    // height: at 1440p u was 2.67, a 181px clock, 88px
+    // avatar and 405px pill. mac sizes the lock in logical
+    // points -- a bigger display gets relatively smaller
+    // lock UI. Sizes below are the 1080p-logical design
+    // (same numbers as shell LockScreen.qml); u grows only
+    // with sqrt(height), capped 1.18, so 1440p ~1.15x and
+    // 4K stays 1.18x. HiDPI logical heights shrink u back
+    // toward 1 (Qt devicePixelRatio does the rest).
+    readonly property real u: Math.max(0.72,
+        Math.min(1.18, Math.sqrt(Math.max(1, height) / 1080)))
 
     property string userName: ""
     property string displayName: ""
@@ -95,14 +104,14 @@ Rectangle {
         }
     }
 
-    // Date over huge pale-glass clock, top-centre (f-0003:
+    // Date over huge white-glass clock, top-centre (f-0003:
     // "Sat 19 Dec" small semibold, "2:27" huge, wallpaper
     // showing through the glyphs, no scrim box).
     Column {
         anchors.top: parent.top
-        anchors.topMargin: parent.height * 0.075
+        anchors.topMargin: Math.max(28, Math.min(96, parent.height * 0.075))
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 2 * root.u
+        spacing: 2
         NumberAnimation on opacity {
             from: 0; to: 1; duration: 600
             easing.type: Easing.OutQuint; running: true
@@ -111,9 +120,9 @@ Rectangle {
             id: dateText
             anchors.horizontalCenter: parent.horizontalCenter
             font.family: "Inter"
-            font.pixelSize: 15 * root.u
+            font.pixelSize: Math.round(21 * root.u)
             font.weight: Font.DemiBold
-            color: Qt.rgba(0.99, 0.95, 0.78, 0.78)
+            color: Qt.rgba(1, 1, 1, 0.92)
             // Halo parity with shell LockScreen date/name/clock
             // (batch53): floating directly on the wallpaper, the
             // greeter copies had no outline at all, so the pale
@@ -132,10 +141,10 @@ Rectangle {
             id: timeText
             anchors.horizontalCenter: parent.horizontalCenter
             font.family: "Inter"
-            font.pixelSize: 68 * root.u
+            font.pixelSize: Math.round(Math.min(108 * root.u, root.width * 0.16))
             font.weight: Font.Bold
-            font.letterSpacing: -2.5 * root.u
-            color: Qt.rgba(0.99, 0.95, 0.78, 0.55)
+            font.letterSpacing: -4 * root.u
+            color: Qt.rgba(1, 1, 1, 0.55)
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.20)
         }
@@ -159,9 +168,9 @@ Rectangle {
     Column {
         id: authCol
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: parent.height * 0.045
+        anchors.bottomMargin: Math.max(32, Math.min(64, parent.height * 0.045))
         anchors.horizontalCenter: parent.horizontalCenter
-        spacing: 7 * root.u
+        spacing: Math.round(9 * root.u)
         NumberAnimation on opacity {
             from: 0; to: 1; duration: 600
             easing.type: Easing.OutQuint; running: true
@@ -180,7 +189,7 @@ Rectangle {
         // account selects it (mac login grammar, no extra UI).
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: 14 * root.u
+            spacing: Math.round(16 * root.u)
             Repeater {
                 model: root.users
                 delegate: Item {
@@ -188,7 +197,7 @@ Rectangle {
                     required property int index
                     required property string name
                     required property string realName
-                    width: 33 * root.u; height: 33 * root.u
+                    width: Math.round(56 * root.u); height: Math.round(56 * root.u)
                     readonly property bool selected:
                         root.userName === name
                     function select() {
@@ -244,7 +253,7 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             text: root.displayName
             font.family: "Inter"
-            font.pixelSize: 13 * root.u
+            font.pixelSize: Math.round(14 * root.u)
             font.weight: Font.DemiBold
             color: Qt.rgba(1, 1, 1, 0.95)
             style: Text.Outline
@@ -257,7 +266,7 @@ Rectangle {
         Rectangle {
             id: pill
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 152 * root.u; height: 26 * root.u
+            width: Math.round(230 * root.u); height: Math.round(36 * root.u)
             radius: height / 2
             color: Qt.rgba(0.07, 0.07, 0.13, 0.42)
             border.width: 1
@@ -267,20 +276,20 @@ Rectangle {
                 visible: password.text === ""
                 text: qsTr("Enter Password")
                 font.family: "Inter"
-                font.pixelSize: 12 * root.u
-                color: Qt.rgba(0.88, 0.86, 0.96, 0.72)
+                font.pixelSize: Math.round(13.5 * root.u)
+                color: Qt.rgba(1, 1, 1, 0.72)
             }
             TextInput {
                 id: password
                 anchors.fill: parent
-                anchors.leftMargin: 14 * root.u
-                anchors.rightMargin: 14 * root.u
+                anchors.leftMargin: Math.round(16 * root.u)
+                anchors.rightMargin: Math.round(16 * root.u)
                 verticalAlignment: TextInput.AlignVCenter
                 horizontalAlignment: TextInput.AlignHCenter
                 echoMode: TextInput.Password
                 passwordCharacter: "•"
                 font.family: "Inter"
-                font.pixelSize: 13 * root.u
+                font.pixelSize: Math.round(13.5 * root.u)
                 color: "white"
                 enabled: !root.busy
                 focus: true

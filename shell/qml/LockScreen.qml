@@ -146,6 +146,19 @@ Window {
         : ShellPrefs.getString("qa/user", "")
     readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
     readonly property color inkSoft: light ? Qt.rgba(0.11,0.11,0.12,0.58) : Qt.rgba(1,1,1,0.68)
+    // Lock scale unit (Pratik Dec 23: "not optimized for my
+    // screen, looking so big" on 1440p). mac sizes the lock
+    // in logical points, NOT as a fraction of physical
+    // height: a bigger display gets relatively smaller
+    // lock UI, never proportionally giant glyphs. Sizes
+    // below are the 1080p-logical design; u grows only
+    // with sqrt(height) and caps at 1.18, so 1440p logical
+    // is ~1.15x and 4K logical stays 1.18x, while HiDPI
+    // (smaller logical height, Qt devicePixelRatio handles
+    // the rest) shrinks back toward 1. Floor keeps small
+    // laptop panels legible.
+    readonly property real u: Math.max(0.72,
+        Math.min(1.18, Math.sqrt(Math.max(1, win.height) / 1080)))
     // Floating small lines (lock message, password hint,
     // auth-unavailable) sit directly on the wallpaper with
     // no veil -- inkSoft white 0.68 / dark 0.58 with no halo
@@ -178,63 +191,34 @@ Window {
     readonly property color glassEdge: Theme.increaseContrast
         ? (light ? Qt.rgba(0,0,0,0.45) : Qt.rgba(1,1,1,0.55))
         : light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
-    // Wallpaper-tinted pale glass ink, ONE family for date +
-    // clock (round 2 C P0-3): sampled wallpaper tint when the
-    // tint pref supplies one, else the warm pale-yellow family
-    // on camera; lifted toward white so glyphs read as glass
-    // over the bands, never black date / grey clock / flat
-    // white. Reduce Transparency / Increase Contrast go solid.
+    // White glass ink, ONE family for date + clock (Pratik
+    // Dec 23: "why the lock screen clock is yellow"). The old
+    // fallback base was a hardcoded pale yellow
+    // Qt.rgba(0.98, 0.90, 0.52) -- that, not the wallpaper,
+    // is why the clock read yellow on every screen. mac
+    // grammar is white glass: glyphs are translucent WHITE,
+    // the wallpaper shows through the strokes and supplies
+    // any hue; the ink itself carries none. A wallpaper tint
+    // pref, when set, is desaturated toward white the same
+    // way so it can never reintroduce a yellow/cream cast.
+    // Reduce Transparency / Increase Contrast go solid ink.
     readonly property color clockInk: {
         if (reduceTransparency || Theme.increaseContrast) return win.ink
-        // Fallback is the video's pale warm family (round2
-        // f-0003 clock/date), NOT pure white: white fallback
-        // lifted to cream (1.0/0.99/0.96) and read solid
-        // taupe-grey over the bands at alpha 0.30 in the
-        // batch19-fix shots, while the video glyphs stay
-        // pale yellow-green, hue shifting with the band
-        // behind each stroke. Warm base + same lift/alpha
-        // keeps that shift visible.
         var b = Theme.tintWithWallpaper && Theme.tintColour.a > 0
-                ? Theme.tintColour
-                : Qt.rgba(0.98, 0.90, 0.52, 1)
-        // Lifted close to white: the old 0.42 mix read cream/
-        // yellow in both modes and washed out on pale lock
-        // wallpaper (Dec 19 pixel loop, dark+light shots);
-        // glass-white fallback from the frontend pixel round.
-        // Glyph-glass (round2 f-0003): pale wallpaper-tinted
-        // translucent glyphs, wallpaper shows through the
-        // strokes -- never solid white, never saturated yellow.
-        // Alpha 0.40 still read SOLID cream dark+light on the
-        // study wallpaper (batch19 lock shots: glyph interior
-        // ~uniform cream, wallpaper band boundary invisible
-        // inside the strokes) because the RGB lift sat at
-        // ~cream (1.0/0.98/0.93) over already-bright bands.
-        // Alpha 0.22 overshot: dark outline/ghosts dominated
-        // and glyphs read muddy grey-brown, not pale glass
-        // (batch19-fix first render). Alpha 0.30, lift back
-        // toward pale, outline/ghost alphas lowered below:
-        // wallpaper band boundary visible inside strokes,
-        // fill still pale like round2.
-        // Batch29: still solid taupe ~(180,165,112) both
-        // modes, band boundary invisible inside strokes.
-        // Alpha 0.30 + dark outline/ghosts flattened the
-        // 70% wallpaper share; now alpha 0.18 (82% band
-        // shows through, hue shifts per stroke like
-        // round2 f-0003) with lift raised toward pale
-        // cream so glyphs stay brighter than the band,
-        // and outline/ghost alphas halved below (the
-        // batch19 alpha-0.22 muddiness was those dark
-        // layers dominating, not the fill alpha itself).
-        return Qt.rgba(Math.min(1, b.r * 0.35 + 0.65),
-                       Math.min(1, b.g * 0.35 + 0.63),
-                       Math.min(1, b.b * 0.35 + 0.58), 0.18) }
+                ? Theme.tintColour : Qt.rgba(1, 1, 1, 1)
+        // Lift 0.82 toward white: at most a whisper of tint,
+        // never a coloured clock. Alpha 0.55 = glass, the
+        // band behind each stroke still shifts its hue.
+        return Qt.rgba(b.r * 0.18 + 0.82,
+                       b.g * 0.18 + 0.82,
+                       b.b * 0.18 + 0.82, 0.55) }
     // Date is small type: same glass family, denser alpha so
     // it stays legible over pale bands.
     readonly property color dateInk: {
         var c = win.clockInk
         return Qt.rgba(c.r, c.g, c.b,
                        (reduceTransparency
-                        || Theme.increaseContrast) ? c.a : 0.55) }
+                        || Theme.increaseContrast) ? c.a : 0.85) }
     // Dark translucent password pill (round 2 C): darkens the
     // wallpaper behind it in BOTH modes, never frosts light.
     readonly property color pillGlass:
@@ -242,7 +226,7 @@ Window {
         ? Qt.rgba(0.10, 0.10, 0.13, 0.97)
         : Qt.rgba(0.07, 0.07, 0.13, 0.42)
     readonly property color pillInk: "white"
-    readonly property color pillPlaceholder: Qt.rgba(0.88, 0.86, 0.96, 0.72)
+    readonly property color pillPlaceholder: Qt.rgba(1, 1, 1, 0.72)
     // Liquid Glass capsule material for lock fields/buttons: top
     // light falloff + fading specular rim, same recipe as shell
     // GlassPanel. Flat under Reduce Transparency. Zero Vision
@@ -552,11 +536,13 @@ Window {
         onClicked: win.focusAuth() }
     // ---- Clock: date over huge glyph-glass time, top-centre.
     Column { id: clockCol; anchors.top: parent.top
-        anchors.topMargin: Math.max(28, win.height * 0.085)
-        // Cap height ~11% of screen (round 2 C P1-4): pixel
-        // size ~0.16 x height at Inter's cap ratio.
-        readonly property int clockSize: Math.max(56, Math.min(112,
-            win.width * 0.11, win.height * 0.16))
+        anchors.topMargin: Math.max(28, Math.min(96, win.height * 0.075))
+        // 108pt at 1080p logical (mac lock grammar), scaled
+        // by win.u only -- never a fraction of screen height,
+        // which is what made it giant on 1440p. Width guard
+        // keeps narrow/portrait outputs inside the frame.
+        readonly property int clockSize: Math.round(Math.max(48,
+            Math.min(108 * win.u, win.width * 0.16)))
         anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
         property real entered: 0
         opacity: entered
@@ -573,7 +559,7 @@ Window {
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: Qt.rgba(0,0,0,0.18)
-                   font.family: Theme.font; font.pixelSize: 23
+                   font.family: Theme.font; font.pixelSize: Math.round(21 * win.u)
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
             Text { id: date; width: parent.width
                    Accessible.role: Accessible.StaticText
@@ -582,7 +568,7 @@ Window {
                    color: win.dateInk
                    style: Text.Outline
                    styleColor: Qt.rgba(0,0,0,0.12)
-                   font.family: Theme.font; font.pixelSize: 23
+                   font.family: Theme.font; font.pixelSize: Math.round(21 * win.u)
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
         Item { anchors.horizontalCenter: parent.horizontalCenter
                visible: win.showSaverClock
@@ -650,8 +636,9 @@ Window {
     }
     // ---- Login cluster, bottom-centre.
     Column { id: authBox
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 46
-        anchors.horizontalCenter: parent.horizontalCenter; spacing: 9
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Math.max(32, Math.min(64, win.height * 0.045))
+        anchors.horizontalCenter: parent.horizontalCenter; spacing: Math.round(9 * win.u)
         property real entered: 0
         opacity: entered
         transform: [ Translate { id: shakeOffset; x: 0 },
@@ -666,19 +653,19 @@ Window {
             NumberAnimation { target: shakeOffset; property: "x"; to: -7; duration: 70 }
             NumberAnimation { target: shakeOffset; property: "x"; to: 0; duration: 60 }
         }
-        Item { width: 44
+        Item { width: Math.round(56 * win.u)
                height: win.showNamePhoto === "Name and photo"
-                       && !win.nameAndPassword ? 44 : 0
+                       && !win.nameAndPassword ? Math.round(56 * win.u) : 0
                visible: win.showNamePhoto === "Name and photo"
                         && !win.nameAndPassword
                anchors.horizontalCenter: parent.horizontalCenter
             // Flat matte grey disc + generic silhouette (round 2
             // C P1-5): ~6% of height, no gloss pill, no ring, no
             // initial letter, no gradient.
-            Rectangle { anchors.fill: parent; radius: 22
+            Rectangle { anchors.fill: parent; radius: width / 2
                 color: Qt.rgba(0.42, 0.42, 0.44, 0.88) // batch29: video mid-grey, was near-black disc
                 GlassUI.GlassIcon { anchors.centerIn: parent
-                    name: "user"; width: 26; height: 26
+                    name: "user"; width: Math.round(32 * win.u); height: Math.round(32 * win.u)
                     Accessible.ignored: true
                     color: Qt.rgba(0.88, 0.88, 0.90, 1) } }
             MouseArea { anchors.fill: parent
@@ -690,14 +677,14 @@ Window {
                text: win.displayName; color: "white"
                style: Text.Outline
                styleColor: Qt.rgba(0,0,0,0.35)
-               font.family: Theme.font; font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
+               font.family: Theme.font; font.pixelSize: Math.round(14 * win.u); font.weight: Font.DemiBold
                anchors.horizontalCenter: parent.horizontalCenter }
         // Name field, only in "Name and password" login-window
         // style; same dark pill grammar as the password field.
         Rectangle { visible: System.authAvailable
                              && win.nameAndPassword
-            height: visible ? 38 : 0
-            width: 200; radius: 19; color: win.pillGlass
+            height: visible ? Math.round(36 * win.u) : 0
+            width: Math.round(230 * win.u); radius: height / 2; color: win.pillGlass
             border.color: userNameInput.activeFocus
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
@@ -709,7 +696,7 @@ Window {
                 horizontalAlignment: TextInput.AlignLeft
                 verticalAlignment: TextInput.AlignVCenter
                 color: win.pillInk; clip: true
-                font.family: Theme.font; font.pixelSize: 14
+                font.family: Theme.font; font.pixelSize: Math.round(13.5 * win.u)
                 enabled: !System.authenticating
                 onAccepted: password.forceActiveFocus() }
             Text { anchors.left: parent.left; anchors.leftMargin: 18
@@ -718,15 +705,15 @@ Window {
                    visible: userNameInput.text === ""
                    text: "Name"
                    color: win.pillPlaceholder
-                   font.family: Theme.font; font.pixelSize: 14 } }
+                   font.family: Theme.font; font.pixelSize: Math.round(13.5 * win.u) } }
         // Password pill: ALWAYS visible from the first lock
         // frame, focused, caret in field (round 2 C P0-1).
         // Dark translucent, fully rounded, placeholder/dots
         // left-aligned, circled-arrow submit only when
         // non-empty. No lock glyph, no eye, no hint line.
         Rectangle { visible: System.authAvailable
-            height: visible ? 38 : 0
-            width: 200; radius: 19; color: win.pillGlass
+            height: visible ? Math.round(36 * win.u) : 0
+            width: Math.round(230 * win.u); radius: height / 2; color: win.pillGlass
             border.color: password.activeFocus
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
@@ -741,7 +728,7 @@ Window {
                 verticalAlignment: TextInput.AlignVCenter
                 echoMode: TextInput.Password; color: win.pillInk
                 clip: true
-                font.family: Theme.font; font.pixelSize: 14
+                font.family: Theme.font; font.pixelSize: Math.round(13.5 * win.u)
                 enabled: !System.authenticating
                 onAccepted: win.submit()
                 // Caps Lock inference fallback (only used when no
@@ -770,7 +757,7 @@ Window {
                    text: System.authenticating ? "Verifying\u2026"
                                                : "Enter Password"
                    color: win.pillPlaceholder
-                   font.family: Theme.font; font.pixelSize: 14 }
+                   font.family: Theme.font; font.pixelSize: Math.round(13.5 * win.u) }
             Rectangle { id: submitButton
                 visible: password.text !== "" && !System.authenticating
                 width: 26; height: 26; radius: 13
