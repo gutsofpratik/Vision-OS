@@ -802,6 +802,13 @@ GlassWindow {
             width: parent.width - (win.sideOpen ? 296 : 0); height: parent.height
             Behavior on width { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
             Flickable { id: mainFlick; anchors.fill: parent; clip: true
+                        // Each tab is its own screen: a scroll
+                        // offset earned in Practice (long
+                        // phrasebook) must not leave Dictionary
+                        // showing blank space below its content.
+                        Connections { target: win
+                            function onSectionChanged() {
+                                mainFlick.contentY = 0 } }
                         boundsBehavior: Flickable.StopAtBounds
                         contentHeight: mainCol.implicitHeight + 34
                 Column { id: mainCol
@@ -1778,7 +1785,7 @@ GlassWindow {
                                                            if (win.toLang === "en") win.toLang = "hi"
                                                            win.persistPair()
                                                            input.text = modelData; win.run()
-                                                           input.forceActiveFocus() } } } } } }
+                                                           input.forceActiveFocus() } } } } } } }
                     // Dictionary browser: search every stored entry
                     // by English, Hindi, Marathi or romanisation;
                     // tapping a result loads it into the source
@@ -1948,9 +1955,8 @@ GlassWindow {
                            text: qsTr("English, Hindi and Marathi work offline with the dictionary on this device — unknown words are marked, never guessed. Other languages and Detect language use the online Google Translate service, so that text leaves this device.") }
                 } // mainCol: picker + sections are Column children,
                   // not Flickable siblings piled at y=0
-            }
-            }
-        }
+            } // mainFlick
+            } // main Item (Row stays open for the sidebar)
         // ================= history sidebar (flush right) =================
         Item { width: win.sideOpen ? 296 : 0; visible: width > 1; clip: true; height: parent.height
                Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
