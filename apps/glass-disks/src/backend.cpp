@@ -304,6 +304,10 @@ void DisksBackend::rebuildMounts() {
         QStringLiteral("cgroup2"), QStringLiteral("devpts"), QStringLiteral("mqueue"),
         QStringLiteral("debugfs"), QStringLiteral("tracefs"), QStringLiteral("securityfs"),
         QStringLiteral("pstore"), QStringLiteral("bpf"), QStringLiteral("configfs"),
+        // Firmware variables are not a disk (Pratik Dec 23 photo:
+        // "efivars" sat in Internal with duplicate volumes under it).
+        QStringLiteral("efivarfs"), QStringLiteral("selinuxfs"),
+        QStringLiteral("smackfs"), QStringLiteral("apparmorfs"),
         QStringLiteral("fusectl"), QStringLiteral("hugetlbfs"), QStringLiteral("autofs"),
         QStringLiteral("binfmt_misc"), QStringLiteral("ramfs"), QStringLiteral("nsfs"),
         QStringLiteral("rpc_pipefs"), QStringLiteral("devtmpfs"),
@@ -319,6 +323,15 @@ void DisksBackend::rebuildMounts() {
         QString fsType = parts.at(2);
         QString options = parts.at(3);
         if (pseudo.contains(fsType) || seenMountPoints.contains(mountPoint))
+            continue;
+        // Kernel/firmware trees are never volumes, whatever fstype
+        // a future kernel reports for them.
+        if (mountPoint == QStringLiteral("/sys")
+            || mountPoint.startsWith(QStringLiteral("/sys/"))
+            || mountPoint == QStringLiteral("/proc")
+            || mountPoint.startsWith(QStringLiteral("/proc/"))
+            || mountPoint == QStringLiteral("/dev")
+            || mountPoint.startsWith(QStringLiteral("/dev/")))
             continue;
         // Single-file bind mounts (/etc/hosts, resolv.conf) are not volumes.
         if (!QFileInfo(mountPoint).isDir()) continue;
@@ -403,37 +416,84 @@ void DisksBackend::rebuildMounts() {
             {QStringLiteral("usedFraction"),
              total > 0 ? double(used) / double(total) : 0.0}};
     }
-    // The same device bind-mounted in several places is one volume:
-    // keep its shortest mount point ("/" wins) and drop the aliases.
+    // One physical filesystem = ONE volume row (Pratik Dec 23
+    // photo: VISION_ROOT appeared five times). Btrfs subvolumes
+    // (@, @home, @snapshots, @var-log…) share one device/UUID and
+    // one label; they are mount points of the same volume, not
+    // separate volumes -- mac Disk Utility shows the volume once.
+    // Same for bind aliases. Keep the best mount ("/" first, then
+    // shortest) and record every subvolume mount on the kept row.
     {
-        QMap<QString, int> bestByDevice;
+        auto rank = [](const QVariantMap& m) {
+            const QString mp = m.value(QStringLiteral("mountPoint")).toString();
+            if (mp == QStringLiteral("/")) return 0;
+            if (mp == QStringLiteral("/home")) return 1;
+            return 2 + int(mp.size());
+        };
+        QMap<QString, int> bestByKey;
         QVariantList deduped;
         for (const QVariant& v : m_mounts) {
             QVariantMap m = v.toMap();
-            QString device = m.value(QStringLiteral("device")).toString();
+            const QString device = m.value(QStringLiteral("device")).toString();
             if (!device.startsWith(QStringLiteral("/dev/"))) {
                 deduped << v; continue;
             }
-            // Btrfs subvolumes share a device but are distinct volumes
-            // (/ and /home); only true bind aliases dedupe.
-            device += QLatin1Char('|')
-                + m.value(QStringLiteral("subvol")).toString();
-            if (!bestByDevice.contains(device)) {
-                bestByDevice.insert(device, deduped.size());
-                deduped << v; continue;
+            const QString uuid = m.value(QStringLiteral("uuid")).toString();
+            const QString key = !uuid.isEmpty()
+                ? QStringLiteral("uuid:") + uuid
+                : QStringLiteral("dev:") + device;
+            const QString sub = m.value(QStringLiteral("subvol")).toString();
+            const QString mp = m.value(QStringLiteral("mountPoint")).toString();
+            const QString entry = sub.isEmpty() ? mp
+                : sub + QStringLiteral(" → ") + mp;
+            if (!bestByKey.contains(key)) {
+                m.insert(QStringLiteral("subvolumes"),
+                         QStringList{entry});
+                bestByKey.insert(key, deduped.size());
+                deduped << m; continue;
             }
-            int idx = bestByDevice.value(device);
-            QString kept = deduped.at(idx).toMap()
-                               .value(QStringLiteral("mountPoint")).toString();
-            QString cand = m.value(QStringLiteral("mountPoint")).toString();
-            if (cand.size() < kept.size()) deduped[idx] = v;
+            const int idx = bestByKey.value(key);
+            QVariantMap kept = deduped.at(idx).toMap();
+            QStringList subs = kept.value(QStringLiteral("subvolumes"))
+                                   .toStringList();
+            if (!subs.contains(entry)) subs << entry;
+            if (rank(m) < rank(kept)) {
+                m.insert(QStringLiteral("subvolumes"), subs);
+                // A merged system volume is not a "data" volume
+                // just because @home was seen first.
+                if (m.value(QStringLiteral("mountPoint")).toString()
+                        == QStringLiteral("/"))
+                    m.insert(QStringLiteral("role"), QString());
+                deduped[idx] = m;
+            } else {
+                kept.insert(QStringLiteral("subvolumes"), subs);
+                deduped[idx] = kept;
+            }
         }
         m_mounts = deduped;
+        // mountedDevices must reflect the merged rows too, so the
+        // unmounted pass below cannot re-add a merged filesystem.
+        mountedDevices.clear();
+        for (const QVariant& v : m_mounts)
+            mountedDevices.insert(
+                v.toMap().value(QStringLiteral("device")).toString());
     }
     // Unmounted filesystems lsblk can see (real partitions only).
+    // A filesystem already listed mounted (same device OR same
+    // UUID via another path) must never reappear as unmounted.
+    QSet<QString> listedUuids, listedDevices;
+    for (const QVariant& v : m_mounts) {
+        const QVariantMap m = v.toMap();
+        listedDevices.insert(m.value(QStringLiteral("device")).toString());
+        const QString u = m.value(QStringLiteral("uuid")).toString();
+        if (!u.isEmpty()) listedUuids.insert(u);
+    }
     for (auto it = blocks.constBegin(); it != blocks.constEnd(); ++it) {
         const BlockInfo& b = it.value();
-        if (mountedDevices.contains(it.key()) || !b.mountPoint.isEmpty()
+        if (mountedDevices.contains(it.key())
+            || listedDevices.contains(it.key())
+            || (!b.uuid.isEmpty() && listedUuids.contains(b.uuid))
+            || !b.mountPoint.isEmpty()
             || b.fstype.isEmpty() || b.fstype == QStringLiteral("swap")
             || b.size <= 0
             || (b.type != QStringLiteral("part")
@@ -478,6 +538,8 @@ void DisksBackend::rebuildMounts() {
             {QStringLiteral("availText"), QStringLiteral("—")},
             {QStringLiteral("usedPercent"), 0},
             {QStringLiteral("usedFraction"), 0.0}};
+        listedDevices.insert(it.key());
+        if (!b.uuid.isEmpty()) listedUuids.insert(b.uuid);
     }
     auto groupRank = [](const QString& g) {
         return g == QStringLiteral("Internal") ? 0
@@ -489,6 +551,12 @@ void DisksBackend::rebuildMounts() {
                   int ga = groupRank(ma.value(QStringLiteral("group")).toString());
                   int gb = groupRank(mb.value(QStringLiteral("group")).toString());
                   if (ga != gb) return ga < gb;
+                  // Siblings of one physical disk stay contiguous:
+                  // the sidebar tree (disk > Volumes > volumes)
+                  // must never re-emit a disk header mid-list.
+                  const QString pa = ma.value(QStringLiteral("parentDevice")).toString();
+                  const QString pb = mb.value(QStringLiteral("parentDevice")).toString();
+                  if (pa != pb) return pa < pb;
                   QString ka = ma.value(QStringLiteral("mountPoint")).toString();
                   QString kb = mb.value(QStringLiteral("mountPoint")).toString();
                   if (ka.isEmpty()) ka = ma.value(QStringLiteral("device")).toString();
@@ -820,6 +888,11 @@ QString DisksBackend::volumeInfoText(const QString& device,
         lines << QStringLiteral("Used: ") + get("usedText");
         lines << QStringLiteral("Available: ") + get("availText");
     }
+    const QStringList subs = vol.value(QStringLiteral("subvolumes"))
+                                 .toStringList();
+    if (subs.size() > 1)
+        lines << QStringLiteral("Subvolumes: ")
+            + subs.join(QStringLiteral(", "));
     if (!get("model").isEmpty())
         lines << QStringLiteral("Model: ") + get("model");
     if (!get("uuid").isEmpty())

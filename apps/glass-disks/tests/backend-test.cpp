@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
@@ -83,6 +84,34 @@ int main(int argc, char* argv[]) {
           "lsblk merge finishes and clears refreshing");
     check(!disks.mounts().isEmpty(),
           "mounts still listed after lsblk merge");
+
+    // Dec 23 photo regression: one row per device/UUID (btrfs
+    // subvolumes merged), no efivars/kernel trees as disks.
+    {
+        QSet<QString> seenDev, seenUuid;
+        bool dup = false, pseudo = false;
+        for (const QVariant& v : disks.mounts()) {
+            QVariantMap m = v.toMap();
+            const QString dev = m.value("device").toString();
+            const QString uuid = m.value("uuid").toString();
+            if (dev.startsWith("/dev/")) {
+                if (seenDev.contains(dev)) dup = true;
+                seenDev.insert(dev);
+            }
+            if (!uuid.isEmpty()) {
+                if (seenUuid.contains(uuid)) dup = true;
+                seenUuid.insert(uuid);
+            }
+            const QString mp = m.value("mountPoint").toString();
+            const QString fs = m.value("fsType").toString();
+            if (fs == "efivarfs" || m.value("name").toString() == "efivars"
+                || mp.startsWith("/sys/") || mp.startsWith("/proc/")
+                || mp.startsWith("/dev/"))
+                pseudo = true;
+        }
+        check(!dup, "no duplicate volume rows per device/UUID");
+        check(!pseudo, "efivars/kernel trees are not listed as disks");
+    }
 
     // Refresh again (also exercises the pending-refresh path).
     disks.refresh();

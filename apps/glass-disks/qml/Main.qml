@@ -8,7 +8,10 @@ import GlassDisks
 // nothing is ever formatted, partitioned or restored from here.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarVisible ? 216 : 0
+    // The body cutout follows the ANIMATED sidebar width frame by
+    // frame: binding it to the bool snapped the content seam
+    // 248->0 in one frame while the pane slid (jump, not mac).
+    sidebarPaneWidth: Math.round(win.sidebarAnim)
     width: 1060; height: 720; visible: true; title: qsTr("Disks")
     minimumWidth: 860; minimumHeight: 580
     color: "transparent"
@@ -50,6 +53,16 @@ GlassWindow {
     }
     property string selectedKey: ""
     property bool sidebarVisible: true
+    // Mac sidebar motion: ~320ms on the mac ease curve, retargets
+    // mid-flight from the current width, never snaps. Reduce
+    // Motion = instant (Theme contract).
+    readonly property int sidebarFullWidth: 248
+    property real sidebarAnim: win.sidebarVisible
+                               ? win.sidebarFullWidth : 0
+    Behavior on sidebarAnim { NumberAnimation {
+        duration: Theme.reduceMotion ? 0 : 320
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
     property bool infoVisible: true
     property string pendingAction: ""
     function keyOf(v) { return v.device + "|" + v.mountPoint }
@@ -69,25 +82,52 @@ GlassWindow {
         return Math.max(1, n)
     }
     function sidebarRows() {
+        // Internal > disk > Volumes > volume, each disk header
+        // exactly once even if backend order interleaves parents
+        // (the Dec 23 photo re-emitted volumes under "efivars").
         var rows = new Array(), vols = Array.from(Disks.mounts)
-        var lastGroup = "", lastParent = "\0"
-        for (var i = 0; i < vols.length; i++) {
-            var v = vols[i]
-            if (v.group !== lastGroup) {
-                lastGroup = v.group; lastParent = "\0"
-                rows.push({ kind: "header", label: lastGroup })
+        var groups = ["Internal", "External"]
+        for (var g = 0; g < groups.length; g++) {
+            var inGroup = vols.filter(function(v) {
+                return v.group === groups[g] })
+            if (inGroup.length === 0) continue
+            rows.push({ kind: "header", label: groups[g] })
+            var parents = [], byParent = {}
+            for (var i = 0; i < inGroup.length; i++) {
+                var p = inGroup[i].parentDevice || ""
+                if (!byParent[p]) { byParent[p] = []; parents.push(p) }
+                byParent[p].push(inGroup[i])
             }
-            var parent = v.parentDevice ? v.parentDevice : ""
-            if (parent !== "" && parent !== lastParent) {
-                lastParent = parent
-                rows.push({ kind: "disk",
-                            label: (v.parentName && v.parentName.indexOf("/dev/") !== 0) ? v.parentName : qsTr("Internal Disk"),
-                            sub: "" })
-                rows.push({ kind: "volumes", label: qsTr("Volumes") })
+            for (var k = 0; k < parents.length; k++) {
+                var kids = byParent[parents[k]]
+                if (parents[k] !== "") {
+                    var pn = kids[0].parentName || ""
+                    rows.push({ kind: "disk",
+                        label: (pn && pn.indexOf("/dev/") !== 0)
+                               ? pn : qsTr("Internal Disk"), sub: "" })
+                    rows.push({ kind: "volumes", label: qsTr("Volumes") })
+                }
+                for (var j = 0; j < kids.length; j++)
+                    rows.push({ kind: "volume", vol: kids[j],
+                                indent: parents[k] !== "" })
             }
-            rows.push({ kind: "volume", vol: v, indent: parent !== "" })
         }
         return rows
+    }
+    // Y of the selected volume row inside the sidebar list, for
+    // the sliding selection pill (heights mirror the delegate).
+    function selectedRowY() {
+        var rows = win.sidebarRows(), y = 0, sel = win.selected()
+        if (!sel) return -100
+        for (var i = 0; i < rows.length; i++) {
+            var h = rows[i].kind === "header" ? 30
+                  : rows[i].kind === "volume" ? Theme.sidebarRow : 28
+            if (rows[i].kind === "volume"
+                    && win.keyOf(rows[i].vol) === win.keyOf(sel))
+                return y + 1
+            y += h
+        }
+        return -100
     }
     function confirmDestructive(action) {
         win.pendingAction = action
@@ -163,7 +203,7 @@ GlassWindow {
         property string accessibleName: ""
         property string why: ""
         signal clicked()
-        width: 54; height: 56
+        width: 62; height: 56
         objectName: "localFocus"
         activeFocusOnTab: ta.enabled
         Keys.onSpacePressed: if (ta.enabled) ta.clicked()
@@ -315,8 +355,13 @@ GlassWindow {
                      icon: "sidebar"; label: qsTr("View"); toggle: true
                      selected: win.sidebarVisible
                      onClicked: win.sidebarVisible = !win.sidebarVisible }
-        Text { x: 172; anchors.top: parent.top; anchors.topMargin: 16
-               width: Math.max(80, parent.width - 172 - 268)
+        // Title lives on the CONTENT side of the seam and rides
+        // sidebarAnim, so it is never sliced by the sidebar edge
+        // (Dec 23 photo: "Disks" clipped at the seam) and slides
+        // with the pane instead of jumping when it toggles.
+        Text { x: Math.max(172, win.sidebarAnim + 20)
+               anchors.top: parent.top; anchors.topMargin: 16
+               width: Math.max(60, parent.width - x - 280)
                elide: Text.ElideRight
                text: qsTr("Disks"); color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.title3
@@ -361,17 +406,32 @@ GlassWindow {
     Item { anchors.fill: parent; anchors.topMargin: win.toolbarHeight
            anchors.bottomMargin: 38
         // ---- Sidebar tree: Internal → disk → Volumes → volume ----
+        // Full-height flush frosted sidebar (f-0232/f-1486): the
+        // pane runs under the traffic lights/View and to the
+        // window bottom -- not an inset card between toolbar and
+        // footer (Dec 23 photo). Material = shared Theme token
+        // via GlassSidebar; width = the animated value.
         GlassSidebar { id: sidebarPane
             visible: width > 1; clip: true
-            Behavior on width { NumberAnimation { duration: Theme.springMs
-                                                  easing.type: Easing.OutCubic } }
             anchors.left: parent.left
             anchors.top: parent.top
+            anchors.topMargin: -win.toolbarHeight
             anchors.bottom: parent.bottom
-            width: win.sidebarVisible ? 216 : 0
-            ListView { id: sidebar; width: parent.width - 16
-                       height: parent.height - 16
-                       x: 8; y: 8; clip: true
+            anchors.bottomMargin: -38
+            width: win.sidebarAnim
+            ListView { id: sidebar; width: win.sidebarFullWidth - 16
+                       height: parent.height - win.toolbarHeight - 46
+                       x: 8; y: win.toolbarHeight + 8; clip: true
+                       // Mac list motion: rows glide on model
+                       // change, selection pill slides (below).
+                       add: Transition { NumberAnimation {
+                           property: "opacity"; from: 0; to: 1
+                           duration: Theme.reduceMotion ? 0 : 220 } }
+                       displaced: Transition { NumberAnimation {
+                           property: "y"
+                           duration: Theme.reduceMotion ? 0 : 280
+                           easing.type: Easing.BezierSpline
+                           easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
                        model: win.sidebarRows()
                        objectName: "localFocus"
                        activeFocusOnTab: win.sidebarVisible
@@ -382,6 +442,22 @@ GlassWindow {
                            qsTr("Arrow keys move the selection.")
                        Keys.onUpPressed: win.moveSelection(-1)
                        Keys.onDownPressed: win.moveSelection(1)
+                // Sliding selection pill: one accent capsule that
+                // springs between rows (mac sidebar), instead of
+                // each row snapping its own fill on/off.
+                Rectangle { parent: sidebar.contentItem; z: -1
+                    width: sidebar.width
+                    height: Theme.sidebarRow - 2
+                    radius: Theme.sidebarRowRadius
+                    color: Theme.accent
+                    y: win.selectedRowY()
+                    opacity: y >= 0 ? 1 : 0
+                    Behavior on y { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : 300
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : 160 } } }
                 delegate: Item { id: srow; required property var modelData
                     width: sidebar.width
                     height: srow.modelData.kind === "header" ? 30
@@ -435,17 +511,15 @@ GlassWindow {
                         radius: Theme.sidebarRowRadius
                         // Focused selection is accent + accent ink
                         // (video 13:21 / 20:10 grammar).
-                        color: srow.modelData.kind === "volume"
-                               && win.selected() !== null
-                               && win.keyOf(srow.modelData.vol)
-                                  === win.keyOf(win.selected())
-                               ? Theme.accent
-                               : sideArea.pressed
-                                 ? Theme.sidebarSelection
-                                 : (sideArea.containsMouse ? Theme.hover
+                        // Selected fill is the sliding pill above;
+                        // this rect carries hover/press only, faded
+                        // mac-smooth (not a 1-frame snap).
+                        color: sideArea.pressed
+                               ? Theme.sidebarSelection
+                               : (sideArea.containsMouse ? Theme.hover
                                                          : "transparent")
                         Behavior on color { ColorAnimation {
-                            duration: Theme.fadeMs } }
+                            duration: Theme.reduceMotion ? 0 : 160 } }
                         Row { x: srow.modelData.kind === "volume"
                                  && srow.modelData.indent ? 42 : 14
                               anchors.verticalCenter: parent.verticalCenter
@@ -586,8 +660,11 @@ GlassWindow {
                     z: 3 }
         // ---- Detail ----
         Flickable { id: detailFlick
-                    x: sidebarPane.x + sidebarPane.width + 12
-                    width: parent.width - x - 20
+                    // Rides the animated seam; 20px right margin
+                    // always, so capacity bar/detail grid can
+                    // never clip at the window edge.
+                    x: win.sidebarAnim + 20
+                    width: Math.max(320, parent.width - x - 20)
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     clip: true; contentHeight: detailCol.implicitHeight + 48
                     objectName: "localFocus"
@@ -617,14 +694,23 @@ GlassWindow {
                             event.accepted = true } }
             Column { id: detailCol; y: 22; width: parent.width; spacing: 20
                 // Gentle crossfade when the selection changes.
-                NumberAnimation { id: detailFade; target: detailCol
-                    property: "opacity"; to: 1; duration: Theme.fadeMs
-                    easing.type: Easing.OutCubic }
+                ParallelAnimation { id: detailFade
+                    NumberAnimation { target: detailCol
+                        property: "opacity"; to: 1
+                        duration: Theme.reduceMotion ? 0 : 240
+                        easing.type: Easing.OutCubic }
+                    NumberAnimation { target: detailCol
+                        property: "scale"; to: 1
+                        duration: Theme.reduceMotion ? 0 : 320
+                        easing.type: Easing.BezierSpline
+                        easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
                 Connections { target: win
                     function onSelectedKeyChanged() {
                         detailFlick.contentY = 0
                         if (!Theme.reduceMotion) {
                             detailCol.opacity = 0.35
+                            detailCol.scale = 0.995
+                            detailCol.transformOrigin = Item.Top
                             detailFade.restart()
                         } } }
                 Text { visible: Disks.error.length > 0
@@ -728,8 +814,9 @@ GlassWindow {
                                            * Math.min(1, win.selected().usedFraction))
                                        : 0
                                 Behavior on width { NumberAnimation {
-                                    duration: Theme.springMs
-                                    easing.type: Easing.OutCubic } } }
+                                    duration: Theme.reduceMotion ? 0 : 380
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } } }
                             Rectangle { height: parent.height
                                 color: Theme.dark ? "#5a5a62" : "#a9a9b2"
                                 x: parent.width * (win.selected()
@@ -741,11 +828,13 @@ GlassWindow {
                                            * Math.min(1, win.selected().otherFraction))))
                                        : 0
                                 Behavior on x { NumberAnimation {
-                                    duration: Theme.springMs
-                                    easing.type: Easing.OutCubic } }
+                                    duration: Theme.reduceMotion ? 0 : 380
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
                                 Behavior on width { NumberAnimation {
-                                    duration: Theme.springMs
-                                    easing.type: Easing.OutCubic } } } }
+                                    duration: Theme.reduceMotion ? 0 : 380
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } } } }
                         Row { width: parent.width
                             Legend { width: parent.width / 3; dot: Theme.accent
                                      label: qsTr("Used")
@@ -771,8 +860,9 @@ GlassWindow {
                              opacity: win.infoVisible ? 1 : 0
                              height: win.infoVisible ? implicitHeight : 0
                              Behavior on height { NumberAnimation {
-                                 duration: Theme.springMs
-                                 easing.type: Easing.OutCubic } }
+                                 duration: Theme.reduceMotion ? 0 : 320
+                                 easing.type: Easing.BezierSpline
+                                 easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
                              Behavior on opacity { NumberAnimation {
                                  duration: Theme.fadeMs } }
                              width: parent.width; spacing: 0
@@ -850,6 +940,16 @@ GlassWindow {
                            font.pixelSize: Theme.callout
                            text: win.selected() ? win.selected().unmountReason : "" }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: win.selected() !== null
+                                    && !!win.selected().subvolumes
+                                    && win.selected().subvolumes.length > 1
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout; lineHeight: 1.35
+                           text: visible
+                               ? qsTr("Subvolumes: %1").arg(
+                                     win.selected().subvolumes.join(", "))
+                               : "" }
+                    Text { width: parent.width; wrapMode: Text.Wrap
                            visible: Disks.smartDevice.length > 0
                                     && win.selected() !== null
                                     && Disks.smartDevice === win.selected().device
@@ -863,7 +963,7 @@ GlassWindow {
                     visible: detailFlick.activeFocus; z: 3 }
     }
 
-    Item { anchors.left: parent.left; anchors.right: parent.right
+    Item { x: win.sidebarAnim; width: parent.width - x
            anchors.bottom: parent.bottom; height: 38
         Rectangle { anchors.top: parent.top; anchors.left: parent.left
                     anchors.leftMargin: 20; anchors.right: parent.right
