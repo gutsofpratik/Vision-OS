@@ -463,5 +463,5 @@ grammar; the old globe ring read as a web button), city +
 Approximate/Last known subtitle and a refresh glyph; the
 current-location place card carries the arrow beside its name,
 like macOS. geoclue is a hard package depend now (was
-optdepends). Packaging: glass-weather pkgrel 31, glass-ui
+optdepends). Packaging: glass-weather pkgrel 32, glass-ui
 pkgrel 95 (new glyph), .SRCINFO resynced.

@@ -72,9 +72,9 @@ check("visible: Weather.places.length === 0" not in qml,
 check('name: "location"' in qml, "sidebar uses location arrow glyph")
 check('name: "globe"' not in qml, "globe glyph gone from Weather")
 check("currentSubtitle" in qml, "sidebar row subtitle states source")
-check("Approximate · tap to update" in qml,
+check("Approximate · update" in qml,
       "approximate state named in sidebar")
-check("Last known · tap to update" in qml,
+check("Last known · update" in qml,
       "last-known state named in sidebar")
 check("isCurrentLocation === true" in qml,
       "place card carries location arrow")

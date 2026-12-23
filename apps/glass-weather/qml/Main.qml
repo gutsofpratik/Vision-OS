@@ -263,12 +263,12 @@ GlassWindow {
     function currentSubtitle() {
         if (Weather.locating) return qsTr("Finding your location…")
         var p = win.currentPlace
-        if (!p) return qsTr("Use your current location")
+        if (!p) return qsTr("Use current location")
         if (p.locationStale)
-            return qsTr("Last known · tap to update")
+            return qsTr("Last known · update")
         if (p.locationSource === "ip")
-            return qsTr("Approximate · tap to update")
-        return qsTr("Tap to update")
+            return qsTr("Approximate · update")
+        return qsTr("Tap to refresh")
     }
     property int _lastSel: 0
     property bool searchOpen: false
@@ -1075,7 +1075,14 @@ GlassWindow {
                                                 : Theme.accentText
                                             anchors.verticalCenter: parent.verticalCenter }
                                 Column { anchors.verticalCenter: parent.verticalCenter
-                                         width: parent.width - 52
+                                         // Row width minus arrow,
+                                         // spacing and (when shown)
+                                         // the refresh glyph; -52
+                                         // truncated the subtitle.
+                                         width: parent.width - 24
+                                             - (win.currentPlace !== null
+                                                && !Weather.locating
+                                                ? 22 : 0)
                                          spacing: 0
                                     Text { width: parent.width
                                            elide: Text.ElideRight
