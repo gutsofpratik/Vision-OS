@@ -3950,6 +3950,7 @@ void SettingsBackend::readDefaultApps(std::function<void()> done) {
             return !a.noDisplay
                 && a.categories.contains(QStringLiteral("TerminalEmulator"));
         }, m_defaultTerminalId);
+        errors->removeDuplicates();
         m_defaultsError = errors->join(QLatin1Char('\n'));
         emit defaultsChanged();
         if (done) done();

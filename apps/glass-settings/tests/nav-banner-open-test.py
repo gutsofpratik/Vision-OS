@@ -62,6 +62,8 @@ chk('BackendError messages list (one banner per slot)',
     'property var messages' in be and 'readonly property string picked' in be)
 chk('BackendError suppresses refresh timeout banner',
     'm !== qsTr("This is taking too long. Try again.")' in be)
+chk('BackendError drops timeout/duplicate lines in multi-line errors',
+    'kept.indexOf(line) < 0' in be)
 chk('BackendError visible only on picked real failure',
     'visible: picked.length > 0' in be)
 n = allq.count('BackendError {')
@@ -86,6 +88,8 @@ chk('ctor warm-up probes delayed past first paint',
     'QTimer::singleShot(15000, this' in sb
     and 'QTimer::singleShot(0, this, [this] {\n        refreshDefaultApps'
     not in sb)
+chk('defaults error chain dedupes identical probe errors',
+    'errors->removeDuplicates();' in sb)
 chk('timeout error string unchanged in backend',
     'r.error = tr("This is taking too long. Try again.");' in sb)
 

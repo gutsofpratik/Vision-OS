@@ -21,10 +21,19 @@ Rectangle {
         var list = root.messages.length > 0 ? root.messages
                                             : [root.message]
         for (var i = 0; i < list.length; i++) {
-            var m = list[i] || ""
-            if (m.length > 0
-                    && m !== qsTr("This is taking too long. Try again."))
-                return m
+            // Multi-line errors (sequential probe chains join one
+            // line per probe): drop timeout lines and duplicate
+            // lines, keep real failures once each.
+            var lines = (list[i] || "").split("\n")
+            var kept = []
+            for (var j = 0; j < lines.length; j++) {
+                var line = lines[j].trim()
+                if (line.length > 0
+                        && line !== qsTr("This is taking too long. Try again.")
+                        && kept.indexOf(line) < 0)
+                    kept.push(line)
+            }
+            if (kept.length > 0) return kept.join("\n")
         }
         return ""
     }
