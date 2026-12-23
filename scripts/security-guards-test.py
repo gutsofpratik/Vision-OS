@@ -3825,7 +3825,7 @@ check("D182 text loadFile/diff regular-file 16MB bounded read",
           "apps/glass-text/tests/loadlimit-test.cpp"))
 
 # --- D183 weather response body caps (security batch119): all
-# 7 replies readAll()ed with timeout but no size cap; tiles
+# replies readAll()ed with timeout but no size cap; tiles
 # buffered fully before the 2 MB stored check. guardReply
 # bounds read buffer cap+1 + aborts past cap (16 MiB JSON,
 # 2 MiB tiles); renumber by landing order vs D181-D183 claims.
@@ -3836,7 +3836,7 @@ check("D183 weather replies body-capped, oversized aborted",
       and "kMaxTileBytes = 2 * 1024 * 1024" in _body119
       and "setReadBufferSize(cap + 1)" in _body119
       and "bytesAvailable() > cap" in _body119
-      and _weather119.count("weatherbody::guardReply(") == 7
+      and _weather119.count("weatherbody::guardReply(") == 8
       and "guardReply(reply, weatherbody::kMaxTileBytes)" in _weather119
       and "batch119 oversized weather reply aborted" in read(
           "apps/glass-weather/tests/bodylimit-test.cpp"))
