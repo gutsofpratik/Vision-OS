@@ -100,17 +100,10 @@ Window {
         ? Font.Normal : Font.DemiBold
     readonly property color ccGlass: Theme.ccGlass
     readonly property color ccGlassHover: Theme.ccGlassHover
-    readonly property color ccOffDisc: win.ccSolid
-        ? Theme.ccOffDisc
-        : Theme.light ? Theme.ccOffDisc
-                      : Qt.rgba(0.08, 0.09, 0.11, 0.38)
-    // On-disc (Dark Mode / Focus): MUTED glass, never the
-    // stark white disc batch4 flagged in dark mode (video
-    // f-0057 disc is a soft glass step over the pill).
-    readonly property color ccOnDisc: win.ccSolid
-        ? Theme.ccOnDisc
-        : Theme.light ? Qt.rgba(0.11, 0.11, 0.13, 0.55)
-                      : Qt.rgba(1, 1, 1, 0.22)
+    // Off disc grey / on disc blue (Theme tokens, Pratik
+    // Dec 23); no local dark override greying the tile.
+    readonly property color ccOffDisc: Theme.ccOffDisc
+    readonly property color ccOnDisc: Theme.accent
     readonly property color ccOnInk: "white"
     readonly property color ccBorder: Theme.light
         ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.30)
@@ -353,20 +346,13 @@ Window {
         }
     }
 
-    // Batch87: CC pieces float directly on wallpaper (panel
-    // shadow:false, no slab) but cast no shadow -- every
-    // capsule/circle/card/edit pill sat flat pasted-on in
-    // both modes, wallpaper stripes running straight to the
-    // piece edge, while video f-0060/f-0090 pieces each cast
-    // a soft underside shadow. Theme.pieceShadow tokens exist
-    // for exactly "CC pills/circles" (banners batch85, NC/
-    // widget cards batch86 wired theirs; CC was the deferred
-    // remainder). Three layers clipped to the strip below
-    // the piece edge (batch85 recipe), so the translucent
-    // ccGlass interior is never greyed by its own shadow.
-    // Floating pieces only: inner discs (capsule icon disc,
-    // Now Playing artwork) stay flush
-    // with no shadow, as in the video.
+    // CC pieces float on wallpaper; shadow is a minimal
+    // soft underside only (Pratik Dec 23 photo: the batch87
+    // three-layer shadow read as a heavy dark slab under
+    // every capsule on his VMware). Same clipped-strip
+    // recipe at a third of the token opacity, so Clear
+    // glass stays clear and the wallpaper carries it.
+    // Floating pieces only: inner discs stay flush.
     component CcPieceShadow: Item {
         property real hostHeight: 60
         property real hostRadius: 30
@@ -382,7 +368,8 @@ Window {
                 height: hostHeight
                 y: -hostHeight + [6, 4, 2][index]
                 radius: Math.max(0, hostRadius - _inset)
-                color: Theme.pieceShadow; opacity: modelData } }
+                color: Theme.pieceShadow
+                opacity: modelData * 0.32 } }
     }
 
     // Mac-correct glyphs the vendored MacTahoe subset cannot
@@ -546,19 +533,21 @@ Window {
         property bool castShadow: true
         signal clicked()
         width: 60; height: 60; radius: width / 2
-        // Press/hover = full inversion to the on-disc colour
-        // (white in Dark, dark in Light -- milky rule), not a
-        // wash; ON keeps its blue / on-disc fill.
+        // ON = blue disc; OFF = clear glass circle (grey
+        // glyph disc grammar, Pratik Dec 23). Hover is a
+        // glass step only, never a white/dark inversion
+        // that reads as a state change.
         color: circ.on && circ.available
-               ? (circ.whiteDisc ? win.ccOnDisc : Theme.accent)
+               ? Theme.accent
                : circArea.containsMouse && !win.editing
-                 ? win.ccOnDisc : win.ccGlass
+                 ? win.ccGlassHover : win.ccGlass
         border.color: circ.activeFocus ? Theme.focusRing
                       : win.ccBorder
         border.width: circ.activeFocus ? 1 : 1
-        // Unavailable fades like a disabled menu row
-        // (Theme.menuDisabledOpacity, Pratik Dec 22).
-        opacity: circ.available ? 1.0 : Theme.menuDisabledOpacity
+        // Off never greys the circle (Pratik Dec 23): the
+        // glass + glyph stay full strength; only the disc
+        // colour carries on (blue) / off (grey-glass).
+        opacity: 1.0
         scale: circArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -601,10 +590,7 @@ Window {
             circ.dwellDone = false
         }
         property color glyphColor: circ.on && circ.available
-            ? (circ.whiteDisc ? win.ccOnInk : "white")
-            : circArea.containsMouse && !win.editing
-              ? win.ccOnInk
-              : win.ccInk
+            ? "white" : win.ccInk
         // Batch63: off/hover/white-disc glyphs sit on the
         // translucent ccGlass/ccOnDisc disc, not a saturated
         // fill -- white Stage/Screenshot glyphs
@@ -706,7 +692,10 @@ Window {
         border.color: tile.activeFocus ? Theme.focusRing
                       : win.ccBorder
         border.width: tile.activeFocus ? 1 : 1
-        opacity: tile.available ? 1.0 : Theme.menuDisabledOpacity
+        // Off never greys the tile (Pratik Dec 23): glass
+        // and label stay full strength always; only the
+        // icon circle is blue on / grey off.
+        opacity: 1.0
         scale: tileArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -761,9 +750,10 @@ Window {
         Rectangle { id: circle; width: 39; height: 39; radius: 20
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
+            // Blue circle on, grey circle off -- tile glass
+            // and label never change (Pratik Dec 23).
             color: tile.on && tile.available
-                   ? (tile.whiteDisc ? win.ccOnDisc : Theme.accent)
-                   : tile.bareDisc ? "transparent" : win.ccOffDisc
+                   ? Theme.accent : win.ccOffDisc
             border.color: tile.bareDisc && !tile.on ? "transparent"
                           : win.ccBorder
             border.width: 1
@@ -1287,7 +1277,6 @@ Window {
                             visible: win.isShown("dark")
                             editKey: "dark"
                             macGlyph: "darkmode"; name: "Dark Mode"
-                            whiteDisc: true
                             description: Theme.light ? "Off" : "On"
                             on: !Theme.light
                             onClicked: {
@@ -1308,16 +1297,15 @@ Window {
                                 - (win.isShown("screenshot") ? 70 : 0)
                             visible: win.isShown("focus")
                             editKey: "focus"
-                            // Off: "Focus" one line, no subtitle
-                            // (video 01:00). On: relabels with a
-                            // white moon disc + "On" (video 01:38).
+                            // Off: "Focus" one line, grey moon
+                            // disc. On: blue moon disc + "On"
+                            // (Pratik Dec 23 on/off grammar).
                             // Checked state still announces off.
                             label: Notifications.focusMode
                                    && Notifications.focusModeName !== ""
                                    ? Notifications.focusModeName : "Focus"
                             icon: "focus"; expandable: true; slash: false
                             expandName: "Focus details"
-                            whiteDisc: true; bareDisc: true
                             on: Notifications.focusMode
                             subtitle: Notifications.focusMode
                                       ? "On" : ""
@@ -1890,8 +1878,7 @@ Window {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 icon: "night"; name: "Night Shift"
                                 on: win.nightShiftOn
-                                whiteDisc: true
-                                description: "Toggle Night Shift"
+                                    description: "Toggle Night Shift"
                                 onClicked: {
                                     if (System.setNightShift(!win.nightShiftOn))
                                         win.status = ""

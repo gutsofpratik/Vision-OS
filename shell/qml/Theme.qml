@@ -307,24 +307,33 @@ QtObject {
     // connectivity only (consumer grammar). Off discs are
     // one step over the CC veil, never solid grey. _solid
     // (RT/IC) keeps the solid plate per mode.
+    // Pratik Dec 23 photo: CC glass read grey/opaque, not
+    // refracting wallpaper. Clear veil halved (light
+    // 0.16->0.08, dark 0.15->0.07; slopes raised so Tinted
+    // endpoints -- milky light / charcoal dark -- are
+    // unchanged): truly clear, wallpaper carries colour,
+    // blur/refraction does the frost like f-0057.
     readonly property color ccGlass: _solid
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.16 + 0.66 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.15 + 0.63 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.08 + 0.74 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.07 + 0.71 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
                  : Qt.rgba(0.20, 0.20, 0.21, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.30 + 0.58 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.19 + 0.65 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.18 + 0.70 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.12 + 0.72 * tintT)
     readonly property color ccInk: light ? "#1d1d1f" : "white"
     readonly property color ccMuted: light
         ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
+    // Off icon circle = grey (Pratik Dec 23: blue on, grey
+    // off, tile itself never greyed). Neutral grey step
+    // over the clear veil in both modes.
     readonly property color ccOffDisc: _solid
-        ? (light ? Qt.rgba(0.88, 0.88, 0.89, 0.97)
-                 : Qt.rgba(0.22, 0.22, 0.23, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.42 + 0.20 * tintT)
-                : Qt.rgba(1, 1, 1, 0.16 + 0.08 * tintT)
+        ? (light ? Qt.rgba(0.78, 0.79, 0.81, 0.97)
+                 : Qt.rgba(0.36, 0.37, 0.39, 0.97))
+        : light ? Qt.rgba(0.52, 0.54, 0.57, 0.38 + 0.20 * tintT)
+                : Qt.rgba(0.52, 0.54, 0.57, 0.42 + 0.10 * tintT)
     readonly property color ccOnDisc: light
         ? Qt.rgba(0.11, 0.11, 0.13, 0.88) : Qt.rgba(1, 1, 1, 0.92)
     readonly property color ccOnInk: light ? "white" : "#1c1c20"
@@ -727,7 +736,7 @@ QtObject {
     // (top pills already flat grey in dark); sigma
     // 5.0->6.0 and GlassBackdrop smoothBlur separable
     // kernel kills the tap lattice. KWin blur 20->24.
-    readonly property real ccBlurSigma: 6.0
+    readonly property real ccBlurSigma: 4.6 // Dec 23: clearer frost, refraction reads (was 6.0 opaque-grey)
     readonly property real ccBezel: 12
     readonly property real ccRimShift: 16
     // Gentler OverShifted exponent than the shared 2.6:
@@ -744,7 +753,7 @@ QtObject {
     // clearer displaced image at the edge with frost
     // inside, so the rim reads sharper than the centre.
     readonly property real ccRimSharp: 0.7
-    readonly property real ccSaturation: 0.84 // batch29: 0.94 kept backdrop saturated vs f-0057 pale; panelSaturation family
+    readonly property real ccSaturation: 0.96 // Dec 23: wallpaper colour carries Clear glass (was 0.84 grey)
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill
