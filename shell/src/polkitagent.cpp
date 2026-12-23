@@ -279,10 +279,17 @@ private:
         if (!m_active) return;
         if (m_session) {
             disconnect(m_session, nullptr, this, nullptr);
-            m_session->cancel();
+            // Only cancel a live session (user switch). After
+            // completed(false) a cancel tells the daemon the
+            // whole authentication is cancelled, so the retry
+            // session never prompts and pkexec fails at once
+            // (Dec 23 VM: wrong password closed the dialog
+            // instead of offering a retry).
+            if (!m_sessionDone) m_session->cancel();
             m_session->deleteLater();
             m_session = nullptr;
         }
+        m_sessionDone = false;
         const int idx = qBound(0, m_dialog->selectedUser(),
                                int(m_current.identities.size()) - 1);
         if (m_current.identities.isEmpty()) {
@@ -323,6 +330,7 @@ private:
         else finish();
     }
     void sessionCompleted(bool gained) {
+        m_sessionDone = true;
         if (gained || m_cancelled) {
             finish();
             return;
@@ -357,6 +365,7 @@ private:
     QList<Request> m_queue;
     bool m_active = false;
     bool m_cancelled = false;
+    bool m_sessionDone = false;
     int m_attempts = 0;
     QString m_lastError;
 };

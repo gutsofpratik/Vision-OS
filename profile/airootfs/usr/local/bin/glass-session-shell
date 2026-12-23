@@ -40,7 +40,7 @@ if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
   unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED
 fi
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY \
-  XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS \
+  XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XDG_SESSION_ID \
   XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME 2>/dev/null || true
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY \
   XAUTHORITY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS \
@@ -76,6 +76,7 @@ if [[ -n "$polkit_agent" ]]; then
     glass-polkit-agent.service 2>/dev/null \
     || systemd-run --user --no-block --collect \
          --unit=glass-polkit-agent \
+         --setenv=XDG_SESSION_ID="${XDG_SESSION_ID:-}" \
          "$polkit_agent" \
          >/dev/null 2>&1 || true
 fi
