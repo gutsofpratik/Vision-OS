@@ -11,6 +11,9 @@ Rectangle {
     // placeholder as the name (Search/Launcher grammar).
     property string accessibleName: ""
     property bool showIcon: true
+    // Leading glyph: Search swaps magnifier -> mode glyph
+    // (Applications/Files/Actions/Clipboard, video f-0207).
+    property string glyphName: "search"
     property int fontSize: 16 // Search capsule sets the large video scale
     signal accepted()
     signal navigate(int dir)
@@ -95,7 +98,8 @@ Rectangle {
                     height: root.height
                     y: -root.height + [6, 4, 2][index]
                     radius: Math.max(0, root.radius - _inset)
-                    color: Theme.pieceShadow; opacity: modelData } } } }
+                    color: Theme.pieceShadow
+                    opacity: modelData * 0.45 } } } }
     GlassBackdrop { anchors.fill: parent
         visible: !root.bare && root.backdropSurface !== ""
                  && !Theme.reduceTransparency
@@ -110,8 +114,9 @@ Rectangle {
     function clear() { input.text = "" }
     GlassEdge { anchors.fill: parent; radius: root.radius
                 visible: !root.bare }
-    GlassUI.GlassIcon { id: glyph; visible: root.showIcon; name: "search"
-        width: 17; height: 17; color: Theme.muted
+    GlassUI.GlassIcon { id: glyph; visible: root.showIcon
+        name: root.glyphName
+        width: 19; height: 19; color: Theme.muted
         anchors.left: parent.left; anchors.leftMargin: 15
         anchors.verticalCenter: parent.verticalCenter }
     // Settings > Keyboard text options (customize/keyboard-*,

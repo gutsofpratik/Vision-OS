@@ -10,6 +10,14 @@ QtObject {
     // Mirrored from GlassUI Theme (POLISH8): shell must honour the same
     // Reduce-Motion + motion/grid tokens until it imports GlassUI.
     property bool reduceMotion: false
+    // Accessibility Reduce Motion ONLY (Main.applyShared):
+    // reduceMotion above also flips on software/VM graphics,
+    // which killed every Spotlight animation on VMware
+    // (Pratik Dec 23 "there is no animation"). Surfaces whose
+    // motion is transform/opacity-only (Search) gate on this
+    // instead, so VM keeps mac-grammar animation while a
+    // user who asked for reduced motion still gets none.
+    property bool reduceMotionUser: false
     // Software/VM graphics (ShellPrefs.softwareGlass, set in
     // Main.applyShared): panels paint opacity 1 instantly
     // there -- a 0-duration opacity Behavior on the software

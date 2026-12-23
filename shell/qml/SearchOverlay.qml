@@ -4,8 +4,18 @@ import QtQuick
 import QtQuick.Window
 import GlassShell
 import GlassUI as GlassUI
-// Universal search with the prototype prefix grammar:
+// Spotlight (video f-0049..f-0056, f-0207/f-0208/f-0220):
+// first open = onboarding Continue card teaching the four
+// locations, then resting capsule + 4 circular chips
+// (Applications/Files/Actions/Clipboard). Chip click or
+// Cmd/Ctrl+1..4 at rest enters that location (header glyph
+// + name swap, panel grows down); the same keys while a
+// term is typed activate the result row carrying that pill
+// (documented resolution of the video's two grammars).
+// "/" filters the locations, Up recalls recent searches.
+// Typed prefix grammar still works for keyboard users:
 //   > actions   a: apps   f: files   c: controls & settings   = calculate
+// but mode entry never shows literal prefix text.
 // No prefix mixes all of them. Hinglish synonyms map to real targets
 // (awaz -> Sound settings, tasveer -> Photos, hisaab -> Calculator...).
 // Calculator is a small recursive-descent parser, never eval().
@@ -19,7 +29,10 @@ Window {
     // Loader-created panel windows never presented in VM
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
-    visible: open; color: "transparent"
+    // closing keeps the surface mapped through the reverse
+    // fade/scale (closeTimer hides it); visible:open alone
+    // cut dismissal in one frame wherever the binding held.
+    visible: open || closing; color: "transparent"
     flags: Qt.FramelessWindowHint; width: 512
     // Resting state (video f-0055): floating capsule + 4 circular
     // chips, group ~500 wide top-centre, no panel, no results.
@@ -27,8 +40,70 @@ Window {
     // field (video f-0220: field top, hairline, results below).
     // The large panel in f-0050 is the first-run Continue sheet,
     // not the resting state -- no panel/chips invented at rest.
-    readonly property bool expanded: win.results.length > 0
+    readonly property bool expanded: win.introOpen
+        || win.results.length > 0
         || win.mode !== "" || field.text.trim() !== ""
+    // First-run onboarding card (video f-0050): shown until
+    // Continue (or typing / a location key) marks it seen in
+    // ShellPrefs; Esc leaves it unseen for next open.
+    property bool introOpen: false
+    // Location entered via chip / Cmd+1..4 / "/" filter, as
+    // opposed to a typed prefix: field text is the bare term.
+    property string explicitMode: ""
+    property int historyIndex: -1
+    property string historyDraft: ""
+    property bool applyingHistory: false
+    property string appCategory: ""
+    property int gridIndex: 0
+    readonly property var locations: [
+        { mode: "apps", name: "Applications", icon: "store",
+          keys: "\u23181", desc: "Search applications only." },
+        { mode: "files", name: "Files", icon: "folder",
+          keys: "\u23182", desc: "Search files and folders only." },
+        { mode: "actions", name: "Actions", icon: "layers",
+          keys: "\u23183", desc: "Run an action or shortcut." },
+        { mode: "clipboard", name: "Clipboard", icon: "paste",
+          keys: "\u23184", desc: "Search clipboard history." } ]
+    function modeName(m) {
+        for (var i = 0; i < win.locations.length; ++i)
+            if (win.locations[i].mode === m)
+                return win.locations[i].name
+        return m === "filter" ? "Filter"
+             : m === "controls" ? "Controls"
+             : m === "calc" ? "Calculator" : "Spotlight Search"
+    }
+    function modeGlyph(m) {
+        for (var i = 0; i < win.locations.length; ++i)
+            if (win.locations[i].mode === m)
+                return win.locations[i].icon
+        return m === "filter" ? "filter" : "search"
+    }
+    readonly property bool appsGrid: win.mode === "apps"
+        && win.term === "" && !win.introOpen && win.showApps
+    // Animation gates on the user's Reduce Motion only:
+    // Theme.reduceMotion also flips on VMware/software GL,
+    // which made Spotlight pop with zero animation there
+    // (Pratik Dec 23). Transform/opacity/height springs on
+    // this one surface are cheap even in software.
+    readonly property bool motionOff: Theme.reduceMotionUser
+    // Clear veil, counted ONCE (Pratik VMware photo Dec 23:
+    // capsule+chips opaque navy over blue sky). Root cause:
+    // vmwgfx -> softwareGlass -> Canvas backdrop off, and
+    // the dark veil was painted twice (base + overlay,
+    // alpha 0.16 x2 = 0.29) with a heavy piece shadow.
+    // Fallback without the effect is still light clear:
+    // wallpaper colour carries the surface in both modes;
+    // milky/charcoal only via Tinted (tintT), solid a11y
+    // states keep Theme.glass.
+    readonly property color searchVeil: Theme._solid
+        ? Theme.glass
+        : Theme.light
+          ? Qt.rgba(1, 1, 1, 0.10 + 0.68 * Theme.tintT)
+          : Qt.rgba(0.07, 0.08, 0.10, 0.16 + 0.56 * Theme.tintT)
+    // Reverse close: surface stays mapped while the panel
+    // fades/scales out, then hides itself (Main no longer
+    // hides Search imperatively).
+    property bool closing: false
     // Batch107: field width sprang open (Behavior enabled
     // only while expanded) but snapped 496->292 in one frame
     // on clear, while chips faded and the window height
@@ -68,7 +143,9 @@ Window {
     // (6px gap before); panel stays anchored exactly as
     // before, resting height untouched.
     height: Math.min(Screen.height - 16,
-                win.expanded
+                win.introOpen ? 592
+                : win.appsGrid ? 592
+                : win.expanded
                 ? 248 + Math.min(340, Math.max(46,
                     win.results.length * 46 - 2
                     + win.sectionCount * 24))
@@ -77,19 +154,29 @@ Window {
     // capsule necks, pinches off a gooey blob, chips separate.
     property real morph: 0
     NumberAnimation { id: morphAnim; target: win; property: "morph"
-        from: 0; to: 1; duration: Theme.reduceMotion ? 0 : 140
+        from: 0; to: 1; duration: win.motionOff ? 0 : 380
         easing.type: Easing.OutQuint }
     // Spring, not timed: typing retargets mid-flight and the glass
     // keeps its velocity instead of restarting an easing curve.
-    Behavior on height { enabled: !Theme.reduceMotion
+    Behavior on height { enabled: !win.motionOff
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true
-    onOpenChanged: { // Publish now + track through the spring:
-                     // waiting for settle left the first frames
-                     // with offset/no per-rect glass, and closing
-                     // dropped it under the exit fade.
-                      }
+    // Reverse close (video dismissal is a quick fade/scale,
+    // not a hard cut): stay mapped 190ms while the panel
+    // animates out, then hide. Reopen mid-close re-preps
+    // (visible never flipped, so onVisibleChanged won't).
+    Timer { id: closeTimer; interval: 190
+            onTriggered: { win.closing = false; win.hide() } }
+    onOpenChanged: {
+        if (win.open) {
+            if (win.closing) { win.closing = false
+                               closeTimer.stop()
+                               win.prepareOpen() }
+        } else if (win.visible) {
+            win.closing = true
+            if (win.motionOff) { win.closing = false; win.hide() }
+            else closeTimer.restart() } }
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 400
             onTriggered: win.primed = true }
@@ -99,6 +186,13 @@ Window {
     property var results: []
     property int sectionCount: 0
     property string mode: ""
+    // Mode/filter switch crossfade (results pane only; the
+    // capsule/header stay put like the video morph).
+    onModeChanged: if (win.open && !win.motionOff)
+                       modeFade.restart()
+    NumberAnimation { id: modeFade; target: resultsCard
+        property: "opacity"; from: 0.35; to: 1; duration: 170
+        easing.type: Easing.OutQuint }
     property string term: ""
     property string status: ""
     // Settings > Search > Results From (shared customize/*, live
@@ -689,7 +783,39 @@ Window {
         var q = field.text.trim(), t = q.toLowerCase()
         win.mode = ""; win.term = t
         var out = []
-        if (q.indexOf(">") === 0) {
+        if (win.introOpen) {
+            // Onboarding card replaces results until Continue.
+            win.sectionCount = 0; win.results = []
+            list.currentIndex = -1; return
+        }
+        if (q.indexOf("/") === 0) {
+            // "/" filter (video f-0050): locations, narrowed
+            // by the text after the slash; Enter/click enters.
+            win.mode = "filter"
+            win.term = q.substring(1).trim().toLowerCase()
+            for (var li = 0; li < win.locations.length; ++li) {
+                var loc = win.locations[li]
+                if (win.term === ""
+                        || loc.name.toLowerCase().indexOf(win.term) >= 0)
+                    out.push({ kind: "location", label: loc.name,
+                               detail: loc.desc, icon: "",
+                               glyph: loc.icon, mode: loc.mode,
+                               keys: loc.keys })
+            }
+        } else if (win.explicitMode !== "") {
+            // Location from chip / Cmd+1..4 / filter: the field
+            // holds the bare term, header carries glyph+name.
+            win.mode = win.explicitMode; win.term = t
+            if (win.mode === "apps")
+                out = t === "" ? [] : win.appResults(t, 12)
+            else if (win.mode === "files")
+                out = t === "" ? win.downloadRows()
+                               : win.fileResults(t, 12)
+            else if (win.mode === "actions")
+                out = win.actionResults(t, 12, false)
+            else if (win.mode === "clipboard")
+                out = win.clipboardResults(t, 12)
+        } else if (q.indexOf(">") === 0) {
             win.mode = "actions"; win.term = q.substring(1).trim().toLowerCase()
             out = win.actionResults(win.term, 12, false)
         } else if (q.indexOf("=") === 0) {
@@ -727,19 +853,23 @@ Window {
                 var crow = win.calcRow(q)
                 if (crow) out.push(crow)
             }
+            // Grouped in location order first (Applications,
+            // Files, Actions, Clipboard), then the rest.
             // Push into one array: the concat chain copied the
             // growing result list ~12 times per keystroke.
-            win.appendAll(out, win.emojiResults(t, 3))
-            win.appendAll(out, win.settingsResults(t, 3))
             win.appendAll(out, win.appResults(t, 6))
-            win.appendAll(out, win.actionResults(t, 3, false))
-            if (t.length >= 2) {
+            if (t.length >= 2)
                 win.appendAll(out, win.fileResults(t, 4))
+            win.appendAll(out, win.actionResults(t, 3, false))
+            if (t.length >= 2)
+                win.appendAll(out, win.clipboardResults(t, 3))
+            win.appendAll(out, win.settingsResults(t, 3))
+            win.appendAll(out, win.emojiResults(t, 3))
+            if (t.length >= 2) {
                 win.appendAll(out, win.calendarResults(t, 3))
                 win.appendAll(out, win.contactResults(t, 3))
                 win.appendAll(out, win.dictionaryResults(t, 2))
                 win.appendAll(out, win.mailMessageResults(t, 3))
-                win.appendAll(out, win.clipboardResults(t, 3))
                 win.appendAll(out, win.historyResults(t, 2))
             }
             win.appendAll(out, win.relatedResults(t, out, 3))
@@ -757,8 +887,11 @@ Window {
         win.rebuilding = false
     }
     function kindLabel(kind) {
-        return kind === "app" ? "App" : kind === "file" ? "File"
-             : kind === "settings" ? "Settings" : kind === "action" ? "Action"
+        return kind === "app" ? "Applications"
+             : kind === "file" ? "Files"
+             : kind === "location" ? "Filter"
+             : kind === "settings" ? "Settings"
+             : kind === "action" ? "Actions"
              : kind === "calc" ? "Calculator"
              : kind === "history" ? "Recent"
              : kind === "clipboard" ? "Clipboard"
@@ -778,12 +911,85 @@ Window {
         if (win.mode === "clipboard")
             return "Clipboard history is empty"
         if (win.term === "" && win.mode === "") return "Type to search"
-        if (win.mode === "files") return win.term === "" ? "Type a filename to search your folders"
+        if (win.mode === "filter")
+            return "No locations match “" + win.term + "”"
+        if (win.mode === "files") return win.term === "" ? "No downloads yet — type a filename to search your folders"
                                                          : "No files match “" + win.term + "”"
         if (win.mode === "apps") return "No apps match “" + win.term + "”"
         if (win.mode === "actions") return "No actions match “" + win.term + "”"
         if (win.mode === "controls") return "No controls match “" + win.term + "”"
         return "No results for “" + win.term + "”"
+    }
+    // Files location at rest: recent Downloads (real files,
+    // newest first) instead of a blank panel; typing searches
+    // folders as before. Honest empty text when none.
+    function downloadRows() {
+        if (!win.showFiles) return []
+        var items = Apps.downloadsItems(8), out = []
+        for (var i = 0; i < items.length; ++i)
+            out.push({ kind: "file", label: items[i].name,
+                       detail: items[i].isDir
+                           ? "Downloads · Folder" : "Downloads",
+                       icon: "", path: items[i].path })
+        return out
+    }
+    // Same category buckets as the Launcher chips (video
+    // f-0208 category row over the Applications grid).
+    readonly property var categoryNames: ["Utilities",
+        "Productivity & Finance", "Entertainment", "Creativity",
+        "Social", "Other"]
+    function bucketOf(a) {
+        var cats = (a.categoryList && a.categoryList.length)
+            ? a.categoryList.join(";") : (a.categories || "")
+        cats = cats.toLowerCase()
+        if (/utility|system|settings|accessibility|security/.test(cats))
+            return "Utilities"
+        if (/office|productivity|finance|texteditor|spreadsheet|presentation|calendar|contact|email/.test(cats))
+            return "Productivity & Finance"
+        if (/graphics|photography|audio|video|multimedia|music|drawing/.test(cats))
+            return "Creativity"
+        if (/game|entertainment|player/.test(cats))
+            return "Entertainment"
+        if (/network|chat|social|instantmessaging|webbrowser/.test(cats))
+            return "Social"
+        return "Other"
+    }
+    function gridEntries() {
+        var out = win.appEntries.filter(function(a) {
+            return win.appCategory === ""
+                || win.bucketOf(a) === win.appCategory })
+        out.sort(function(a, b) {
+            return a.name.localeCompare(b.name) })
+        return out
+    }
+    function dismissIntro() {
+        if (!win.introOpen) return
+        ShellPrefs.setString("search/intro-seen", "1")
+        win.introOpen = false
+        // Continue morphs card -> capsule + chips (f-0051/52).
+        win.morph = 0; morphAnim.restart()
+        win.rebuild(); field.forceActiveFocus()
+    }
+    // Enter a location, or toggle it off when already there
+    // with an empty term (chip / Cmd+1..4 / filter row).
+    function setMode(m) {
+        win.dismissIntro()
+        if (win.mode === m && field.text.trim() === "") {
+            win.explicitMode = ""; win.appCategory = ""
+            field.text = ""; win.rebuild()
+        } else {
+            win.explicitMode = m
+            if (m === "apps") { win.appCategory = ""
+                                win.gridIndex = 0 }
+            // Drop filter/prefix text; keep a bare typed term.
+            if (win.mode === "filter" || win.mode === "apps"
+                    || win.mode === "files" || win.mode === "actions"
+                    || win.mode === "clipboard"
+                    || win.mode === "controls" || win.mode === "calc")
+                field.text = win.mode === "filter" ? "" : win.term
+            win.rebuild()
+        }
+        field.forceActiveFocus()
     }
     // Keyboard route to the prefix chips: Tab from the field
     // cycles results first, then lands here (see onTabNavigate);
@@ -836,13 +1042,14 @@ Window {
     }
     function activate(r) {
         if (!r || r.kind === "none") return
+        if (r.kind === "location") { win.setMode(r.mode); return }
         if (r.kind === "history") { field.text = r.label; return }
         if (r.kind === "clipboard") {
             win.status = System.copyText(r.value)
                 ? "Copied from clipboard history" : "Copy failed"
             return
         }
-        win.recordHistory(field.text)
+        win.recordHistory(win.mode === "" ? field.text : win.term)
         if (r.kind === "web") {
             if (Apps.openWebSearch(r.query)) ShellState.closeOverlays()
             else win.status = "Couldn't open the browser"
@@ -881,8 +1088,10 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
+                enabled: win.open
                 onClicked: ShellState.closeOverlays() }
     GlassPanel { id: panel; objectName: "searchPanel"
+        enabled: win.open
         color: "transparent"
         borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
@@ -890,13 +1099,13 @@ Window {
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Top
         transform: Translate { y: win.open ? 0 : -14
-            Behavior on y { enabled: !Theme.reduceMotion
+            Behavior on y { enabled: !win.motionOff
                 SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
-            duration: win.open ? Theme.panelInMs : Theme.panelOutMs
+            duration: win.motionOff ? 0 : win.open ? 220 : 170
             easing.type: Easing.OutQuint } }
-        Behavior on scale { enabled: !Theme.reduceMotion
+        Behavior on scale { enabled: !win.motionOff
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
@@ -913,13 +1122,15 @@ Window {
         Rectangle { id: expandedBg; visible: opacity > 0.01
             opacity: win.expanded ? 1 : 0
             Behavior on opacity { NumberAnimation {
-                duration: win.expanded ? Theme.panelInMs
-                                       : Theme.panelOutMs
+                duration: win.motionOff ? 0
+                    : win.expanded ? 200 : 150
                 easing.type: Easing.OutQuint } }
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top
-            height: morphRow.height + resultsCard.height
-            radius: 22; color: "transparent" // veil once, below
+            height: morphRow.height
+                + (win.introOpen ? introCard.height
+                                 : resultsCard.height)
+            radius: 22; color: "transparent"
             border.color: Theme.hairline; border.width: 1
             GlassBackdrop { anchors.fill: parent
                 visible: !Theme.reduceTransparency
@@ -927,7 +1138,7 @@ Window {
                 radius: 22 }
             Rectangle { anchors.fill: parent; radius: 22
                 visible: !Theme.reduceTransparency
-                color: Theme.glass }
+                color: win.searchVeil }
             // Video expanded panel: field sits in the panel
             // top, hairline under it, results below (f-0050).
             Rectangle { anchors.left: parent.left
@@ -971,7 +1182,7 @@ Window {
                             radius: Math.max(0,
                                 expandedBg.radius - _inset)
                             color: Theme.pieceShadow
-                            opacity: modelData } } } } }
+                            opacity: modelData * 0.45 } } } } }
         Column { anchors.fill: parent
             spacing: win.expanded ? 0 : 10
             Item { id: morphRow; width: parent.width; height: 48
@@ -985,7 +1196,7 @@ Window {
                     height: 38 * (1 - win.morph) + 4
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.glass
+                    color: win.searchVeil
                     border.color: Theme.hairline; border.width: 1 }
                 Rectangle { id: blob
                     visible: neck.visible
@@ -994,7 +1205,7 @@ Window {
                     height: 44 - 10 * win.morph
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.glass
+                    color: win.searchVeil
                     border.color: Theme.hairline; border.width: 1 }
             // Tahoe contour glow (MacShell): outline lights up
             // nearest the cursor while hovering the capsule.
@@ -1004,10 +1215,10 @@ Window {
                 mouse: capsuleHover.point.position }
             HoverHandler { id: capsuleHover; target: field }
             TextFieldLike { id: field; height: 48; radius: 24
-                fill: Theme.glass; bare: win.expanded
+                fill: win.searchVeil; bare: win.expanded
                 width: win.expanded ? morphRow.width
                        : 292 + 204 * (1 - win.morph)
-                Behavior on width { enabled: !Theme.reduceMotion
+                Behavior on width { enabled: !win.motionOff
                         && (win.expanded || win.collapsing)
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
@@ -1016,8 +1227,13 @@ Window {
                             && Math.abs(width
                                 - (292 + 204 * (1 - win.morph))) < 0.5)
                         win.collapsing = false }
-                // Video f-0055/f-0212 wording (batch18).
-                placeholder: "Spotlight Search"
+                // Video f-0055 wording; mode entry swaps the
+                // header to mode glyph + name (f-0207).
+                placeholder: win.mode === "" || win.introOpen
+                    ? "Spotlight Search" : win.modeName(win.mode)
+                glyphName: win.introOpen ? "search"
+                    : win.modeGlyph(win.mode)
+                gridArrows: win.appsGrid
                 fontSize: 18 // capsule type at video scale
                 backdropSurface: "search"
                 backdropAnchor: "top-centre"
@@ -1028,10 +1244,59 @@ Window {
                 onLookUp: word => { field.text = word
                                     field.forceActiveFocus() }
                 onTextChanged: { if (field.text !== "") win.primed = true
+                                 if (!win.applyingHistory)
+                                     win.historyIndex = -1
+                                 // Typing past the onboarding
+                                 // card counts as seen.
+                                 if (win.introOpen
+                                         && field.text !== "")
+                                     win.dismissIntro()
                                  win.status = ""; win.rebuild() }
-                onAccepted: if (list.currentIndex >= 0)
-                                win.activate(win.results[list.currentIndex])
+                onAccepted: {
+                    if (win.introOpen) { win.dismissIntro(); return }
+                    if (win.appsGrid) {
+                        var entries = win.gridEntries()
+                        if (win.gridIndex >= 0
+                                && win.gridIndex < entries.length) {
+                            win.recordHistory(entries[win.gridIndex].name)
+                            if (Apps.launch(entries[win.gridIndex].index))
+                                ShellState.closeOverlays()
+                            else win.status = "Could not launch "
+                                + entries[win.gridIndex].name }
+                        return }
+                    if (list.currentIndex >= 0)
+                        win.activate(win.results[list.currentIndex]) }
+                onArrowPressed: (dx, dy) => {
+                    if (!win.appsGrid || dx === 0) return
+                    var n = win.gridEntries().length
+                    if (n > 0) win.gridIndex = Math.max(0,
+                        Math.min(n - 1, win.gridIndex + dx)) }
                 onNavigate: dir => {
+                    if (win.appsGrid) {
+                        var gn = win.gridEntries().length
+                        if (gn > 0) win.gridIndex = Math.max(0,
+                            Math.min(gn - 1, win.gridIndex + dir * 6))
+                        return }
+                    // Up at rest recalls recent searches
+                    // (video f-0050); Down walks back to the
+                    // draft. Browsing continues past the
+                    // recalled text until manual typing.
+                    if (!win.introOpen && win.mode === ""
+                            && (win.historyIndex >= 0
+                                || (dir < 0
+                                    && field.text.trim() === ""))) {
+                        var hist = win.searchHistory()
+                        if (hist.length > 0) {
+                            if (win.historyIndex < 0)
+                                win.historyDraft = field.text
+                            var next = win.historyIndex - dir
+                            if (next >= hist.length) return
+                            win.historyIndex = next
+                            win.applyingHistory = true
+                            field.text = next < 0
+                                ? win.historyDraft : hist[next]
+                            win.applyingHistory = false
+                            return } }
                     if (win.results.length === 0) return
                     list.currentIndex = Math.max(0, Math.min(
                         win.results.length - 1, list.currentIndex + dir))
@@ -1060,28 +1325,50 @@ Window {
                     var next = list.currentIndex + dir
                     if (win.results.length === 0 || next < 0
                             || next >= win.results.length) {
-                        win.focusChip(dir > 0 ? 0
-                            : chipRepeater.count - 1)
+                        // Chips exist only at rest (faded out
+                        // when expanded): Tab lands there only
+                        // then, else wraps the result list --
+                        // never focus an invisible chip.
+                        if (!win.expanded)
+                            win.focusChip(dir > 0 ? 0
+                                : chipRepeater.count - 1)
+                        else if (win.results.length > 0) {
+                            list.currentIndex = dir > 0 ? 0
+                                : win.results.length - 1
+                            list.positionViewAtIndex(
+                                list.currentIndex, ListView.Contain) }
                         return }
                     list.currentIndex = next
                     list.positionViewAtIndex(list.currentIndex,
                                             ListView.Contain)
                 }
                 onQuickKey: index => {
+                    // Cmd/Ctrl+1..4 = locations at rest, in
+                    // the onboarding card, in a location with
+                    // an empty term (toggle/switch), and in
+                    // "/" filter. With a term typed the same
+                    // keys activate the pill row instead.
+                    if (index < 4 && (win.introOpen
+                            || win.mode === "filter"
+                            || field.text.trim() === "")) {
+                        win.setMode(win.locations[index].mode)
+                        return }
                     if (index < win.results.length) {
                         list.currentIndex = index
                         win.activate(win.results[index]) } }
-                onEscapePressed: ShellState.closeOverlays() }
-            // Prefix grammar chips: tap inserts the prefix
-            // (discoverable, no forced dialog). Active chip =
-            // current mode. They were mouse/typing-only: now
-            // Tab-reachable under Keyboard navigation (the Tab
-            // cycle above lands here after the last result),
+                onEscapePressed: {
+                    // Esc leaves "/" filter first; otherwise
+                    // closes (onboarding stays unseen).
+                    if (win.mode === "filter") {
+                        field.text = ""; field.forceActiveFocus() }
+                    else ShellState.closeOverlays() } }
+            // Location chips: tap enters that location (header
+            // glyph+name, no literal prefix text); tapping the
+            // active location toggles back to the capsule.
+            // Tab-reachable at rest under Keyboard navigation,
             // Space/Return/keypad-Enter and Accessible press
-            // insert the same prefix through one activate(),
-            // and activation hands focus back to the field so
-            // typing continues with the term kept. Escape
-            // returns to the field; Escape there closes.
+            // share one activate(), focus returns to the
+            // field. Escape returns to the field.
             // Dwell control rests here too (same 1.2 s pause,
             // move-restart, leave-cancel, once-per-entry as
             // PillButton/ToggleTile/Dock): the chips were the
@@ -1094,19 +1381,7 @@ Window {
             // copy-stack overlapping squares), Clipboard.
             // Icon-only, no active
             // fill at rest; click expands into that mode.
-            Repeater { id: chipRepeater; model: [
-                    { icon: "store", prefix: "a: ", mode: "apps",
-                      name: "Applications",
-                      desc: "Search applications only." },
-                    { icon: "folder", prefix: "f: ", mode: "files",
-                      name: "Files",
-                      desc: "Search files and folders only." },
-                    { icon: "layers", prefix: "> ", mode: "actions",
-                      name: "Actions",
-                      desc: "Run an action or shortcut." },
-                    { icon: "paste", prefix: "clip: ", mode: "clipboard",
-                      name: "Clipboard",
-                      desc: "Search clipboard history." } ]
+            Repeater { id: chipRepeater; model: win.locations
                 Rectangle { id: chip; required property var modelData
                     required property int index
                     readonly property real local: Math.max(0, Math.min(1,
@@ -1164,11 +1439,9 @@ Window {
                                     radius: Math.max(0,
                                         chip.radius - _inset)
                                     color: Theme.pieceShadow
-                                    opacity: modelData } } } }
+                                    opacity: modelData * 0.45 } } } }
                     function activate() {
-                        field.text = chip.modelData.prefix
-                            + (win.mode === "" ? win.term : "")
-                        field.forceActiveFocus() }
+                        win.setMode(chip.modelData.mode) }
                     property real dwellProgress: 0
                     property bool dwellDone: false
                     property real dwellX: 0
@@ -1221,8 +1494,8 @@ Window {
                         radius: 22 }
                     Rectangle { anchors.fill: parent; radius: 22
                         visible: !Theme.reduceTransparency
-                        color: chipHover.hovered
-                               ? Theme.cardHover : Theme.glass }
+                        color: chipHover.hovered ? Theme.cardHover
+                                                  : win.searchVeil }
                     GlassUI.GlassIcon { anchors.centerIn: parent
                         name: chip.modelData.icon; weight: "bold"
                         width: 20; height: 20; color: Theme.text
@@ -1250,6 +1523,154 @@ Window {
                                 chip.dwellStart(mouse.x, mouse.y) }
                         onClicked: chip.activate() } } }
             }
+            // First-run onboarding card body (video f-0050):
+            // three explainer sections + honest privacy line +
+            // blue Continue. Vision wording only: search runs
+            // on this device, history/clipboard stay local and
+            // are switchable in Settings (real prefs, above).
+            Item { id: introCard; width: parent.width
+                   visible: height > 1; clip: true
+                   enabled: win.introOpen
+                   height: win.introOpen ? 356 : 0
+                   Behavior on height { enabled: !win.motionOff
+                       SpringAnimation { spring: Theme.springPanel
+                       damping: Theme.springDamping; epsilon: 0.25 } }
+                Column { anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: 44; anchors.rightMargin: 44
+                    y: 20; spacing: 18
+                    Row { spacing: 14; width: parent.width
+                        Rectangle { width: 30; height: 30; radius: 8
+                            color: Theme.card
+                            border.color: Theme.hairline
+                            border.width: 1
+                            GlassUI.GlassIcon { anchors.centerIn: parent
+                                name: "grid"; width: 17; height: 17
+                                color: Theme.text } }
+                        Column { spacing: 6
+                            Text { text: "Browse More Locations"
+                                color: Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: 13; font.bold: true }
+                            Grid { columns: 2; columnSpacing: 28
+                                   rowSpacing: 5
+                                Repeater { model: win.locations
+                                    Item { required property var modelData
+                                        width: 150; height: 20
+                                      Row { spacing: 6; height: 20
+                                        Rectangle {
+                                            width: kbd.implicitWidth + 12
+                                            height: 18; radius: 5
+                                            color: Theme.card
+                                            border.color: Theme.hairline
+                                            border.width: 1
+                                            Text { id: kbd
+                                                anchors.centerIn: parent
+                                                text: modelData.keys
+                                                color: Theme.text
+                                                font.family: Theme.font
+                                                font.pixelSize: 11 } }
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: "for " + modelData.name
+                                            color: win.searchMuted
+                                            style: win.searchTextStyle
+                                            styleColor: win.searchHalo
+                                            font.family: Theme.font
+                                            font.pixelSize: 12
+                                            font.weight: win.searchMutedWeight }
+                                      }
+                                      MouseArea { anchors.fill: parent
+                                            onClicked: win.setMode(
+                                                modelData.mode) } } } } } }
+                    Row { spacing: 14; width: parent.width
+                        Rectangle { width: 30; height: 30; radius: 8
+                            color: Theme.accent
+                            GlassUI.GlassIcon { anchors.centerIn: parent
+                                name: "layers"; width: 17; height: 17
+                                color: "white" } }
+                        Column { spacing: 3
+                            Text { text: "Run Actions and Shortcuts"
+                                color: Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: 13; font.bold: true }
+                            Text { text: "Use app actions and shortcuts directly from Spotlight."
+                                color: win.searchMuted
+                                style: win.searchTextStyle
+                                styleColor: win.searchHalo
+                                font.family: Theme.font
+                                font.pixelSize: 12
+                                font.weight: win.searchMutedWeight } } }
+                    Row { spacing: 14; width: parent.width
+                        Rectangle { width: 30; height: 30; radius: 8
+                            color: Theme.accent
+                            GlassUI.GlassIcon { anchors.centerIn: parent
+                                name: "filter"; width: 17; height: 17
+                                color: "white" } }
+                        Column { spacing: 6
+                            Text { text: "Filter and Find Recent Searches"
+                                color: Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: 13; font.bold: true }
+                            Row { spacing: 28
+                                Row { spacing: 6; height: 20
+                                    Rectangle { width: 24; height: 18
+                                        radius: 5; color: Theme.card
+                                        border.color: Theme.hairline
+                                        border.width: 1
+                                        Text { anchors.centerIn: parent
+                                            text: "/"; color: Theme.text
+                                            font.family: Theme.font
+                                            font.pixelSize: 11 } }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "to filter your search"
+                                        color: win.searchMuted
+                                        style: win.searchTextStyle
+                                        styleColor: win.searchHalo
+                                        font.family: Theme.font
+                                        font.pixelSize: 12
+                                        font.weight: win.searchMutedWeight } }
+                                Row { spacing: 6; height: 20
+                                    Rectangle { width: 24; height: 18
+                                        radius: 5; color: Theme.card
+                                        border.color: Theme.hairline
+                                        border.width: 1
+                                        Text { anchors.centerIn: parent
+                                            text: "\u2191"
+                                            color: Theme.text
+                                            font.family: Theme.font
+                                            font.pixelSize: 11 } }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: "for search history"
+                                        color: win.searchMuted
+                                        style: win.searchTextStyle
+                                        styleColor: win.searchHalo
+                                        font.family: Theme.font
+                                        font.pixelSize: 12
+                                        font.weight: win.searchMutedWeight } } } } }
+                    Text { width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: "Spotlight searches this device. Recent searches and clipboard history stay here, and you can turn them off in Settings."
+                        color: win.searchMuted
+                        style: win.searchTextStyle
+                        styleColor: win.searchHalo
+                        font.family: Theme.font; font.pixelSize: 11
+                        font.weight: win.searchMutedWeight }
+                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                        width: 104; height: 30; radius: 15
+                        color: Theme.accent
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Continue"
+                        Accessible.onPressAction: win.dismissIntro()
+                        Text { anchors.centerIn: parent
+                            text: "Continue"; color: "white"
+                            font.family: Theme.font
+                            font.pixelSize: 13; font.bold: true }
+                        MouseArea { anchors.fill: parent
+                            onClicked: win.dismissIntro() } } } }
             Rectangle { id: resultsCard; width: parent.width
                    // Batch106: height was instant, so results
                    // slammed to full height under a springing
@@ -1262,19 +1683,135 @@ Window {
                    visible: height > 1
                    enabled: win.expanded
                    clip: true
-                   height: win.expanded
+                   height: win.introOpen ? 0
+                       : win.appsGrid ? 356
+                       : win.expanded
                        ? Math.min(356, Math.max(62,
                              win.results.length * 46 + 16
                              + win.sectionCount * 24)) : 0
-                   Behavior on height { enabled: !Theme.reduceMotion
+                   Behavior on height { enabled: !win.motionOff
                        SpringAnimation { spring: Theme.springPanel
                        damping: Theme.springDamping; epsilon: 0.25 } }
                                   radius: 20; color: "transparent"
                    border.color: "transparent"; border.width: 0
                 Item { anchors.fill: parent; anchors.margins: 8
+                // Applications location (video f-0208): category
+                // chip row + icon grid; typing switches to the
+                // grouped list below. Chips toggle the filter.
+                Item { id: appsPane; anchors.fill: parent
+                    visible: win.appsGrid
+                    Row { id: catRow; spacing: 6; height: 26
+                        Repeater { model: win.categoryNames
+                            Rectangle { required property var modelData
+                                readonly property bool active:
+                                    win.appCategory === modelData
+                                width: catText.implicitWidth + 18
+                                height: 26; radius: 13
+                                color: active ? Theme.cardHover
+                                              : Theme.card
+                                border.color: active ? Theme.accent
+                                                     : Theme.hairline
+                                border.width: 1
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: modelData
+                                Accessible.checked: active
+                                Accessible.onPressAction: {
+                                    win.appCategory = active ? ""
+                                        : modelData
+                                    win.gridIndex = 0 }
+                                Text { id: catText
+                                    anchors.centerIn: parent
+                                    text: modelData
+                                    color: Theme.text
+                                    font.family: Theme.font
+                                    font.pixelSize: 11
+                                    font.bold: active }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: {
+                                        win.appCategory = active
+                                            ? "" : modelData
+                                        win.gridIndex = 0
+                                        field.forceActiveFocus() } } } } }
+                    GridView { id: appGrid
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: catRow.bottom
+                        anchors.topMargin: 8
+                        anchors.bottom: parent.bottom
+                        clip: true
+                        cellWidth: Math.floor(width / 6)
+                        cellHeight: 92
+                        model: win.appsGrid ? win.gridEntries() : []
+                        currentIndex: win.gridIndex
+                        boundsBehavior: Flickable.StopAtBounds
+                        delegate: Item { required property var modelData
+                            required property int index
+                            width: appGrid.cellWidth; height: 92
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: modelData.name
+                            Accessible.onPressAction: {
+                                win.gridIndex = index
+                                win.recordHistory(modelData.name)
+                                if (Apps.launch(modelData.index))
+                                    ShellState.closeOverlays() }
+                            Rectangle { anchors.fill: parent
+                                anchors.margins: 3; radius: 14
+                                color: index === win.gridIndex
+                                    ? Theme.cardHover : "transparent" }
+                            Column { anchors.centerIn: parent
+                                spacing: 5; width: parent.width - 8
+                                Image { id: gridIcon
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 46; height: 46
+                                    source: modelData.icon
+                                        ? "file://" + modelData.icon : ""
+                                    sourceSize.width: 92
+                                    sourceSize.height: 92
+                                    asynchronous: true
+                                    visible: status === Image.Ready }
+                                GlassUI.GlassIcon {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    name: "app-window"
+                                    width: 40; height: 40
+                                    color: win.searchMuted
+                                    visible: gridIcon.status
+                                        !== Image.Ready }
+                                Text { width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    maximumLineCount: 2
+                                    wrapMode: Text.WordWrap
+                                    text: modelData.name
+                                    color: Theme.text
+                                    font.family: Theme.font
+                                    font.pixelSize: 11 } }
+                            MouseArea { anchors.fill: parent
+                                hoverEnabled: true
+                                onPositionChanged: win.gridIndex = index
+                                onClicked: {
+                                    win.gridIndex = index
+                                    win.recordHistory(modelData.name)
+                                    if (Apps.launch(modelData.index))
+                                        ShellState.closeOverlays()
+                                    else win.status =
+                                        "Could not launch "
+                                        + modelData.name } } } }
+                    Text { anchors.centerIn: parent
+                        visible: win.appsGrid
+                            && win.gridEntries().length === 0
+                        text: win.appCategory === ""
+                            ? "No applications found"
+                            : "No applications in " + win.appCategory
+                        color: win.searchMuted
+                        style: win.searchTextStyle
+                        styleColor: win.searchHalo
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.weight: win.searchMutedWeight } }
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
-                Rectangle { width: parent.width; height: 44; radius: Theme.radiusCard
+                Rectangle { visible: !win.appsGrid
+                    width: parent.width; height: 44; radius: Theme.radiusCard
                     // Pale row wash (video f-0220, batch18):
                     // Theme.selection is accent at 0.28 and read
                     // saturated teal; neutral cardHover-strength
@@ -1287,13 +1824,14 @@ Window {
                     opacity: list.currentIndex >= 0 ? 1 : 0
                     Behavior on y { enabled: !list.moving
                                     && !win.rebuilding
-                                    && !Theme.reduceMotion
+                                    && !win.motionOff
                         SpringAnimation {
                         spring: Theme.springSnap
                         damping: Theme.springDamping; epsilon: 0.1 } }
                     Behavior on opacity { NumberAnimation {
-                        duration: Theme.reduceMotion ? 0 : 120 } } }
+                        duration: win.motionOff ? 0 : 120 } } }
                 ListView { id: list; anchors.fill: parent; clip: true
+                    visible: !win.appsGrid
                     boundsBehavior: Flickable.StopAtBounds
                     spacing: 2; model: win.results
                     delegate: Rectangle { id: row; required property var modelData
@@ -1377,11 +1915,11 @@ Window {
                             y: (1 - row.entered) * 8 }
                         SequentialAnimation {
                             PauseAnimation {
-                                duration: Theme.reduceMotion ? 0
-                                    : Math.min(row.index, 8) * Theme.cascadeStepMs }
+                                duration: win.motionOff ? 0
+                                    : Math.min(row.index, 8) * 8 }
                             NumberAnimation { target: row
                                 property: "entered"; from: 0; to: 1
-                                duration: Theme.cascadeRowMs
+                                duration: win.motionOff ? 0 : 140
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
                         Rectangle { id: tile; width: 32; height: 32; radius: Theme.radiusTile
@@ -1398,7 +1936,9 @@ Window {
                                 visible: status === Image.Ready }
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 width: 18; height: 18
-                                name: row.modelData.kind === "settings"
+                                name: row.modelData.glyph
+                                      ? row.modelData.glyph
+                                      : row.modelData.kind === "settings"
                                       ? "gear"
                                       : row.modelData.kind === "calc"
                                         ? "calculator"
@@ -1441,18 +1981,14 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.verticalCenterOffset: row.headerH / 2
                             spacing: 8
-                            Text { anchors.verticalCenter: parent.verticalCenter
-                                text: row.modelData.kind === "app" ? ""
-                                      : win.kindLabel(row.modelData.kind)
-                                color: win.searchMuted
-                                style: win.searchTextStyle
-                                styleColor: win.searchHalo
-                                font.family: Theme.font
-                                font.pixelSize: Theme.subhead
-                                font.weight: win.searchMutedWeight }
-                            // Quick-key pill (video 03:39): Cmd+1..9
-                            // activates the row (field quickKey).
-                            Rectangle { visible: row.index < 9
+                            // Pill: location rows carry their
+                            // Cmd+1..4 key; result rows carry a
+                            // quick key only while a term is
+                            // typed (at rest Cmd+1..4 switches
+                            // location instead, see onQuickKey).
+                            Rectangle { visible: row.modelData.kind
+                                    === "location"
+                                || (row.index < 9 && win.term !== "")
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: quickText.implicitWidth + 12
                                 height: 20; radius: 10
@@ -1466,7 +2002,9 @@ Window {
                                 border.width: 1
                                 Text { id: quickText
                                     anchors.centerIn: parent
-                                    text: "\u2318" + (row.index + 1)
+                                    text: row.modelData.keys
+                                        ? row.modelData.keys
+                                        : "\u2318" + (row.index + 1)
                                     color: win.searchMuted
                                     style: win.searchTextStyle
                                     styleColor: win.searchHalo
@@ -1527,7 +2065,7 @@ Window {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
                 Text { anchors.centerIn: parent
-                       visible: win.results.length === 0
+                       visible: win.results.length === 0 && !win.appsGrid
                        width: parent.width - 48; elide: Text.ElideRight
                        horizontalAlignment: Text.AlignHCenter
                        text: win.emptyText(); color: win.searchMuted
@@ -1559,14 +2097,25 @@ Window {
                 : kind === "brightness" ? "Brightness couldn't change"
                 : "Sound couldn't change" } }
     Component.onCompleted: win.refreshPrefs()
-    onVisibleChanged: if (visible) {
+    onVisibleChanged: if (visible && !win.closing)
+                          win.prepareOpen()
+    function prepareOpen() {
         // Take keyboard focus on open: layer-shell OnDemand
         // alone grants focus only on interaction WITH this
         // surface, and the opening click landed on the menu
         // bar -- without this, typing/Escape went to the app
         // behind until the panel itself was clicked.
         win.requestActivate()
-        win.morph = 0; morphAnim.restart()
+        win.explicitMode = ""; win.appCategory = ""
+        win.historyIndex = -1; win.gridIndex = 0
+        // First open ever = onboarding card (f-0050); a
+        // pending handoff (emoji/look-up) skips straight to
+        // results and leaves the card for a plain open.
+        win.introOpen = ShellPrefs.getString(
+                "search/intro-seen", "") !== "1"
+            && ShellState.pendingSearchText.length === 0
+        win.morph = win.introOpen ? 1 : 0
+        if (!win.introOpen) morphAnim.restart()
         win.primed = false; primeTimer.restart()
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""

@@ -94,11 +94,11 @@ check("field body transparent with backdrop",
       'root.backdropSurface !== ""' in field
       and '"transparent" : root.fill' in field)
 check("expanded panel veil once",
-      'radius: 22; color: "transparent" // veil once' in search)
+      'radius: 22; color: "transparent"' in search and "color: win.searchVeil" in search)
 check("chip veil once",
       'color: "transparent" // veil once, below' in search)
 check("chip veil carries hover",
-      "chipHover.hovered\n                               ? Theme.cardHover" in search)
+      "chipHover.hovered ? Theme.cardHover" in search)
 
 # 4. Liquid Glass law untouched: Clear clear, milky light+Tinted.
 check("ccGlass dark clear low", "0.07 + 0.71 * tintT" in theme)

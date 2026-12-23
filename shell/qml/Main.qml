@@ -168,9 +168,13 @@ Item {
                 if (ShellState.openPanel === id) {
                     win.show()
                     win.requestActivate()
-                } else if (win.visible) {
+                } else if (win.visible && id !== "search") {
                     win.hide()
                 }
+                // Search hides itself after its reverse
+                // close animation (SearchOverlay closeTimer);
+                // hiding here cut it in one frame -- the
+                // "no animation" Pratik flagged Dec 23.
                 System.logShellEvent("panel " + id
                     + " after-toggle visible=" + win.visible
                     + " open=" + win.open + " size="
@@ -279,9 +283,10 @@ Item {
         // animation on VMware (Pratik Dec 23 regression:
         // "Dock animation was working before").
         Theme.softwareGlass = ShellPrefs.softwareGlass()
-        Theme.reduceMotion = asBool(
+        Theme.reduceMotionUser = asBool(
             ShellPrefs.sharedGet("a11y/reduceMotion", ""),
             ShellPrefs.getString("a11y/reduce-motion", "0") === "1")
+        Theme.reduceMotion = Theme.reduceMotionUser
         Theme.reduceTransparency = asBool(
             ShellPrefs.sharedGet("a11y/reduceTransparency", ""),
             ShellPrefs.getString("a11y/reduce-transparency", "0") === "1")

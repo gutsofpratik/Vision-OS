@@ -189,7 +189,10 @@ check("dock running poll 15s", "interval: 15000; repeat: true // Lane H" in dock
 main_cpp = read("shell/src/main.cpp")
 check("software RHI on VM", 'qputenv("QT_QUICK_BACKEND", "software")' in main_cpp
       and "bochs-drm" in main_cpp)
-check("reduce motion software", "ShellPrefs.softwareGlass() || asBool" in main_qml)
+check("reduce motion software",
+      "ShellPrefs.softwareGlass()" in main_qml
+      and "Theme.reduceMotion = Theme.reduceMotionUser" in main_qml
+      and "Theme.reduceMotionUser = asBool" in main_qml)
 
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

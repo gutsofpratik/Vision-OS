@@ -18,6 +18,9 @@
 # opens that menu in the shot. Default: Files, no menu open.
 # GLASS_QA_SEARCH_TEXT=<text> types into Search (surface=search)
 # via the real pendingSearchText handoff; empty = resting state.
+# GLASS_QA_SEARCH_INTRO=1 shows the first-run onboarding card
+# (default: intro-seen seeded, resting capsule+chips proof).
+# GLASS_QA_SEARCH_HISTORY=<json-array> seeds recent searches.
 # GLASS_QA_WIDGETS_STATE=editing|empty|large|largeall seeds the
 # Widgets panel layout (surface=widgets) so its floating
 # Removed/empty text layer (editing/empty), the large weather
@@ -527,6 +530,10 @@ QtObject {
         // QA icon dir so Search/Launcher render the real
         // MacTahoe app set instead of letter tiles.
         if (k === "qa/icon-dir") return "$ICON_DIR"
+        if (k === "search/intro-seen")
+            return "${GLASS_QA_SEARCH_INTRO:-}" === "1" ? "" : "1"
+        if (k === "search/history")
+            return '${GLASS_QA_SEARCH_HISTORY:-[]}'
         if (k === "qa/dock-context")
             return "${GLASS_QA_DOCK_CONTEXT:-}"
         if (k === "qa/cc-view")
@@ -593,6 +600,10 @@ QtObject {
     // backdrop (GlassBackdrop) is the layer under proof.
     function glassEffectDockActive() { return false }
     function glassEffectActive(s) { return false }
+    // GLASS_QA_SOFTWARE_GLASS=1: VMware fallback (Canvas
+    // backdrop off, veil only) proof.
+    function softwareGlass() {
+        return "${GLASS_QA_SOFTWARE_GLASS:-}" === "1" }
 }
 EOF
 cat > "$work/GlassShell/Mpris.qml" <<'EOF'

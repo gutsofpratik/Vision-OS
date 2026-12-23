@@ -149,5 +149,51 @@ for name in ("Dock", "MenuBar", "BannerToasts", "StageStrip"):
           "_rectUnchanged" in read(f"shell/qml/{name}.qml")
           and "_lastRectKey" in read(f"shell/qml/{name}.qml"))
 
+# Spotlight proper menu (Dec 23, video f-0049..f-0056):
+# first-run onboarding card, Cmd+1..4 locations, "/" filter,
+# Up history, mode header, Applications grid.
+search = read("shell/qml/SearchOverlay.qml")
+for pin in ("Browse More Locations", "Run Actions and Shortcuts",
+            "Filter and Find Recent Searches", "Continue",
+            'ShellPrefs.setString("search/intro-seen", "1")',
+            '"search/intro-seen"', "function dismissIntro()",
+            "function setMode(m)", "win.locations[index].mode",
+            'q.indexOf("/") === 0', '"location"',
+            "win.searchHistory()", "historyIndex",
+            "win.modeGlyph(win.mode)", "win.modeName(win.mode)",
+            "appsGrid", "categoryNames", "downloadRows()",
+            "Spotlight searches this device"):
+    check(f"spotlight pin {pin[:34]}", pin in search)
+check("spotlight no literal chip prefix",
+      'prefix: "a: "' not in search
+      and "chip.modelData.prefix" not in search)
+check("spotlight no Apple privacy copy",
+      "System Settings" not in search
+      and "send" not in search.split("Spotlight searches")[1][:120])
+check("spotlight grouped order",
+      search.index("win.appResults(t, 6)")
+      < search.index("win.fileResults(t, 4)")
+      < search.index("win.actionResults(t, 3, false)")
+      < search.index("win.clipboardResults(t, 3)"))
+field = read("shell/qml/TextFieldLike.qml")
+check("field mode glyph", "glyphName" in field)
+# Glass + animation (Pratik VMware photo/order Dec 23):
+# single-count clear veil, soft shadow, motion gates on
+# user Reduce Motion only, reverse close stays mapped.
+for pin in ("searchVeil", "Theme.reduceMotionUser",
+            "win.motionOff", "closeTimer", "modeFade",
+            "opacity: modelData * 0.45"):
+    check(f"spotlight glass/motion {pin[:28]}", pin in search)
+check("search veil not double glass",
+      "color: Theme.glass" not in search)
+check("field veil counted once",
+      'root.backdropSurface !== ""' in field)
+theme = read("shell/qml/Theme.qml")
+main_qml = read("shell/qml/Main.qml")
+check("theme reduceMotionUser", "reduceMotionUser" in theme
+      and "Theme.reduceMotionUser = asBool" in main_qml)
+check("main search reverse close",
+      'id !== "search"' in main_qml)
+
 print(f"{n} checks, {len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

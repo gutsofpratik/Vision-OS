@@ -47,6 +47,7 @@ TestCase {
   for(var t=0;t<ms;t+=5){ wait(5); seenH.push(card.height); seenO.push(bg.opacity) } }
  function test_expand_collapse_type(){
   var win=createTemporaryObject(comp,this); verify(win)
+  ShellPrefs.setString("search/intro-seen","1")
   win.entered=true; ShellState.showPanel("search")
   waitForRendering(win.contentItem); wait(900)
   var bg=findAll(win,function(o){return o.radius===22&&o.width>480&&o.height!==undefined})[0]
