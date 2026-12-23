@@ -32,6 +32,7 @@ Item {
     // imperatively below -- binding-only surfaces never
     // mapped in the VM (Dec 23 panel lesson).
     SystemDialog { id: systemDialog }
+    TileMenu { id: tileMenu }
     // One dismiss/activate/log path for all six panels.
     // Losing activation while open = outside click;
     // ShellState.closePanel records it so the menu-bar

@@ -1352,4 +1352,47 @@ Window {
                                              win.deskShowPreview) } } } } }
         } }
 
+
+    // Drag-to-edge tile preview (prototype): accent rect +
+    // label pill, shown while dragging a window to an edge,
+    // committed on release by the KWin tile manager. Painted
+    // on the wallpaper (Background) layer: below the dragged
+    // window, above the picture -- no extra layer surface to
+    // steal the drag. Rect is global compositor coordinates;
+    // this surface is anchored full-output at 0,0.
+    Rectangle {
+        id: tilePreview
+        z: 500
+        visible: FocusedApp.tilePreviewZone !== ""
+        x: FocusedApp.tilePreviewX - win.x
+        y: FocusedApp.tilePreviewY - win.y
+        width: FocusedApp.tilePreviewWidth
+        height: FocusedApp.tilePreviewHeight
+        radius: 18
+        color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                       Theme.accent.b, 0.22)
+        border.width: 2; border.color: Theme.accent
+        Behavior on x { NumberAnimation { duration: 150
+            easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: 150
+            easing.type: Easing.OutCubic } }
+        Behavior on width { NumberAnimation { duration: 150
+            easing.type: Easing.OutCubic } }
+        Behavior on height { NumberAnimation { duration: 150
+            easing.type: Easing.OutCubic } }
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top; anchors.topMargin: 12
+            width: tilePreviewLabel.implicitWidth + 24
+            height: 24; radius: 12
+            color: Qt.rgba(0, 0, 0, 0.55)
+            Text {
+                id: tilePreviewLabel
+                anchors.centerIn: parent
+                text: FocusedApp.tilePreviewLabel
+                color: "white"; font.family: Theme.font
+                font.pixelSize: 12; font.weight: Font.DemiBold
+            }
+        }
+    }
 }

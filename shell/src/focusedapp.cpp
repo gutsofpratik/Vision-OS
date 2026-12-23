@@ -33,6 +33,100 @@ static QVariantMap sep() { return {{"sep", true}}; }
 static QVariantMap menu(const QString& title, const QVariantList& items) {
     return {{"title", title}, {"items", items}};
 }
+// Tiling grammar (prototype tileSubmenu, Dec 23): zones in
+// prototype order, Ctrl+Alt+arrow shortcuts on left/right/fill,
+// checkmark on the current zone, Pair, Restore previous size
+// disabled until tiled. Actions app:tile-<zone> are shell/KWin
+// verbs for EVERY origin (invokeAction), never forwarded to
+// the app -- a client cannot place its own window on Wayland.
+static const char* const kTileZones[] = {
+    "left", "right", "third-l", "third-c", "third-r",
+    "tl", "tr", "bl", "br", "fill", "center"};
+static const char* const kTileLabels[] = {
+    "Left half", "Right half", "Left third", "Centre third",
+    "Right third", "Top-left quarter", "Top-right quarter",
+    "Bottom-left quarter", "Bottom-right quarter", "Fill",
+    "Centre"};
+static bool isTileVerb(const QString& verb) {
+    if (!verb.startsWith(QStringLiteral("tile-"))) return false;
+    const QString zone = verb.mid(5);
+    if (zone == QLatin1String("pair")
+        || zone == QLatin1String("restore")) return true;
+    for (const char* z : kTileZones)
+        if (zone == QLatin1String(z)) return true;
+    return false;
+}
+static QVariantList tileSubmenuItems(bool enabled,
+                                     const QString& zone,
+                                     bool hasPrev) {
+    QVariantList items;
+    for (int i = 0; i < 11; ++i) {
+        QVariantMap m = item(QString::fromLatin1(kTileLabels[i]),
+            QStringLiteral("app:tile-")
+                + QString::fromLatin1(kTileZones[i]), enabled);
+        if (zone == QLatin1String(kTileZones[i]))
+            m[QStringLiteral("checked")] = true;
+        const QString z = QString::fromLatin1(kTileZones[i]);
+        if (z == QLatin1String("left"))
+            m[QStringLiteral("shortcut")] = QStringLiteral("\u2303\u2325\u2190");
+        else if (z == QLatin1String("right"))
+            m[QStringLiteral("shortcut")] = QStringLiteral("\u2303\u2325\u2192");
+        else if (z == QLatin1String("fill"))
+            m[QStringLiteral("shortcut")] = QStringLiteral("\u2303\u2325\u2191");
+        items << m;
+    }
+    items << sep();
+    items << item(QStringLiteral("Pair with previous app"),
+                  QStringLiteral("app:tile-pair"), enabled);
+    items << item(QStringLiteral("Restore previous size"),
+                  QStringLiteral("app:tile-restore"),
+                  enabled && hasPrev);
+    return items;
+}
+// Rewrite checkmark/Restore state in any Window > Tile submenu
+// already built (glass-published, dbusmenu-appended, generic):
+// the KWin tile manager is the only truth for zone/hasPrev.
+static QVariantList patchTileState(QVariantList menus,
+                                   const QString& zone,
+                                   bool hasPrev) {
+    for (QVariant& mv : menus) {
+        QVariantMap m = mv.toMap();
+        if (m.value(QStringLiteral("title")).toString()
+                != QLatin1String("Window")) continue;
+        QVariantList items = m.value(QStringLiteral("items")).toList();
+        for (QVariant& iv : items) {
+            QVariantMap it = iv.toMap();
+            const QString action =
+                it.value(QStringLiteral("action")).toString();
+            if (action == QLatin1String("app:tile-restore")
+                || action == QLatin1String("app:tile-return"))
+                it[QStringLiteral("enabled")] = hasPrev;
+            QVariantList sub =
+                it.value(QStringLiteral("submenu")).toList();
+            if (!sub.isEmpty()) {
+                for (QVariant& sv : sub) {
+                    QVariantMap sm = sv.toMap();
+                    const QString sa = sm.value(
+                        QStringLiteral("action")).toString();
+                    if (sa.startsWith(QStringLiteral("app:tile-"))) {
+                        const QString z = sa.mid(9);
+                        if (z == QLatin1String("restore"))
+                            sm[QStringLiteral("enabled")] = hasPrev;
+                        else if (z != QLatin1String("pair"))
+                            sm[QStringLiteral("checked")] =
+                                (z == zone);
+                    }
+                    sv = sm;
+                }
+                it[QStringLiteral("submenu")] = sub;
+            }
+            iv = it;
+        }
+        m[QStringLiteral("items")] = items;
+        mv = m;
+    }
+    return menus;
+}
 static QString cleanLabel(const QString& s) {
     // dbusmenu mnemonics: _F -> F, __ -> _. Single pass: the
     // replace/remove/replace chain allocated three strings and
@@ -363,7 +457,9 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     const QString cacheKey = appId + QLatin1Char('\x01') + name
                              + QLatin1Char('\x01') + origin
         + (fullScreen ? QStringLiteral("\x01" "fs") : QString())
-        + (minimized ? QStringLiteral("\x01" "min") : QString());
+        + (minimized ? QStringLiteral("\x01" "min") : QString())
+        + QLatin1Char('\x01') + m_tileZone
+        + (m_tileHasPrev ? QStringLiteral("\x01" "prev") : QString());
     const auto cached = m_genericCache.constFind(cacheKey);
     if (cached != m_genericCache.constEnd()) return cached.value();
     const bool glass = origin == QLatin1String("glass");
@@ -489,15 +585,32 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
         // offers Exit Full Screen, a minimized one cannot be
         // minimised again. The verbs themselves are real for
         // every non-desktop origin (KWin script / app signal).
+        QVariantMap tileItem;
+        tileItem[QStringLiteral("label")] = QStringLiteral("Tile");
+        tileItem[QStringLiteral("enabled")] = windowReal;
+        tileItem[QStringLiteral("submenu")] =
+            tileSubmenuItems(windowReal, m_tileZone, m_tileHasPrev);
+        QVariantMap fillItem = item("Fill", "app:tile-fill",
+                                    windowReal, QString());
+        fillItem[QStringLiteral("shortcut")] =
+            QStringLiteral("\u2303\u2325\u2191");
         window = {item("Minimise", "app:minimise",
                        windowReal && !minimized,
                        minimized ? QStringLiteral("Minimised")
                                  : QString()),
                   item("Zoom", "app:zoom", windowReal,
                        QString()),
+                  fillItem,
+                  item("Centre", "app:tile-center", windowReal,
+                       QString()),
                   item(fullScreen ? "Exit Full Screen" : "Full Screen",
                        "app:fullscreen", windowReal,
                        QString()),
+                  tileItem,
+                  sep(),
+                  item("Return to Previous Position",
+                       "app:tile-restore",
+                       windowReal && m_tileHasPrev, QString()),
                   sep(),
                   item("Close Window", "app:close", windowReal,
                        QString())};
@@ -818,9 +931,10 @@ void FocusedApp::applySetFocusedApp(const QString& appId,
         const QJsonDocument doc = QJsonDocument::fromJson(menusJson.toUtf8());
         // Published menus are untrusted input even from a
         // verified app: allowlist actions, strip dbusId.
-        m_menus = doc.isArray()
+        m_menus = patchTileState(doc.isArray()
             ? sanitizePublishedMenus(doc.array().toVariantList())
-            : genericMenus(appId, shownName, m_origin);
+            : genericMenus(appId, shownName, m_origin),
+            m_tileZone, m_tileHasPrev);
         if (doc.isArray() && m_menus.isEmpty())
             m_menus = genericMenus(appId, shownName, m_origin);
         m_lastMenusJson = menusJson;
@@ -941,6 +1055,12 @@ void FocusedApp::applySetFocusedWindow(const QString& caption,
     }
     // Authoritative binding for everything below: this pid is
     // the real focused window process.
+    if (pid != m_windowPid) {
+        // New focused window: its tile state is the manager's
+        // to report (windowActivated); never carry the last
+        // window's checkmark/Restore across.
+        m_tileZone.clear(); m_tileHasPrev = false;
+    }
     m_windowPid = pid;
     m_windowClass = cls;
     // A verified Glass publish held during the activation race
@@ -1159,6 +1279,102 @@ bool FocusedApp::focusWindow(const QString& internalId) {
 bool FocusedApp::closeWindow(const QString& internalId) {
     return runKwinWindowIdAction(internalId, true);
 }
+void FocusedApp::patchTileMenuState() {
+    m_menus = patchTileState(m_menus, m_tileZone, m_tileHasPrev);
+}
+void FocusedApp::SetTileState(const QString& zone, bool hasPrev) {
+    // Only the compositor (glass-tile-manager inside KWin) may
+    // report tile state; in-process calls are QA/tests.
+    auto apply = [this, zone, hasPrev] {
+        const QString z = isTileVerb(QStringLiteral("tile-") + zone)
+                && zone != QLatin1String("pair")
+                && zone != QLatin1String("restore")
+            ? zone : QString();
+        if (m_tileZone == z && m_tileHasPrev == hasPrev) return;
+        m_tileZone = z;
+        m_tileHasPrev = hasPrev;
+        patchTileMenuState();
+        emit changed();
+    };
+    if (!calledFromDBus()) { apply(); return; }
+    authenticatedCall([apply](int pid, const QString&,
+                              const QString& exePath) {
+        if (pid > 0 && isKwinExe(exePath)) apply();
+    });
+}
+void FocusedApp::SetTilePreview(const QString& zone,
+                                const QString& label,
+                                int x, int y, int width, int height) {
+    auto apply = [this, zone, label, x, y, width, height] {
+        const bool valid = !zone.isEmpty() && width > 0 && height > 0
+            && isTileVerb(QStringLiteral("tile-") + zone);
+        m_tilePreviewZone = valid ? zone : QString();
+        m_tilePreviewLabel = valid ? label.left(64) : QString();
+        m_tilePreviewX = valid ? x : 0;
+        m_tilePreviewY = valid ? y : 0;
+        m_tilePreviewWidth = valid ? width : 0;
+        m_tilePreviewHeight = valid ? height : 0;
+        emit changed();
+    };
+    if (!calledFromDBus()) { apply(); return; }
+    authenticatedCall([apply](int pid, const QString&,
+                              const QString& exePath) {
+        if (pid > 0 && isKwinExe(exePath)) apply();
+    });
+}
+void FocusedApp::InvokeTileAction(const QString& zone) {
+    const QString verb = QStringLiteral("tile-") + zone;
+    if (!isTileVerb(verb)) return;
+    if (!calledFromDBus()) { runTileAction(verb); return; }
+    // Titlebar Tile button / green hold menu: only the process
+    // owning the compositor-reported focused window may tile
+    // it (a background app must not tile the foreground one).
+    authenticatedCall([this, verb](int pid, const QString&,
+                                   const QString& exePath) {
+        Q_UNUSED(exePath);
+        if (pid > 0 && pid == m_windowPid)
+            runTileAction(verb);
+    });
+}
+void FocusedApp::OpenTileMenuAt(int x, int y) {
+    auto apply = [this, x, y] {
+        m_tileMenuX = x;
+        m_tileMenuY = y;
+        m_tileMenuOpen = true;
+        emit changed();
+    };
+    if (!calledFromDBus()) { apply(); return; }
+    authenticatedCall([apply](int pid, const QString&,
+                              const QString& exePath) {
+        if (pid > 0 && isKwinExe(exePath)) apply();
+    });
+}
+bool FocusedApp::runTileAction(const QString& verb) {
+    // Fire the persistent manager's kglobalaccel action (same
+    // action Ctrl+Alt+arrows fire). If it does not answer --
+    // script not loaded on this install yet -- fall back to
+    // the one-shot tile-<zone>.js (geometry identical, no
+    // pre-tile memory). Async: a menu click never blocks.
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) return false;
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.kglobalaccel"),
+        QStringLiteral("/component/kwin"),
+        QStringLiteral("org.kde.kglobalaccel.Component"),
+        QStringLiteral("invokeShortcut"));
+    call << QStringLiteral("glass-") + verb;
+    auto* watcher = new QDBusPendingCallWatcher(
+        bus.asyncCall(call, 1500), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, verb] {
+        watcher->deleteLater();
+        const bool ok = !watcher->isError()
+            && !watcher->reply().arguments().isEmpty()
+            && watcher->reply().arguments().at(0).toBool();
+        if (!ok) runKwinWindowAction(verb);
+    });
+    return true;
+}
 
 bool FocusedApp::runKwinWindowAction(const QString& verb) {
     // One-shot KWin script on the compositor's active window:
@@ -1262,6 +1478,13 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
         || verb == QLatin1String("close");
     if (windowVerb && isForeign())
         return runKwinWindowAction(verb);
+    // Tile verbs are compositor verbs for glass and foreign
+    // alike (prototype Window > Tile / Fill / Centre / Return);
+    // desktop has no window to tile.
+    if (isTileVerb(verb)) {
+        if (m_origin == QLatin1String("desktop")) return false;
+        return runTileAction(verb);
+    }
     if (m_origin == QLatin1String("desktop")) {
         // Desktop fallback: Files owns the bar but no Files window
         // is focused, so a menu click must still DO the thing --
@@ -1446,14 +1669,66 @@ void FocusedApp::registerAppMenu(uint windowId, const QString& service,
 }
 
 QVariantList FocusedApp::withWindowMenu(const QVariantList& menus) {
-    // Exported menus verbatim; the only addition is the real
+    // Exported menus verbatim; the only additions are the real
     // Window menu (KWin verbs) when the app exported none --
     // otherwise a dbusmenu app lost Minimise/Zoom/Full Screen/
-    // Close from the bar entirely.
-    for (const QVariant& m : menus)
+    // Close from the bar entirely -- and, into an exported
+    // Window menu, the compositor tile verbs (Fill/Centre/
+    // Tile submenu/Return, Dec 23 prototype grammar): tiling
+    // is the window manager's, so every foreign window gets
+    // it whatever its app exported.
+    for (const QVariant& m : menus) {
         if (m.toMap().value(QStringLiteral("title")).toString()
-            == QLatin1String("Window"))
-            return menus;
+                != QLatin1String("Window"))
+            continue;
+        QVariantList items =
+            m.toMap().value(QStringLiteral("items")).toList();
+        for (const QVariant& iv : items) {
+            const QVariantMap it = iv.toMap();
+            if (it.value(QStringLiteral("action")).toString()
+                    == QLatin1String("app:tile-left")
+                || it.value(QStringLiteral("label")).toString()
+                    == QLatin1String("Tile"))
+                return patchTileState(menus, m_tileZone,
+                                      m_tileHasPrev);
+        }
+        const bool windowReal =
+            m_origin != QLatin1String("desktop");
+        QVariantMap tileItem;
+        tileItem[QStringLiteral("label")] = QStringLiteral("Tile");
+        tileItem[QStringLiteral("enabled")] = windowReal;
+        tileItem[QStringLiteral("submenu")] =
+            tileSubmenuItems(windowReal, m_tileZone, m_tileHasPrev);
+        QVariantMap fillItem = item("Fill", "app:tile-fill",
+                                    windowReal, QString());
+        fillItem[QStringLiteral("shortcut")] =
+            QStringLiteral("\u2303\u2325\u2191");
+        const QVariantList extra = {
+            fillItem,
+            item("Centre", "app:tile-center", windowReal,
+                 QString()),
+            tileItem, sep(),
+            item("Return to Previous Position",
+                 "app:tile-restore",
+                 windowReal && m_tileHasPrev, QString())};
+        int at = items.size();
+        for (int i = 0; i < items.size(); ++i)
+            if (items.at(i).toMap()
+                    .value(QStringLiteral("action")).toString()
+                == QLatin1String("app:close")) { at = i; break; }
+        for (int i = extra.size() - 1; i >= 0; --i)
+            items.insert(at, extra.at(i));
+        QVariantList out = menus;
+        for (QVariant& mv : out)
+            if (mv.toMap().value(QStringLiteral("title"))
+                    .toString() == QLatin1String("Window")) {
+                QVariantMap wm = mv.toMap();
+                wm[QStringLiteral("items")] = items;
+                mv = wm;
+                break;
+            }
+        return patchTileState(out, m_tileZone, m_tileHasPrev);
+    }
     QVariantList out = menus;
     for (const QVariant& m : genericMenus(m_appId, m_appName, m_origin,
                                           m_windowFullScreen,

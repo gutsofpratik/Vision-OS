@@ -135,6 +135,28 @@ GlassWindow {
         return src === "Arch" || src === "AUR"
             || (src === "Flatpak" && win.remoteOf(app) !== "")
     }
+    // Update available for an installed app? Store.updates is
+    // the checked list (Flatpak + Arch); match by appId, and
+    // by source when both sides name one. Pratik Dec 23: the
+    // Store must offer Update + Install buttons -- installed
+    // apps with an update showed only Reinstall/Installed.
+    function updateFor(app) {
+        if (!app || !app.appId) return null
+        const src = win.sourceOf(app)
+        for (const u of Store.updates)
+            if (u.appId === app.appId
+                    && (!src || !u.source || u.source === src))
+                return u
+        return null
+    }
+    function doUpdate(app) {
+        // Flatpak updates per-app; Arch app updates ride the
+        // system upgrade (never a partial upgrade), so land
+        // on System Update with its Update Now button.
+        if (win.sourceOf(app) === "Flatpak")
+            Store.updateApp("Flatpak", app.appId)
+        else { win.page = "system"; Store.checkSystemUpdates() }
+    }
     function sourceLabel(app) {
         const src = win.sourceOf(app)
         if (!src) return qsTr("Source unknown")
@@ -600,7 +622,9 @@ GlassWindow {
                 Connections { target: win; function onPageChanged() {
                     pageFade.restart()
                     if (win.page === "system") Store.checkSystemUpdates()
-                    if (win.page === "updates") Store.checkUpdates()
+                    if (win.page === "updates"
+                            || win.page === "installed")
+                        Store.checkUpdates()
                 } }
                 SequentialAnimation { id: pageFade
                     ParallelAnimation {
@@ -716,13 +740,18 @@ GlassWindow {
                             GetPill { anchors.right: parent.right
                                       anchors.rightMargin: 8; y: 14
                                       label: row.modelData.installed
-                                             ? qsTr("Installed")
+                                             ? (win.updateFor(row.modelData)
+                                                ? qsTr("Update")
+                                                : qsTr("Installed"))
                                              : Store.connectivityKnown && !Store.online
-                                             ? qsTr("Queue") : qsTr("Get")
+                                             ? qsTr("Queue") : qsTr("Install")
                                       enabled: !Store.busy
-                                          && !row.modelData.installed
                                           && win.installable(row.modelData)
-                                      onClicked: win.askInstall(row.modelData) }
+                                          && (!row.modelData.installed
+                                              || !!win.updateFor(row.modelData))
+                                      onClicked: row.modelData.installed
+                                          ? win.doUpdate(row.modelData)
+                                          : win.askInstall(row.modelData) }
                             Rectangle {
                                         anchors.bottom: parent.bottom
                                         anchors.left: parent.left
@@ -886,13 +915,17 @@ GlassWindow {
                         GetPill { enabled: !Store.busy
                                 && win.installable(win.detailApp)
                             label: (win.detailApp || {}).installed
-                                   ? qsTr("Reinstall")
+                                   ? (win.updateFor(win.detailApp)
+                                      ? qsTr("Update")
+                                      : qsTr("Reinstall"))
                                    : Store.connectivityKnown && !Store.online
-                                   ? qsTr("Queue") : qsTr("Get")
+                                   ? qsTr("Queue") : qsTr("Install")
                             onClicked: (win.detailApp || {}).installed
-                                ? Store.reinstallApp(win.sourceOf(win.detailApp),
-                                    win.remoteOf(win.detailApp),
-                                    (win.detailApp || {}).appId)
+                                ? (win.updateFor(win.detailApp)
+                                   ? win.doUpdate(win.detailApp)
+                                   : Store.reinstallApp(win.sourceOf(win.detailApp),
+                                       win.remoteOf(win.detailApp),
+                                       (win.detailApp || {}).appId))
                                 : win.askInstall(win.detailApp) }
                         GlassButton { label: qsTr("Open")
                             visible: !!(win.detailApp || {}).installed
@@ -945,6 +978,10 @@ GlassWindow {
                                     label: qsTr("Open")
                                     visible: win.sourceOf(instRow.modelData) === "Flatpak"
                                     onClicked: Store.launchApp(instRow.modelData.appId) }
+                                GetPill { enabled: !Store.busy
+                                    label: qsTr("Update")
+                                    visible: !!win.updateFor(instRow.modelData)
+                                    onClicked: win.doUpdate(instRow.modelData) }
                                 GetPill { enabled: !Store.busy
                                           && win.installable(instRow.modelData)
                                     label: qsTr("Reinstall")

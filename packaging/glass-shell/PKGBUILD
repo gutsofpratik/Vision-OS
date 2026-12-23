@@ -75,10 +75,20 @@ package() {
   # minimise/zoom/fullscreen/close). FocusedApp resolves them via
   # GenericDataLocation glassos/kwin/glass-window-action/<verb>.js
   # and loads them through org.kde.kwin.Scripting per menu click.
-  for verb in minimise zoom fullscreen close; do
+  for verb in minimise zoom fullscreen close \
+      tile-left tile-right tile-third-l tile-third-c tile-third-r \
+      tile-tl tile-tr tile-bl tile-br tile-fill tile-center \
+      tile-pair tile-restore; do
     install -Dm644 "$startdir/../../shell/data/kwin/glass-window-action/$verb.js" \
       "$pkgdir/usr/share/glassos/kwin/glass-window-action/$verb.js"
   done
+  # Persistent tile manager: pre-tile restore, checkmark state,
+  # drag-to-edge preview, Ctrl+Alt+arrow shortcuts. Enabled by
+  # kwinrc [Plugins] glass-tile-managerEnabled=true below.
+  install -Dm644 "$startdir/../../shell/data/kwin/glass-tile-manager/metadata.json" \
+    "$pkgdir/usr/share/kwin/scripts/glass-tile-manager/metadata.json"
+  install -Dm644 "$startdir/../../shell/data/kwin/glass-tile-manager/contents/code/main.js" \
+    "$pkgdir/usr/share/kwin/scripts/glass-tile-manager/contents/code/main.js"
   # VisionGlass Aurorae decoration for foreign windows (kwinrc
   # [org.kde.kdecoration2] library=org.kde.kwin.aurorae.v2,
   # theme=__aurorae__svg__VisionGlass, ButtonsOnLeft=XIA). Folder,
@@ -101,7 +111,10 @@ package() {
     || { echo "glass-lockguard missing or built without LayerShellQt"; return 1; }
   test -f "$pkgdir/usr/share/backgrounds/glassos/wallpapers.json" \
     || { echo "glass-shell wallpapers missing from package"; return 1; }
-  for verb in minimise zoom fullscreen close; do
+  for verb in minimise zoom fullscreen close \
+      tile-left tile-right tile-third-l tile-third-c tile-third-r \
+      tile-tl tile-tr tile-bl tile-br tile-fill tile-center \
+      tile-pair tile-restore; do
     test -f "$pkgdir/usr/share/glassos/kwin/glass-window-action/$verb.js" \
       || { echo "glass-shell kwin window-action $verb.js missing"; return 1; }
   done
@@ -120,6 +133,10 @@ package() {
   grep -q '"X-Plasma-API": "declarativescript"' \
     "$pkgdir/usr/share/kwin/effects/glass-mission-control/metadata.json" \
     || { echo "glass-shell mission-control effect API drift"; return 1; }
+  test -f "$pkgdir/usr/share/kwin/scripts/glass-tile-manager/contents/code/main.js" \
+    || { echo "glass-shell glass-tile-manager script missing"; return 1; }
+  grep -q '^glass-tile-managerEnabled=true' "$startdir/../../profile/airootfs/etc/xdg/kwinrc" \
+    || { echo "glass-shell kwinrc tile manager not enabled"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/decoration.svg" \
     || { echo "glass-shell VisionGlass decoration missing"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/close.svg" \

@@ -48,6 +48,12 @@ public:
                                         bool canBack, bool canUndo,
                                         bool canRedo);
     Q_INVOKABLE void resignFocusedFrom(QObject* publisher);
+    // Titlebar Tile button / green hold menu: ask the shell to
+    // tile this (focused) window via the KWin tile manager.
+    // Zone is a prototype zone id (left/right/third-l/.../
+    // fill/center/pair/restore); the shell authenticates the
+    // sender as the focused window process before acting.
+    Q_INVOKABLE void invokeTile(const QString& zone);
     // org.glassos.AppMenu.MenuAction: the shell dispatches a
     // menu click only to the verified publisher connection
     // (this object), never as a broadcast any listener can

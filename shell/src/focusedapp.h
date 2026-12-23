@@ -91,6 +91,24 @@ class FocusedApp : public QObject, protected QDBusContext {
     // resourceClass, desktopFileName, pid, minimized,
     // internalId}]. Empty until the reporter speaks.
     Q_PROPERTY(QVariantList windows READ windows NOTIFY windowsChanged)
+    // Tiling (glass-tile-manager KWin script reports): active
+    // window's zone ("" untiled) + whether Restore previous
+    // size has a rect to return to; drag-to-edge preview rect
+    // for the wallpaper accent overlay (prototype grammar).
+    Q_PROPERTY(QString tileZone READ tileZone NOTIFY changed)
+    Q_PROPERTY(bool tileHasPrev READ tileHasPrev NOTIFY changed)
+    Q_PROPERTY(QString tilePreviewZone READ tilePreviewZone NOTIFY changed)
+    Q_PROPERTY(QString tilePreviewLabel READ tilePreviewLabel NOTIFY changed)
+    Q_PROPERTY(int tilePreviewX READ tilePreviewX NOTIFY changed)
+    Q_PROPERTY(int tilePreviewY READ tilePreviewY NOTIFY changed)
+    Q_PROPERTY(int tilePreviewWidth READ tilePreviewWidth NOTIFY changed)
+    Q_PROPERTY(int tilePreviewHeight READ tilePreviewHeight NOTIFY changed)
+    // Foreign-window Columns3 button (native decoration) ->
+    // glass-tile-manager reports the button anchor -> shell
+    // overlay Tile menu opens there (TileMenu.qml).
+    Q_PROPERTY(bool tileMenuOpen READ tileMenuOpen NOTIFY changed)
+    Q_PROPERTY(int tileMenuX READ tileMenuX NOTIFY changed)
+    Q_PROPERTY(int tileMenuY READ tileMenuY NOTIFY changed)
 public:
     explicit FocusedApp(QObject* parent = nullptr);
     QString appId() const { return m_appId; }
@@ -125,6 +143,22 @@ public:
     bool windowFullScreen() const { return m_windowFullScreen; }
     bool windowMinimized() const { return m_windowMinimized; }
     QVariantList windows() const { return m_windows; }
+    QString tileZone() const { return m_tileZone; }
+    bool tileHasPrev() const { return m_tileHasPrev; }
+    QString tilePreviewZone() const { return m_tilePreviewZone; }
+    QString tilePreviewLabel() const { return m_tilePreviewLabel; }
+    int tilePreviewX() const { return m_tilePreviewX; }
+    int tilePreviewY() const { return m_tilePreviewY; }
+    int tilePreviewWidth() const { return m_tilePreviewWidth; }
+    int tilePreviewHeight() const { return m_tilePreviewHeight; }
+    bool tileMenuOpen() const { return m_tileMenuOpen; }
+    int tileMenuX() const { return m_tileMenuX; }
+    int tileMenuY() const { return m_tileMenuY; }
+    Q_INVOKABLE void closeTileMenu() {
+        if (!m_tileMenuOpen) return;
+        m_tileMenuOpen = false;
+        emit changed();
+    }
     // Origin classification from the KWin reporter's identity
     // triple. Static + public so QA/tests can pin the table.
     static QString classifyOrigin(const QString& resourceClass,
@@ -167,6 +201,20 @@ public slots:
     // KWin reporter: full window list as JSON (Dock previews).
     // Same compositor-only authentication as SetFocusedWindow.
     void SetWindowList(const QString& windowsJson);
+    // glass-tile-manager (inside KWin, authenticated like the
+    // focus reporter): active window tile zone / restore
+    // availability, and the drag-to-edge preview rect.
+    void SetTileState(const QString& zone, bool hasPrev);
+    void SetTilePreview(const QString& zone, const QString& label,
+                        int x, int y, int width, int height);
+    // First-party titlebar Tile button / green hold menu (via
+    // glass-ui GlassAppMenu.invokeTile): sender must be the
+    // compositor-reported focused window process.
+    void InvokeTileAction(const QString& zone);
+    // glass-tile-manager (KWin-authenticated): open the shell
+    // overlay Tile menu at the foreign window's Columns3
+    // button anchor (global compositor coordinates).
+    void OpenTileMenuAt(int x, int y);
 public:
     // Dispatch a menu item. actionId "app:<id>" goes to the focused app
     // (directed MenuAction or dbusmenu Event); false if undeliverable.
@@ -261,6 +309,15 @@ private:
                                bool close);
     QVariantList m_windows;
     int m_windowIdActionCounter = 0;
+    // Tile verb (tile-left ... tile-restore): fire the
+    // glass-tile-manager kglobalaccel action; if it does not
+    // answer (script not loaded), fall back to the one-shot
+    // glass-window-action/tile-<zone>.js script.
+    bool runTileAction(const QString& verb);
+    // Patch checkmark/Restore enablement into the shown
+    // Window > Tile submenu from m_tileZone/m_tileHasPrev,
+    // whatever menu source built it.
+    void patchTileMenuState();
     void fetchDbusMenu(const QString& key, const QString& service,
                        const QString& path);
     // Desktop fallback identity (login / desktop click / last
@@ -318,6 +375,13 @@ private:
     bool m_isGlass = false; // cached; desktop fallback has no window
     QString m_origin = QStringLiteral("desktop");
     bool m_windowFullScreen = false, m_windowMinimized = false;
+    QString m_tileZone;
+    bool m_tileHasPrev = false;
+    QString m_tilePreviewZone, m_tilePreviewLabel;
+    int m_tilePreviewX = 0, m_tilePreviewY = 0;
+    int m_tilePreviewWidth = 0, m_tilePreviewHeight = 0;
+    bool m_tileMenuOpen = false;
+    int m_tileMenuX = 0, m_tileMenuY = 0;
     int m_kwinActionCounter = 0; // unique one-shot script names
     // Last published menusJson: Glass apps republish on title /
     // canUndo flips while typing, and re-parsing identical JSON

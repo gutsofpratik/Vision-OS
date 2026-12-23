@@ -46,7 +46,7 @@ qt_add_qml_module(glass-ui
         qml/GlassWindowCornerRect.qml qml/GlassWindowCornerRectPerCorner.qml
         qml/GlassPanel.qml qml/GlassButton.qml
         qml/GlassToggle.qml qml/GlassSlider.qml qml/GlassTextField.qml
-        qml/TrafficLights.qml qml/GroupedSection.qml qml/SettingsRow.qml
+        qml/TrafficLights.qml qml/TileColumnsIcon.qml qml/GroupedSection.qml qml/SettingsRow.qml
         qml/SidebarItem.qml qml/EmptyState.qml qml/GlassDialog.qml
         qml/GlassAlert.qml qml/GlassSheet.qml qml/GlassPopover.qml
         qml/GlassContextMenu.qml

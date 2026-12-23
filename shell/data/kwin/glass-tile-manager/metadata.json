@@ -1,0 +1,1 @@
+{"KPackageStructure":"KWin/Script","KPlugin":{"Description":"Vision OS window tiling: halves, thirds, quarters, Fill, Centre, pair, restore previous size, drag-to-edge preview (prototype grammar)","Id":"glass-tile-manager","License":"GPL-3.0-or-later","Name":"Glass Tile Manager","Version":"0.1"},"X-Plasma-API":"javascript","X-Plasma-MainScript":"code/main.js"}

@@ -178,6 +178,140 @@ Window {
     property string _idTitle: ""
     property string _idCache: ""
     property string _nameCache: ""
+    // --- Tiling (prototype grammar, Dec 23) -------------------
+    // Columns3 titlebar button (right) + green hold/right-click
+    // open the Tile menu; Window menu carries Fill/Centre/Tile
+    // submenu/Return. Geometry itself is the KWin tile
+    // manager's (shell InvokeTileAction): a Wayland client
+    // cannot place its own window. Zones/labels/shortcuts are
+    // the prototype's tileSubmenu exactly. _tileZone is this
+    // window's last tile verb from its own button/menus, for
+    // the in-window checkmark + Restore enablement; the menu
+    // bar's state is patched by the shell from the KWin tile
+    // manager's report (the truth for keyboard/drag tiling).
+    property string _tileZone: ""
+    function _tileSubmenuItems() {
+        const zones = [
+            ["left", qsTr("Left half"), "\u2303\u2325\u2190"],
+            ["right", qsTr("Right half"), "\u2303\u2325\u2192"],
+            ["third-l", qsTr("Left third"), ""],
+            ["third-c", qsTr("Centre third"), ""],
+            ["third-r", qsTr("Right third"), ""],
+            ["tl", qsTr("Top-left quarter"), ""],
+            ["tr", qsTr("Top-right quarter"), ""],
+            ["bl", qsTr("Bottom-left quarter"), ""],
+            ["br", qsTr("Bottom-right quarter"), ""],
+            ["fill", qsTr("Fill"), "\u2303\u2325\u2191"],
+            ["center", qsTr("Centre"), ""] ]
+        const items = zones.map(z => {
+            const it = { label: z[1], action: "app:tile-" + z[0] }
+            if (z[2]) it.shortcut = z[2]
+            if (win._tileZone === z[0]) it.checked = true
+            return it })
+        items.push({ sep: true })
+        items.push({ label: qsTr("Pair with previous app"),
+                     action: "app:tile-pair" })
+        items.push({ label: qsTr("Restore previous size"),
+                     action: "app:tile-restore",
+                     enabled: win._tileZone !== "" })
+        return items
+    }
+    function _windowMenuItems() {
+        return [
+            { label: qsTr("Minimise"), action: "app:minimise" },
+            { label: qsTr("Zoom"), action: "app:zoom" },
+            { label: qsTr("Fill"), action: "app:tile-fill",
+              shortcut: "\u2303\u2325\u2191" },
+            { label: qsTr("Centre"), action: "app:tile-center" },
+            { label: qsTr("Full Screen"), action: "app:fullscreen" },
+            { label: qsTr("Tile"), submenu: win._tileSubmenuItems() },
+            { sep: true },
+            { label: qsTr("Return to Previous Position"),
+              action: "app:tile-restore",
+              enabled: win._tileZone !== "" },
+            { sep: true },
+            { label: qsTr("Close Window"), action: "app:close" } ]
+    }
+    // Inject Fill/Centre/Tile/Return into an app-published
+    // Window menu (every shipped app publishes one); apps that
+    // already carry a Tile submenu are left alone. No Window
+    // menu at all: append the standard one.
+    function _withTileMenus(menus) {
+        if (!menus) return null
+        const out = menus.map(m => {
+            if (m.title !== qsTr("Window") && m.title !== "Window")
+                return m
+            const items = (m.items || []).slice()
+            const has = a => items.some(
+                i => i.action === a || i.label === qsTr("Tile"))
+            if (has("app:tile-left")) return m
+            const extra = win._windowMenuItems().filter(i =>
+                i.action === "app:tile-fill"
+                || i.action === "app:tile-center"
+                || i.label === qsTr("Tile")
+                || i.action === "app:tile-restore")
+            // After Full Screen when present, else at the end
+            // (before a trailing Close Window).
+            let at = items.findIndex(
+                i => i.action === "app:fullscreen")
+            if (at >= 0) at += 1
+            else {
+                at = items.findIndex(
+                    i => i.action === "app:close")
+                if (at < 0) at = items.length
+            }
+            items.splice(at, 0, ...extra)
+            return { title: m.title, items: items }
+        })
+        if (!out.some(m => m.title === qsTr("Window")
+                        || m.title === "Window"))
+            out.push({ title: qsTr("Window"),
+                       items: win._windowMenuItems() })
+        return out
+    }
+    function tileWindow(zone) {
+        if (!win.resizable) return
+        if (win.isFullScreen && zone !== "restore")
+            win.exitFullScreen()
+        win._tileZone = zone === "restore" ? ""
+                      : zone === "pair" ? "left" : zone
+        GlassAppMenu.invokeTile(zone)
+        win._publishMenu()
+    }
+    function _tileMenuModel() {
+        return [
+            { label: qsTr("Minimise"), id: "minimise" },
+            { label: qsTr("Zoom"), id: "zoom" },
+            { label: qsTr("Fill"), id: "tile-fill",
+              shortcut: "\u2303\u2325\u2191" },
+            { label: qsTr("Centre"), id: "tile-center" },
+            { label: win.isFullScreen
+                  ? qsTr("Exit Full Screen")
+                  : qsTr("Full Screen"), id: "fullscreen" },
+            { label: qsTr("Tile"), id: "tile",
+              submenu: win._tileSubmenuItems().map(i =>
+                  i.sep ? { separator: true }
+                  : { label: i.label,
+                      id: i.action.substring(4),
+                      shortcut: i.shortcut || "",
+                      checked: i.checked === true,
+                      enabled: i.enabled !== false }) },
+            { separator: true },
+            { label: qsTr("Return to Previous Position"),
+              id: "tile-restore",
+              enabled: win._tileZone !== "" },
+            { separator: true },
+            { label: qsTr("Close Window"), id: "close",
+              danger: true } ]
+    }
+    function openTileMenu(x, y) {
+        if (!tileMenuLoader.item) tileMenuLoader.active = true
+        const menu = tileMenuLoader.item
+        if (!menu) return
+        if (win.contentItem) menu.parent = win.contentItem
+        menu.model = win._tileMenuModel()
+        menu.openAt(x, y)
+    }
     function _publishMenu() {
         if (win._publishQueued) return
         win._publishQueued = true
@@ -212,7 +346,8 @@ Window {
             // copy/minimise/about) were silently dropped and
             // Help > About <App> fell through to System
             // Information. Same grammar custom appMenus use.
-            win._menusJson = JSON.stringify(win.appMenus || [
+            win._menusJson = JSON.stringify(win._withTileMenus(
+                win.appMenus) || [
                 { title: qsTr("File"), items: [
                     { label: qsTr("Close Window"), action: "app:close" } ] },
                 { title: qsTr("Edit"), items: [
@@ -223,10 +358,7 @@ Window {
                     { label: qsTr("Copy"), action: "app:copy" },
                     { label: qsTr("Paste"), action: "app:paste" },
                     { label: qsTr("Select All"), action: "app:select-all" } ] },
-                { title: qsTr("Window"), items: [
-                    { label: qsTr("Minimise"), action: "app:minimise" },
-                    { label: qsTr("Zoom"), action: "app:zoom" },
-                    { label: qsTr("Full Screen"), action: "app:fullscreen" } ] },
+                { title: qsTr("Window"), items: win._windowMenuItems() },
                 { title: qsTr("Help"), items: [
                     { label: qsTr("About %1").arg(name),
                       action: "app:about" } ] } ])
@@ -269,6 +401,8 @@ Window {
                 else settingsLoader.openSettings()
             }
             else if (actionId === "zoom") win.toggleMaximised()
+            else if (actionId.startsWith("tile-"))
+                win.tileWindow(actionId.substring(5))
             else if (actionId === "fullscreen") win.toggleFullScreen()
             else if (actionId === "back") win.backRequested()
             else if (actionId === "about") aboutLoader.openAbout()
@@ -766,6 +900,65 @@ Window {
                 }
             }
         }
+        }
+    }
+
+
+    // Tile menu (Columns3 button + green hold/right-click):
+    // prototype context menu -- Minimise/Zoom/Fill/Centre/
+    // Full Screen/Tile submenu/Return/Close.
+    Loader {
+        id: tileMenuLoader
+        visible: false
+        active: false
+        sourceComponent: GlassContextMenu {
+            model: win._tileMenuModel()
+            onTriggered: (index, id) => {
+                if (id === "minimise") win.minimiseWindow()
+                else if (id === "zoom") win.toggleMaximised()
+                else if (id === "fullscreen") win.toggleFullScreen()
+                else if (id === "close") win.closeWindow()
+                else if (id.startsWith("tile-"))
+                    win.tileWindow(id.substring(5))
+            }
+        }
+    }
+    // Columns3 Tile button, titlebar right (Pratik Dec 23:
+    // the prototype align icon ON the window). Visible always
+    // (not hover-only), 28px hit cell, exact prototype glyph.
+    // Fixed-size windows grey it like the green disc.
+    Rectangle {
+        id: tileButton
+        z: 9995
+        visible: !win.isFullScreen
+        width: 28; height: 28; radius: 8
+        anchors.right: parent.right; anchors.rightMargin: 10
+        anchors.top: parent.top
+        anchors.topMargin: Math.max(4,
+            (win.toolbarHeight - height) / 2)
+        color: tileBtnArea.containsMouse && win.resizable
+            ? Theme.hover : "transparent"
+        TileColumnsIcon {
+            anchors.centerIn: parent; width: 17; height: 17
+            color: !win.resizable ? Theme.muted
+                 : win.active ? Theme.text : Theme.muted
+        }
+        MouseArea {
+            id: tileBtnArea
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: win.resizable
+            cursorShape: Qt.ArrowCursor
+            onClicked: {
+                const p = tileButton.mapToItem(null, 0, 32)
+                win.openTileMenu(p.x, p.y)
+            }
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Tile window")
+        Accessible.onPressAction: if (win.resizable) {
+            const p = tileButton.mapToItem(null, 0, 32)
+            win.openTileMenu(p.x, p.y)
         }
     }
 

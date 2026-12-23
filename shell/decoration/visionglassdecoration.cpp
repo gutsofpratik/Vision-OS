@@ -8,6 +8,8 @@
 #include <KDecoration3/DecorationShadow>
 #include <KPluginFactory>
 
+#include <QDBusConnection>
+#include <QDBusMessage>
 #include <QFontMetricsF>
 #include <QLinearGradient>
 #include <QMap>
@@ -137,6 +139,40 @@ void Button::paint(QPainter *painter, const QRectF &repaintArea)
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
     const QPointF centre = geometry().center();
+    if (type() == KDecoration3::DecorationButtonType::Custom) {
+        // Columns3 Tile button (prototype glyph exactly:
+        // viewBox 24, stroke 2 round, rect 3,3 18x18 rx2,
+        // M9 3v18, M15 3v18), 17px in a 28px hover pill --
+        // same grammar as the first-party titlebar button.
+        const bool live = isEnabled()
+            && m_decoration->window()->isActive();
+        if (isHovered() && isEnabled()) {
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(withAlpha(
+                m_decoration->darkAppearance()
+                    ? QColor(255, 255, 255) : QColor(0, 0, 0),
+                isPressed() ? 0.16 : 0.10));
+            painter->drawRoundedRect(geometry(), 8.0, 8.0);
+        }
+        QColor ink = m_decoration->darkAppearance()
+            ? QColor(0xf5, 0xf5, 0xf7) : QColor(0x1c, 0x1c, 0x20);
+        ink.setAlphaF(live ? 0.92 : 0.45);
+        const qreal u = 17.0 / 24.0; // glyph unit
+        const QPointF o(centre.x() - 8.5, centre.y() - 8.5);
+        auto pt = [&](qreal x, qreal y) {
+            return QPointF(o.x() + x * u, o.y() + y * u);
+        };
+        QPen pen(ink, 2.0 * u, Qt::SolidLine, Qt::RoundCap,
+                 Qt::RoundJoin);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(
+            QRectF(pt(3, 3), pt(21, 21)), 2.0 * u, 2.0 * u);
+        painter->drawLine(pt(9, 3), pt(9, 21));
+        painter->drawLine(pt(15, 3), pt(15, 21));
+        painter->restore();
+        return;
+    }
     const bool active = m_decoration->window()->isActive();
     const bool live = isEnabled() && active;
     QColor disc;
@@ -298,6 +334,10 @@ void Decoration::refreshButtons()
     const bool titled = style() == KDecoration3::Style::Titled;
     for (Button *button : m_buttons)
         button->setVisible(titled);
+    if (m_tileButton) {
+        m_tileButton->setVisible(titled);
+        m_tileButton->setEnabled(window()->isResizeable());
+    }
 }
 
 void Decoration::relayout()
@@ -395,6 +435,9 @@ void Decoration::relayout()
             kButtonLeft + i * kButtonCell, kButtonTop, kButtonCell,
             kButtonCell));
     }
+    if (m_tileButton)
+        m_tileButton->setGeometry(QRectF(
+            size().width() - 38.0, 1.0, 28.0, 28.0));
     refreshButtons();
 }
 
@@ -424,6 +467,32 @@ bool Decoration::init()
             &KDecoration3::DecorationButton::clicked, this,
             [this](Qt::MouseButton button) {
                 requestToggleMaximization(Qt::MouseButtons(button));
+            });
+    // Columns3 Tile button, titlebar right. Click fires the
+    // glass-tile-menu KWin action: the tile manager reports
+    // this window's anchor and the shell opens its Tile menu
+    // there (same menu as first-party windows + Window > Tile).
+    m_tileButton = new Button(Type::Custom, this);
+    connect(m_tileButton,
+            &KDecoration3::DecorationButton::pointerEntered,
+            this, [this] { update(); });
+    connect(m_tileButton,
+            &KDecoration3::DecorationButton::pointerLeft,
+            this, [this] { update(); });
+    connect(m_tileButton,
+            &KDecoration3::DecorationButton::pressedChanged,
+            this, [this] { update(); });
+    connect(m_tileButton,
+            &KDecoration3::DecorationButton::clicked, this,
+            [this](Qt::MouseButton) {
+                QDBusMessage call = QDBusMessage::createMethodCall(
+                    QStringLiteral("org.kde.kglobalaccel"),
+                    QStringLiteral("/component/kwin"),
+                    QStringLiteral(
+                        "org.kde.kglobalaccel.Component"),
+                    QStringLiteral("invokeShortcut"));
+                call << QStringLiteral("glass-tile-menu");
+                QDBusConnection::sessionBus().asyncCall(call);
             });
 
     auto *win = window();
@@ -536,7 +605,7 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintArea)
         painter->setFont(font);
         painter->setPen(captionColor());
         const qreal left = kButtonLeft + 3 * kButtonCell + 8.0;
-        const QRectF textRect(left, 0, qMax(0.0, w - left - 14.0),
+        const QRectF textRect(left, 0, qMax(0.0, w - left - 46.0),
                               kTitleBarHeight);
         const QFontMetricsF metrics(font);
         const QString elided = metrics.elidedText(
@@ -549,6 +618,8 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintArea)
 
     for (Button *button : m_buttons)
         button->paint(painter, repaintArea);
+    if (m_tileButton)
+        m_tileButton->paint(painter, repaintArea);
     painter->restore();
 }
 

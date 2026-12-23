@@ -49,7 +49,7 @@ qt_add_qml_module(glass-shell
         qml/NotificationCard.qml qml/NotificationCentre.qml
         qml/BannerToasts.qml qml/WidgetsPanel.qml qml/GlassScrollBar.qml
         qml/AccessibilityPanel.qml qml/WelcomeHello.qml
-        qml/SystemDialog.qml
+        qml/SystemDialog.qml qml/TileMenu.qml
     IMPORTS QtQml.Models Qt.labs.folderlistmodel)
 if(GlassUI_FOUND)
     set_target_properties(glass-shell PROPERTIES
@@ -116,7 +116,7 @@ if(TARGET KDecoration3::KDecoration)
     set_target_properties(visionglass-decoration PROPERTIES
         OUTPUT_NAME org.glassos.visionglass PREFIX "")
     target_link_libraries(visionglass-decoration PRIVATE
-        Qt6::Core Qt6::Gui KDecoration3::KDecoration)
+        Qt6::Core Qt6::Gui Qt6::DBus KDecoration3::KDecoration)
     if(TARGET KF6::CoreAddons)
         target_link_libraries(visionglass-decoration PRIVATE
             KF6::CoreAddons)

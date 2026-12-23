@@ -150,6 +150,7 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
         ls->setExclusiveZone(-1);
     } else if (name == QLatin1String("lock")
                || name == QLatin1String("welcome")
+               || name == QLatin1String("tilemenu")
                || name == QLatin1String("systemdialog")) {
         // Welcome: first-run hello, full-output Overlay like
         // the lock (above menu bar/Dock/apps, exclusive -1).

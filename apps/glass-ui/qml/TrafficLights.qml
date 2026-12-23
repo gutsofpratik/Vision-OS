@@ -67,18 +67,39 @@ Row {
         visible: false // menu reparents to window; keep Row spacing clean
         active: false
         sourceComponent: GlassContextMenu {
-        model: [
-            { label: qsTr("Fill"), id: "fill" },
-            { label: qsTr("Full Screen"), id: "fullscreen", shortcut: "F11" },
-            { label: qsTr("Zoom"), id: "zoom" }
-        ]
+        model: root._zoomMenuModel()
         onTriggered: (index, id) => {
             if (!root.win) return
-            if (id === "fill") root.win.fillWorkArea()
+            if (id === "fill") root.win.tileWindow("fill")
             else if (id === "fullscreen") root.win.fullScreen()
-            else root.win.zoomWindow()
+            else if (id === "zoom") root.win.zoomWindow()
+            else if (id.startsWith("tile-"))
+                root.win.tileWindow(id.substring(5))
         }
         }
+    }
+    function _zoomMenuModel() {
+        return [
+            { label: qsTr("Fill"), id: "fill",
+              shortcut: "\u2303\u2325\u2191" },
+            { label: qsTr("Centre"), id: "tile-center" },
+            { label: qsTr("Full Screen"), id: "fullscreen",
+              shortcut: "F11" },
+            { label: qsTr("Zoom"), id: "zoom" },
+            { label: qsTr("Tile"), id: "tile",
+              submenu: root.win && root.win._tileSubmenuItems
+                  ? root.win._tileSubmenuItems().map(i =>
+                      i.sep ? { separator: true }
+                      : { label: i.label,
+                          id: i.action.substring(4),
+                          shortcut: i.shortcut || "",
+                          checked: i.checked === true,
+                          enabled: i.enabled !== false })
+                  : [] },
+            { separator: true },
+            { label: qsTr("Return to Previous Position"),
+              id: "tile-restore",
+              enabled: !root.win || root.win._tileZone !== "" } ]
     }
     function openZoomMenu() {
         // GlassContextMenu fills its parent and takes window coords, so
@@ -89,6 +110,7 @@ Row {
         if (!menu) return
         if (root.win && root.win.contentItem)
             menu.parent = root.win.contentItem
+        menu.model = root._zoomMenuModel()
         const p = root.mapToItem(null, 40, 20)
         menu.openAt(p.x, p.y)
     }
@@ -157,15 +179,26 @@ Row {
                 // no hoverEnabled: cluster HoverHandler owns hover
                 enabled: dot.dotEnabled
                 cursorShape: Qt.ArrowCursor
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                pressAndHoldInterval: 450
                 property bool menuOpened: false
-                onPressed: area.menuOpened = false
+                onPressed: mouse => {
+                    area.menuOpened = false
+                    if (dot.index === 2
+                            && mouse.button === Qt.RightButton) {
+                        area.menuOpened = true
+                        root.openZoomMenu()
+                    }
+                }
                 onPressAndHold: if (dot.index === 2) {
                                     area.menuOpened = true
                                     root.openZoomMenu() }
                 onClicked: mouse => {
                     if (area.menuOpened) { area.menuOpened = false; return }
+                    if (mouse.button === Qt.RightButton) return
                     if (dot.index === 2 && (mouse.modifiers & Qt.AltModifier)) {
-                        root.openZoomMenu(); return
+                        if (root.win) root.win.tileWindow("fill")
+                        return
                     }
                     root.activate(dot.index)
                 } }

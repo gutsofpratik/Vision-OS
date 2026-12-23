@@ -253,6 +253,21 @@ void GlassAppMenu::publishImpl(QObject* publisher,
                             canBack, canUndo, canRedo});
 }
 
+void GlassAppMenu::invokeTile(const QString& zone) {
+    // Direct to the verified shell owner when known (a tile
+    // click must not replace a held publish in sendToShell's
+    // latest-wins slot); otherwise the verified-send path.
+    if (!m_verifiedShell.isEmpty()
+            && trustedShellPid(m_verifiedShellPid)) {
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            m_verifiedShell, kPath, kService,
+            QStringLiteral("InvokeTileAction"));
+        msg << zone;
+        QDBusConnection::sessionBus().asyncCall(msg);
+        return;
+    }
+    sendToShell(QStringLiteral("InvokeTileAction"), {zone});
+}
 void GlassAppMenu::resignFocusedFrom(QObject* publisher) {
     if (!publisher || publisher != m_publisher)
         return; // a newer window owns the publish now

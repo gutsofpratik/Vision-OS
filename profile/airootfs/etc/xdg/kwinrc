@@ -47,6 +47,10 @@ fadeEnabled=true
 glass-mission-controlEnabled=true
 glass-mission-control-edgesEnabled=true
 overviewEnabled=false
+# Window tiling (prototype grammar): halves/thirds/quarters/
+# Fill/Centre/Pair/Restore + drag-to-edge preview, owned by
+# the compositor so foreign windows tile too.
+glass-tile-managerEnabled=true
 
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
 # server-side decoration at all (frameless GlassWindow + the force
@@ -78,12 +82,14 @@ ButtonsOnRight=
 [Windows]
 BorderlessMaximizedWindows=false
 # Snap/alignment zones: dragging a window to a screen edge
-# tiles it (top = maximise, sides = halves, corners =
-# quarters) with KWin's preview. The alignment picker itself
-# is the Mission Control effect's; System.tileFocusedWindow
-# applies a picked zone. Hold-Option-to-tile (Settings) parks
-# this key while on.
-ElectricBorderTiling=true
+# tiles it via the glass-tile-manager (prototype zones:
+# thirds on the upper edge, accent preview + label pill,
+# restore size on drag-out). KWin's native quick-tile would
+# double-tile the same release, so it stays off; the Mission
+# Control alignment picker applies zones via
+# System.tileFocusedWindow and is unaffected. Hold-Option-
+# to-tile (Settings) parks this key while on.
+ElectricBorderTiling=false
 
 # No stock hot corners (Pratik, Dec 19 + Dec 23 2026): KWin's
 # default TopLeft electric border opens the grey Overview

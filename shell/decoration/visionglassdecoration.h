@@ -5,7 +5,10 @@
 // traffic-light glyphs cluster-wide on hover, and cannot follow the
 // shell's Dark/Light + Clear/Tinted appearance. This plugin is the
 // compat chrome root: exactly three 12px discs on the left
-// (close/minimise/maximise), a 30px glass titlebar, KWin-clipped
+// (close/minimise/maximise), the prototype Columns3 Tile button
+// on the right (Pratik Dec 23: the align icon on the windows;
+// click opens the shell Tile menu at this window), a 30px glass
+// titlebar, KWin-clipped
 // 14px corners on all sides, a shared soft shadow, 7px resize-only
 // edges with real resize cursors, and a shadow-only style for
 // client-side-decorated apps that keep their own toolbar.
@@ -58,7 +61,8 @@ private:
     QColor captionColor() const;
     std::shared_ptr<KDecoration3::DecorationShadow> shadowFor(bool active) const;
 
-    QList<Button *> m_buttons;
+    QList<Button *> m_buttons; // close/minimise/maximise discs
+    Button *m_tileButton = nullptr; // Columns3, titlebar right
     bool m_dark = true;
     double m_glassAlpha = 0.2; // Clear preset; Tinted is ~0.78
     bool m_reduceTransparency = false;
