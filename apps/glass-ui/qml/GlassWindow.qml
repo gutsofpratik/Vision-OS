@@ -404,13 +404,17 @@ Window {
             // windows land near-instant: start mostly present,
             // settle in 120ms. springMs still governs panes.
             NumberAnimation { target: win.contentItem; property: "opacity"
-                              from: 0.3; to: 1
-                              duration: Theme.reduceMotion ? 0 : 120
-                              easing.type: Easing.OutCubic }
+                              from: 0; to: 1
+                              duration: Theme.reduceMotion ? 0 : 200
+                              easing.type: Easing.OutQuint }
             NumberAnimation { target: win.contentItem; property: "scale"
-                              from: 0.99; to: 1
-                              duration: Theme.reduceMotion ? 0 : 120
-                              easing.type: Easing.OutCubic }
+                              from: 0.96; to: 1
+                              duration: Theme.reduceMotion ? 0 : 220
+                              easing.type: Easing.OutQuint }
+            NumberAnimation { target: win.contentItem; property: "y"
+                              from: 10; to: 0
+                              duration: Theme.reduceMotion ? 0 : 220
+                              easing.type: Easing.OutQuint }
             onFinished: win._entranceFinished()
         }
     }
@@ -419,16 +423,16 @@ Window {
             id: exitAnim
             property string action: "" // "minimise" | "close"
             NumberAnimation { target: win.contentItem; property: "opacity"
-                              to: 0; easing.type: Easing.OutCubic
-                              duration: exitAnim.action === "close" ? 140 : 160 }
+                              to: 0; easing.type: Easing.InQuint
+                              duration: exitAnim.action === "close" ? 170 : 260 }
             NumberAnimation { target: win.contentItem; property: "scale"
-                              easing.type: Easing.OutCubic
-                              to: exitAnim.action === "close" ? 0.98 : 0.96
-                              duration: exitAnim.action === "close" ? 140 : 160 }
+                              easing.type: Easing.InQuint
+                              to: exitAnim.action === "close" ? 0.96 : 0.82
+                              duration: exitAnim.action === "close" ? 170 : 260 }
             NumberAnimation { target: win.contentItem; property: "y"
-                              easing.type: Easing.OutCubic
-                              to: exitAnim.action === "close" ? 0 : 28
-                              duration: exitAnim.action === "close" ? 140 : 160 }
+                              easing.type: Easing.InQuint
+                              to: exitAnim.action === "close" ? 6 : 90
+                              duration: exitAnim.action === "close" ? 170 : 260 }
             onFinished: win._exitFinished(exitAnim.action)
         }
     }

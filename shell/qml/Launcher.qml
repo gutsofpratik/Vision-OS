@@ -580,6 +580,14 @@ Window {
                                       Theme.hairline.b,
                                       Theme.hairline.a * 0.6)
                         border.width: catChip.activeFocus ? 1 : 1
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.reduceMotion ? 0 : 140 } }
+                        scale: catHover.hovered
+                               && !Theme.reduceMotion ? 1.04 : 1.0
+                        Behavior on scale { SpringAnimation {
+                            spring: Theme.springSnap
+                            damping: Theme.springDamping
+                            epsilon: 0.002 } }
                         Accessible.role: Accessible.Button
                         Accessible.name: "Show " + catChip.modelData
                             + ", " + win.categoryCount(
@@ -611,7 +619,31 @@ Window {
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
                 Rectangle { id: selPlate; radius: 16
-                    color: Theme.cardHover
+                    // Animated hover wash (Pratik Dec 23: hover
+                    // was static tiles): soft gradient glow that
+                    // breathes while the plate glides cell to cell.
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0
+                            color: Theme.cardHover }
+                        GradientStop { position: selPlate.glowPos
+                            color: Theme.selection }
+                        GradientStop { position: 1
+                            color: Theme.cardHover } }
+                    property real glowPos: 0.15
+                    SequentialAnimation on glowPos {
+                        running: selPlate.opacity > 0.5
+                                 && !Theme.reduceMotion
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.85; duration: 900
+                            easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 0.15; duration: 900
+                            easing.type: Easing.InOutSine } }
+                    scale: grid.currentIndex >= 0 ? 1.0 : 0.94
+                    Behavior on scale { enabled: !Theme.reduceMotion
+                        SpringAnimation { spring: Theme.springSnap
+                        damping: Theme.springDamping
+                        epsilon: 0.002 } }
                     GlassEdge { anchors.fill: parent; radius: Theme.windowRadius }
                     border.color: Theme.hairline; border.width: 1
                     width: 109; height: 96
@@ -720,7 +752,20 @@ Window {
                         // Selection plate lives outside the grid
                         // (selPlate above) so it can glide.
                         Column { anchors.centerIn: parent; spacing: 8
-                            scale: cellMouse.pressed ? Theme.pressScaleIcon : 1.0
+                            // Hover lift: icon rises + grows a
+                            // touch under the pointer (mac grid
+                            // grammar), press still squashes.
+                            y: cellMouse.containsMouse
+                               && !Theme.reduceMotion ? -3 : 0
+                            Behavior on y { SpringAnimation {
+                                spring: Theme.springSnap
+                                damping: Theme.springDamping
+                                epsilon: 0.1 } }
+                            scale: cellMouse.pressed
+                                   ? Theme.pressScaleIcon
+                                   : cellMouse.containsMouse
+                                     && !Theme.reduceMotion
+                                     ? 1.07 : 1.0
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
                                 spring: Theme.springSnap
@@ -738,8 +783,7 @@ Window {
                                         ? Theme.hairline : "transparent"
                                     border.width: 1
                                     visible: iconImg.status === Image.Error
-                                             || !cell.modelData.icon
-                                             || Theme.light }
+                                             || !cell.modelData.icon }
                                 Image { id: iconImg; anchors.centerIn: parent
                                     width: 60; height: 60
                                     // Lazy: no icon decode until

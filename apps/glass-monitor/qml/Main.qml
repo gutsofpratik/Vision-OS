@@ -345,8 +345,8 @@ GlassWindow {
             .arg(Mon.netRxRate).arg(Mon.netTxRate)
         if (win.tab === "energy") return Mon.batteryPresent
             ? qsTr("Battery %1% — %2").arg(Mon.batteryPercent).arg(Mon.batteryStatus)
-            : (Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…"))
-        return Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…")
+            : (Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : "0%")
+        return Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : "0%"
     }
     // Backend pressure is a sentence ("some 0.00% of the last
     // 10 s stalled on memory"); the stats card has ~100px for
@@ -1097,10 +1097,10 @@ GlassWindow {
     EmptyState { visible: table.count === 0; anchors.centerIn: table; z: 1
                  icon: win.filter ? "search" : "monitor"
                  title: win.filter ? qsTr("No matches")
-                                   : qsTr("Sampling…")
+                                   : qsTr("No processes")
                  detail: win.filter
                          ? qsTr("Nothing matches “%1”.").arg(win.filter)
-                         : qsTr("Figures appear after the second sample.") }
+                         : qsTr("Processes appear here as they run.") }
 
     Rectangle { anchors.fill: table; radius: Theme.radiusChip
                 color: "transparent"
@@ -1459,7 +1459,7 @@ GlassWindow {
                        font.weight: Font.DemiBold; font.letterSpacing: 0.8 }
                 Text { width: parent.width - cpuLoadTitle.implicitWidth
                        horizontalAlignment: Text.AlignRight
-                       text: Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…")
+                       text: Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : "0%"
                        color: Theme.text; font.family: Theme.monoFont
                        font.pixelSize: Theme.callout } }
             Canvas { id: cpuHistGraph; width: parent.width

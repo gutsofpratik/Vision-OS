@@ -13,7 +13,7 @@ Build order: `glass-ui` first, then this package
 (`packaging/glass-monitor/PKGBUILD`). Joins `profile/packages.x86_64` and the
 `glass-apps` metapackage only after build + VM pass.
 
-Round 2 (2026-12-18): CPU total + per-core from /proc/stat deltas, 60-sample graph, memory/swap/load, per-process CPU% (utime+stime deltas) + RSS, filter, sort CPU/memory, quit with confirm + force quit and errno reporting. First sample labelled sampling.
+Round 2 (2026-12-18): CPU total + per-core from /proc/stat deltas, 60-sample graph, memory/swap/load, per-process CPU% (utime+stime deltas) + RSS, filter, sort CPU/memory, quit with confirm + force quit and errno reporting. Baseline primed at startup; figures live on first paint.
 
 B3 (2026-12-18): macOS five tabs — CPU / Memory / Energy / Disk / Network —
 segmented control, click-to-sort table headers (name/CPU/memory/CPU-time/

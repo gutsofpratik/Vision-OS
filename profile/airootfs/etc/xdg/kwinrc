@@ -28,6 +28,14 @@ blurEnabled=true
 # but never loaded, so the menu bar never follows the focused
 # foreign window (Glass apps self-report, everything else stale).
 glass-focus-reporterEnabled=true
+# Mac window motion for foreign windows (Pratik Dec 23: open/
+# close/minimise did not look like Mac): Magic Lamp pours a
+# minimised window toward the Dock (genie grammar), Scale grows
+# new windows from centre, Fade softens close. First-party apps
+# animate client-side in GlassWindow with the same grammar.
+magiclampEnabled=true
+scaleEnabled=true
+fadeEnabled=true
 
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
 # server-side decoration at all (frameless GlassWindow + the force rule

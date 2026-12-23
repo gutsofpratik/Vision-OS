@@ -21,7 +21,7 @@
 //  GPU     per-process DRM fdinfo (/proc/<pid>/fdinfo, src/gpu.*):
 //          engine busy time + resident memory, only scanned while a
 //          GPU column is visible; unreadable/unreported reads "—".
-// First sample has no delta: cpuReady=false, rates read "sampling…".
+// Constructor primes the baseline so first paint is live (Dec 23).
 class MonitorBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Mon)

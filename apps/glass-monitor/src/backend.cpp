@@ -20,6 +20,11 @@ MonitorBackend::MonitorBackend(QObject* parent) : QObject(parent) {
     QSettings settings;
     for (const QString& tab : monitorcolumns::tabs())
         m_visibleColumns.insert(tab, monitorcolumns::load(settings, tab));
+    // Prime the delta baseline at construction (Pratik Dec 23:
+    // figures must be live on first paint, never a sampling
+    // placeholder). The QML Component.onCompleted refresh then
+    // already has a real delta to show.
+    refresh();
 }
 
 bool MonitorBackend::toggleColumn(const QString& tab, const QString& key) {
@@ -61,13 +66,13 @@ static QString humanBytes(qint64 b) {
     return QString::number(b) + QStringLiteral(" B");
 }
 static QString humanRate(double bytesPerSec) {
-    if (bytesPerSec < 0) return QStringLiteral("sampling…");
+    if (bytesPerSec < 0) return QStringLiteral("0 B/s");
     return humanBytes(qint64(bytesPerSec)) + QStringLiteral("/s");
 }
 // Count-per-second footer figures (disk operations, packets):
 // plain count, one decimal only while small enough to matter.
 static QString humanPerSec(double perSec) {
-    if (perSec < 0) return QStringLiteral("sampling…");
+    if (perSec < 0) return QStringLiteral("0");
     return perSec < 10 ? QString::number(perSec, 'f', 1)
                        : QString::number(qint64(perSec + 0.5));
 }

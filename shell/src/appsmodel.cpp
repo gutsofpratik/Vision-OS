@@ -331,6 +331,29 @@ std::shared_ptr<AppsModel::ScanResult> AppsModel::scanApps(
             s.beginGroup(QStringLiteral("Desktop Entry"));
             if(s.value(QStringLiteral("Type")).toString()!=QLatin1String("Application")) continue;
             if(s.value(QStringLiteral("NoDisplay")).toBool()||s.value(QStringLiteral("Hidden")).toBool()) continue;
+            // Duplicate stock apps (Pratik Dec 23: Konsole sat
+            // beside our Terminal): KDE/Arch equivalents of a
+            // shipped Vision app never list in Launcher/Search/
+            // Dock. The binaries stay installed (Konsole is the
+            // Terminal=true fallback); only the entry is hidden.
+            {
+                static const QSet<QString> stockDuplicates = {
+                    QStringLiteral("org.kde.konsole.desktop"),
+                    QStringLiteral("org.kde.dolphin.desktop"),
+                    QStringLiteral("org.kde.discover.desktop"),
+                    QStringLiteral("org.kde.plasma-systemmonitor.desktop"),
+                    QStringLiteral("org.kde.ksysguard.desktop"),
+                    QStringLiteral("org.kde.kcalc.desktop"),
+                    QStringLiteral("org.kde.gwenview.desktop"),
+                    QStringLiteral("org.kde.spectacle.desktop"),
+                    QStringLiteral("org.kde.kate.desktop"),
+                    QStringLiteral("org.kde.ark.desktop"),
+                    QStringLiteral("systemsettings.desktop"),
+                    QStringLiteral("org.kde.systemsettings.desktop"),
+                    QStringLiteral("org.kde.kdeconnect.app.desktop"),
+                    QStringLiteral("org.kde.kdeconnect-settings.desktop")};
+                if (stockDuplicates.contains(f)) continue;
+            }
             // Desktop-environment scoping: an entry that says
             // OnlyShowIn=KDE (or NotShowIn=Glass) is not ours to
             // list -- ignoring it filled Launcher/Search with
