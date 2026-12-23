@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "autolibrary.h"
 #include "audiodescription.h"
 #include "duplicates.h"
 #include "exif.h"
@@ -31,6 +32,10 @@
 #include <QStandardPaths>
 #include <QTransform>
 #include <QDesktopServices>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QUrlQuery>
 #include <QUrl>
 #include <QDateTime>
 #include <QSaveFile>
@@ -126,6 +131,14 @@ QProcessEnvironment scrubbedEnvironment() {
 PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
     loadFavourites();
     loadPeople();
+    loadTombstones();
+    loadUserLocations();
+    {
+        QSettings settings(QStringLiteral("glassos"),
+                           QStringLiteral("glass-photos"));
+        m_mapEnabled = settings.value(
+            QStringLiteral("mapEnabled"), true).toBool();
+    }
     rebuildPeople(); // names visible before first refresh counts
     m_liveTextEnabled = readLiveTextEnabled();
     m_audioDescriptions =
@@ -250,20 +263,69 @@ void PhotosBackend::rebuildItems() {
     }
 }
 void PhotosBackend::refresh() {
-    m_all.clear();
-    QString root = QDir::homePath() + QStringLiteral("/Pictures");
-    QStringList filters{QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png"),
-                        QStringLiteral("*.webp"), QStringLiteral("*.gif"), QStringLiteral("*.bmp")};
-    QDirIterator it(root, filters, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext() && m_all.size() < 5000) m_all.append(it.next());
-    m_all.sort(Qt::CaseInsensitive);
+    // Auto-library: Pictures + Desktop + Downloads, recursive.
+    // A photo saved/downloaded anywhere user-facing appears in
+    // All Photos without manual import; the watcher re-runs this
+    // on change. Identical copies collapse (Pictures wins) and
+    // deleted-in-Photos tombstones never resurrect.
+    const QString root = picturesDir();
+    const QStringList roots = libraryRoots();
+    QStringList filters;
+    for (const QString& ext : GlassAutoLibrary::imageExtensions())
+        filters << QStringLiteral("*.") + ext;
+    QVector<GlassAutoLibrary::Candidate> candidates;
+    QHash<qint64, int> sizeCounts;
+    for (int r = 0; r < roots.size(); ++r) {
+        if (!QDir(roots[r]).exists()) continue;
+        QDirIterator it(roots[r], filters, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext() && candidates.size() < 20000) {
+            const QString path = it.next();
+            if (GlassAutoLibrary::isPartialPath(path)) continue;
+            const QFileInfo info(path);
+            if (!info.isFile()) continue; // FIFO/symlink-to-FIFO
+            GlassAutoLibrary::Candidate c;
+            c.path = path;
+            c.canonical = info.canonicalFilePath();
+            c.size = info.size();
+            c.priority = r;
+            candidates << c;
+            sizeCounts[c.size] += 1;
+        }
+    }
+    // Hash only same-size candidates (dedupe + tombstone proof);
+    // unique-size photos never pay a full read. Cached by
+    // path+mtime+size in the GPS cache map's sibling entries.
+    static QHash<QString, QString> hashCache;
+    for (GlassAutoLibrary::Candidate& c : candidates) {
+        const bool needHash = sizeCounts.value(c.size) > 1
+            || !m_tombstones.isEmpty();
+        if (!needHash || c.size <= 0) continue;
+        const QFileInfo info(c.path);
+        const QString stamp = c.path + QLatin1Char(':')
+            + QString::number(info.lastModified().toMSecsSinceEpoch())
+            + QLatin1Char(':') + QString::number(c.size);
+        c.hash = hashCache.value(stamp);
+        if (c.hash.isEmpty()) {
+            c.hash = GlassDuplicates::sha256OfFile(c.path, c.size);
+            if (!c.hash.isEmpty()) hashCache.insert(stamp, c.hash);
+        }
+    }
+    QVector<GlassAutoLibrary::Candidate> live;
+    for (const GlassAutoLibrary::Candidate& c : candidates)
+        if (!GlassAutoLibrary::isTombstoned(m_tombstones, c.path,
+                                            c.hash))
+            live << c;
+    m_all = GlassAutoLibrary::dedupeCandidates(live);
+    const bool capped = m_all.size() > 5000;
+    if (capped) m_all = m_all.mid(0, 5000);
     m_albums.clear();
     m_albums.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("All Photos")},
         {QStringLiteral("path"), QString()}, {QStringLiteral("count"), m_all.size()},
         {QStringLiteral("cover"), m_all.isEmpty() ? QString() : m_all.first()}});
     QStringList liveFavourites;
     for (const QString& p : m_favourites)
-        if (QFileInfo::exists(p)) liveFavourites.append(p);
+        if (m_all.contains(p)) liveFavourites.append(p);
     m_albums.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("Favourites")},
         {QStringLiteral("path"), QStringLiteral("favourites")},
         {QStringLiteral("count"), liveFavourites.size()},
@@ -277,15 +339,15 @@ void PhotosBackend::refresh() {
         {QStringLiteral("path"), QStringLiteral("recents")},
         {QStringLiteral("count"), qMin(m_all.size(), 200)},
         {QStringLiteral("cover"), newest}});
-    // One album per immediate subfolder that actually contains photos.
+    // Albums are Pictures subfolders; Desktop/Downloads photos are
+    // library photos, not albums.
     QHash<QString, QStringList> byFolder;
     for (const QString& p : m_all) {
+        if (!p.startsWith(root + QLatin1Char('/'))) continue;
         QString rel = QDir(root).relativeFilePath(p);
         QStringList parts = rel.split(QLatin1Char('/'));
         if (parts.size() > 1) byFolder[parts.first()].append(p);
     }
-    // Empty subfolders are real albums too (a just-created album must
-    // appear in the sidebar before its first photo lands).
     for (const QString& d : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
         if (!byFolder.contains(d)) byFolder[d] = QStringList();
     QStringList names = byFolder.keys(); names.sort(Qt::CaseInsensitive);
@@ -294,22 +356,18 @@ void PhotosBackend::refresh() {
             {QStringLiteral("path"), root + QLatin1Char('/') + name},
             {QStringLiteral("count"), byFolder[name].size()},
             {QStringLiteral("cover"), byFolder[name].isEmpty() ? QString() : byFolder[name].first()}});
-    if (!QDir(root).exists())
-        m_status = QStringLiteral("~/Pictures does not exist yet — nothing to show, nothing seeded.");
-    else if (m_all.size() >= 5000 && it.hasNext())
+    if (capped)
         m_status = QStringLiteral("Showing the first 5,000 photos — this library is larger than Photos can list yet.");
     else
         m_status = QStringLiteral("%1 photos").arg(m_all.size());
-    // The library just changed under any finished duplicate
-    // scan: mark it stale so the Duplicates view rescans
-    // instead of offering merges from old data. (Merge also
-    // re-hashes, so this is freshness, not the safety net.)
     if (m_duplicatesState == QStringLiteral("done")) {
         m_duplicatesState = QStringLiteral("stale");
         emit duplicatesChanged();
     }
     rebuildPlaces();
     rebuildPeople();
+    watchLibrary();
+    if (m_mapViewSet) refreshMapTiles();
     setAlbum(m_album);
 }
 // Map places from real GPS EXIF across the whole library. Header
@@ -336,7 +394,11 @@ void PhotosBackend::rebuildPlaces() {
                       exif.value(QStringLiteral("longitude")).toDouble()}};
         }
         cache.insert(path, entry);
-        if (entry.value(QStringLiteral("has")).toBool())
+        const auto user = m_userLocations.constFind(path);
+        if (user != m_userLocations.constEnd())
+            located << GlassPlaces::Located{
+                path, user->latitude, user->longitude};
+        else if (entry.value(QStringLiteral("has")).toBool())
             located << GlassPlaces::Located{
                 path,
                 entry.value(QStringLiteral("latitude")).toDouble(),
@@ -368,6 +430,12 @@ void PhotosBackend::setAlbum(const QString& albumPath) {
         m_photos.removeIf([](const QString& p) {
             return !QFileInfo::exists(p);
         });
+    } else if (albumPath.startsWith(QStringLiteral("paths:"))) {
+        // Map cluster popup: exact photo set, existing files only.
+        m_photos.clear();
+        for (const QString& p : albumPath.mid(6).split(
+                 QLatin1Char('\n')))
+            if (m_all.contains(p)) m_photos.append(p);
     } else if (albumPath.startsWith(QStringLiteral("person:"))) {
         const int at = GlassPeople::indexOfId(
             m_people, albumPath.mid(7));
@@ -415,6 +483,7 @@ QVariantMap PhotosBackend::metadata(const QString& path) const {
             {QStringLiteral("exif"), exif},
             {QStringLiteral("hasExif"), !exif.isEmpty()},
             {QStringLiteral("people"), peopleForPhoto(path)},
+            {QStringLiteral("location"), photoLocation(path)},
             {QStringLiteral("width"), size.width()}, {QStringLiteral("height"), size.height()},
             {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()},
             {QStringLiteral("readable"), reader.canRead()},
@@ -561,8 +630,13 @@ QString PhotosBackend::createAlbum(const QString& name) {
     return path;
 }
 bool PhotosBackend::moveToTrash(const QString& path) {
+    recordDeleted(path, true);
     QString trashed;
     if (!QFile::moveToTrash(path, &trashed)) {
+        m_tombstones.removeIf([&path](
+            const GlassAutoLibrary::Tombstone& t) {
+            return t.path == path; });
+        saveTombstones();
         m_status = QStringLiteral("could not move %1 to the trash \u2014 nothing was deleted.")
             .arg(QFileInfo(path).fileName());
         emit changed(); return false;
@@ -592,9 +666,7 @@ int PhotosBackend::importFiles(const QStringList& urls) {
         m_status = QStringLiteral("could not create %1 — nothing imported.").arg(root);
         emit changed(); return 0;
     }
-    static const QStringList exts{QStringLiteral("jpg"), QStringLiteral("jpeg"),
-        QStringLiteral("png"), QStringLiteral("webp"), QStringLiteral("gif"),
-        QStringLiteral("bmp")};
+    const QStringList exts = GlassAutoLibrary::imageExtensions();
     int landed = 0, skipped = 0;
     for (const QString& u : urls) {
         QString src = u.startsWith(QStringLiteral("file://"))
@@ -602,8 +674,20 @@ int PhotosBackend::importFiles(const QStringList& urls) {
         QFileInfo info(src);
         if (!info.isFile() || !exts.contains(info.suffix().toLower())
                 || info.absolutePath() == root) { skipped++; continue; }
-        if (QFile::copy(src, uniqueDest(root, info.fileName()))) landed++;
-        else skipped++;
+        const QString dest = uniqueDest(root, info.fileName());
+        if (QFile::copy(src, dest)) {
+            landed++;
+            // Explicit import un-deletes: clear tombstones for
+            // this content so the photo shows again.
+            const QString hash = GlassDuplicates::sha256OfFile(
+                dest, QFileInfo(dest).size());
+            const int before = m_tombstones.size();
+            m_tombstones.removeIf([&hash, &dest](
+                const GlassAutoLibrary::Tombstone& t) {
+                return t.path == dest
+                    || (!hash.isEmpty() && t.hash == hash); });
+            if (m_tombstones.size() != before) saveTombstones();
+        } else skipped++;
     }
     m_status = landed > 0
         ? QStringLiteral("imported %1 photo(s) into ~/Pictures%2.")
@@ -768,6 +852,7 @@ QVariantMap PhotosBackend::moveManyToTrash(const QStringList& paths) {
     for (const QString& p : GlassSelection::dedupe(paths)) {
         if (!QFileInfo::exists(p)) { ++missing; continue; }
         QString trashedPath;
+        recordDeleted(p, true);
         if (QFile::moveToTrash(p, &trashedPath)) {
             ++trashed;
             succeeded.append(p);
@@ -1632,6 +1717,7 @@ QVariantMap PhotosBackend::mergeDuplicateGroup(
             continue;
         }
         QString trashedPath;
+        recordDeleted(extra, false);
         if (QFile::moveToTrash(extra, &trashedPath)) {
             ++trashed;
             succeeded.append(extra);
@@ -1678,4 +1764,386 @@ QVariantMap PhotosBackend::mergeDuplicateGroup(
     if (trashed > 0) scanDuplicates();
     return result(trashed, failed, missing, changedCount, transferred,
                   succeeded);
+}
+
+// ---- Auto-library: watched roots, tombstones, user locations ----
+// Any image saved/downloaded into Pictures, Desktop or Downloads
+// (or a subfolder) appears in Library > All Photos by itself:
+// initial scan in refresh(), then a QFileSystemWatcher with a
+// debounce re-scans on change. Identical copies collapse to one
+// entry (Pictures wins); a photo deleted in Photos is tombstoned
+// by path+hash so neither it nor an identical copy resurrects.
+QStringList PhotosBackend::libraryRoots() const {
+    QStringList roots;
+    auto add = [&roots](const QString& dir) {
+        const QString clean = QDir::cleanPath(dir);
+        if (!clean.isEmpty() && !roots.contains(clean))
+            roots << clean;
+    };
+    add(picturesDir());
+    QString desktop = QStandardPaths::writableLocation(
+        QStandardPaths::DesktopLocation);
+    if (desktop.isEmpty())
+        desktop = QDir::homePath() + QStringLiteral("/Desktop");
+    add(desktop);
+    QString downloads = QStandardPaths::writableLocation(
+        QStandardPaths::DownloadLocation);
+    if (downloads.isEmpty())
+        downloads = QDir::homePath() + QStringLiteral("/Downloads");
+    add(downloads);
+    return roots;
+}
+void PhotosBackend::watchLibrary() {
+    if (!m_libraryWatcher) {
+        m_libraryWatcher = new QFileSystemWatcher(this);
+        m_libraryDebounce = new QTimer(this);
+        m_libraryDebounce->setSingleShot(true);
+        m_libraryDebounce->setInterval(450);
+        connect(m_libraryDebounce, &QTimer::timeout, this,
+                [this] { refresh(); });
+        auto kick = [this](const QString&) {
+            if (m_libraryDebounce) m_libraryDebounce->start();
+        };
+        connect(m_libraryWatcher,
+                &QFileSystemWatcher::directoryChanged, this, kick);
+        connect(m_libraryWatcher,
+                &QFileSystemWatcher::fileChanged, this, kick);
+    }
+    QStringList want;
+    for (const QString& root : libraryRoots()) {
+        if (!QDir(root).exists()) continue;
+        want << root;
+        QDirIterator it(root, QDir::Dirs | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext() && want.size() < 512) want << it.next();
+    }
+    const QStringList have = m_libraryWatcher->directories();
+    for (const QString& dir : have)
+        if (!want.contains(dir)) m_libraryWatcher->removePath(dir);
+    for (const QString& dir : want)
+        if (!have.contains(dir)) m_libraryWatcher->addPath(dir);
+}
+static QString tombstonesFile() {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::AppConfigLocation)
+        + QStringLiteral("/deleted-photos.json");
+}
+void PhotosBackend::loadTombstones() {
+    QFile f(tombstonesFile());
+    if (f.open(QIODevice::ReadOnly))
+        m_tombstones = GlassAutoLibrary::parseTombstones(f.readAll());
+}
+bool PhotosBackend::saveTombstones() {
+    QDir().mkpath(QFileInfo(tombstonesFile()).absolutePath());
+    QSaveFile f(tombstonesFile());
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
+        GlassAutoLibrary::serializeTombstones(m_tombstones);
+    return f.write(bytes) == bytes.size() && f.commit();
+}
+void PhotosBackend::recordDeleted(const QString& path, bool withHash) {
+    const QFileInfo info(path);
+    GlassAutoLibrary::Tombstone stone;
+    stone.path = path;
+    if (withHash && info.isFile())
+        stone.hash = GlassDuplicates::sha256OfFile(path, info.size());
+    if (!GlassAutoLibrary::isTombstoned(m_tombstones, stone.path,
+                                        stone.hash)
+        || !stone.hash.isEmpty()) {
+        m_tombstones << stone;
+        saveTombstones();
+    }
+}
+static QString userLocationsFile() {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::AppConfigLocation)
+        + QStringLiteral("/photo-locations.json");
+}
+void PhotosBackend::loadUserLocations() {
+    QFile f(userLocationsFile());
+    if (f.open(QIODevice::ReadOnly))
+        m_userLocations =
+            GlassAutoLibrary::parseUserLocations(f.readAll());
+}
+bool PhotosBackend::saveUserLocations() {
+    QDir().mkpath(QFileInfo(userLocationsFile()).absolutePath());
+    QSaveFile f(userLocationsFile());
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
+        GlassAutoLibrary::serializeUserLocations(m_userLocations);
+    return f.write(bytes) == bytes.size() && f.commit();
+}
+QVariantMap PhotosBackend::photoLocation(const QString& path) const {
+    const auto it = m_userLocations.constFind(path);
+    if (it != m_userLocations.constEnd())
+        return {{QStringLiteral("latitude"), it->latitude},
+                {QStringLiteral("longitude"), it->longitude},
+                {QStringLiteral("label"), it->label.isEmpty()
+                     ? GlassPlaces::formatCoordinates(it->latitude,
+                                                      it->longitude)
+                     : it->label},
+                {QStringLiteral("source"), QStringLiteral("user")}};
+    const QVariantMap exif = GlassExif::readExif(path);
+    if (exif.contains(QStringLiteral("latitude"))) {
+        const double lat =
+            exif.value(QStringLiteral("latitude")).toDouble();
+        const double lon =
+            exif.value(QStringLiteral("longitude")).toDouble();
+        if (GlassPlaces::usable(lat, lon))
+            return {{QStringLiteral("latitude"), lat},
+                    {QStringLiteral("longitude"), lon},
+                    {QStringLiteral("label"),
+                     GlassPlaces::formatCoordinates(lat, lon)},
+                    {QStringLiteral("source"),
+                     QStringLiteral("exif")}};
+    }
+    return {};
+}
+bool PhotosBackend::setPhotoLocation(const QString& path, double lat,
+                                     double lon,
+                                     const QString& label) {
+    if (path.isEmpty() || !GlassPlaces::usable(lat, lon)) {
+        m_status = QStringLiteral(
+            "That location isn't usable — pick a place or a pin "
+            "on the map.");
+        emit changed();
+        return false;
+    }
+    const auto before = m_userLocations;
+    m_userLocations.insert(path, {lat, lon, label.trimmed()});
+    if (!saveUserLocations()) {
+        m_userLocations = before;
+        m_status = QStringLiteral(
+            "Could not save the location — nothing was changed.");
+        emit changed();
+        return false;
+    }
+    rebuildPlaces();
+    if (m_mapViewSet) refreshMapTiles();
+    m_status = QStringLiteral("Location saved for %1.")
+                   .arg(QFileInfo(path).fileName());
+    emit changed();
+    emit mapChanged();
+    return true;
+}
+bool PhotosBackend::clearPhotoLocation(const QString& path) {
+    if (!m_userLocations.contains(path)) return false;
+    const auto before = m_userLocations;
+    m_userLocations.remove(path);
+    if (!saveUserLocations()) {
+        m_userLocations = before;
+        m_status = QStringLiteral(
+            "Could not remove the location — nothing was changed.");
+        emit changed();
+        return false;
+    }
+    rebuildPlaces();
+    if (m_mapViewSet) refreshMapTiles();
+    m_status = QStringLiteral("Added location removed from %1.")
+                   .arg(QFileInfo(path).fileName());
+    emit changed();
+    emit mapChanged();
+    return true;
+}
+
+// ---- Map: tiles, pins, place search ------------------------------
+void PhotosBackend::setMapEnabled(bool on) {
+    if (m_mapEnabled == on) return;
+    m_mapEnabled = on;
+    QSettings settings(QStringLiteral("glassos"),
+                       QStringLiteral("glass-photos"));
+    settings.setValue(QStringLiteral("mapEnabled"), on);
+    if (on && m_mapViewSet) refreshMapTiles();
+    if (!on) { m_mapTiles.clear(); m_mapNote.clear(); }
+    emit mapChanged();
+}
+void PhotosBackend::setMapView(double lat, double lon, int zoom,
+                               int width, int height) {
+    width = qBound(1, width, 2560);
+    height = qBound(1, height, 1600);
+    zoom = GlassAutoLibrary::clampZoom(zoom);
+    if (!GlassPlaces::usable(lat, lon)
+        && !(lat == 0 && lon == 0))
+        return;
+    const bool same = m_mapViewSet && qAbs(lat - m_mapLat) < 1e-9
+        && qAbs(lon - m_mapLon) < 1e-9 && zoom == m_mapZoom
+        && width == m_mapWidth && height == m_mapHeight;
+    if (same) return;
+    const bool centreMoved = !m_mapViewSet
+        || qAbs(lat - m_mapLat) > 1e-6
+        || qAbs(lon - m_mapLon) > 1e-6 || zoom != m_mapZoom;
+    m_mapViewSet = true;
+    m_mapLat = lat; m_mapLon = lon; m_mapZoom = zoom;
+    m_mapWidth = width; m_mapHeight = height;
+    if (centreMoved) m_tileFailed.clear();
+    refreshMapTiles();
+    emit mapChanged();
+}
+void PhotosBackend::retryMap() {
+    if (!m_mapViewSet) return;
+    m_tileFailed.clear();
+    refreshMapTiles();
+    emit mapChanged();
+}
+QVariantMap PhotosBackend::mapLatLonAt(double x, double y) const {
+    if (!m_mapViewSet) return {};
+    const QPointF centre = GlassAutoLibrary::worldPixel(
+        m_mapLat, m_mapLon, m_mapZoom);
+    double lat = 0, lon = 0;
+    GlassAutoLibrary::latLonForWorldPixel(
+        centre.x() + (x - m_mapWidth / 2.0),
+        centre.y() + (y - m_mapHeight / 2.0), m_mapZoom, lat, lon);
+    return {{QStringLiteral("latitude"), lat},
+            {QStringLiteral("longitude"), lon},
+            {QStringLiteral("label"),
+             GlassPlaces::formatCoordinates(lat, lon)}};
+}
+static QString mapCacheDir() {
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::CacheLocation)
+        + QStringLiteral("/map-tiles");
+    QDir().mkpath(dir);
+    return dir;
+}
+void PhotosBackend::refreshMapTiles() {
+    m_mapPins = GlassAutoLibrary::clusterPins(
+        m_places, m_mapLat, m_mapLon, m_mapZoom,
+        m_mapWidth, m_mapHeight);
+    if (!m_mapEnabled) {
+        m_mapTiles.clear();
+        m_mapNote = QStringLiteral(
+            "Map is off — turn on Map to load map tiles. "
+            "Pins still show photo locations.");
+        return;
+    }
+    const QVector<GlassAutoLibrary::Tile> tiles =
+        GlassAutoLibrary::tilesFor(m_mapLat, m_mapLon, m_mapZoom,
+                                   m_mapWidth, m_mapHeight);
+    QVariantList laidOut;
+    int missing = 0, failed = 0;
+    for (const GlassAutoLibrary::Tile& t : tiles) {
+        const QString key =
+            GlassAutoLibrary::tileCachePath(t.z, t.x, t.y);
+        const QString path = mapCacheDir() + QLatin1Char('/') + key;
+        bool usable = false;
+        {
+            QFile f(path);
+            if (QFileInfo(path).isFile()
+                && f.open(QIODevice::ReadOnly))
+                usable = GlassAutoLibrary::isPng(f.read(24));
+        }
+        if (!usable) {
+            ++missing;
+            if (m_tileFailed.contains(key)) ++failed;
+            else if (!m_tileFetching.contains(key)
+                     && m_tileFetching.size() < 6) {
+                m_tileFetching.insert(key);
+                if (!m_net) m_net = new QNetworkAccessManager(this);
+                QNetworkRequest req{QUrl(
+                    GlassAutoLibrary::tileUrl(t.z, t.x, t.y))};
+                req.setHeader(QNetworkRequest::UserAgentHeader,
+                    QStringLiteral("VisionOS-Photos/0.1 "
+                        "(org.glassos.Photos; OpenStreetMap "
+                        "tile client)"));
+                req.setTransferTimeout(15000);
+                QNetworkReply* reply = m_net->get(req);
+                connect(reply, &QNetworkReply::finished, this,
+                        [this, reply, key] {
+                    reply->deleteLater();
+                    m_tileFetching.remove(key);
+                    const int status = reply->attribute(
+                        QNetworkRequest::HttpStatusCodeAttribute)
+                        .toInt();
+                    const QByteArray body =
+                        reply->error() == QNetworkReply::NoError
+                            ? reply->readAll() : QByteArray();
+                    bool stored = false;
+                    if (reply->error() == QNetworkReply::NoError
+                        && status == 200 && body.size() > 0
+                        && body.size() <= 2 * 1024 * 1024
+                        && GlassAutoLibrary::isPng(body)) {
+                        const QString path = mapCacheDir()
+                            + QLatin1Char('/') + key;
+                        QDir().mkpath(
+                            QFileInfo(path).absolutePath());
+                        QSaveFile f(path);
+                        if (f.open(QIODevice::WriteOnly)
+                            && f.write(body) == body.size())
+                            stored = f.commit();
+                    }
+                    if (!stored) m_tileFailed.insert(key);
+                    if (m_mapViewSet) {
+                        refreshMapTiles();
+                        emit mapChanged();
+                    }
+                });
+            }
+        }
+        laidOut << QVariantMap{
+            {QStringLiteral("source"),
+             usable ? QUrl::fromLocalFile(path).toString()
+                    : QString()},
+            {QStringLiteral("left"), t.left},
+            {QStringLiteral("top"), t.top},
+            {QStringLiteral("ready"), usable}};
+    }
+    m_mapTiles = laidOut;
+    if (tiles.isEmpty())
+        m_mapNote = QStringLiteral("No map for these coordinates.");
+    else if (failed > 0 && failed == missing)
+        m_mapNote = QStringLiteral(
+            "Map tiles couldn't be loaded — you may be offline. "
+            "Pins and coordinates are still exact.");
+    else if (failed > 0)
+        m_mapNote = QStringLiteral(
+            "Some map tiles couldn't be loaded — you may be "
+            "offline.");
+    else
+        m_mapNote.clear();
+}
+void PhotosBackend::searchPlaces(const QString& query) {
+    const QString q = query.trimmed();
+    const int generation = ++m_placeSearchGeneration;
+    if (q.isEmpty()) {
+        m_placeResults.clear();
+        m_placeSearchState = QStringLiteral("idle");
+        emit placeSearchChanged();
+        return;
+    }
+    m_placeSearchState = QStringLiteral("searching");
+    emit placeSearchChanged();
+    if (!m_net) m_net = new QNetworkAccessManager(this);
+    QUrl url(QStringLiteral(
+        "https://nominatim.openstreetmap.org/search"));
+    QUrlQuery queryItems;
+    queryItems.addQueryItem(QStringLiteral("q"), q);
+    queryItems.addQueryItem(QStringLiteral("format"),
+                            QStringLiteral("jsonv2"));
+    queryItems.addQueryItem(QStringLiteral("limit"),
+                            QStringLiteral("8"));
+    url.setQuery(queryItems);
+    QNetworkRequest req{url};
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral(
+        "VisionOS-Photos/0.1 (org.glassos.Photos; place search)"));
+    req.setTransferTimeout(15000);
+    QNetworkReply* reply = m_net->get(req);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, generation] {
+        reply->deleteLater();
+        if (generation != m_placeSearchGeneration) return;
+        const int status = reply->attribute(
+            QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError
+            || status != 200) {
+            m_placeResults.clear();
+            m_placeSearchState = QStringLiteral("error");
+        } else {
+            m_placeResults = GlassAutoLibrary::parsePlaceSearch(
+                reply->readAll());
+            m_placeSearchState = m_placeResults.isEmpty()
+                ? QStringLiteral("empty")
+                : QStringLiteral("done");
+        }
+        emit placeSearchChanged();
+    });
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include "autolibrary.h"
 #include "people.h"
 #include <QHash>
 #include <QObject>
@@ -11,6 +12,7 @@
 class QFileSystemWatcher;
 class QProcess;
 class QTimer;
+class QNetworkAccessManager;
 // Albums are the real subfolders of ~/Pictures (plus All Photos, Recents
 // and a Favourites list persisted as JSON in the app config dir).
 // `items` carries real per-photo facts (pixel size from the image header,
@@ -89,12 +91,24 @@ class PhotosBackend : public QObject {
     // only · M unreadable skipped"), never a similarity claim.
     Q_PROPERTY(QString duplicatesDetail READ duplicatesDetail
                NOTIFY duplicatesChanged)
-    // Map places: photos with real GPS EXIF grouped into ~1 km
-    // places (src/places.*). No map tiles, no invented place
-    // names -- a place is its centroid coordinates + count +
-    // cover. Rebuilt on refresh; per-file GPS reads are cached
-    // by path+mtime+size so a refresh does not re-read headers.
+    // Map places: photos with real GPS EXIF or a user-added
+    // location grouped into ~1 km places (src/places.*). The Map
+    // view is a real OpenStreetMap tile map (attribution shown,
+    // tiles cached, only on-screen tiles fetched -- same policy
+    // as Weather); offline it says so and pins still show.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
+    // Map option (persisted): ON shows the tile map and lets a
+    // photo's location open centred on its pin; OFF keeps the
+    // plain grid/pin canvas and downloads no tiles.
+    Q_PROPERTY(bool mapEnabled READ mapEnabled NOTIFY mapChanged)
+    Q_PROPERTY(QVariantList mapTiles READ mapTiles NOTIFY mapChanged)
+    Q_PROPERTY(QVariantList mapPins READ mapPins NOTIFY mapChanged)
+    Q_PROPERTY(QString mapNote READ mapNote NOTIFY mapChanged)
+    // Place search (Nominatim) for Add Location.
+    Q_PROPERTY(QVariantList placeResults READ placeResults
+               NOTIFY placeSearchChanged)
+    Q_PROPERTY(QString placeSearchState READ placeSearchState
+               NOTIFY placeSearchChanged)
     Q_PROPERTY(int locatedCount READ locatedCount NOTIFY changed)
     // People & Pets: people the user named and tagged by hand
     // (src/people.*) -- no face/pet recognition exists, nothing
@@ -127,6 +141,27 @@ public:
         return QString::fromLocal8Bit(qgetenv("GLASS_PHOTOS_STATE"));
     }
     Q_INVOKABLE void refresh();
+    bool mapEnabled() const { return m_mapEnabled; }
+    QVariantList mapTiles() const { return m_mapTiles; }
+    QVariantList mapPins() const { return m_mapPins; }
+    QString mapNote() const { return m_mapNote; }
+    QVariantList placeResults() const { return m_placeResults; }
+    QString placeSearchState() const { return m_placeSearchState; }
+    Q_INVOKABLE void setMapEnabled(bool on);
+    // Lay out tiles+pins for a viewport centred on lat/lon.
+    Q_INVOKABLE void setMapView(double lat, double lon, int zoom,
+                                int width, int height);
+    Q_INVOKABLE void retryMap();
+    // Viewport pixel -> {latitude, longitude} (drop a pin).
+    Q_INVOKABLE QVariantMap mapLatLonAt(double x, double y) const;
+    Q_INVOKABLE void searchPlaces(const QString& query);
+    // User-added location for a photo (persisted locations.json;
+    // wins over EXIF GPS). photoLocation returns {} when none,
+    // else {latitude, longitude, label, source: user|exif}.
+    Q_INVOKABLE QVariantMap photoLocation(const QString& path) const;
+    Q_INVOKABLE bool setPhotoLocation(const QString& path, double lat,
+                                      double lon, const QString& label);
+    Q_INVOKABLE bool clearPhotoLocation(const QString& path);
     // "" = all, "favourites", "recents", "place:<key>" (a Map
     // place from `places`), "person:<id>" (a person from
     // `people`), otherwise an album folder path.
@@ -260,6 +295,8 @@ signals:
     void liveTextChanged();
     void audioDescriptionsChanged();
     void duplicatesChanged();
+    void mapChanged();
+    void placeSearchChanged();
 private:
     void loadFavourites();
     bool saveFavourites();
@@ -274,6 +311,14 @@ private:
                                 const QString& personId, bool tagged);
     void rebuildItems();
     void rebuildPlaces();
+    QStringList libraryRoots() const;
+    void watchLibrary();
+    void loadTombstones();
+    bool saveTombstones();
+    void recordDeleted(const QString& path, bool withHash);
+    void loadUserLocations();
+    bool saveUserLocations();
+    void refreshMapTiles();
     void rebuildPeople();
     bool readLiveTextEnabled() const;
     void watchLiveTextPref();
@@ -303,6 +348,20 @@ private:
     QProcess* m_liveTextProc = nullptr;
     QTimer* m_liveTextTimeout = nullptr;
     QFileSystemWatcher* m_prefWatcher = nullptr;
+    QFileSystemWatcher* m_libraryWatcher = nullptr;
+    QTimer* m_libraryDebounce = nullptr;
+    QVector<GlassAutoLibrary::Tombstone> m_tombstones;
+    QHash<QString, GlassAutoLibrary::UserLocation> m_userLocations;
+    bool m_mapEnabled = true;
+    QVariantList m_mapTiles, m_mapPins, m_placeResults;
+    QString m_mapNote;
+    QString m_placeSearchState = QStringLiteral("idle");
+    double m_mapLat = 20.0, m_mapLon = 0.0;
+    int m_mapZoom = 3, m_mapWidth = 0, m_mapHeight = 0;
+    bool m_mapViewSet = false;
+    QNetworkAccessManager* m_net = nullptr;
+    QSet<QString> m_tileFetching, m_tileFailed;
+    int m_placeSearchGeneration = 0;
     int m_liveTextGeneration = 0;
     QString m_liveTextExe, m_liveTextTempPath, m_liveTextStage;
     QStringList m_liveTextLangs;

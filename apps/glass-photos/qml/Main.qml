@@ -121,6 +121,12 @@ GlassWindow {
             win.setSection("collections", "")
         if (Photos.qaState === "map")
             win.setSection("map", "")
+        if (Photos.qaState === "addlocation"
+                && Photos.items.length > 0) {
+            win.openPhoto(Photos.items[0].path)
+            win.panel = "info"
+            win.locationPath = Photos.items[0].path
+            locationSheet.open() }
         if (Photos.qaState === "person" && Photos.people.length > 0) {
             win.setSection("people", "")
             win.openPerson(Photos.people[0])
@@ -167,8 +173,41 @@ GlassWindow {
     property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album|imports|duplicates
     property string placeKey: ""     // Map: open place ("" = place list)
     property string placeLabel: ""
-    property real mapZoom: 1          // Map canvas zoom (fit = 1)
-    property string mapStyle: "map"   // map | grid (satellite: no data)
+    property real mapLat: 20.0        // Map centre
+    property real mapLon: 0.0
+    property int mapZoomLevel: 3      // slippy-map zoom 2..18
+    property var mapPopup: null       // open pin/cluster popup
+    property string mapPickPath: ""   // photo awaiting a dropped pin
+    property string locationPath: ""  // photo in Add Location sheet
+    function fitMapToPlaces() {
+        var ps = Photos.places
+        if (!ps || ps.length === 0) {
+            win.mapLat = 20; win.mapLon = 0; win.mapZoomLevel = 3
+            return }
+        var lo = 180, hi = -180, la = 90, lb = -90
+        for (var i = 0; i < ps.length; i++) {
+            lo = Math.min(lo, ps[i].longitude)
+            hi = Math.max(hi, ps[i].longitude)
+            la = Math.min(la, ps[i].latitude)
+            lb = Math.max(lb, ps[i].latitude) }
+        win.mapLat = (la + lb) / 2
+        win.mapLon = (lo + hi) / 2
+        var span = Math.max(hi - lo, lb - la)
+        win.mapZoomLevel = span > 60 ? 3 : span > 20 ? 5
+            : span > 5 ? 7 : span > 1 ? 9 : span > 0.2 ? 11 : 13
+    }
+    // Click a photo's location: with the Map option ON, open the
+    // map centred on its pin; OFF turns the option on first so
+    // the click always lands on the map (user asked for the map).
+    function showOnMap(lat, lon) {
+        if (!Photos.mapEnabled) Photos.setMapEnabled(true)
+        win.mapLat = lat; win.mapLon = lon
+        win.mapZoomLevel = Math.max(win.mapZoomLevel, 13)
+        win.mapPopup = null
+        win.setSection("map", "")
+        // setSection resets place state; centre survives it.
+        win.mapLat = lat; win.mapLon = lon
+    }
     property string personId: ""     // People: open person ("" = list)
     property string personName: ""
     property var pendingTagPaths: [] // photos a New Person sheet tags
@@ -259,6 +298,8 @@ GlassWindow {
         // Entering Duplicates scans (backend no-ops when a fresh
         // result is already showing or a scan is running).
         if (sec === "duplicates") Photos.scanDuplicates()
+        if (sec === "map" && win.mapPickPath.length === 0)
+            win.fitMapToPlaces()
         win.rebuildRows()
     }
 
@@ -1753,89 +1794,120 @@ GlassWindow {
                                                 trashDialog.open() } } } } } } }
                 }
 
-                // Map: original graticule canvas (no tiles are
-                // downloaded, no place names invented) with pins at
-                // the real GPS centroids. Satellite has no data
-                // source, so it is honestly disabled, not faked.
+                // Map: real OpenStreetMap tiles (backend fetches
+                // only on-screen tiles, caches them, attribution
+                // below) with clustered pins at photo locations --
+                // EXIF GPS or a location the user added. Map option
+                // OFF downloads no tiles and shows the pin canvas.
+                // Offline: honest note + Retry, pins still exact.
                 Item { id: mapArea
                     visible: !win.current && win.section === "map"
                              && win.placeKey.length === 0
                     anchors.fill: parent; clip: true
-                    // Fit bounds over places (world when empty).
-                    readonly property var bounds: {
-                        var ps = Photos.places
-                        if (!ps || ps.length === 0)
-                            return { lon0: -170, lon1: 190,
-                                     lat0: -60, lat1: 80 }
-                        var lo = 180, hi = -180, la = 90, lb = -90
-                        for (var i = 0; i < ps.length; i++) {
-                            lo = Math.min(lo, ps[i].longitude)
-                            hi = Math.max(hi, ps[i].longitude)
-                            la = Math.min(la, ps[i].latitude)
-                            lb = Math.max(lb, ps[i].latitude) }
-                        var padLon = Math.max(4, (hi - lo) * 0.35)
-                        var padLat = Math.max(3, (lb - la) * 0.35)
-                        return { lon0: lo - padLon, lon1: hi + padLon,
-                                 lat0: la - padLat, lat1: lb + padLat } }
-                    function projX(lon) {
-                        var b = bounds, c = (b.lon0 + b.lon1) / 2
-                        var span = (b.lon1 - b.lon0) / win.mapZoom
-                        return (lon - (c - span / 2)) / span * width }
-                    function projY(lat) {
-                        var b = bounds, c = (b.lat0 + b.lat1) / 2
-                        var span = (b.lat1 - b.lat0) / win.mapZoom
-                        return (1 - (lat - (c - span / 2)) / span) * height }
+                    function syncView() {
+                        if (width > 0 && height > 0)
+                            Photos.setMapView(win.mapLat, win.mapLon,
+                                              win.mapZoomLevel,
+                                              Math.round(width),
+                                              Math.round(height))
+                    }
+                    onWidthChanged: syncView()
+                    onHeightChanged: syncView()
+                    onVisibleChanged: if (visible) syncView()
                     Rectangle { anchors.fill: parent
                         gradient: Gradient {
                             GradientStop { position: 0; color: "#17384a" }
                             GradientStop { position: 1; color: "#0d2233" } } }
-                    Canvas { id: grat; anchors.fill: parent
-                        property string style: win.mapStyle
-                        property real zoom: win.mapZoom
-                        property var bnd: mapArea.bounds
-                        onStyleChanged: requestPaint()
-                        onZoomChanged: requestPaint()
-                        onBndChanged: requestPaint()
-                        onWidthChanged: requestPaint()
-                        onHeightChanged: requestPaint()
-                        onPaint: {
-                            var ctx = getContext("2d"); ctx.reset()
-                            var span = mapArea.bounds.lon1 - mapArea.bounds.lon0
-                            var step = style === "grid"
-                                ? (span > 60 ? 5 : span > 20 ? 2 : 0.5)
-                                : (span > 60 ? 15 : span > 20 ? 5
-                                   : span > 8 ? 2 : 1)
-                            ctx.strokeStyle = "rgba(160,210,235,0.20)"
-                            ctx.lineWidth = 1
-                            for (var lon = -180; lon <= 180; lon += step) {
-                                var x = mapArea.projX(lon)
-                                if (x < -40 || x > width + 40) continue
-                                ctx.beginPath(); ctx.moveTo(x, 0)
-                                ctx.lineTo(x, height); ctx.stroke() }
-                            for (var lat = -75; lat <= 90; lat += step) {
-                                var y = mapArea.projY(lat)
-                                if (y < -40 || y > height + 40) continue
-                                ctx.strokeStyle = lat === 0
-                                    ? "rgba(160,210,235,0.45)"
-                                    : "rgba(160,210,235,0.20)"
-                                ctx.beginPath(); ctx.moveTo(0, y)
-                                ctx.lineTo(width, y); ctx.stroke() }
-                        } }
-                    Repeater { model: Photos.places
+                    // Tiles
+                    Repeater { model: Photos.mapTiles
+                        delegate: Image { id: tileImg
+                            required property var modelData
+                            x: modelData.left; y: modelData.top
+                            width: 256; height: 256
+                            source: modelData.source
+                            asynchronous: true; cache: true
+                            visible: modelData.ready } }
+                    // Pan by drag; wheel zooms. Click empty map
+                    // closes the pin popup (or drops a pin when
+                    // adding a location from the map).
+                    MouseArea { id: mapPan; anchors.fill: parent
+                        property real startX: 0; property real startY: 0
+                        property real startLat: 0; property real startLon: 0
+                        property bool dragged: false
+                        onPressed: (mouse) => {
+                            startX = mouse.x; startY = mouse.y
+                            startLat = win.mapLat; startLon = win.mapLon
+                            dragged = false }
+                        onPositionChanged: (mouse) => {
+                            if (!pressed) return
+                            var dx = mouse.x - startX
+                            var dy = mouse.y - startY
+                            if (Math.abs(dx) + Math.abs(dy) > 4)
+                                dragged = true
+                            if (!dragged) return
+                            var c = Photos.mapLatLonAt(
+                                mapArea.width / 2 - dx,
+                                mapArea.height / 2 - dy)
+                            // mapLatLonAt is relative to the
+                            // current centre; recompute from the
+                            // drag-start centre via a temp sync.
+                            win.mapLat = startLat; win.mapLon = startLon
+                            mapArea.syncView()
+                            c = Photos.mapLatLonAt(
+                                mapArea.width / 2 - dx,
+                                mapArea.height / 2 - dy)
+                            if (c.latitude !== undefined) {
+                                win.mapLat = c.latitude
+                                win.mapLon = c.longitude
+                                mapArea.syncView() } }
+                        onClicked: (mouse) => {
+                            if (dragged) return
+                            if (win.mapPickPath.length > 0) {
+                                var c = Photos.mapLatLonAt(mouse.x,
+                                                           mouse.y)
+                                if (c.latitude !== undefined
+                                        && Photos.setPhotoLocation(
+                                            win.mapPickPath,
+                                            c.latitude, c.longitude,
+                                            c.label)) {
+                                    win.mapLat = c.latitude
+                                    win.mapLon = c.longitude
+                                    win.mapPickPath = ""
+                                    mapArea.syncView()
+                                    if (win.current || win.selected)
+                                        win.meta = Photos.metadata(
+                                            win.current
+                                            || win.selected) }
+                            } else win.mapPopup = null }
+                        onWheel: (wheel) => {
+                            if (wheel.angleDelta.y > 0)
+                                win.mapZoomLevel = Math.min(
+                                    18, win.mapZoomLevel + 1)
+                            else if (wheel.angleDelta.y < 0)
+                                win.mapZoomLevel = Math.max(
+                                    2, win.mapZoomLevel - 1)
+                            mapArea.syncView() } }
+                    // Clustered pins
+                    Repeater { model: Photos.mapPins
                         delegate: Item { id: pin
                             required property var modelData
-                            x: mapArea.projX(modelData.longitude) - 15
-                            y: mapArea.projY(modelData.latitude) - 15
+                            x: modelData.x - 15
+                            y: modelData.y - 15
                             width: 30; height: 44
                             activeFocusOnTab: true
                             Keys.onSpacePressed: pin.open()
                             Keys.onReturnPressed: pin.open()
                             function open() {
-                                win.placeKey = pin.modelData.key
-                                win.placeLabel = pin.modelData.label
-                                win.clearSelection()
-                                Photos.setAlbum("place:" + pin.modelData.key)
-                                win.rebuildRows() }
+                                if (pin.modelData.clustered
+                                        && win.mapZoomLevel < 16) {
+                                    win.mapLat =
+                                        pin.modelData.latitude
+                                    win.mapLon =
+                                        pin.modelData.longitude
+                                    win.mapZoomLevel = Math.min(
+                                        18, win.mapZoomLevel + 2)
+                                    mapArea.syncView()
+                                } else win.mapPopup = pin.modelData }
                             Accessible.role: Accessible.Button
                             Accessible.name: pin.modelData.label + ", "
                                 + qsTr("%1 photos").arg(pin.modelData.count)
@@ -1862,11 +1934,77 @@ GlassWindow {
                                    text: pin.modelData.label
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: Theme.subhead
-                                   font.weight: Font.DemiBold }
+                                   font.weight: Font.DemiBold
+                                   style: Text.Outline
+                                   styleColor: Qt.rgba(0, 0, 0, 0.55) }
                             MouseArea { id: pinArea; anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: pin.open() } } }
-                    // Dark-glass Map | Satellite | Grid segmented.
+                    // Pin popup: cover + count + View Photos
+                    GlassPanel { id: mapPopupCard
+                        visible: win.mapPopup !== null
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 64
+                        width: 300; radius: 16; color: Theme.grouped
+                        border.width: 1; border.color: Theme.hairline
+                        implicitHeight: popupCol.implicitHeight + 24
+                        Column { id: popupCol
+                            x: 12; y: 12; width: parent.width - 24
+                            spacing: 8
+                            Rectangle { width: parent.width; height: 130
+                                radius: 10; clip: true
+                                color: Theme.capsule
+                                Image { anchors.fill: parent
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    sourceSize.width: 640
+                                    source: win.mapPopup
+                                        ? Theme.fileUrl(
+                                              win.mapPopup.cover)
+                                        : "" } }
+                            Text { width: parent.width
+                                elide: Text.ElideRight
+                                text: win.mapPopup
+                                      ? win.mapPopup.label : ""
+                                color: Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                font.weight: Font.DemiBold }
+                            Text { width: parent.width
+                                text: win.mapPopup
+                                      ? win.photoCountLabel(
+                                            win.mapPopup.count)
+                                      : ""
+                                color: Theme.muted
+                                font.family: Theme.font
+                                font.pixelSize: Theme.callout }
+                            Row { spacing: 8
+                                GlassButton { label: qsTr("View Photos")
+                                    primary: true
+                                    onClicked: {
+                                        var p = win.mapPopup
+                                        win.mapPopup = null
+                                        if (!p) return
+                                        if (p.key !== undefined
+                                                && !p.clustered) {
+                                            win.placeKey = p.key
+                                            win.placeLabel = p.label
+                                            win.clearSelection()
+                                            Photos.setAlbum(
+                                                "place:" + p.key)
+                                        } else {
+                                            win.placeKey = "cluster"
+                                            win.placeLabel = p.label
+                                            win.clearSelection()
+                                            Photos.setAlbum(
+                                                "paths:"
+                                                + p.paths.join("\n"))
+                                        }
+                                        win.rebuildRows() } }
+                                GlassButton { label: qsTr("Close")
+                                    onClicked: win.mapPopup = null } } } }
+                    // Map option toggle + style segmented
                     Rectangle { anchors.top: parent.top
                         anchors.topMargin: 14
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -1876,24 +2014,21 @@ GlassWindow {
                         border.color: Qt.rgba(1, 1, 1, 0.22)
                         Row { id: segRow; anchors.centerIn: parent; spacing: 2
                             Repeater { model: [
-                                { label: qsTr("Map"), value: "map", on: true },
-                                { label: qsTr("Satellite"), value: "satellite", on: false },
-                                { label: qsTr("Grid"), value: "grid", on: true } ]
+                                { label: qsTr("Map"), value: "map" },
+                                { label: qsTr("Pins only"), value: "pins" } ]
                                 delegate: Rectangle { id: segCell
                                     required property var modelData
                                     width: segText.implicitWidth + 26
                                     height: 28; radius: 14
-                                    opacity: modelData.on ? 1 : 0.45
-                                    color: win.mapStyle === modelData.value
+                                    color: (modelData.value === "map")
+                                               === Photos.mapEnabled
                                            ? Qt.rgba(1, 1, 1, 0.28)
                                            : "transparent"
                                     Accessible.role: Accessible.Button
-                                    Accessible.name: modelData.on
-                                        ? modelData.label
-                                        : modelData.label + qsTr(" (not available)")
+                                    Accessible.name: modelData.label
                                     Accessible.onPressAction:
-                                        if (modelData.on)
-                                            win.mapStyle = modelData.value
+                                        Photos.setMapEnabled(
+                                            modelData.value === "map")
                                     Text { id: segText; anchors.centerIn: parent
                                            text: segCell.modelData.label
                                            color: "white"
@@ -1901,10 +2036,12 @@ GlassWindow {
                                            font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
                                     MouseArea { anchors.fill: parent
-                                        enabled: segCell.modelData.on
-                                        onClicked: win.mapStyle =
-                                                       segCell.modelData.value } } } } }
-                    // Zoom + compass (reset) dark-glass pills.
+                                        onClicked: {
+                                            Photos.setMapEnabled(
+                                                segCell.modelData.value
+                                                === "map")
+                                            mapArea.syncView() } } } } } }
+                    // Zoom + reset pills
                     Column { anchors.right: parent.right
                              anchors.rightMargin: 14
                              anchors.bottom: parent.bottom
@@ -1923,10 +2060,13 @@ GlassWindow {
                                 activeFocusOnTab: true
                                 function act() {
                                     if (index === 0)
-                                        win.mapZoom = Math.min(8, win.mapZoom * 1.5)
+                                        win.mapZoomLevel = Math.min(
+                                            18, win.mapZoomLevel + 1)
                                     else if (index === 1)
-                                        win.mapZoom = Math.max(1, win.mapZoom / 1.5)
-                                    else win.mapZoom = 1 }
+                                        win.mapZoomLevel = Math.max(
+                                            2, win.mapZoomLevel - 1)
+                                    else win.fitMapToPlaces()
+                                    mapArea.syncView() }
                                 Keys.onSpacePressed: act()
                                 Keys.onReturnPressed: act()
                                 Accessible.role: Accessible.Button
@@ -1937,6 +2077,7 @@ GlassWindow {
                                     width: 16; height: 16; color: "white" }
                                 MouseArea { anchors.fill: parent
                                     onClicked: zoomBtn.act() } } } }
+                    // Status / attribution / retry
                     Rectangle { anchors.left: parent.left
                         anchors.leftMargin: 14; anchors.bottom: parent.bottom
                         anchors.bottomMargin: 14
@@ -1949,13 +2090,21 @@ GlassWindow {
                         Text { id: mapNote; anchors.centerIn: parent
                                width: parent.width - 24
                                elide: Text.ElideRight
-                               text: Photos.places.length === 0
-                                   ? qsTr("No places yet — photos with GPS location will be pinned here.")
-                                   : qsTr("%1 places · %2 photos with location · pins are GPS centroids, no tiles downloaded")
-                                         .arg(Photos.places.length)
-                                         .arg(Photos.locatedCount)
+                               text: win.mapPickPath.length > 0
+                                   ? qsTr("Click the map to drop the pin for this photo")
+                                   : Photos.mapNote.length > 0
+                                     ? Photos.mapNote
+                                     : Photos.places.length === 0
+                                       ? qsTr("No places yet — add a location to a photo, or photos with GPS will be pinned here.")
+                                       : qsTr("%1 places · %2 photos with location · © OpenStreetMap contributors")
+                                             .arg(Photos.places.length)
+                                             .arg(Photos.locatedCount)
                                color: "white"; font.family: Theme.font
-                               font.pixelSize: Theme.callout } }
+                               font.pixelSize: Theme.callout }
+                        MouseArea { anchors.fill: parent
+                            enabled: Photos.mapNote.length > 0
+                                     && Photos.mapEnabled
+                            onClicked: Photos.retryMap() } }
                 }
                 // People list: user-named people/pets with real
                 // tagged-photo counts and covers. No recognition:
@@ -2657,6 +2806,60 @@ GlassWindow {
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.subhead; lineHeight: 1.3
                             }
+                            // Location: EXIF GPS or user-added.
+                            Text {
+                                visible: !!(win.current || win.selected)
+                                text: qsTr("Location")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                visible: !!(win.current || win.selected)
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: win.meta.location
+                                      && win.meta.location.label
+                                      ? win.meta.location.label
+                                        + (win.meta.location.source
+                                               === "user"
+                                           ? qsTr(" (added by you)")
+                                           : qsTr(" (from photo GPS)"))
+                                      : qsTr("No location for this photo yet.")
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                lineHeight: 1.3
+                            }
+                            Row { spacing: 8
+                                visible: !!(win.current || win.selected)
+                                GlassButton {
+                                    visible: !!(win.meta.location
+                                                && win.meta.location.label)
+                                    label: qsTr("Show on Map")
+                                    primary: true
+                                    onClicked: win.showOnMap(
+                                        win.meta.location.latitude,
+                                        win.meta.location.longitude) }
+                                GlassButton {
+                                    label: win.meta.location
+                                           && win.meta.location.label
+                                           ? qsTr("Edit Location…")
+                                           : qsTr("Add Location…")
+                                    onClicked: {
+                                        win.locationPath =
+                                            win.current || win.selected
+                                        locationSheet.open() } }
+                                GlassButton {
+                                    visible: !!(win.meta.location
+                                        && win.meta.location.source
+                                               === "user")
+                                    label: qsTr("Remove")
+                                    onClicked: {
+                                        Photos.clearPhotoLocation(
+                                            win.current
+                                            || win.selected)
+                                        win.meta = Photos.metadata(
+                                            win.current
+                                            || win.selected) } } }
                             // People: manual tags on this photo.
                             // Chips untag; Add opens the person
                             // sheet (existing people + new name).
@@ -3141,6 +3344,68 @@ GlassWindow {
     Timer { id: albumFieldFocus; interval: 60
             onTriggered: if (albumNameField.children.length > 0)
                              albumNameField.children[0].forceActiveFocus() }
+    GlassSheet {
+        id: locationSheet
+        title: qsTr("Add Location")
+        sheetHeight: 520
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("Search for a place, or drop a pin on the map. The location is saved with this photo in Photos and shows on the Map.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
+            Row { width: parent.width; spacing: 8
+                GlassTextField { id: placeSearchField
+                                 width: parent.width - 108
+                                 placeholder: qsTr("Search place — e.g. Pune")
+                                 onAccepted: Photos.searchPlaces(text) }
+                GlassButton { label: qsTr("Search")
+                              primary: true
+                              enabled: placeSearchField.text.trim().length > 0
+                              onClicked: Photos.searchPlaces(
+                                             placeSearchField.text) } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: Photos.placeSearchState === "searching"
+                            || Photos.placeSearchState === "error"
+                            || Photos.placeSearchState === "empty"
+                   text: Photos.placeSearchState === "searching"
+                         ? qsTr("Searching…")
+                         : Photos.placeSearchState === "error"
+                           ? qsTr("Place search couldn't be loaded — you may be offline. Drop a pin instead.")
+                           : qsTr("No places found for that search.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.3 }
+            Column { width: parent.width; spacing: 6
+                Repeater { model: Photos.placeResults
+                    delegate: GlassButton { id: placeBtn
+                        required property var modelData
+                        width: parent.width
+                        label: placeBtn.modelData.label
+                        onClicked: {
+                            if (Photos.setPhotoLocation(
+                                    win.locationPath,
+                                    placeBtn.modelData.latitude,
+                                    placeBtn.modelData.longitude,
+                                    placeBtn.modelData.label)) {
+                                locationSheet.close()
+                                if (win.current || win.selected)
+                                    win.meta = Photos.metadata(
+                                        win.current || win.selected)
+                                win.showOnMap(
+                                    placeBtn.modelData.latitude,
+                                    placeBtn.modelData.longitude) } } } } }
+            GlassButton { label: qsTr("Drop a Pin on the Map…")
+                          width: parent.width
+                          onClicked: {
+                              win.mapPickPath = win.locationPath
+                              locationSheet.close()
+                              if (!Photos.mapEnabled)
+                                  Photos.setMapEnabled(true)
+                              win.setSection("map", "") } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: locationSheet.close() } }
+        }
+    }
     GlassSheet {
         id: newAlbumSheet
         title: qsTr("New Album")
