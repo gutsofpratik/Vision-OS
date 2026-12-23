@@ -586,9 +586,6 @@ QtObject {
     // darker step to stay readable on bright glass.
     readonly property color warning: filtered("#ffb340")
     readonly property color warningOnLight: filtered("#9a5a00")
-    // Hold-to-open-details ring (Control Centre circles/tiles).
-    readonly property int holdMs: 550
-    readonly property int holdResetMs: 160
     // Dock launch bounce + Widgets edit jiggle timings.
     readonly property int dockBounceUpMs: 320
     readonly property int dockBounceDownMs: 380

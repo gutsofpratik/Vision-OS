@@ -58,7 +58,7 @@ Item {
     // The value an assistive tool announces; an unavailable
     // backend says so instead of reading its parked 0% as real.
     Accessible.description: root.unavailable
-        ? "Not available" : Math.round(root.shown) + " percent"
+        ? "No value" : Math.round(root.shown) + " percent"
     Accessible.onIncreaseAction: root.step(5)
     Accessible.onDecreaseAction: root.step(-5)
     // Full Keyboard Access / Keyboard navigation (Theme, live).

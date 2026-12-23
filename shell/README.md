@@ -127,13 +127,16 @@ Home/End (Widgets: not while editing); the notification
 date refreshes while open; partial panel-swipe travel
 decays after 800 ms instead of summing stray ticks.
 
-Control Centre keyboard/a11y (Dec 19, 2026): hold-for-detail
-is keyboard-reachable — a focused holdable capsule/circle
-opens its detail on Right (menu submenu grammar), and an
-unavailable-but-holdable circle (Nearby, Mirroring) still
-takes Tab focus so Hotspot/Screen Cast have a keyboard route
-(Space reports the honest unavailable status; descriptions
-name the Right-key route). Now Playing transport and the
+Control Centre (Dec 23, 2026, Pratik): no press-and-hold
+anywhere in the panel — clicking Wi-Fi/Bluetooth/Focus
+toggles at once; hovering a pill reveals a chevron arrow
+and clicking the arrow (or right-click / Right key when
+focused) opens the available-devices list (Wi-Fi networks
+/ Bluetooth devices / Focus detail) without toggling.
+Connectivity is Wi-Fi + Bluetooth only: AirDrop and Screen
+Mirroring tiles and every unavailable label are gone;
+absent radios show honest On/Off and an empty device list
+("No networks found"). Now Playing transport and the
 Display/Sound detail chevrons were mouse-only despite their
 Accessible.Button role: now Tab-focusable with a focus ring,
 Space/Return/keypad-Enter and Accessible press, transport
@@ -143,7 +146,7 @@ control (CircleBtn/Capsule/Edit/Back, PillButton,
 ToggleTile). Sliders gain the macOS grammar — Option+arrow
 fine-steps 1, PageUp/PageDown jump 25, Home/End hit the
 ends, Accessible increase/decrease + a percent description
-("Not available" when the backend is) — and stepping at an
+("No value" when the backend has none) — and stepping at an
 end no longer re-fires moved/released, so holding an arrow
 at 100% stops re-running the backend CLI/earcon. Press and
 knob springs in these controls now honour Reduce Motion.

@@ -2,9 +2,8 @@
 // trap, glass-ui bdc695f): on Qt 6.4 a Loader cannot instantiate
 // ANY bound sourceComponent -- "Cannot instantiate bound
 // component outside its creation context", item stays null.
-// Under Bound the CircleBtn/Capsule hold-progress ring
-// Canvases silently never existed. Unbound, Loader captures of id.*
-// work and delegates' required modelData/index still bind.
+// Unbound, Loader captures of id.* work and delegates'
+// required modelData/index still bind.
 // Accesses stay id-qualified; the captures are what qmllint
 // calls unqualified without Bound, so silence only that check.
 // qmllint disable unqualified
@@ -19,16 +18,20 @@ import GlassUI as GlassUI
 // dark = CLEAR charcoal-tinted + white ink, never the milky
 // lavender that made dark identical to light; light clear =
 // white whisper + dark ink; milky white ONLY light+Tinted).
-// Grid ~292 wide: left pills 150x60 (Wi-Fi /
-// Bluetooth / AirDrop, disc+name+Off), right Now Playing card
-// 132x130 spanning rows 1-2, Stage + Screen Mirroring circles
-// 60 under it aligned with AirDrop, then Dark Mode (white
-// disc when on) + Screenshot circles + Focus/Do Not Disturb
-// pill, Display + Sound slider cards 74 tall (label only, no
-// status text), centred Edit Controls pill. Nothing else:
-// no quick-circle row, no Open Music link, no Not-available
-// labels. Short click toggles; HOLD replaces panel content
-// with that control's settings (back/Esc returns).
+// Grid ~292 wide: left pills 150x60 (Wi-Fi / Bluetooth
+// only -- Pratik Dec 23: no AirDrop, no mirroring, no
+// unavailable tiles, disc+name+Off), right Now Playing card
+// 132x130 spanning rows 1-2, then Stage + Dark Mode (white
+// disc when on) + Screenshot circles + Focus pill, Display
+// + Sound slider cards 74 tall (label only, no status
+// text), centred Edit Controls pill. Nothing else.
+// Click a pill = toggle on/off at once (no press-and-
+// press gesture anywhere in this panel, Pratik Dec 23).
+// Hover reveals a chevron arrow at the pill's right edge;
+// clicking the ARROW (never the pill body) opens the
+// available-devices list (Wi-Fi networks / Bluetooth
+// devices / Focus detail) inside the panel; back/Esc
+// returns. The arrow click must never toggle the radio.
 Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
@@ -113,7 +116,7 @@ Window {
         ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.30)
     readonly property color ccSliderFill: Theme.ccSliderFill
     readonly property color ccSliderTrack: Theme.ccSliderTrack
-    property string view: "main" // main | wifi | bluetooth | hotspot | cast | focus | display | sound | edit | add
+    property string view: "main" // main | wifi | bluetooth | focus | display | sound | edit | add
     // Batch97: Display detail Night Shift state, re-read from
     // kwinrc [NightColor] on every pane change (the circle
     // hardcoded "Off" before, so Night Shift enabled in
@@ -149,11 +152,15 @@ Window {
         duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
     onViewChanged: {
         // Status belongs to the pane that raised it: a main-pane
-        // note ("AirDrop isn't available") must not carry into
-        // Cast/Focus/etc. detail, nor a detail error back to
-        // main (batch34 re-test PARTIAL). Clear on EVERY view
-        // change -- hold/right-click detail, back, Esc, edit/add.
+        // note must not carry into a detail pane, nor a detail
+        // error back to main (batch34 re-test PARTIAL). Clear
+        // on EVERY view change -- arrow detail, back, Esc,
+        // edit/add. Entering Wi-Fi/Bluetooth starts a fresh
+        // scan so the device list is current (backend
+        // coalesces; cache paints first).
         win.status = ""
+        if (win.view === "wifi") System.scanWifi()
+        else if (win.view === "bluetooth") System.scanBluetooth()
         win.nightShiftOn = System.nightShiftEnabled()
         if (win.open) {
         if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
@@ -172,9 +179,7 @@ Window {
         function onPendingCcViewChanged() {
             if (ShellState.pendingCcView === "") return
             if (win.open) win.applyPendingView() } }
-    property bool showNearby: true
     property bool showStage: true
-    property bool showMirror: true
     // Every control is removable in edit mode (video minus
     // badges) and re-addable from the Add Controls picker.
     property var shown: ({})
@@ -184,8 +189,6 @@ Window {
     readonly property var catalogue: [
         { key: "wifi", label: "Wi-Fi", icon: "wifi", cat: "Connectivity" },
         { key: "bluetooth", label: "Bluetooth", icon: "bluetooth", cat: "Connectivity" },
-        { key: "nearby", label: "AirDrop", icon: "nearby", cat: "Connectivity" },
-        { key: "mirror", label: "Screen Mirroring", icon: "mirror", macGlyph: "mirror", cat: "Connectivity" },
         { key: "focus", label: "Focus", icon: "focus", cat: "Focus" },
         { key: "dark", label: "Dark Mode", icon: "appearance", cat: "Display & Brightness" },
         { key: "display", label: "Display", icon: "sun", cat: "Display & Brightness" },
@@ -209,8 +212,7 @@ Window {
             m[win.catalogue[i].key] =
                 win.pref("show-" + win.catalogue[i].key, true)
         win.shown = m
-        win.showNearby = m.nearby; win.showStage = m.stage
-        win.showMirror = m.mirror
+        win.showStage = m.stage
         var st = ShellPrefs.sharedGet(
             "customize/desktop-dock-stage-manager", "")
         win.stageOn = st === true || st === "true" || st === 1
@@ -243,6 +245,12 @@ Window {
             } else if (kind === "bluetooth") {
                 if (win.view === "main" || win.view === "bluetooth")
                     win.status = "Bluetooth couldn't change"
+            } else if (kind === "network") {
+                if (win.view === "wifi")
+                    win.status = "Couldn't join that network"
+            } else if (kind === "devices") {
+                if (win.view === "bluetooth")
+                    win.status = "Couldn't connect to that device"
             } } }
     Timer { id: brightTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: { var okB = System.setBrightness(pending)
@@ -268,7 +276,7 @@ Window {
     }
 
     // Glyph kinds GlassIcon carries under Vision names
-    // (nearby/stage/mirror/music/transport): thin wrapper keeping the
+    // (stage/music/transport): thin wrapper keeping the
     // kind/tint API; rendering is MacTahoe symbolic via GlassUI.GlassIcon.
     component Glyph: GlassUI.GlassIcon {
         id: glyphItem
@@ -357,7 +365,7 @@ Window {
     // the piece edge (batch85 recipe), so the translucent
     // ccGlass interior is never greyed by its own shadow.
     // Floating pieces only: inner discs (capsule icon disc,
-    // Now Playing artwork, Sound AirPlay circle) stay flush
+    // Now Playing artwork) stay flush
     // with no shadow, as in the video.
     component CcPieceShadow: Item {
         property real hostHeight: 60
@@ -378,17 +386,14 @@ Window {
     }
 
     // Mac-correct glyphs the vendored MacTahoe subset cannot
-    // supply: "nearby" is byte-identical to the Wi-Fi fan,
-    // "sidebar" is a chevron in a box (not Stage Manager),
-    // "copy-stack" is 1px edit-copy outlines, "radio" a 35%
-    // ring. Drawn here at Tahoe weight instead: AirDrop =
-    // dot + three arcs fanning up; Stage = thumbnail strip +
-    // main window; Mirroring = two overlapping rounded rects;
-    // AirPlay = triangle + arcs. Canvas, repainted on tint /
-    // fill / size change; fill occludes the rear rect.
+    // supply: "sidebar" is a chevron in a box (not Stage
+    // Manager). Drawn here at Tahoe weight instead: Stage =
+    // thumbnail strip + main window; transport triangles;
+    // Dark Mode half disc. Canvas, repainted on tint / fill
+    // / size change.
     component MacGlyph: Canvas {
         id: mg
-        property string kind: "airdrop"
+        property string kind: "stage"
         property color tint: win.ccInk
         property color fill: "transparent"
         // Batch62: opt-in legibility halo for glyphs floating
@@ -428,23 +433,7 @@ Window {
                     ctx.arc(cx, cy, radii[i],
                             -Math.PI / 2 - span, -Math.PI / 2 + span)
                     ctx.stroke() } }
-            if (mg.kind === "airdrop") {
-                // Concentric arcs (video f-0080), NOT a Wi-Fi
-                // fan: wide span around the dot, Tahoe weight.
-                ctx.lineWidth = Math.max(2.8, w * 0.14)
-                arcs(w / 2, h * 0.86, [w * 0.18, w * 0.33, w * 0.48], 1.08)
-                ctx.beginPath()
-                ctx.arc(w / 2, h * 0.84, Math.max(2.2, w * 0.10),
-                        0, Math.PI * 2)
-                ctx.fill()
-            } else if (mg.kind === "airplay") {
-                arcs(w / 2, h * 0.80, [w * 0.24, w * 0.40], 0.85)
-                ctx.beginPath()
-                ctx.moveTo(w * 0.50, h * 0.56)
-                ctx.lineTo(w * 0.78, h * 0.94)
-                ctx.lineTo(w * 0.22, h * 0.94)
-                ctx.closePath(); ctx.fill()
-            } else if (mg.kind === "stage") {
+            if (mg.kind === "stage") {
                 // Filled glyph (video): three thumbnail slabs
                 // + filled main window, never dotted-thin.
                 for (var d = 0; d < 3; ++d) {
@@ -482,24 +471,6 @@ Window {
                 else {
                     tri(w * 0.14, 1)
                     ctx.fillRect(w * 0.79, h * 0.16, w * 0.13, h * 0.68) }
-            } else { // mirror: two FILLED overlapping rects
-                // (video), rear at half strength, front solid
-                // with a fill-coloured keyline so the overlap
-                // reads on any disc.
-                ctx.globalAlpha = 0.45
-                rr(w * 0.36, h * 0.04, w * 0.60, h * 0.60, 5)
-                ctx.fill()
-                ctx.globalAlpha = 1
-                rr(w * 0.04, h * 0.36, w * 0.60, h * 0.60, 5)
-                ctx.fill()
-                if (mg.fill.a > 0.01) {
-                    ctx.strokeStyle = mg.fill
-                    ctx.lineWidth = Math.max(1.6, w * 0.07)
-                    rr(w * 0.04 + ctx.lineWidth / 2,
-                       h * 0.36 + ctx.lineWidth / 2,
-                       w * 0.60 - ctx.lineWidth,
-                       h * 0.60 - ctx.lineWidth, 5); ctx.stroke()
-                    ctx.strokeStyle = mg.tint }
             }
         }
     }
@@ -554,8 +525,9 @@ Window {
             onClicked: win.setShown(parent.editKey, false) }
     }
 
-    // Glyph-only glass circle (connectivity / stage / quick controls).
-    // ON = blue filled + white glyph; OFF/unavailable = grey + muted.
+    // Glyph-only glass circle (stage / quick controls).
+    // ON = blue filled + white glyph; OFF = grey + muted.
+    // Plain click only -- no press-and-press gesture.
     component CircleBtn: Rectangle {
         id: circ
         property bool glassPill: true
@@ -564,19 +536,15 @@ Window {
         property string macGlyph: ""    // …or MacGlyph kind
         property bool on: false
         property bool available: true
-        property bool holdable: false
         property bool checkable: true
         property string name: ""
         property string description: ""
         property string editKey: ""
         property bool whiteDisc: false
         property bool bareDisc: false
-        // Floating circles cast (batch87); the Sound card's
-        // inner AirPlay circle is flush inside its card and
-        // opts out at its site.
+        // Floating circles cast (batch87).
         property bool castShadow: true
         signal clicked()
-        signal held()
         width: 60; height: 60; radius: width / 2
         // Press/hover = full inversion to the on-disc colour
         // (white in Dark, dark in Light -- milky rule), not a
@@ -595,42 +563,22 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
-        property real holdP: 0
-        NumberAnimation { id: holdAnim; target: circ; property: "holdP"
-            from: 0; to: 1; duration: Theme.holdMs; easing.type: Easing.Linear }
-        NumberAnimation { id: holdReset; target: circ; property: "holdP"
-            to: 0; duration: Theme.holdResetMs; easing.type: Easing.OutCubic }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: circ.checkable ? Accessible.CheckBox
                                         : Accessible.Button
         Accessible.name: circ.name
-        Accessible.description: circ.holdable
-                && circ.description.indexOf("Hold") < 0
-            ? (circ.description !== "" ? circ.description + ". " : "")
-              + "Hold, right-click, or press Right when focused, for details."
-            : circ.description
+        Accessible.description: circ.description
         Accessible.checked: circ.on
         Accessible.onPressAction: circ.clicked()
-        // Hold-for-detail must be keyboard-reachable too: an
-        // unavailable-but-holdable circle (Nearby, Mirroring)
-        // still takes focus, Space reports the honest status,
-        // and Right opens the detail the hold would (menu
-        // submenu grammar). Without this Hotspot had no
-        // keyboard route at all.
-        activeFocusOnTab: Theme.keyboardNavigation
-            && (circ.available || circ.holdable)
+        activeFocusOnTab: Theme.keyboardNavigation && circ.available
         Keys.onSpacePressed: circ.clicked()
         Keys.onReturnPressed: circ.clicked()
         Keys.onEnterPressed: circ.clicked() // keypad Enter
-        Keys.onRightPressed: event => {
-            if (circ.holdable) circ.held()
-            else event.accepted = false }
         // Dwell control (Theme, live): circles/capsules were the
         // panel's click/keyboard-only controls (PillButton and
         // ToggleTile already dwell). Resting 1.2 s clicks through
-        // the same clicked() as tap/Space/Accessible press --
-        // unavailable circles report their honest status, exactly
-        // as a click does. Moving >8px restarts, leaving cancels,
+        // the same clicked() as tap/Space/Accessible press.
+        // Moving >8px restarts, leaving cancels,
         // once per entry; the open guard stops a pause outliving
         // the panel from toggling into a closed Control Centre.
         property real dwellProgress: 0
@@ -659,7 +607,7 @@ Window {
               : win.ccInk
         // Batch63: off/hover/white-disc glyphs sit on the
         // translucent ccGlass/ccOnDisc disc, not a saturated
-        // fill -- white Stage/Mirror/AirPlay/Screenshot glyphs
+        // fill -- white Stage/Screenshot glyphs
         // washed pale Dark over lavender/white stripe in the
         // same-wallpaper harness while haloed labels beside
         // them stayed crisp. Batch43 ccHalo, except where the
@@ -704,23 +652,6 @@ Window {
                 width: circ.width * 0.58; height: circ.height * 0.58
                 tint: circ.glyphColor; fill: circ.color
                 haloColor: circ.glyphHalo } }
-        // Hold-progress ring: fills over the 550ms hold so the
-        // hold-for-details grammar is discoverable, never a surprise.
-        // Loader-built while holding only: every circle carried
-        // a Canvas (FBO) for the whole session to show a ring
-        // for 550 ms.
-        Loader { anchors.fill: parent; active: circ.holdP > 0.01
-            sourceComponent: Canvas {
-                antialiasing: true
-                property real p: circ.holdP
-                onPChanged: requestPaint()
-                onPaint: { var ctx = getContext("2d"); ctx.reset()
-                    ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
-                    ctx.lineCap = "round"; ctx.beginPath()
-                    ctx.arc(width / 2, height / 2, width / 2 - 2,
-                            -Math.PI / 2,
-                            -Math.PI / 2 + circ.holdP * Math.PI * 2)
-                    ctx.stroke() } } }
         // Dwell pause bar along the circle's lower chord (white
         // on the blue ON fill, like the Search chip).
         Rectangle { height: 2; radius: 1
@@ -733,37 +664,24 @@ Window {
         MouseArea { id: circArea; anchors.fill: parent
             enabled: !win.editing
             hoverEnabled: true
-            // mac grammar: click = toggle/status, hold OR
-            // right-click = detail (batch33: right-click was
-            // dead on every holdable control).
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            // Plain click toggles/acts at once (Pratik Dec 23).
             onEntered: circ.dwellStart(mouseX, mouseY)
             onExited: circ.dwellCancel()
             onPositionChanged: mouse => {
                 if (Math.abs(mouse.x - circ.dwellX) > 8
                         || Math.abs(mouse.y - circ.dwellY) > 8)
                     circ.dwellStart(mouse.x, mouse.y) }
-            pressAndHoldInterval: 550
-            property bool didHold: false
-            onPressed: mouse => { didHold = false
-                         if (circ.holdable
-                                 && mouse.button === Qt.LeftButton)
-                             holdAnim.restart() }
-            onReleased: { holdAnim.stop(); holdReset.restart() }
-            onCanceled: { holdAnim.stop(); holdReset.restart() }
-            onPressAndHold: mouse => {
-                if (circ.holdable
-                        && mouse.button === Qt.LeftButton) {
-                    didHold = true
-                    holdAnim.stop(); circ.holdP = 0; circ.held() } }
-            onClicked: mouse => {
-                if (mouse.button === Qt.RightButton) {
-                    if (circ.holdable) circ.held() }
-                else if (!didHold) circ.clicked() } }
+            onClicked: circ.clicked() }
     }
 
-    // Labelled capsule (Wi-Fi / Focus / detail + edit rows): glass pill,
-    // filled circle left, bold name + muted status. Hold-aware.
+    // Labelled capsule (Wi-Fi / Bluetooth / Focus / detail
+    // rows): glass pill, filled circle left, bold name +
+    // muted status. Click the pill = toggle at once. When
+    // expandable, hovering reveals a chevron arrow at the
+    // right edge; clicking the arrow opens the detail /
+    // available-devices list and never toggles (Pratik
+    // Dec 23). Right-click / Right key are aliases for the
+    // arrow; there is no press-and-press gesture.
     component Capsule: Rectangle {
         id: tile
         property bool glassPill: true
@@ -772,16 +690,17 @@ Window {
         property string icon: "check"
         property bool on: false
         property bool available: true
-        property bool holdable: false
+        property bool expandable: false
+        // AT name for the arrow, e.g. "Wi-Fi networks".
+        property string expandName: ""
         property string editKey: ""
         property bool whiteDisc: false
         property bool bareDisc: false
         property string macGlyph: ""    // MacGlyph kind, replaces icon
-        // Off slash: Wi-Fi/Bluetooth carry it on macOS;
-        // AirDrop never does (availability, not a radio kill).
+        // Off slash: Wi-Fi/Bluetooth carry it on macOS.
         property bool slash: true
         signal clicked()
-        signal held()
+        signal expanded()
         height: 60; radius: height / 2
         color: tileArea.containsMouse ? win.ccGlassHover : win.ccGlass
         border.color: tile.activeFocus ? Theme.focusRing
@@ -792,31 +711,31 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
-        property real holdP: 0
-        NumberAnimation { id: tileHoldAnim; target: tile; property: "holdP"
-            from: 0; to: 1; duration: Theme.holdMs; easing.type: Easing.Linear }
-        NumberAnimation { id: tileHoldReset; target: tile; property: "holdP"
-            to: 0; duration: Theme.holdResetMs; easing.type: Easing.OutCubic }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: Accessible.CheckBox
         Accessible.name: tile.label
-        Accessible.description: tile.holdable
+        Accessible.description: tile.expandable
             ? (tile.subtitle !== "" ? tile.subtitle + ". " : "")
-              + "Hold, right-click, or press Right when focused, for details."
+              + "Click to turn " + (tile.on ? "off" : "on")
+              + ". Click the arrow, right-click, or press "
+              + "Right when focused, for "
+              + (tile.expandName !== "" ? tile.expandName
+                                         : "details") + "."
             : tile.subtitle
         Accessible.checked: tile.on
         Accessible.onPressAction: tile.clicked()
-        // Same hold-for-detail keyboard route as CircleBtn.
+        // Right key = arrow route, keyboard-reachable.
         activeFocusOnTab: Theme.keyboardNavigation
-            && (tile.available || tile.holdable)
         Keys.onSpacePressed: tile.clicked()
         Keys.onReturnPressed: tile.clicked()
         Keys.onEnterPressed: tile.clicked() // keypad Enter
         Keys.onRightPressed: event => {
-            if (tile.holdable) tile.held()
+            if (tile.expandable) tile.expanded()
             else event.accepted = false }
         // Dwell control: same 1.2 s rest-to-click as CircleBtn
-        // above (see its comment); hold-for-detail stays a press.
+        // above (see its comment). The arrow strip below is
+        // exempt: aiming at the arrow must never dwell-toggle
+        // the radio first (audit Dec 23).
         property real dwellProgress: 0
         property bool dwellDone: false
         property real dwellX: 0
@@ -905,36 +824,29 @@ Window {
                    Accessible.ignored: true
                    color: win.ccMuted; elide: Text.ElideRight; width: parent.width
                    font.family: Theme.font; font.pixelSize: 14 } }
-        Loader { width: 50; height: 50
-            x: 6; anchors.verticalCenter: parent.verticalCenter
-            active: tile.holdP > 0.01
-            sourceComponent: Canvas {
-                antialiasing: true
-                property real p: tile.holdP
-                onPChanged: requestPaint()
-                onPaint: { var ctx = getContext("2d"); ctx.reset()
-                    ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
-                    ctx.lineCap = "round"; ctx.beginPath()
-                    ctx.arc(25, 25, 23, -Math.PI / 2,
-                            -Math.PI / 2 + tile.holdP * Math.PI * 2)
-                    ctx.stroke() } } }
         // Dwell pause filling along the capsule foot.
         Rectangle { height: 2; radius: 1; color: Theme.accent
             anchors.left: parent.left; anchors.leftMargin: 18
             anchors.bottom: parent.bottom; anchors.bottomMargin: 4
             width: (parent.width - 36) * tile.dwellProgress
             visible: tile.dwellProgress > 0 && !tile.dwellDone }
-        // Hover-reveal expand chevron (video 01:52); none at rest.
-        // Batch64: bare ccMuted glyph on pill glass washed pale
-        // Dark over lavender/white stripe (hover-forced scout,
-        // same study wallpaper) while haloed labels beside it
-        // stayed crisp -- batch43 ccHalo, same as CircleBtn.
+        // Hover-reveal expand chevron (video 01:52); none at
+        // rest. Batch64: bare ccMuted glyph on pill glass
+        // washed pale Dark over lavender/white stripe
+        // (hover-forced scout, same study wallpaper) while
+        // haloed labels beside it stayed crisp -- batch43
+        // ccHalo, same as CircleBtn. Dec 23 (Pratik): the
+        // arrow is a real button now -- its own 36px hit
+        // strip above the pill MouseArea, click opens the
+        // available-devices list, never toggles.
         GlassUI.GlassIcon { name: "chevron-right"; width: 14; height: 14
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             haloColor: win.ccHalo
-            color: win.ccMuted
-            opacity: tile.holdable && tileArea.containsMouse
+            color: arrowArea.containsMouse ? win.ccInk : win.ccMuted
+            opacity: tile.expandable
+                     && (tileArea.containsMouse
+                         || arrowArea.containsMouse)
                      && !win.editing ? 1 : 0
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs } } }
@@ -949,23 +861,104 @@ Window {
                 if (Math.abs(mouse.x - tile.dwellX) > 8
                         || Math.abs(mouse.y - tile.dwellY) > 8)
                     tile.dwellStart(mouse.x, mouse.y) }
-            pressAndHoldInterval: 550
-            property bool didHold: false
-            onPressed: mouse => { didHold = false
-                         if (tile.holdable
-                                 && mouse.button === Qt.LeftButton)
-                             tileHoldAnim.restart() }
-            onReleased: { tileHoldAnim.stop(); tileHoldReset.restart() }
-            onCanceled: { tileHoldAnim.stop(); tileHoldReset.restart() }
-            onPressAndHold: mouse => {
-                if (tile.holdable
-                        && mouse.button === Qt.LeftButton) {
-                    didHold = true
-                    tileHoldAnim.stop(); tile.holdP = 0; tile.held() } }
+            // Plain click toggles at once; right-click is an
+            // alias for the arrow. No press gesture.
             onClicked: mouse => {
                 if (mouse.button === Qt.RightButton) {
-                    if (tile.holdable) tile.held() }
-                else if (!didHold) tile.clicked() } }
+                    if (tile.expandable) tile.expanded() }
+                else tile.clicked() } }
+        // Arrow hit strip: above tileArea so the click can
+        // never fall through and toggle. Hovering it cancels
+        // dwell (aiming at the arrow is not resting on the
+        // toggle). Accessible as its own button.
+        MouseArea { id: arrowArea
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: 36
+            enabled: tile.expandable && !win.editing
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            Accessible.role: Accessible.Button
+            Accessible.name: tile.expandName !== ""
+                ? tile.expandName : tile.label + " details"
+            Accessible.onPressAction: tile.expanded()
+            onEntered: tile.dwellCancel()
+            onClicked: tile.expanded() }
+    }
+
+    // One available-device row in the Wi-Fi / Bluetooth
+    // detail list (Pratik Dec 23: arrow opens the list).
+    // Glass pill, icon disc, name + muted state, check when
+    // connected, lock when secured. Plain click acts.
+    component DeviceRow: Rectangle {
+        id: drow
+        property bool glassPill: true
+        property string label: ""
+        property string subtitle: ""
+        property string icon: "wifi"
+        property bool connected: false
+        property bool secured: false
+        signal clicked()
+        height: 52; radius: 18
+        color: drowArea.containsMouse ? win.ccGlassHover : win.ccGlass
+        border.color: drow.activeFocus ? Theme.focusRing : win.ccBorder
+        border.width: 1
+        scale: drowArea.pressed ? Theme.pressScale : 1.0
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Accessible.role: Accessible.Button
+        Accessible.name: drow.label
+            + (drow.subtitle !== "" ? ". " + drow.subtitle : "")
+        Accessible.onPressAction: drow.clicked()
+        activeFocusOnTab: Theme.keyboardNavigation
+        Keys.onSpacePressed: drow.clicked()
+        Keys.onReturnPressed: drow.clicked()
+        Keys.onEnterPressed: drow.clicked()
+        CcPieceShadow { hostHeight: drow.height
+            hostRadius: drow.radius }
+        CcGlass { anchors.fill: parent; radius: drow.radius }
+        Rectangle { width: 34; height: 34; radius: 17
+            anchors.left: parent.left; anchors.leftMargin: 9
+            anchors.verticalCenter: parent.verticalCenter
+            color: drow.connected ? Theme.accent : win.ccOffDisc
+            border.color: win.ccBorder; border.width: 1
+            GlassUI.GlassIcon { anchors.centerIn: parent
+                name: drow.icon; width: 19; height: 19
+                weight: drow.connected ? "fill" : "bold"
+                color: drow.connected ? "white" : win.ccInk } }
+        Column { anchors.left: parent.left; anchors.leftMargin: 54
+                 anchors.right: parent.right; anchors.rightMargin: 40
+                 anchors.verticalCenter: parent.verticalCenter
+                 spacing: 1
+            Text { text: drow.label; color: win.ccInk
+                style: win.ccTextStyle; styleColor: win.ccHalo
+                elide: Text.ElideRight; width: parent.width
+                Accessible.ignored: true
+                font.family: Theme.font; font.pixelSize: 15
+                font.bold: true }
+            Text { text: drow.subtitle; visible: drow.subtitle !== ""
+                style: win.ccTextStyle; styleColor: win.ccHalo
+                font.weight: win.ccMutedWeight
+                Accessible.ignored: true
+                color: win.ccMuted; elide: Text.ElideRight
+                width: parent.width
+                font.family: Theme.font; font.pixelSize: 13 } }
+        GlassUI.GlassIcon { visible: drow.connected
+            name: "check"; width: 16; height: 16
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            haloColor: win.ccHalo; color: win.ccInk }
+        GlassUI.GlassIcon { visible: !drow.connected && drow.secured
+            name: "lock"; width: 14; height: 14
+            anchors.right: parent.right; anchors.rightMargin: 15
+            anchors.verticalCenter: parent.verticalCenter
+            haloColor: win.ccHalo; color: win.ccMuted }
+        MouseArea { id: drowArea; anchors.fill: parent
+            hoverEnabled: true
+            onClicked: drow.clicked() }
     }
 
     // Clear CC: pills float directly on wallpaper, no panel slab
@@ -974,7 +967,7 @@ Window {
     // outside its content closes it. Without this a mapped but
     // invisible/stuck panel had no pointer recovery at all --
     // its transparent surface swallowed icon clicks and only
-    // Escape (if the surface held keys) could dismiss it
+    // Escape (if the surface had keys) could dismiss it
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
@@ -1027,55 +1020,49 @@ Window {
                     duration: Theme.reduceMotion ? 0 : 140
                     easing.type: Easing.OutQuint } }
                 Column { id: mainCol; anchors.fill: parent; spacing: 12
-                    // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
-                    // tall Now Playing card right spanning both rows.
+                    // Rows 1-2: Wi-Fi + Bluetooth pills left (the
+                    // only connectivity controls, Pratik Dec 23),
+                    // tall Now Playing card right spanning both.
                     Row { id: rowTop; width: parent.width; spacing: 16
                         opacity: win.stages[0]
                         transform: Translate { y: (1 - win.stages[0]) * 12 }
                         Column { id: leftTop; spacing: 12
-                            width: 153
+                            // Collapse when the user removed both
+                            // pills in Edit Controls (no dead gap
+                            // beside Now Playing).
+                            width: win.isShown("wifi")
+                                   || win.isShown("bluetooth") ? 153 : 0
+                            // Click toggles at once; hover arrow
+                            // opens the networks list. Tiles show
+                            // with honest On/Off even when no
+                            // radio is present (VM): the toggle
+                            // attempt reports through status, the
+                            // list reads "No networks found" --
+                            // never an unavailable label.
                             Capsule { width: parent.width
                                 visible: win.isShown("wifi")
                                 editKey: "wifi"
-                                label: "Wi-Fi"; icon: "wifi"; holdable: true
-                                on: System.wifiOn; available: System.wifiAvailable
-                                subtitle: !System.wifiAvailable ? "Not available"
-                                          : System.wifiOn ? "On" : "Off"
-                                onClicked: win.status = System.wifiAvailable
-                                    ? (System.setWifi(!System.wifiOn) ? ""
-                                       : "Wi-Fi couldn't change")
-                                    : "Wi-Fi isn't available"
-                                onHeld: win.view = "wifi" }
+                                label: "Wi-Fi"; icon: "wifi"
+                                expandable: true
+                                expandName: "available Wi-Fi networks"
+                                on: System.wifiOn
+                                subtitle: System.wifiOn ? "On" : "Off"
+                                onClicked: win.status =
+                                    System.setWifi(!System.wifiOn) ? ""
+                                    : "Wi-Fi couldn't change"
+                                onExpanded: win.view = "wifi" }
                             Capsule { width: parent.width
                                 visible: win.isShown("bluetooth")
                                 editKey: "bluetooth"
                                 label: "Bluetooth"; icon: "bluetooth"
-                                holdable: true
+                                expandable: true
+                                expandName: "available Bluetooth devices"
                                 on: System.bluetoothOn
-                                available: System.bluetoothAvailable
-                                subtitle: !System.bluetoothAvailable
-                                    ? "Not available"
-                                    : System.bluetoothOn ? "On" : "Off"
-                                onClicked: win.status = System.bluetoothAvailable
-                                    ? (System.setBluetooth(!System.bluetoothOn) ? ""
-                                       : "Bluetooth couldn't change")
-                                    : "Bluetooth isn't available"
-                                onHeld: win.view = "bluetooth" }
-                            // AirDrop: no sharing backend yet — honest
-                            // unavailable. Short click reports that
-                            // status (mac toggle grammar, batch3 P2:
-                            // click used to open Hotspot like a hold);
-                            // HOLD / Right opens Hotspot.
-                            Capsule { width: parent.width
-                                visible: win.isShown("nearby")
-                                editKey: "nearby"
-                                label: "AirDrop"; icon: "nearby"
-                                slash: false; holdable: true
-                                on: false; available: false
-                                subtitle: "Off"
+                                subtitle: System.bluetoothOn ? "On" : "Off"
                                 onClicked: win.status =
-                                    "AirDrop isn't available"
-                                onHeld: win.view = "hotspot" }
+                                    System.setBluetooth(!System.bluetoothOn)
+                                    ? "" : "Bluetooth couldn't change"
+                                onExpanded: win.view = "bluetooth" }
                         }
                         // Now Playing: live MPRIS backend (src/mpris.*,
                         // org.mpris.MediaPlayer2.* on the session bus).
@@ -1207,7 +1194,7 @@ Window {
                                             Accessible.description:
                                                 transport.usable ? ""
                                                 : Mpris.available
-                                                  ? "Not available for this player"
+                                                  ? "Can't be used for this player"
                                                   : "Nothing playing"
                                             // Keyboard/AT route to the
                                             // same action (and the same
@@ -1229,7 +1216,7 @@ Window {
                                                 if (win.editing) return
                                                 if (!transport.usable) {
                                                     win.status = Mpris.available
-                                                        ? "That control isn't available for this player"
+                                                        ? "That control can't be used for this player"
                                                         : "Nothing is playing"
                                                 } else if (transport.modelData
                                                                === "prev")
@@ -1270,41 +1257,32 @@ Window {
                                     ShellState.closeOverlays()
                                     Apps.launchExec("glass-music") } }
                         }
-                            Row { spacing: 26
-                                visible: win.isShown("stage")
-                                          || win.isShown("mirror")
-                                CircleBtn { width: 60; height: 60
-                                    visible: win.isShown("stage")
-                                    editKey: "stage"
-                                    macGlyph: "stage"
-                                    name: "Stage"
-                                    description: win.stageOn
-                                        ? "On. Recent-apps strip on the desktop."
-                                        : "Off"
-                                    on: win.stageOn
-                                    onClicked: {
-                                        ShellPrefs.sharedSet(
-                                            "customize/desktop-dock-stage-manager",
-                                            !win.stageOn)
-                                        win.loadPrefs() } }
-                                CircleBtn { width: 60; height: 60
-                                    visible: win.isShown("mirror")
-                                    editKey: "mirror"
-                                    macGlyph: "mirror"; holdable: true
-                                    name: "Screen mirroring"
-                                    description: "Not available. Hold, right-click, or press Right when focused, for Screen Cast."
-                                    on: false; available: false
-                                    onClicked: win.status =
-                                        "Screen mirroring isn't available"
-                                    onHeld: win.view = "cast" }
-                            }
                         }
                     }
-                    // Row: Dark Mode + Screenshot circles, Focus
-                    // capsule on the right (video row 4).
-                    Row { id: rowFocus; width: parent.width; spacing: 15
+                    // Row: Stage + Dark Mode + Screenshot
+                    // circles, Focus capsule on the right.
+                    // (Stage lived under Now Playing beside the
+                    // removed mirroring circle; with connectivity
+                    // down to Wi-Fi/Bluetooth only, the circles
+                    // share one row -- no dead space, f-0057
+                    // proportions kept.)
+                    Row { id: rowFocus; width: parent.width; spacing: 10
                         opacity: win.stages[1]
                         transform: Translate { y: (1 - win.stages[1]) * 12 }
+                        CircleBtn { width: 60; height: 60
+                            visible: win.isShown("stage")
+                            editKey: "stage"
+                            macGlyph: "stage"
+                            name: "Stage"
+                            description: win.stageOn
+                                ? "On. Recent-apps strip on the desktop."
+                                : "Off"
+                            on: win.stageOn
+                            onClicked: {
+                                ShellPrefs.sharedSet(
+                                    "customize/desktop-dock-stage-manager",
+                                    !win.stageOn)
+                                win.loadPrefs() } }
                         CircleBtn { width: 60; height: 60
                             visible: win.isShown("dark")
                             editKey: "dark"
@@ -1325,8 +1303,9 @@ Window {
                                 ShellState.closeOverlays()
                                 Apps.launchExec("glass-screenshot") } }
                         Capsule { width: parent.width
-                                - (win.isShown("dark") ? 75 : 0)
-                                - (win.isShown("screenshot") ? 75 : 0)
+                                - (win.isShown("stage") ? 70 : 0)
+                                - (win.isShown("dark") ? 70 : 0)
+                                - (win.isShown("screenshot") ? 70 : 0)
                             visible: win.isShown("focus")
                             editKey: "focus"
                             // Off: "Focus" one line, no subtitle
@@ -1336,14 +1315,15 @@ Window {
                             label: Notifications.focusMode
                                    && Notifications.focusModeName !== ""
                                    ? Notifications.focusModeName : "Focus"
-                            icon: "focus"; holdable: true; slash: false
+                            icon: "focus"; expandable: true; slash: false
+                            expandName: "Focus details"
                             whiteDisc: true; bareDisc: true
                             on: Notifications.focusMode
                             subtitle: Notifications.focusMode
                                       ? "On" : ""
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
-                            onHeld: win.view = "focus" }
+                            onExpanded: win.view = "focus" }
                     }
                     // Display card: label inside top-left, slider inside.
                     Rectangle { id: displayCard; width: parent.width; height: 66
@@ -1406,13 +1386,10 @@ Window {
                                     ? "" : "Brightness couldn't change"
                                 if (!okB) brightSlider.revertToBackend() } }
                     }
-                    // Sound card: same, plus round AirPlay button right.
+                    // Sound card: same as Display.
                     Rectangle { id: soundCard; width: parent.width; height: 66
                         visible: win.isShown("sound")
                         property bool glassPill: true
-                        // Mirror button nests a pill inside this
-                        // card; Theme.glassRects must descend.
-                        property bool glassPillContainer: true
                         radius: 21; color: win.ccGlass
                         border.color: win.ccBorder; border.width: 1
                         opacity: win.stages[3]
@@ -1444,7 +1421,7 @@ Window {
                                font.bold: true }
                         SliderLike { id: volSlider
                             anchors.left: parent.left; anchors.leftMargin: 16
-                            anchors.right: mirrorBtn.left; anchors.rightMargin: 10
+                            anchors.right: parent.right; anchors.rightMargin: 16
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                             label: System.volumeMuted ? "Sound volume, muted"
                                                        : "Sound volume"
@@ -1467,14 +1444,6 @@ Window {
                             onLeadingClicked: win.status =
                                 System.setMuted(!System.volumeMuted)
                                 ? "" : "Sound couldn't change" }
-                        CircleBtn { id: mirrorBtn; width: 30; height: 30
-                            castShadow: false // inner disc, flush
-                            anchors.right: parent.right; anchors.rightMargin: 12
-                            anchors.bottom: parent.bottom; anchors.bottomMargin: 8
-                            macGlyph: "airplay"; checkable: false
-                            name: "Sound output options"
-                            description: "Screen mirroring isn't available yet"
-                            onClicked: win.view = "sound" }
                     }
                     Text { text: win.status; color: win.ccMuted
                         style: win.ccTextStyle; styleColor: win.ccHalo
@@ -1695,13 +1664,13 @@ Window {
                            transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                            text: win.view === "wifi" ? "Wi-Fi"
                                    : win.view === "bluetooth" ? "Bluetooth"
-                                   : win.view === "hotspot" ? "Hotspot"
-                                   : win.view === "cast" ? "Screen Cast"
                                    : win.view === "focus" ? "Focus"
                                    : win.view === "display" ? "Display"
                                    : win.view === "sound" ? "Sound"
                                    : "Edit Controls" } }
-                    // Wi-Fi / Bluetooth detail: real toggle + Settings deep link.
+                    // Wi-Fi / Bluetooth / Focus detail: click
+                    // toggles; below, the available-devices
+                    // list the arrow opened (Dec 23).
                     Capsule { width: parent.width
                         opacity: win.detailStages[1]
                         transform: Translate { y: (1 - win.detailStages[1]) * 10 }
@@ -1714,11 +1683,7 @@ Window {
                         on: win.view === "wifi" ? System.wifiOn
                           : win.view === "bluetooth" ? System.bluetoothOn
                           : Notifications.focusMode
-                        available: win.view === "wifi" ? System.wifiAvailable
-                                 : win.view === "bluetooth"
-                                   ? System.bluetoothAvailable : true
-                        subtitle: !available ? "Not available"
-                                  : on ? "On" : "Off"
+                        subtitle: on ? "On" : "Off"
                         onClicked: {
                             if (win.view === "focus")
                                 Notifications.setFocusMode(
@@ -1728,18 +1693,123 @@ Window {
                                    : "Wi-Fi couldn't change")
                                 : (System.setBluetooth(!System.bluetoothOn)
                                    ? "" : "Bluetooth couldn't change") } }
+                    // Available devices (arrow target): real
+                    // backend rows -- System.wifiNetworks /
+                    // bluetoothDevices, scan on entry. Empty
+                    // states are honest ("No networks found"),
+                    // never an unavailable label.
+                    Text { width: parent.width
+                        visible: win.view === "wifi"
+                                 || win.view === "bluetooth"
+                        opacity: win.detailStages[2]
+                        style: win.ccTextStyle; styleColor: win.ccHalo
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        color: win.ccInk; font.family: Theme.font
+                        font.pixelSize: 15; font.bold: true
+                        text: win.view === "wifi"
+                              ? "Available networks"
+                              : "Available devices" }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                        visible: (win.view === "wifi"
+                                  && (!System.wifiOn
+                                      || System.wifiNetworks.length === 0))
+                                 || (win.view === "bluetooth"
+                                     && (!System.bluetoothOn
+                                         || System.bluetoothDevices.length === 0))
+                        opacity: win.detailStages[2]
                         style: win.ccTextStyle; styleColor: win.ccHalo
                         font.weight: win.ccMutedWeight
-                           visible: win.view === "hotspot"
-                                    || win.view === "cast"
-                           Accessible.role: Accessible.StaticText
-                           Accessible.name: text
-                           color: win.ccMuted; font.family: Theme.font
-                           font.pixelSize: Theme.callout; lineHeight: 1.35
-                           text: win.view === "hotspot"
-                               ? "Hotspot isn't available on this device yet. Nothing is being shared."
-                               : "Screen mirroring isn't available yet. No display is being shared." }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        color: win.ccMuted; font.family: Theme.font
+                        font.pixelSize: Theme.callout; lineHeight: 1.35
+                        text: win.view === "wifi"
+                            ? !System.wifiOn
+                              ? "Wi-Fi is off. Turn it on to see available networks."
+                              : System.wifiScanning
+                                ? "Looking for networks…"
+                                : "No networks found."
+                            : !System.bluetoothOn
+                              ? "Bluetooth is off. Turn it on to see available devices."
+                              : System.bluetoothScanning
+                                ? "Looking for devices…"
+                                : "No devices found." }
+                    Flickable { width: parent.width; clip: true
+                        visible: (win.view === "wifi" && System.wifiOn
+                                  && System.wifiNetworks.length > 0)
+                                 || (win.view === "bluetooth"
+                                     && System.bluetoothOn
+                                     && System.bluetoothDevices.length > 0)
+                        opacity: win.detailStages[2]
+                        height: Math.min(deviceCol.implicitHeight, 352)
+                        contentHeight: deviceCol.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
+                        Column { id: deviceCol; width: parent.width
+                                 spacing: 8
+                            Repeater {
+                                model: win.view === "wifi"
+                                       ? System.wifiNetworks
+                                       : System.bluetoothDevices
+                                DeviceRow { width: deviceCol.width
+                                    required property var modelData
+                                    icon: win.view === "wifi"
+                                          ? "wifi" : "bluetooth"
+                                    label: win.view === "wifi"
+                                        ? modelData.ssid
+                                        : (modelData.name !== ""
+                                           ? modelData.name
+                                           : modelData.address)
+                                    connected: win.view === "wifi"
+                                        ? modelData.active
+                                        : modelData.connected
+                                    secured: win.view === "wifi"
+                                             && modelData.secured
+                                    subtitle: win.view === "wifi"
+                                        ? (modelData.active
+                                           ? "Connected"
+                                           : modelData.secured
+                                             ? (modelData.known
+                                                ? "Known · Secured"
+                                                : "Secured")
+                                             : modelData.known
+                                               ? "Known" : "Open")
+                                          + (modelData.signal > 0
+                                             ? " · " + modelData.signal + "%"
+                                             : "")
+                                        : modelData.connected
+                                          ? "Connected"
+                                          : modelData.paired
+                                            ? "Paired"
+                                            : modelData.address
+                                    onClicked: {
+                                        if (win.view === "wifi") {
+                                            if (modelData.active)
+                                                win.status = "Connected to "
+                                                    + modelData.ssid
+                                            else if (modelData.secured
+                                                     && !modelData.known)
+                                                // Password never on
+                                                // argv: Settings asks.
+                                                win.openSettings("Wi-Fi")
+                                            else win.status =
+                                                System.connectWifi(
+                                                    modelData.ssid)
+                                                ? "Joining "
+                                                  + modelData.ssid + "…"
+                                                : "Couldn't join "
+                                                  + modelData.ssid
+                                        } else if (modelData.connected)
+                                            win.status =
+                                                System.disconnectBluetooth(
+                                                    modelData.address)
+                                                ? "Disconnecting…"
+                                                : "Couldn't disconnect"
+                                        else win.status =
+                                            System.connectBluetooth(
+                                                modelData.address)
+                                            ? "Connecting…"
+                                            : "Couldn't connect" } } } } }
                     Rectangle { width: parent.width; height: 68
                         visible: win.view === "display" || win.view === "sound"
                         opacity: win.detailStages[2]
@@ -1849,7 +1919,7 @@ Window {
                         font.weight: win.ccMutedWeight
                            width: parent.width
                            text: Notifications.focusMode
-                                 ? "Banners are held until you turn Focus off. "
+                                 ? "Banners wait until you turn Focus off. "
                                    + Notifications.count + " waiting."
                                  : "Banners are shown."
                            color: win.ccMuted; font.family: Theme.font
@@ -1880,14 +1950,12 @@ Window {
                         backdropSurface: "controlcentre"
                         label: (win.view === "wifi" ? "Wi-Fi"
                             : win.view === "bluetooth" ? "Bluetooth"
-                            : win.view === "hotspot" ? "Network"
                             : win.view === "focus" ? "Focus"
                             : win.view === "sound" ? "Sound"
                             : "Displays") + " Settings…"
                         onClicked: win.openSettings(
                             win.view === "wifi" ? "Wi-Fi"
                             : win.view === "bluetooth" ? "Bluetooth"
-                            : win.view === "hotspot" ? "Network"
                             : win.view === "focus" ? "Focus"
                             : win.view === "sound" ? "Sound" : "Displays") }
                 }
@@ -2042,7 +2110,7 @@ Window {
                                                     haloColor: win.ccHalo
                                                     color: Theme.text }
                                                 // Batch65: picker MacGlyph
-                                                // (Mirror/Stage/Dark Mode)
+                                                // (Stage/Dark Mode)
                                                 // was the one unhaloed
                                                 // glyph here -- present
                                                 // tiles dim 0.62, so the
@@ -2055,7 +2123,7 @@ Window {
                                                     visible: !!tilePick.modelData.macGlyph
                                                     anchors.horizontalCenter:
                                                         parent.horizontalCenter
-                                                    kind: tilePick.modelData.macGlyph || "airdrop"
+                                                    kind: tilePick.modelData.macGlyph || "stage"
                                                     width: 28; height: 28
                                                     haloColor: win.ccHalo
                                                     tint: Theme.text }
