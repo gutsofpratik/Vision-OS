@@ -519,6 +519,7 @@ SceneEffect {
                                 width: 20; height: 20; radius: 10
                                 color: Qt.rgba(0, 0, 0, 0.55)
                                 Text {
+                                    font.family: "Inter"
                                     anchors.centerIn: parent
                                     text: "×"
                                     color: "white"
@@ -533,6 +534,7 @@ SceneEffect {
                             HoverHandler { id: spaceHover }
                         }
                         Text {
+                            font.family: "Inter"
                             anchors.top: preview.bottom
                             anchors.topMargin: 5
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -564,6 +566,7 @@ SceneEffect {
                         border.width: 1
                         border.color: Qt.rgba(1, 1, 1, 0.5)
                         Text {
+                            font.family: "Inter"
                             anchors.centerIn: parent
                             text: "+"
                             color: "white"
@@ -592,6 +595,7 @@ SceneEffect {
                         HoverHandler { id: plusHover }
                     }
                     Text {
+                        font.family: "Inter"
                         anchors.top: plusTile.bottom
                         anchors.topMargin: 5
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -625,6 +629,7 @@ SceneEffect {
             readonly property real cellH: height / Math.max(1, rows)
 
             Text {
+                font.family: "Inter"
                 anchors.centerIn: parent
                 visible: gridArea.count === 0
                 text: "No windows on this Space"
@@ -714,6 +719,7 @@ SceneEffect {
                         border.width: 1
                         border.color: Qt.rgba(1, 1, 1, 0.6)
                         Text {
+                            font.family: "Inter"
                             anchors.centerIn: parent
                             text: "×"; color: "white"
                             font.pixelSize: 16
@@ -728,6 +734,7 @@ SceneEffect {
                         }
                     }
                     Text {
+                        font.family: "Inter"
                         anchors.top: parent.bottom
                         anchors.topMargin: 8
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -832,6 +839,7 @@ SceneEffect {
                             }
                         }
                         Text {
+                            font.family: "Inter"
                             anchors.bottom: parent.bottom
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 64
