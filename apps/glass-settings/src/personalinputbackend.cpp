@@ -896,8 +896,15 @@ static const QString kRootInstallFn = QStringLiteral(
 // whole password prompt -- up to 120 s, input-dead, no paint --
 // and queued clicks then fired more prompts back to back. The
 // shell never crashed; Settings looked crashed. Wait on a nested
-// event loop instead: painting and input stay live while the
-// tool (or the auth dialog) runs. Depth-capped so timer-driven
+// event loop instead: painting stays live while the tool (or
+// the auth dialog, a separate process) runs. User input is
+// EXCLUDED from the nested loop: Dec 23 VM proof showed a
+// navigation click processed mid-wait destroying the QML
+// delegate whose onToggled handler was on the stack -- Qt
+// fatals ("Object destroyed while one of its QML signal
+// handlers is in progress", SIGABRT). Clicks queue and land
+// after the wait; the auth dialog stays fully usable.
+// Depth-capped so timer-driven
 // refresh probes re-entering during a long auth wait cannot
 // recurse without bound; past the cap the short probe falls
 // back to a plain bounded wait. Worker threads (readAll
@@ -923,7 +930,7 @@ static bool waitProcessLive(QProcess& proc, int timeoutMs) {
                              loop.quit();
                      });
     timer.start(qMax(timeoutMs, 0));
-    loop.exec();
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
     --depth;
     return proc.state() == QProcess::NotRunning;
 }

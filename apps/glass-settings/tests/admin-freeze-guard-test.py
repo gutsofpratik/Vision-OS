@@ -81,6 +81,8 @@ chk('cmake builds glass-polkit-agent',
 chk('session prefers glass agent, kde fallback',
     session.index('/usr/bin/glass-polkit-agent')
     < session.index('polkit-kde-authentication-agent-1'))
+chk('live wait excludes user input (delegate-destroy abort)',
+    'ExcludeUserInputEvents' in pi)
 chk('pkgbuild depends polkit-qt6',
     "'polkit-qt6'" in pkgbuild)
 
