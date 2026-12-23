@@ -345,7 +345,10 @@ int main(int argc, char* argv[]) {
             }
             proofRequestedMs = now;
             menubarWindow->update();
-            if (wallpaperWindow) wallpaperWindow->update();
+            // No wallpaper update(): proof is menubar
+            // frameSwapped; forcing a fullscreen frame every
+            // 30 s at idle is pure composite cost on VM GL.
+            // Remap branch still remaps on a real miss.
         });
     presentWatch.start();
     writeHeartbeat(2); // exec: timer ticks (phase 3) from here

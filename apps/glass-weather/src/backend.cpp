@@ -527,7 +527,10 @@ WeatherBackend::WeatherBackend(QObject* parent) : QObject(parent) {
             "location from your IP address."), m_locationGeneration);
     });
     load();
-    pruneMapCache();
+    // Tile-cache prune walks/stats every cached PNG; idle
+    // work, never pre-paint (perf Dec 23).
+    QTimer::singleShot(5000, this,
+                       &WeatherBackend::pruneMapCache);
     refreshAll(); // real forecasts for saved places; no-op if none
 }
 

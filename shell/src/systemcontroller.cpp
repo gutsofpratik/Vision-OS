@@ -183,10 +183,10 @@ SystemController::SystemController(QObject* p):QObject(p){
             refreshBluetooth();
         if(panelSliceDue(QStringLiteral("volume"),false))
             refreshVolume();
-        if(panelSliceDue(QStringLiteral("network"),false))
-            refreshWifiNetworks();
-        if(panelSliceDue(QStringLiteral("devices"),false))
-            refreshBluetoothDevices();
+        // Wifi-network / BT-device lists render only inside
+        // Control Centre detail views and refresh on open
+        // (System.refresh); probing them every 60 s with no
+        // panel open was 3 wasted spawns/min (perf Dec 23).
         refreshBrightness(); refreshBattery();
         emit panelDataChanged(); emit changed();
     });

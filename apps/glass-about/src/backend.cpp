@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QSysInfo>
 #include <QThread>
+#include <QTimer>
 #include <QVariantMap>
 #include <pwd.h>
 #include <unistd.h>
@@ -116,7 +117,13 @@ QString batteryText() {
 }
 } // namespace
 
-AboutBackend::AboutBackend(QObject* parent) : QObject(parent) { refresh(); }
+AboutBackend::AboutBackend(QObject* parent) : QObject(parent) {
+    // Full sysinfo sweep (recursive font count, .desktop
+    // counts, USB/net walks) after first paint, not in ctor
+    // binding evaluation (perf Dec 23). refresh() emits
+    // changed(), so rows populate when it lands.
+    QTimer::singleShot(0, this, &AboutBackend::refresh);
+}
 
 void AboutBackend::refresh() {
     m_info.clear();

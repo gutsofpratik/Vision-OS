@@ -1365,8 +1365,14 @@ static bool sharingToolPresent(const char* tool) {
     return std::strcmp(tool, "pw-dump") == 0 ? pwPresent : ksPresent;
 }
 void NotificationServer::pollSharing() {
+    // Idle cadence (perf Dec 23): with no items/banners the
+    // sharing state gates nothing, so pw-dump + kscreen-doctor
+    // every 60 s forever is pure spawn cost. 5 min while
+    // empty, 60 s once anything exists to preview/suppress.
     m_nextSharingPollMs =
-        QDateTime::currentMSecsSinceEpoch() + 60000;
+        QDateTime::currentMSecsSinceEpoch()
+        + (m_items.isEmpty() && m_bannerIds.isEmpty()
+               ? 300000 : 60000);
     // Harness fixture hook (inert when unset).
     if (qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE")) {
         setSharingActive(qEnvironmentVariable(

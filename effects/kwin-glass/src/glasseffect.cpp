@@ -332,6 +332,18 @@ bool GlassEffect::isActive() const
     // without a context. A latched failure still goes fully inactive.
     if (m_shadersFailed)
         return false;
+    // Non-OpenGL compositing (QPainter/software fallback, a
+    // realistic QEMU boot state): drawWindow can never render
+    // glass, yet the effect stayed active forever because
+    // ensureShaders() returned before the renderer check, so
+    // m_vmRenderer never latched -- repaint expansion,
+    // translucent marking and the scanout block stayed live
+    // amplifying every frame on a CPU compositor (idle spin,
+    // Pratik Dec 23). No OpenGL = no glass = inactive. This
+    // does not reintroduce the chicken-and-egg above: without
+    // OpenGL compositing there is no lazy-compile frame.
+    if (!effects || !effects->isOpenGLCompositing())
+        return false;
     // VM/software renderer (Dec 23, KWin 125% CPU idle in
     // QEMU): stand-down was incomplete -- drawWindow gated
     // on m_vmRenderer, but the effect stayed ACTIVE with a
@@ -677,7 +689,16 @@ bool GlassEffect::isFullscreenShellSurface(KWin::EffectWindow *window) const
 void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
                                           SurfaceState &state)
 {
-    if (m_vmRenderer) {
+    if (!m_shadersLoaded && !m_shadersFailed) {
+        // Renderer not yet known-good: registering repaint
+        // expansion now means a software-GL session pays it
+        // until detection. trackWindow's addRepaintFull forces
+        // the detection frame (prePaintScreen ensureShaders),
+        // and prePaintWindow re-calls this every frame, so
+        // registration lands the frame after shaders load.
+        return;
+    }
+    if (m_vmRenderer || m_shadersFailed) {
         // No scene registration at all on VM/software GL:
         // BackgroundEffectItem expansion is the idle
         // repaint loop (see isActive). Drop any made
@@ -800,9 +821,24 @@ bool GlassEffect::ensureShaders()
     if (m_shadersFailed) {
         return false;
     }
-    if (!effects || !effects->isOpenGLCompositing()
-        || !KWin::ShaderManager::instance()) {
+    if (!effects || !KWin::ShaderManager::instance()) {
         return false; // no context yet; retry next paint, don't latch
+    }
+    if (!effects->isOpenGLCompositing()) {
+        // Software/QPainter compositing: glass can never
+        // render. Latch the stand-down and drop scene
+        // registrations made at track time so expansion /
+        // translucent marking do not linger (isActive also
+        // gates on this, belt and braces).
+        m_vmRenderer = true;
+        m_overrides.lowPower = true;
+        m_shadersLoaded = true; // detected; isActive gates on m_vmRenderer
+        for (auto &state : m_surfaces) {
+            state.sceneItem.reset();
+            state.windowEffect.reset();
+            state.localBounds = KWin::RectF();
+        }
+        return true;
     }
     // VM/software-GL stand-down (gen644, Pratik Dec 22
     // Control/Search/WiFi dead, transparency broken for the
@@ -828,6 +864,7 @@ bool GlassEffect::ensureShaders()
             || renderer.contains(QStringLiteral("vmwgfx"))
             || renderer.contains(QStringLiteral("svga"))
             || renderer.contains(QStringLiteral("virgl"))
+            || renderer.contains(QStringLiteral("lavapipe"))
             || renderer.contains(QStringLiteral("bochs"))
             || renderer.contains(QStringLiteral("qemu"))
             || renderer.contains(QStringLiteral("software"))) {
@@ -871,6 +908,12 @@ bool GlassEffect::ensureShaders()
 void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
 {
     ++m_frameSerial;
+    // Renderer detection on the first frame regardless of
+    // draw routing: ctor often has no GL context and early
+    // frames can bypass drawWindow, leaving expansion live
+    // on software GL indefinitely.
+    if (!m_shadersLoaded && !m_shadersFailed)
+        ensureShaders();
     m_displacedThisFrame = 0;
     m_exemptDisplacedThisFrame = 0;
     ++m_prePaintScreenCount;

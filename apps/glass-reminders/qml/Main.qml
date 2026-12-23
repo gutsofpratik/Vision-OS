@@ -32,7 +32,9 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
-        win.notifyDaemonOn = Reminders.notificationDaemonRunning()
+        // Blocking D-Bus ListNames after first paint (perf Dec 23)
+        Qt.callLater(function() {
+            win.notifyDaemonOn = Reminders.notificationDaemonRunning() })
         var st = Reminders.initialState()
         if (st === "new") win.openInspector(null)
         else if (st === "inspector" || st === "subtasks"

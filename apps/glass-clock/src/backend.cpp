@@ -8,6 +8,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDateTime>
+#include <QTimer>
 #include <QTimeZone>
 
 #include <QDir>
@@ -63,7 +64,10 @@ bool alarmOnDay(const QVariantMap& m, int weekday) { // 1=Mon..7=Sun
 } // namespace
 
 ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
-    refreshDaemonStatus();
+    // Blocking D-Bus ListNames (300 ms worst case) must not
+    // delay first paint; daemon state lands right after.
+    QTimer::singleShot(0, this,
+                       &ClockBackend::refreshDaemonStatus);
     m_alarms = loadList(QStringLiteral("alarms.json"));
     for (const QVariant& v : loadList(QStringLiteral("zones.json"))) {
         const QString id = v.toMap().value(QStringLiteral("id")).toString();
