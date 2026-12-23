@@ -22,8 +22,12 @@ import GlassUI as GlassUI
 Rectangle {
     id: root
     property var item: ({})
-    readonly property string iconPath: item && item.icon
-        ? Apps.resolveIconName(item.icon) : ""
+    // Apps.count dependency: resolveIconName has no notify;
+    // without it a card created pre-scan froze iconPath="".
+    readonly property string iconPath: {
+        var scanTick = Apps.count
+        return item && item.icon
+            ? Apps.resolveIconName(item.icon) : "" }
     property bool bannerMode: false
     signal cardClicked()
     signal actionClicked(string key)

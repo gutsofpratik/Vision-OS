@@ -656,7 +656,8 @@ Window {
                         Image { id: deskIcon; anchors.fill: parent
                             visible: !deskItem.isImage
                                      && status === Image.Ready
-                            source: { var r = Apps.resolveIconName(
+                            source: { var scanTick = Apps.count
+                                var r = Apps.resolveIconName(
                                 deskItem.fileIsDir ? "folder"
                                                    : "text-x-generic")
                                 return r !== "" ? "file://" + r : "" }

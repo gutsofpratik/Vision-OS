@@ -142,22 +142,73 @@ Window {
     readonly property var categoryNames: ["Utilities",
         "Productivity & Finance", "Entertainment", "Creativity",
         "Social", "Other"]
+    // Token-exact bucketing (Dec 23 chip rework): the old
+    // substring regexes misfired ("audiovideo" contains
+    // "video", Music landed in Creativity) and left
+    // Entertainment + Other empty on the shipped set --
+    // chips that filter to a blank grid. Precedence is
+    // specific-before-generic so secondary categories win
+    // over the Utility/System catch-alls (FontBook
+    // Utility;Graphics is Creativity, Text Editor
+    // Utility;TextEditor is Productivity, Mail is Social,
+    // Maps/Weather Network;Utility stay Utilities).
     function bucketOf(a) {
-        var cats = (a.categoryList && a.categoryList.length)
+        var raw = (a.categoryList && a.categoryList.length)
             ? a.categoryList.join(";")
             : (a.categories || "")
-        cats = cats.toLowerCase()
-        if (/utility|system|settings|accessibility|security/.test(cats))
-            return "Utilities"
-        if (/office|productivity|finance|texteditor|spreadsheet|presentation|calendar|contact|email/.test(cats))
-            return "Productivity & Finance"
-        if (/graphics|photography|audio|video|multimedia|music|drawing/.test(cats))
+        var toks = raw.toLowerCase().split(/[;\s]+/)
+        function has(list) {
+            for (var i = 0; i < list.length; ++i)
+                if (toks.indexOf(list[i]) >= 0) return true
+            return false
+        }
+        if (has(["graphics", "photography", "drawing",
+                 "recorder", "video", "imageediting",
+                 "audiovideoediting"]))
             return "Creativity"
-        if (/game|entertainment|player/.test(cats))
+        if (has(["game", "entertainment", "music", "audio",
+                 "podcast", "player", "tv", "multimedia",
+                 "audiovideo"]))
             return "Entertainment"
-        if (/network|chat|social|instantmessaging|webbrowser/.test(cats))
+        if (has(["chat", "instantmessaging", "webbrowser",
+                 "email", "social", "videoconference",
+                 "ircclient"]))
             return "Social"
+        if (has(["office", "productivity", "finance",
+                 "spreadsheet", "presentation", "calendar",
+                 "wordprocessor", "texteditor", "development",
+                 "ide", "contact", "contacts", "database",
+                 "projectmanagement", "pda"]))
+            return "Productivity & Finance"
+        if (has(["utility", "system", "settings",
+                 "accessibility", "security", "filemanager",
+                 "terminalemulator", "packagemanager",
+                 "monitor", "archiving", "calculator",
+                 "network", "education", "documentation",
+                 "dictionary", "clock", "viewer"]))
+            return "Utilities"
         return "Other"
+    }
+    // Chip widths follow the label (f-0208: content-width
+    // pills filling the row, "Productivity & Finance" widest,
+    // "Other" narrowest), not six equal divisions that left
+    // short labels swimming and squeezed the long one.
+    // Weight = label length + fixed padding share; the row
+    // always sums to the panel inner width, no elide.
+    // Honest per-chip count for assistive tech (visible
+    // chips stay text-only like f-0208; no invented badges).
+    function categoryCount(label) {
+        var n = 0, entries = win.appEntries
+        for (var i = 0; i < entries.length; ++i)
+            if (win.bucketOf(entries[i]) === label) ++n
+        return n
+    }
+    function chipWidth(label, rowWidth) {
+        var total = 0
+        for (var i = 0; i < win.categoryNames.length; ++i)
+            total += win.categoryNames[i].length + 9
+        return Math.floor((rowWidth - 6 * 5)
+                          * (label.length + 9) / total)
     }
     // Sort order behind the header "…" (video f-0208 circled
     // ellipsis, top-right): by name, or grouped by the same
@@ -230,26 +281,26 @@ Window {
         if (dir === win.qaDir) return win.qaCache
         win.qaDir = dir
         if (dir === "") { win.qaCache = null; return null }
-        var apps = [["About","apps/scalable/help-about.svg","System"],
-            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg","System"],
-            ["Archive","apps/scalable/archive-manager.svg","Utility"],
-            ["Calculator","apps/scalable/accessories-calculator.svg","Utility"],
+        var apps = [["About","apps/scalable/help-about.svg","System;Utility"],
+            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg","System;Monitor"],
+            ["Archive","apps/scalable/archive-manager.svg","Utility;Archiving"],
+            ["Calculator","apps/scalable/accessories-calculator.svg","Utility;Calculator"],
             ["Calendar","apps/scalable/calendar-blue-31.svg","Office;Calendar"],
-            ["Camera","apps/scalable/accessories-camera.svg","Graphics;Photography"],
+            ["Camera","apps/scalable/accessories-camera.svg","AudioVideo;Video"],
             ["Clock","apps/scalable/accessories-clock.svg","Utility"],
-            ["Disks","apps/scalable/partitions.svg","System"],
-            ["Files","apps/scalable/file-manager.svg","System"],
-            ["Music","apps/scalable/multimedia-audio-player.svg","Audio;Music"],
+            ["Disks","apps/scalable/partitions.svg","System;Utility"],
+            ["Files","apps/scalable/file-manager.svg","System;FileManager"],
+            ["Music","apps/scalable/multimedia-audio-player.svg","AudioVideo;Audio"],
             ["Notes","apps/scalable/accessories-notes.svg","Office;TextEditor"],
             ["Photos","apps/scalable/photo.svg","Graphics;Photography"],
             ["Reminders","apps/scalable/stock_tasks.svg","Office"],
             ["Screenshot","apps/scalable/accessories-screenshot.svg","Utility"],
             ["Settings","apps/scalable/preferences-system.svg","Settings"],
-            ["Store","apps/scalable/softwarecenter.svg","System"],
-            ["Terminal","apps/scalable/utilities-terminal.svg","System"],
-            ["Text Editor","apps/scalable/text-editor.svg","TextEditor"],
+            ["Store","apps/scalable/softwarecenter.svg","System;PackageManager"],
+            ["Terminal","apps/scalable/utilities-terminal.svg","System;TerminalEmulator"],
+            ["Text Editor","apps/scalable/text-editor.svg","Utility;TextEditor"],
             ["Translate","apps/scalable/translator.svg","Utility"],
-            ["Weather","apps/scalable/weather.svg","Utility"]]
+            ["Weather","apps/scalable/weather.svg","Network;Utility"]]
         win.qaCache = apps.map(function(a, i) {
             return { name: a[0], comment: "", keywords: "",
                      categories: a[2],
@@ -496,8 +547,8 @@ Window {
             // the full panel width, not centred text chips.
             Item { id: chipGrid; width: parent.width
                    height: parent.height - 88 - 4 * win.chipsShown
-            Row { id: chipRow; spacing: 4; width: parent.width
-                height: 22 * win.chipsShown; clip: true
+            Row { id: chipRow; spacing: 6; width: parent.width
+                height: 26 * win.chipsShown; clip: true
                 opacity: win.chipsShown
                 visible: win.chipsShown > 0.01
                 enabled: win.category === ""
@@ -507,8 +558,17 @@ Window {
                         // Video f-0208 chips: shorter and paler
                         // than a card -- barely-there frosted
                         // pills, full card strength only on hover.
-                        width: (chipRow.width - 20) / 6; height: 22
-                        radius: 11; color: catHover.hovered
+                        width: win.chipWidth(catChip.modelData,
+                                             chipRow.width)
+                        height: 26
+                        radius: 13
+                        // Pressed = selection wash (the chip
+                        // morphs into the header token, so the
+                        // press itself is the selected state
+                        // the eye tracks); hover = full card.
+                        color: catMouse.pressed
+                            ? Theme.selection
+                            : catHover.hovered
                             ? Theme.cardHover
                             : Qt.rgba(Theme.card.r, Theme.card.g,
                                       Theme.card.b,
@@ -522,6 +582,8 @@ Window {
                         border.width: catChip.activeFocus ? 1 : 1
                         Accessible.role: Accessible.Button
                         Accessible.name: "Show " + catChip.modelData
+                            + ", " + win.categoryCount(
+                                  catChip.modelData) + " apps"
                         Accessible.onPressAction:
                             win.category = catChip.modelData
                         activeFocusOnTab: Theme.keyboardNavigation
@@ -537,14 +599,15 @@ Window {
                             style: win.panelTextStyle
                             styleColor: win.panelHalo
                             font.family: Theme.font
-                            font.pixelSize: Theme.subhead }
+                            font.pixelSize: 12 }
                         HoverHandler { id: catHover }
-                        MouseArea { anchors.fill: parent
+                        MouseArea { id: catMouse
+                            anchors.fill: parent
                             onClicked: win.category =
                                 catChip.modelData } } } }
             Item { id: gridWrap; width: parent.width
-                   y: 36 * win.chipsShown
-                   height: chipGrid.height - 36 * win.chipsShown
+                   y: 40 * win.chipsShown
+                   height: chipGrid.height - 40 * win.chipsShown
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
                 Rectangle { id: selPlate; radius: 16
@@ -744,12 +807,17 @@ Window {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
                 Text { anchors.centerIn: parent
-                    visible: grid.count === 0 && win.queryTrim !== ""
+                    visible: grid.count === 0
+                             && (win.queryTrim !== ""
+                                 || win.category !== "")
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: "No apps match “" + win.queryTrim + "”"
+                    text: win.queryTrim !== ""
+                          ? "No apps match “" + win.queryTrim
+                            + "”"
+                          : "No apps in " + win.category
                     color: win.panelMuted; font.family: Theme.font
                     style: win.panelTextStyle
                     styleColor: win.panelHalo

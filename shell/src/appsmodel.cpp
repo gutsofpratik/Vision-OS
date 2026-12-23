@@ -162,7 +162,11 @@ QString AppsModel::resolveIcon(const QString& icon){
     if(m_iconCache.contains(icon)) return m_iconCache.value(icon);
     if(m_iconIndexBuilt){
         const QString found=resolveWithIndex(m_iconIndex,icon);
-        m_iconCache.insert(icon,found);
+        // Never cache a miss: a theme package landing (or an
+        // alias appearing) after this lookup must resolve on
+        // the next call, not stick on the letter tile for the
+        // whole session (Dock Apps "A", Dec 23).
+        if(!found.isEmpty()) m_iconCache.insert(icon,found);
         return found;
     }
     // Index still building on the worker thread: answer with

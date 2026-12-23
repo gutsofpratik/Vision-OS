@@ -680,12 +680,44 @@ Window {
     // recreating this object, the entries array and therefore
     // every Dock delegate (icons re-decoded) on each toggle.
     // The delegate derives it live from ShellState instead.
+    // Icon resolution must never strand this cell on the grey
+    // letter tile (Pratik Dec 23 photo: "A" beside Files).
+    // Real apps carry icon paths resolved during the async
+    // scan; this synthetic entry resolves live, so it alone
+    // broke when resolution raced the scan / the alias was
+    // absent from the installed theme. Chain: alias ->
+    // upstream name -> the shipped theme file by direct path
+    // (stackIcon's proven fallback shape). The direct path
+    // also paints correctly on first frame, before the icon
+    // index lands.
+    function launchpadIcon() {
+        // Unconditional dependency on the async scan: the old
+        // binding read Apps.dock only behind the qaIconDir
+        // short-circuit, so in a real session it evaluated
+        // once pre-scan and froze icon="" all session.
+        var scanTick = Apps.count
+        if (win.qaIconDir !== "" && Apps.dock.length === 0)
+            return win.qaIconDir
+                   + "/apps/scalable/view-app-grid.svg"
+        var resolved = Apps.resolveIconName(
+            "org.glassos.Launchpad")
+        if (resolved === "")
+            resolved = Apps.resolveIconName("view-app-grid")
+        return resolved !== "" ? resolved
+            : "/usr/share/icons/MacTahoe/apps/scalable/"
+              + "view-app-grid.svg"
+    }
     readonly property var launchpadEntry: ({
         name: "Apps", exec: "glass-launcher",
         running: false, recent: false,
-        icon: win.qaIconDir !== "" && Apps.dock.length === 0
-            ? win.qaIconDir + "/apps/scalable/view-app-grid.svg"
-            : Apps.resolveIconName("org.glassos.Launchpad") })
+        icon: win.launchpadIcon() })
+    // Late resolution (scan lands after first paint) creates
+    // a fresh entry object; entries[] still holds the old
+    // one unless refreshed. Signal order between the binding
+    // re-evaluation and onCountChanged is not guaranteed, so
+    // refresh on the entry change itself (sig gate makes a
+    // no-op refresh free).
+    onLaunchpadEntryChanged: win.refreshEntries()
     // Running state lives outside the entries array: baking
     // it in meant any app start/quit handed the Repeater a
     // fresh model identity and recreated every cell delegate
