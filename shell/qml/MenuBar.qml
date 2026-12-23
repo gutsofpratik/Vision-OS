@@ -182,8 +182,26 @@ Window {
                     win.closeAll() })
         }
     }
+    // Activation-storm coalescing (window-move crash audit
+    // Dec 23): dragging window after window fires
+    // FocusedApp.changed per drag start; rebuilding the titles
+    // model on every emit destroyed/recreated title delegates
+    // at frame rate, inside whatever handler was on the stack.
+    // Leading edge stays instant (single alt-tab), a burst
+    // inside 300ms collapses to one trailing refresh.
+    property double _lastTitlesRefreshMs: 0
+    Timer { id: titlesChurnTimer; interval: 150
+            onTriggered: { win._lastTitlesRefreshMs = Date.now()
+                           win.refreshTitles() } }
+    function noteFocusChurn() {
+        var now = Date.now()
+        if (now - win._lastTitlesRefreshMs >= 300) {
+            win._lastTitlesRefreshMs = now
+            win.refreshTitles()
+        } else titlesChurnTimer.restart()
+    }
     Connections { target: FocusedApp
-                  function onChanged() { win.refreshTitles() } }
+                  function onChanged() { win.noteFocusChurn() } }
     // Dropdown refraction rects (glass-rects-menubar.json). The
     // 28px strip publishes nothing and the effect renders no glass
     // for it: fully transparent bar, text on wallpaper.

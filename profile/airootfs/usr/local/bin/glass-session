@@ -115,6 +115,15 @@ glass_vm_effects_off() {
     drm_dir="$GLASS_DRM_DIR"
   fi
   local card drv vm=0
+  # Software GL forced by env (llvmpipe behind a real-GPU DRM
+  # driver name) is the same recapture storm: shell
+  # softwareGlass() already treats these as VM, session must
+  # too or stock blur stays live on the software renderer
+  # (window-move crash audit Dec 23).
+  if [[ "${LIBGL_ALWAYS_SOFTWARE:-}" == "1" \
+        || "${QT_QUICK_BACKEND:-}" == "software" ]]; then
+    vm=1
+  fi
   for card in "$drm_dir"/card[0-9]*; do
     [[ -L "$card/device/driver" || -e "$card/device/driver" ]] || continue
     drv="$(readlink -f "$card/device/driver" 2>/dev/null || true)"

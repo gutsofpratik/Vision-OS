@@ -131,6 +131,22 @@ out = run_fn("vmwgfx", "[Plugins]\nblurEnabled=true\n",
              {"GLASS_VM_EFFECTS": "1"})
 check("opt-out: untouched", "blurEnabled=true" in out)
 
+# Software GL forced by env behind a real-GPU driver name:
+# same stand-down (window-move crash audit Dec 23).
+out = run_fn("i915", "[Plugins]\nblurEnabled=true\n",
+             {"LIBGL_ALWAYS_SOFTWARE": "1"})
+check("i915+LIBGL_ALWAYS_SOFTWARE: blur off",
+      "blurEnabled=false" in out)
+out = run_fn("amdgpu", "[Plugins]\nblurEnabled=true\n",
+             {"QT_QUICK_BACKEND": "software"})
+check("amdgpu+QT_QUICK_BACKEND=software: blur off",
+      "blurEnabled=false" in out)
+out = run_fn("i915", "[Plugins]\nblurEnabled=true\n",
+             {"LIBGL_ALWAYS_SOFTWARE": "1",
+              "GLASS_VM_EFFECTS": "1"})
+check("software env + opt-out: untouched",
+      "blurEnabled=true" in out)
+
 # No kwinrc at all on VM: created with trio off.
 out = run_fn("bochs-drm", None)
 check("create: [Plugins] present", "[Plugins]" in out)

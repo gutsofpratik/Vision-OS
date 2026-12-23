@@ -770,16 +770,28 @@ Window {
         z: -2
         acceptedButtons: Qt.LeftButton
         onPressed: if (!win.isFullScreen) win.startSystemMove()
-        onDoubleClicked: if (win.resizable) win.toggleMaximised()
+        // Deferred: each press of the double-click also started
+        // a system move; issuing maximise inside the same event
+        // raced KWin's interactive-move grab teardown
+        // (window-move crash audit Dec 23). callLater lands it
+        // after the grab is gone. Fullscreen never toggles.
+        onDoubleClicked: if (win.resizable && !win.isFullScreen)
+                             Qt.callLater(function() {
+                                 win.toggleMaximised() })
     }
 
     // --- Resize edges ---------------------------------------------------
-    // Eight MouseAreas built only while resizing is possible;
-    // maximised/fullscreen/fixed-size windows carry none of them.
+    // Eight MouseAreas built while the window is resizable;
+    // maximised/fullscreen only HIDES them (visible toggle).
+    // Loader active used to follow chromeActive, so snap-to-top
+    // / maximise mid-drag destroyed the MouseAreas -- possibly
+    // the one holding the system-resize grab -- and restore
+    // recreated them (window-move crash audit Dec 23).
     Loader {
         anchors.fill: parent; z: 9990
-        active: win.chromeActive && win.resizable
+        active: win.resizable
         sourceComponent: Item {
+        visible: win.chromeActive
         MouseArea { anchors.left: parent.left; anchors.top: parent.top
             anchors.bottom: parent.bottom; width: 6; z: 9990
             cursorShape: Qt.SizeHorCursor

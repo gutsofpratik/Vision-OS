@@ -180,5 +180,28 @@ check("main openPanel drives guarded sync",
 check("main imperative show/hide kept",
       "win.show()" in main and "win.hide()" in main)
 
+# --- Window-move additions (same crash round) ---
+session = read("profile/airootfs/usr/local/bin/glass-session")
+check("session blur stand-down fn", "glass_vm_effects_off()" in session)
+check("session blur off on VM", "blurEnabled=false" in session)
+check("session software-env stand-down",
+      "LIBGL_ALWAYS_SOFTWARE" in session
+      and "QT_QUICK_BACKEND" in session)
+check("session real GPU untouched gate",
+      "vmwgfx|bochs-drm|virtio-pci" in session)
+check("menu focus churn coalesced",
+      "function noteFocusChurn()" in menu
+      and "titlesChurnTimer" in menu)
+check("menu churn leading edge instant", ">= 300" in menu)
+gw = read("apps/glass-ui/qml/GlassWindow.qml")
+check("glasswindow dblclick deferred",
+      "Qt.callLater(function() {\n                                 win.toggleMaximised() })"
+      in gw)
+check("glasswindow resize loader survives snap",
+      "active: win.resizable" in gw
+      and "active: win.chromeActive && win.resizable" not in gw)
+check("glasswindow resize hidden when maximised",
+      "visible: win.chromeActive" in gw)
+
 print(f"{n - len(fails)}/{n} checks passed")
 sys.exit(1 if fails else 0)
