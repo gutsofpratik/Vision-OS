@@ -12,6 +12,11 @@ import QtQuick
 //           { separator: true },
 //           { label: "Copy", id: "copy", icon: "copy" } ]
 //       onTriggered: (index, id) => ... }
+// Adaptive rows (Dec 23): a row may carry iconUrl (the installed
+// app's real artwork from ShareTargets) + detail ("Message",
+// "Mail", ...); app rows are taller, utility rows stay 32. An
+// { empty: true } row is the honest no-targets state -- text
+// only, never a faded fake app.
 //   share.openAt(shareButton)
 // Original component, MacTahoe symbolic glyphs only.
 GlassPopover {
@@ -22,13 +27,16 @@ GlassPopover {
     property var model: []
     signal triggered(int index, string id)
     showArrow: true
-    panelWidth: 272
-    // Header 56 + hairline + 32/row + 9/separator + padding.
+    panelWidth: 292
+    // Header 56 + hairline + rows + 9/separator + padding.
     panelHeight: 56 + 1 + _rowsH + 16
     readonly property int _rowsH: {
         let h = 0
-        for (let i = 0; i < root.model.length; ++i)
-            h += (root.model[i] && root.model[i].separator) ? 9 : 32
+        for (let i = 0; i < root.model.length; ++i) {
+            const r = root.model[i]
+            h += !r ? 32 : r.separator ? 9 : r.empty ? 52
+                 : (r.iconUrl || r.detail) ? 38 : 32
+        }
         return h
     }
     readonly property bool _hasHeader: root.title.length > 0
@@ -81,10 +89,21 @@ GlassPopover {
                 readonly property string _icon:
                     row.modelData.icon !== undefined
                     ? String(row.modelData.icon) : ""
+                readonly property bool _empty: !!row.modelData.empty
+                readonly property string _iconUrl:
+                    row.modelData.iconUrl !== undefined
+                    ? String(row.modelData.iconUrl) : ""
+                readonly property string _detail:
+                    row.modelData.detail !== undefined
+                    ? String(row.modelData.detail) : ""
+                readonly property bool _appRow:
+                    row._iconUrl.length > 0 || row._detail.length > 0
                 readonly property bool _enabled:
-                    !row._sep && row.modelData.enabled !== false
+                    !row._sep && !row._empty
+                    && row.modelData.enabled !== false
                 width: parent.width
-                height: row._sep ? 9 : 32
+                height: row._sep ? 9 : row._empty ? 52
+                        : row._appRow ? 38 : 32
                 Rectangle { // separator hairline, inset like menus
                     visible: row._sep
                     anchors.left: parent.left; anchors.right: parent.right
@@ -98,9 +117,23 @@ GlassPopover {
                     anchors.leftMargin: 2; anchors.rightMargin: 2
                     radius: 7; color: Theme.popoverRowHover
                 }
-                GlassIcon { // leading glyph every row
-                    visible: !row._sep && row._icon.length > 0
-                    x: 10; width: 18; height: 18
+                Image { // installed app's real icon artwork
+                    visible: !row._sep && !row._empty
+                             && row._iconUrl.length > 0
+                    x: 8; width: 26; height: 26
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: row._iconUrl
+                    sourceSize.width: 52; sourceSize.height: 52
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true; asynchronous: true
+                }
+                GlassIcon { // glyph fallback when no artwork file
+                    visible: !row._sep && !row._empty
+                             && row._iconUrl.length === 0
+                             && row._icon.length > 0
+                    x: row._appRow ? 12 : 10
+                    width: row._appRow ? 22 : 18
+                    height: row._appRow ? 22 : 18
                     anchors.verticalCenter: parent.verticalCenter
                     name: row._icon
                     // Text at 0.72, not muted: muted (black 0.62)
@@ -110,15 +143,20 @@ GlassPopover {
                     color: Theme.text
                 }
                 Rectangle { // dot fallback, column never blank
-                    visible: !row._sep && row._icon.length === 0
+                    visible: !row._sep && !row._empty
+                             && row._iconUrl.length === 0
+                             && row._icon.length === 0
                     x: 16; width: 5; height: 5; radius: 2.5
                     anchors.verticalCenter: parent.verticalCenter
                     opacity: row._enabled ? 0.5 : 0.3
                     color: Theme.text
                 }
                 Text {
-                    visible: !row._sep
-                    x: 38; width: parent.width - 46
+                    visible: !row._sep && !row._empty
+                    x: row._appRow ? 44 : 38
+                    width: parent.width - x - 8
+                           - (detailText.visible
+                              ? detailText.implicitWidth + 10 : 0)
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight; text: row._label
                     opacity: row._enabled ? 1
@@ -126,6 +164,31 @@ GlassPopover {
                     color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: Theme.fontSize
+                }
+                Text { id: detailText
+                    visible: !row._sep && !row._empty
+                             && row._detail.length > 0
+                    anchors.right: parent.right; anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: row._detail; color: Theme.muted
+                    font.family: Theme.font
+                    font.pixelSize: Theme.subhead
+                }
+                Column { // honest empty state: no invented targets
+                    visible: row._empty
+                    x: 12; width: parent.width - 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: row._label; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: row._detail.length > 0
+                           text: row._detail; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
                 }
                 MouseArea {
                     id: area

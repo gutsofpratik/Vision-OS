@@ -1,5 +1,8 @@
 #include "backend.h"
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QUrl>
+#include <QUrlQuery>
 
 #include <QDir>
 #include <QFile>
@@ -34,6 +37,21 @@ MailBackend::MailBackend(QObject* parent) : QObject(parent) {
     m_drafts = loadList(QStringLiteral("drafts.json"));
     QVariantList acc = loadList(QStringLiteral("account.json"));
     if (!acc.isEmpty()) m_account = acc.first().toMap();
+    // Share-sheet / x-scheme-handler/mailto intake: a mailto:
+    // argument becomes a real draft (subject/body/recipient
+    // from the URL), so sharing to Mail lands somewhere true.
+    for (const QString& arg : QCoreApplication::arguments().mid(1)) {
+        if (!arg.startsWith(QStringLiteral("mailto:"),
+                            Qt::CaseInsensitive)) continue;
+        const QUrl url(arg);
+        const QUrlQuery q(url);
+        saveDraft(QString(), url.path(),
+                  q.queryItemValue(QStringLiteral("subject"),
+                                   QUrl::FullyDecoded),
+                  q.queryItemValue(QStringLiteral("body"),
+                                   QUrl::FullyDecoded));
+        break;
+    }
 }
 void MailBackend::persist() {
     bool ok = saveList(QStringLiteral("drafts.json"), m_drafts)

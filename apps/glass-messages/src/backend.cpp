@@ -1,5 +1,8 @@
 #include "backend.h"
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -10,7 +13,32 @@
 #include <QStandardPaths>
 #include <QUuid>
 
-MessagesBackend::MessagesBackend(QObject* parent) : QObject(parent) { load(); }
+MessagesBackend::MessagesBackend(QObject* parent) : QObject(parent) {
+    load();
+    // Share-sheet intake: shared text / a file path / an sms:
+    // URL lands in a local "Shared" conversation (labelled
+    // local-only in the UI like every message here -- there is
+    // no network delivery to pretend otherwise).
+    for (const QString& arg : QCoreApplication::arguments().mid(1)) {
+        if (arg.startsWith(QLatin1Char('-'))) continue;
+        QString text = arg;
+        if (arg.startsWith(QStringLiteral("sms:"), Qt::CaseInsensitive)) {
+            const QUrlQuery q{QUrl(arg)};
+            text = q.queryItemValue(QStringLiteral("body"),
+                                    QUrl::FullyDecoded);
+            if (text.isEmpty()) text = arg.mid(4);
+        }
+        if (text.trimmed().isEmpty()) continue;
+        QString id;
+        for (const QVariant& v : m_convs)
+            if (v.toMap().value(QStringLiteral("name")).toString()
+                == QStringLiteral("Shared"))
+                id = v.toMap().value(QStringLiteral("id")).toString();
+        if (id.isEmpty()) id = createConversation(QStringLiteral("Shared"));
+        if (!id.isEmpty()) sendMessage(id, text);
+        break;
+    }
+}
 QString MessagesBackend::storagePath() const {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
         + QStringLiteral("/conversations.json");

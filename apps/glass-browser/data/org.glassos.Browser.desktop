@@ -2,7 +2,8 @@
 Type=Application
 Name=Browser
 Comment=Bookmarks, history and web search
-Exec=/usr/bin/glass-browser
+Exec=/usr/bin/glass-browser %u
 Icon=org.glassos.Browser
 Terminal=false
 Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;

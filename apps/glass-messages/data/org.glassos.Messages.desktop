@@ -2,7 +2,8 @@
 Type=Application
 Name=Messages
 Comment=Local conversations, stored only on this device
-Exec=/usr/bin/glass-messages
+Exec=/usr/bin/glass-messages %u
 Icon=org.glassos.Messages
 Terminal=false
-Categories=Network;Chat;
+Categories=Network;Chat;InstantMessaging;
+MimeType=x-scheme-handler/sms;

@@ -1044,6 +1044,11 @@ GlassWindow {
                           visible: !!win.current
                           active: win.slideshow
                           onClicked: win.slideshow = !win.slideshow }
+                IconBtn { id: shareBtn; kind: "share"; label: qsTr("Share")
+                          visible: !!win.current
+                                   || win.selectedPaths.length > 0
+                          onClicked: { sharePop.refresh()
+                                       sharePop.openAt(shareBtn) } }
                 IconBtn { kind: "heart"; label: qsTr("Favourite"); checkable: true
                           visible: !!win.current
                           active: win.current.length > 0
@@ -1076,6 +1081,56 @@ GlassWindow {
                           onClicked: win.rowTarget =
                               Math.min(320, win.rowTarget + 30) } } }
     }
+
+    // Adaptive share sheet (Dec 23): installed apps that can
+    // receive this photo/selection, scanned fresh at open with
+    // real names/icons; absent apps never show as faded rows.
+    property string shareNotice: ""
+    Timer { id: shareNoticeTimer; interval: 4000
+            onTriggered: win.shareNotice = "" }
+    GlassPanel { visible: win.shareNotice.length > 0; z: 60
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+        width: shareNoticeLabel.width + 28
+        height: shareNoticeLabel.implicitHeight + 18
+        radius: height / 2
+        Text { id: shareNoticeLabel; anchors.centerIn: parent
+               text: win.shareNotice; color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.callout } }
+    GlassSharePopover { id: sharePop
+        title: sharePaths.length > 0
+               ? String(sharePaths[0]).split("/").pop() : ""
+        subtitle: qsTr("Photos"); icon: "gallery"
+        property var sharePaths: []
+        function refresh() {
+            sharePaths = win.current ? [win.current]
+                                     : win.selectedPaths.slice()
+            const apps = ShareTargets.targetsFor(
+                "files", sharePaths, "", "",
+                "org.glassos.Photos.desktop")
+            const rows = apps.slice()
+            if (rows.length === 0)
+                rows.push({ empty: true,
+                    label: qsTr("No apps can receive this yet"),
+                    detail: qsTr("Install an app like WhatsApp or Mail and it will appear here.") })
+            rows.push({ separator: true })
+            rows.push({ label: qsTr("Copy Path"), id: "copypath",
+                        icon: "copy" })
+            model = rows
+        }
+        onTriggered: (index, id) => {
+            if (id === "copypath") {
+                Photos.copyText(sharePaths.join("\n"))
+                win.shareNotice = qsTr("Path copied")
+            } else {
+                const r = ShareTargets.shareTo(
+                    id, "files", sharePaths, "", "",
+                    sharePaths.length > 0
+                        ? String(sharePaths[0]).split("/").pop() : "")
+                win.shareNotice = r.message
+            }
+            shareNoticeTimer.restart()
+        } }
 
     // ---- sidebar content (ref: Library/Collections/Pinned/Albums) ----
     Item { anchors.fill: sidebar; z: 5; visible: sidebar.width > 40

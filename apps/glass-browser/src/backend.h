@@ -15,11 +15,13 @@ class BrowserBackend : public QObject {
     Q_PROPERTY(QVariantList bookmarks READ bookmarks NOTIFY changed)
     Q_PROPERTY(QVariantList history READ history NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString initialUrl READ initialUrl CONSTANT)
 public:
     explicit BrowserBackend(QObject* parent = nullptr);
     QVariantList bookmarks() const { return m_bookmarks; }
     QVariantList history() const { return m_history; }
     QString error() const { return m_error; }
+    QString initialUrl() const { return m_initialUrl; }
     // Normalises input to a URL (bare host -> https, otherwise a
     // DuckDuckGo search), records history, opens externally.
     Q_INVOKABLE QString openInput(const QString& input);
@@ -30,4 +32,5 @@ signals: void changed();
 private:
     void persist();
     QVariantList m_bookmarks; QVariantList m_history; QString m_error;
+    QString m_initialUrl;
 };

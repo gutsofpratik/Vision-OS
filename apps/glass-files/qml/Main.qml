@@ -634,7 +634,7 @@ GlassWindow {
             GlassGroup {
                 GlassIconButton { id: shareBtn; icon: "share"; label: qsTr("Share")
                     enabled: win.hasSelection
-                    onClicked: sharePop.openAt(shareBtn) }
+                    onClicked: { sharePop.refresh(); sharePop.openAt(shareBtn) } }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")
                     selected: win.inspectorOn && win.hasSelection
                     onClicked: win.inspectorOn = !win.inspectorOn }
@@ -958,18 +958,45 @@ GlassWindow {
         onTriggered: (index, id) => {
             if (id === "columns") win.activeModel.clearTag()
             win.activeModel.viewMode = id } }
+    // Adaptive share sheet (Dec 23): targets are the installed
+    // apps that can receive this selection, scanned fresh at
+    // open (ShareTargets) -- WhatsApp/Mail/browsers/Files/mime
+    // handlers appear only while installed, with their real
+    // names and icons; inapplicable apps are absent, never
+    // faded. Copy utilities stay below the app rows.
     GlassSharePopover { id: sharePop
         title: win.selected >= 0
                ? win.activeModel.infoMap(win.selected).name || "" : ""
         subtitle: qsTr("Files"); icon: "folder"
-        model: [
-            { label: qsTr("Copy"), id: "copy", icon: "copy" },
-            { label: qsTr("Copy Path"), id: "copypath", icon: "copy" } ]
+        property var sharePaths: []
+        function refresh() {
+            sharePaths = win.selectedPaths()
+            const apps = ShareTargets.targetsFor(
+                "files", sharePaths, "", "", "org.glassos.Files.desktop")
+            const rows = apps.slice()
+            if (rows.length === 0)
+                rows.push({ empty: true,
+                    label: qsTr("No apps can receive this yet"),
+                    detail: qsTr("Install an app like WhatsApp or Mail and it will appear here.") })
+            rows.push({ separator: true })
+            rows.push({ label: qsTr("Copy"), id: "copy", icon: "copy" })
+            rows.push({ label: qsTr("Copy Path"), id: "copypath",
+                        icon: "copy" })
+            model = rows
+        }
         onTriggered: (index, id) => {
             if (id === "copy")
-                win.activeModel.copyPaths(win.selectedPaths(), false)
+                win.activeModel.copyPaths(sharePaths, false)
             else if (id === "copypath")
-                win.activeModel.copyPathText(win.selectedPaths()) } }
+                win.activeModel.copyPathText(sharePaths)
+            else {
+                const r = ShareTargets.shareTo(
+                    id, "files", sharePaths, "", "",
+                    sharePaths.length > 0
+                        ? String(sharePaths[0]).split("/").pop() : "")
+                win.noticeText = r.message
+                noticeTimer.restart()
+            } } }
     // Group menu, video shape (f-0254): plain labels, check on
     // the current group, Sort By as a submenu. Hidden-files /
     // subfolder toggles live in the More menu, not here.

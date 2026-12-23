@@ -16,6 +16,17 @@ GlassWindow {
     }
 
     property string mode: "home"
+    // What Share sends: the address being viewed/typed, else
+    // the page this window was opened with, else last visited.
+    readonly property string shareUrl: {
+        const typed = address.text.trim()
+        if (typed.startsWith("http://") || typed.startsWith("https://"))
+            return typed
+        if (Browser.initialUrl.length > 0) return Browser.initialUrl
+        return Browser.history.length > 0
+            ? String(Browser.history[0].url || "") : ""
+    }
+    property string shareNotice: ""
     // Menu-bar compat: per-app menus; actions arrive via menuAction.
     appId: "org.glassos.browser"; appName: qsTr("Browser")
     appMenus: [
@@ -60,13 +71,21 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Browser"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
-        
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 14
+                     anchors.verticalCenter: parent.verticalCenter
+            GlassIconButton { id: shareBtn; icon: "share"
+                label: qsTr("Share")
+                enabled: win.shareUrl.length > 0
+                onClicked: { sharePop.refresh()
+                             sharePop.openAt(shareBtn) } } }
+
     }
 
     Column { anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight + 16
              anchors.leftMargin: 20; anchors.rightMargin: 20; spacing: 12
         Row { spacing: 8
             GlassTextField { id: address; width: 640
+                             text: Browser.initialUrl
                              placeholder: qsTr("Search or enter an address")
                              onAccepted: Browser.openInput(text) }
             GlassButton { label: qsTr("Go"); primary: true
@@ -109,5 +128,35 @@ GlassWindow {
                     Text { text: parent.modelData.when; color: Theme.muted
                            font.family: Theme.font; font.pixelSize: 12
                            anchors.verticalCenter: parent.verticalCenter } } } }
-        Text { text: Browser.error; color: Theme.danger; font.family: Theme.font; font.pixelSize: 12 } }
+        Text { text: Browser.error; color: Theme.danger; font.family: Theme.font; font.pixelSize: 12 }
+        Text { visible: win.shareNotice.length > 0; text: win.shareNotice
+               color: Theme.muted; font.family: Theme.font; font.pixelSize: 12 } }
+    // Adaptive share sheet (Dec 23): installed apps that can
+    // receive this link, scanned fresh at open with real
+    // names/icons; absent apps never show as faded rows.
+    GlassSharePopover { id: sharePop
+        title: win.shareUrl; subtitle: qsTr("Browser"); icon: "globe"
+        function refresh() {
+            const apps = ShareTargets.targetsFor(
+                "url", [], "", win.shareUrl,
+                "org.glassos.Browser.desktop")
+            const rows = apps.slice()
+            if (rows.length === 0)
+                rows.push({ empty: true,
+                    label: qsTr("No apps can receive this yet"),
+                    detail: qsTr("Install an app like WhatsApp or Mail and it will appear here.") })
+            rows.push({ separator: true })
+            rows.push({ label: qsTr("Copy Link"), id: "copylink",
+                        icon: "copy" })
+            model = rows
+        }
+        onTriggered: (index, id) => {
+            if (id === "copylink") {
+                ShareTargets.copyText(win.shareUrl)
+                win.shareNotice = qsTr("Link copied")
+            } else {
+                const r = ShareTargets.shareTo(
+                    id, "url", [], "", win.shareUrl, win.shareUrl)
+                win.shareNotice = r.message
+            } } }
 }

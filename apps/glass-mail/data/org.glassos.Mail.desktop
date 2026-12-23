@@ -2,7 +2,8 @@
 Type=Application
 Name=Mail
 Comment=Mail drafts and account setup
-Exec=/usr/bin/glass-mail
+Exec=/usr/bin/glass-mail %u
 Icon=org.glassos.Mail
 Terminal=false
 Categories=Network;Email;
+MimeType=x-scheme-handler/mailto;message/rfc822;

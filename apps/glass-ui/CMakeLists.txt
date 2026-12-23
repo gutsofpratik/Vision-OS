@@ -12,7 +12,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus ShaderTools)
 # newer. QML module installs to ${libdir}/qt6/qml/GlassUI, which is on the
 # default import path on both Arch (/usr/lib/qt6/qml) and Ubuntu multiarch.
 qt_add_library(glass-ui SHARED src/glasspreferences.cpp src/glassappmenu.cpp
-    src/glassicontint.cpp src/glassleading.cpp)
+    src/glassicontint.cpp src/glassleading.cpp src/glassshare.cpp)
 target_include_directories(glass-ui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/glass-ui>)

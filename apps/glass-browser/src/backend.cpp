@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFileInfo>
 #include <QProcess>
@@ -109,6 +110,25 @@ bool openUrlTrustedHandler(const QUrl& url) {
 BrowserBackend::BrowserBackend(QObject* parent) : QObject(parent) {
     m_bookmarks = loadList(QStringLiteral("bookmarks.json"));
     m_history = loadList(QStringLiteral("history.json"));
+    // Share-sheet / x-scheme-handler intake: a URL argument is
+    // shown in the address field and recorded in history. It is
+    // NOT re-opened externally (that would loop back here when
+    // this app is the default handler).
+    for (const QString& arg : QCoreApplication::arguments().mid(1)) {
+        if (arg.startsWith(QStringLiteral("http://"))
+            || arg.startsWith(QStringLiteral("https://"))
+            || arg.startsWith(QStringLiteral("file://"))) {
+            m_initialUrl = arg;
+            m_history.prepend(QVariantMap{
+                {QStringLiteral("id"), newId()},
+                {QStringLiteral("input"), arg},
+                {QStringLiteral("url"), arg},
+                {QStringLiteral("when"),
+                 QDateTime::currentDateTime().toString(Qt::ISODate)}});
+            persist();
+            break;
+        }
+    }
 }
 void BrowserBackend::persist() {
     bool ok = saveList(QStringLiteral("bookmarks.json"), m_bookmarks)
