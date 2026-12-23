@@ -686,6 +686,12 @@ public:
     Q_INVOKABLE QString wallpaperFill(bool lock) const {
         return GlassWallpaper::resolveFill(lock);
     }
+    // Keep the SDDM greeter mirror on the effective lock
+    // picture after a shell-side wallpaper change (shuffle
+    // rotation writes wallpaper/desktopId directly).
+    Q_INVOKABLE void syncGreeterWallpaper() const {
+        GlassWallpaper::syncGreeterMirror();
+    }
     // Average colour of the current desktop picture (Settings >
     // Appearance > Tint windows with wallpaper colour). The image
     // is decoded scaled to 8x8 and averaged; transparent when no

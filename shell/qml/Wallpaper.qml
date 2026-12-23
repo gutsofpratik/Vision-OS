@@ -481,8 +481,11 @@ Window {
                 Math.random() * win.builtinIds.length)]
         ShellPrefs.sharedSet("wallpaper/desktopId", next)
         if (String(ShellPrefs.sharedGet("wallpaper/desktopId", ""))
-                === next)
+                === next) {
+            // Lock follows desktop by default: greeter mirror too.
+            ShellPrefs.syncGreeterWallpaper()
             win.refresh()
+        }
     }
     Timer { id: shuffleTimer; repeat: true
             onTriggered: win.rotateWallpaper() }

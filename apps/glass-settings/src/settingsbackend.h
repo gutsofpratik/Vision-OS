@@ -622,6 +622,15 @@ public:
     // verifying it really decodes as an image. Returns
     // {ok: bool, path: stored path, error: exact failure text}.
     Q_INVOKABLE QVariantMap importWallpaper(const QString& url);
+    // Full apply (common/glasswallpaper.h applyCustomWallpaper):
+    // target "desktop" | "lock", copies + writes wallpaper/* in
+    // one sync (lock also clears lockSame) + greeter mirror.
+    // Same return map, plus warning for a non-fatal mirror miss.
+    Q_INVOKABLE QVariantMap applyWallpaper(const QString& target,
+                                           const QString& url);
+    // After a built-in/lockSame pick written via sharedSet, keep
+    // the SDDM greeter mirror on the effective lock picture.
+    Q_INVOKABLE void syncGreeterWallpaper();
     Q_INVOKABLE QStringList panes() const;
     // Sidebar groups: [{title, panes:[...]}] in display order.
     Q_INVOKABLE QVariantList paneGroups() const;

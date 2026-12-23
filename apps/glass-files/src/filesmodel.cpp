@@ -1057,70 +1057,26 @@ bool FilesModel::setAsWallpaper(const QString& path,
                        .arg(info.fileName()));
         return false;
     }
-    QImageReader reader(src);
-    if (!reader.canRead()) {
-        emit error(tr("That file is not a picture Vision can "
-                      "use (%1).").arg(reader.errorString()));
+    // The ONE shared apply contract (common/glasswallpaper.h,
+    // same path Settings' Wallpaper pane takes): real-decode
+    // validation + size/dimension caps, copy into the wallpaper
+    // store under a content-hash name (moving/deleting the
+    // original cannot break desktop/lock), wallpaper/* keys in
+    // one sync (shell repaints live; lock also clears
+    // lockSame), and the SDDM greeter mirror refreshed so the
+    // lock picture survives logout/reboot.
+    const auto applied =
+        GlassWallpaper::applyCustomWallpaper(target, src);
+    if (!applied.ok) {
+        emit error(applied.error);
         return false;
     }
-    // Import exactly like Settings' Wallpaper pane
-    // (settingsbackend importWallpaper): copy into
-    // GenericData/GlassOS/wallpapers under a content-hash
-    // name, so the desktop never points at a file the user
-    // later moves or deletes, and re-picking the same
-    // picture reuses the copy.
-    const QString dir = QStandardPaths::writableLocation(
-                            QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/GlassOS/wallpapers");
-    if (!QDir().mkpath(dir)) {
-        emit error(tr("Could not create %1.").arg(dir));
-        return false;
-    }
-    QString base = info.completeBaseName();
-    base.replace(QRegularExpression(
-                     QStringLiteral("[^A-Za-z0-9._-]+")),
-                 QStringLiteral("-"));
-    if (base.isEmpty()) base = QStringLiteral("wallpaper");
-    QFile in(src);
-    if (!in.open(QIODevice::ReadOnly)) {
-        emit error(tr("That picture could not be read."));
-        return false;
-    }
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if (!hash.addData(&in)) {
-        emit error(tr("That picture could not be read."));
-        return false;
-    }
-    in.close();
-    const QString dest = dir + QLatin1Char('/') + base
-        + QLatin1Char('-')
-        + QString::fromLatin1(hash.result().toHex().left(12))
-        + QLatin1Char('.') + info.suffix().toLower();
-    if (!QFile::exists(dest) && !QFile::copy(src, dest)) {
-        emit error(tr("Could not copy the picture into %1.")
-                       .arg(dir));
-        return false;
-    }
-    // The shared store the shell desktop + lock screen render
-    // live (common/glasswallpaper.h), one sync for the batch.
-    // Lock gets its own picture: lockSame must go false or
-    // the lock screen keeps following the desktop choice.
-    if (target == QStringLiteral("desktop")) {
-        GlassWallpaper::sharedSetMany({
-            {QStringLiteral("wallpaper/desktopCustom"), dest},
-            {QStringLiteral("wallpaper/desktopId"),
-             QStringLiteral("custom")}});
-        emit notice(tr("Desktop wallpaper set to “%1”.")
-                        .arg(info.fileName()));
-    } else {
-        GlassWallpaper::sharedSetMany({
-            {QStringLiteral("wallpaper/lockCustom"), dest},
-            {QStringLiteral("wallpaper/lockId"),
-             QStringLiteral("custom")},
-            {QStringLiteral("wallpaper/lockSame"), false}});
-        emit notice(tr("Lock screen wallpaper set to “%1”.")
-                        .arg(info.fileName()));
-    }
+    if (!applied.warning.isEmpty()) emit error(applied.warning);
+    emit notice(target == QStringLiteral("desktop")
+                    ? tr("Desktop wallpaper set to “%1”.")
+                          .arg(info.fileName())
+                    : tr("Lock screen wallpaper set to “%1”.")
+                          .arg(info.fileName()));
     return true;
 }
 void FilesModel::reload() {

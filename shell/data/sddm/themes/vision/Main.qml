@@ -13,11 +13,15 @@
 // password shakes the pill and clears it, like the shell lock.
 //
 // Standalone QtQuick only: the greeter runs as the sddm user
-// before any session exists, so no GlassShell/GlassUI imports and
-// no reading the user's home. The wallpaper is the packaged
-// built-in (world-readable under /usr/share/backgrounds/glassos);
-// theme.conf may point background= elsewhere. Auth is SDDM/PAM
-// via sddm.login() — this file only presents it.
+// before any session exists, so no GlassShell/GlassUI imports.
+// Wallpaper: the effective lock picture the user chose, via the
+// world-readable greeter mirror the session keeps at
+// ~/.local/share/GlassOS/wallpapers/lock-greeter
+// (common/glasswallpaper.h syncGreeterMirror; found through
+// userModel homeDir). When the mirror is missing or unreadable
+// (0700 home, never chosen) the packaged built-in from
+// theme.conf background= shows instead — never a broken image.
+// Auth is SDDM/PAM via sddm.login() — this file only presents it.
 // qmllint disable unqualified
 import QtQuick
 
@@ -32,9 +36,18 @@ Rectangle {
     readonly property var users: typeof userModel !== "undefined" ? userModel : null
     readonly property var sessions: typeof sessionModel !== "undefined" ? sessionModel : null
 
-    readonly property string background: cfg && cfg.background
+    readonly property string packagedBackground: cfg && cfg.background
         ? String(cfg.background)
         : "/usr/share/backgrounds/glassos/glass-aurora-glass-dark.jpg"
+    // Selected user's home (userModel homeDir role, captured in
+    // the avatar delegate below) + mirror read state.
+    property string userHome: ""
+    property bool mirrorFailed: false
+    readonly property string background:
+        userHome !== "" && !mirrorFailed
+            ? "file://" + userHome
+              + "/.local/share/GlassOS/wallpapers/lock-greeter"
+            : packagedBackground
     // Design unit (Pratik Dec 23: clock yellow + "not
     // optimized for my screen, looking so big" on 1440p).
     // The old u = height/540 scaled LINEARLY with physical
@@ -96,6 +109,13 @@ Rectangle {
             ? "file://" + root.background : root.background
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+        // Mirror missing/unreadable (never chosen, 0700 home):
+        // fall back to the packaged picture, once.
+        onStatusChanged: {
+            if (status === Image.Error && !root.mirrorFailed
+                    && root.userHome !== "")
+                root.mirrorFailed = true
+        }
         // Entrance settles from a slight zoom, like waking to
         // the lock screen (shell LockScreen heroIn).
         NumberAnimation on scale {
@@ -203,6 +223,13 @@ Rectangle {
                     function select() {
                         root.userName = name
                         root.displayName = realName !== "" ? realName : name
+                        // This user's lock-picture mirror (SDDM
+                        // homeDir role; guarded so a harness
+                        // model without it still loads).
+                        var hd = (typeof model !== "undefined"
+                                  && model) ? model.homeDir : ""
+                        root.userHome = hd ? String(hd) : ""
+                        root.mirrorFailed = false
                         password.text = ""
                         password.forceActiveFocus()
                     }

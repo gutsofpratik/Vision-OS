@@ -18,9 +18,29 @@
 //                 auto follows appearance/dark (default auto)
 // Customisation keys written by Settings rows live under customize/
 // (key = the Settings row key, e.g. customize/desktop-dock-size).
+//
+// Applying a user's own picture (Settings picker, Files right-click
+// "Set as Wallpaper" > Desktop / Lock Screen) goes through
+// applyCustomWallpaper() below — the ONE contract every caller uses:
+// it validates + copies the picture into the wallpaper store
+// (~/.local/share/GlassOS/wallpapers, content-hash name, so moving
+// or deleting the original cannot break the desktop/lock), writes
+// the keys above in ONE shared-store sync (the shell watcher then
+// repaints desktop + lock live, no restart), and refreshes the
+// greeter mirror (lock-greeter in the store, world-readable) that
+// the SDDM theme reads after logout/reboot. A "lock" apply also
+// writes lockSame=false: with the default lockSame=true a lock-only
+// choice would otherwise be silently ignored by resolveSource().
+// The keys + store survive logout/reboot (plain files under $HOME).
+#include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
+#include <QMap>
 #include <QMutex>
+#include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -28,6 +48,11 @@
 #include <QVariant>
 #include <QVector>
 #include <QPair>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace GlassWallpaper {
 
@@ -183,6 +208,383 @@ inline QString resolveFill(bool lock) {
     return (fill == QLatin1String("fit") || fill == QLatin1String("stretch")
             || fill == QLatin1String("centre"))
         ? fill : QStringLiteral("fill");
+}
+
+// ---- Applying a user's own picture --------------------------------
+// Caps: a wallpaper is a photo, not an archive. 50 MiB / 64 MP is
+// far above any real camera picture and bounds both the copy and
+// every later shell decode of the stored file.
+inline constexpr qint64 kMaxWallpaperBytes = 50LL * 1024 * 1024;
+inline constexpr int kMaxWallpaperDimension = 16384;
+inline constexpr qint64 kMaxWallpaperPixels = 64LL * 1024 * 1024;
+
+struct ApplyResult {
+    bool ok = false;
+    QString path;    // stored copy (ok only)
+    QString error;   // exact failure text (!ok)
+    QString warning; // non-fatal (e.g. greeter mirror) when ok
+};
+
+inline QString wallpaperStoreDir() {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::GenericDataLocation)
+           + QStringLiteral("/GlassOS/wallpapers");
+}
+// Fixed-name mirror of the effective lock picture for the SDDM
+// greeter, which runs as the sddm user before any session exists
+// and cannot read the shared store. World-readable (0644) inside
+// 0755 store dirs; the theme finds it via userModel homeDir and
+// falls back to the packaged picture when it cannot be read
+// (e.g. a 0700 home directory — that needs a privileged mirror
+// service, deliberately not faked here).
+inline QString greeterMirrorPath() {
+    return wallpaperStoreDir() + QStringLiteral("/lock-greeter");
+}
+
+namespace detail {
+// The store must be real directories we own the shape of: a
+// symlinked GlassOS/ or wallpapers/ would redirect every copy
+// (and the greeter mirror) wherever the link points. Refuse
+// honestly instead of writing through it.
+inline bool ensureStoreDir(QString* error) {
+    const QString data = QStandardPaths::writableLocation(
+        QStandardPaths::GenericDataLocation);
+    const QStringList chain = {data + QStringLiteral("/GlassOS"),
+                               wallpaperStoreDir()};
+    for (const QString& dir : chain) {
+        const QFileInfo fi(dir);
+        if (fi.isSymLink() || (fi.exists() && !fi.isDir())) {
+            *error = QStringLiteral(
+                "The wallpaper folder %1 is not a real folder.").arg(dir);
+            return false;
+        }
+        if (!fi.exists() && !QDir().mkpath(dir)) {
+            *error = QStringLiteral("Could not create %1.").arg(dir);
+            return false;
+        }
+        const QFileInfo after(dir);
+        if (after.isSymLink() || !after.isDir()) {
+            *error = QStringLiteral(
+                "The wallpaper folder %1 is not a real folder.").arg(dir);
+            return false;
+        }
+        // Greeter (sddm user) must traverse these two dirs.
+        ::chmod(QFile::encodeName(dir).constData(), 0755);
+    }
+    return true;
+}
+inline void fsyncDir(const QString& dir) {
+    const int fd = ::open(QFile::encodeName(dir).constData(),
+                          O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd >= 0) { ::fsync(fd); ::close(fd); }
+}
+// Stream src -> a fresh O_EXCL temp file in the store dir,
+// hashing as we go and enforcing the size cap on the bytes
+// actually copied (a source that grows mid-copy cannot smuggle
+// past the cap, and the hash always names the copied bytes).
+// Returns the temp path, or "" with *error set (temp removed).
+inline QString copyToStoreTemp(const QString& src, qint64 expectedSize,
+                               QByteArray* hashHex, QString* error) {
+    QFile in(src);
+    if (!in.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("That picture could not be read.");
+        return QString();
+    }
+    QString temp;
+    int fd = -1;
+    for (int attempt = 0; attempt < 8 && fd < 0; ++attempt) {
+        temp = wallpaperStoreDir()
+               + QStringLiteral("/.import-%1-%2.tmp")
+                     .arg(::getpid())
+                     .arg(QRandomGenerator::global()->generate64(), 0, 16);
+        fd = ::open(QFile::encodeName(temp).constData(),
+                    O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                    0644);
+    }
+    if (fd < 0) {
+        *error = QStringLiteral("Could not copy the picture into %1.")
+                     .arg(wallpaperStoreDir());
+        return QString();
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 total = 0;
+    bool good = true;
+    while (!in.atEnd()) {
+        const QByteArray chunk = in.read(64 * 1024);
+        if (chunk.isEmpty()) { good = in.atEnd(); break; }
+        total += chunk.size();
+        if (total > kMaxWallpaperBytes) {
+            *error = QStringLiteral(
+                "That picture is larger than 50 MB, so it cannot "
+                "be used as wallpaper.");
+            good = false;
+            break;
+        }
+        hash.addData(chunk);
+        const char* p = chunk.constData();
+        qsizetype left = chunk.size();
+        while (left > 0) {
+            const ssize_t n = ::write(fd, p, size_t(left));
+            if (n <= 0) { good = false; break; }
+            p += n; left -= n;
+        }
+        if (!good) break;
+    }
+    if (good && expectedSize >= 0 && total != expectedSize) {
+        *error = QStringLiteral(
+            "That picture changed while it was being copied. "
+            "Try again.");
+        good = false;
+    }
+    if (good && ::fsync(fd) != 0) good = false;
+    if (::close(fd) != 0) good = false;
+    if (!good) {
+        if (error->isEmpty())
+            *error = QStringLiteral(
+                "Could not copy the picture into %1.")
+                         .arg(wallpaperStoreDir());
+        QFile::remove(temp);
+        return QString();
+    }
+    *hashHex = hash.result().toHex();
+    return temp;
+}
+// Atomically place temp at dest. rename(2) replaces a symlink
+// itself, never its target, so a planted link at dest cannot
+// redirect the write; a planted directory makes rename fail
+// honestly. An existing regular file with identical content is
+// kept (re-picking the same picture reuses the copy).
+inline bool placeInStore(const QString& temp, const QString& dest,
+                         const QByteArray& hashHex, QString* error) {
+    const QFileInfo fi(dest);
+    if (fi.exists() && !fi.isSymLink() && fi.isFile()) {
+        QFile existing(dest);
+        if (existing.open(QIODevice::ReadOnly)
+            && QCryptographicHash::hash(existing.readAll(),
+                                        QCryptographicHash::Sha256)
+                       .toHex()
+                   == hashHex) {
+            QFile::remove(temp);
+            ::chmod(QFile::encodeName(dest).constData(), 0644);
+            return true;
+        }
+    }
+    if (::rename(QFile::encodeName(temp).constData(),
+                 QFile::encodeName(dest).constData()) != 0) {
+        *error = QStringLiteral("Could not copy the picture into %1.")
+                     .arg(wallpaperStoreDir());
+        QFile::remove(temp);
+        return false;
+    }
+    ::chmod(QFile::encodeName(dest).constData(), 0644);
+    fsyncDir(wallpaperStoreDir());
+    return true;
+}
+// Validate a candidate picture and return its canonical path +
+// stored-file extension (from the DETECTED format, never the
+// source suffix: a PNG named .exe is stored as .png, and a
+// non-picture named .jpg is refused). A symlinked source is the
+// user's own file and is followed once, via its canonical path;
+// everything after that works on the resolved regular file.
+inline bool validatePicture(const QString& srcPathOrUrl,
+                            QString* canonical, QString* extension,
+                            qint64* size, QString* error) {
+    QString src = srcPathOrUrl.trimmed();
+    if (src.startsWith(QLatin1String("file:"))) {
+        src = QUrl(src).toLocalFile();
+    } else if (src.contains(QLatin1String("://"))) {
+        *error = QStringLiteral(
+            "Only a picture file on this computer can be used "
+            "as wallpaper.");
+        return false;
+    }
+    if (src.isEmpty()) {
+        *error = QStringLiteral("That picture could not be found.");
+        return false;
+    }
+    const QFileInfo info(src);
+    if (!info.exists() || !info.isFile()) {
+        *error = QStringLiteral("That picture could not be found.");
+        return false;
+    }
+    *canonical = info.canonicalFilePath();
+    if (canonical->isEmpty()
+        || !QFileInfo(*canonical).isFile()) {
+        *error = QStringLiteral("That picture could not be found.");
+        return false;
+    }
+    *size = QFileInfo(*canonical).size();
+    if (*size <= 0) {
+        *error = QStringLiteral("That file is empty, so it is "
+                                "not a picture.");
+        return false;
+    }
+    if (*size > kMaxWallpaperBytes) {
+        *error = QStringLiteral(
+            "That picture is larger than 50 MB, so it cannot "
+            "be used as wallpaper.");
+        return false;
+    }
+    QImageReader reader(*canonical);
+    const QString format =
+        QString::fromLatin1(reader.format()).toLower();
+    static const QMap<QString, QString> allowed = {
+        {QStringLiteral("jpeg"), QStringLiteral("jpg")},
+        {QStringLiteral("png"), QStringLiteral("png")},
+        {QStringLiteral("webp"), QStringLiteral("webp")},
+        {QStringLiteral("bmp"), QStringLiteral("bmp")},
+    };
+    if (!reader.canRead() || !allowed.contains(format)) {
+        *error = QStringLiteral(
+            "That file is not a picture Vision can use as "
+            "wallpaper (JPEG, PNG, WebP or BMP).");
+        return false;
+    }
+    const QSize dims = reader.size();
+    if (!dims.isValid() || dims.width() > kMaxWallpaperDimension
+        || dims.height() > kMaxWallpaperDimension
+        || qint64(dims.width()) * dims.height()
+               > kMaxWallpaperPixels) {
+        *error = QStringLiteral(
+            "That picture is too large to use as wallpaper.");
+        return false;
+    }
+    // Header sniffing alone accepts truncated/corrupt files the
+    // shell would then fail on every repaint: force a real
+    // (scaled) decode once, here.
+    reader.setScaledSize(QSize(64, 64));
+    if (reader.read().isNull()) {
+        *error = QStringLiteral(
+            "That picture could not be read — the file may be "
+            "damaged.");
+        return false;
+    }
+    *extension = allowed.value(format);
+    return true;
+}
+} // namespace detail
+
+// Validate + copy a picture into the store. Does NOT change any
+// pref; applyCustomWallpaper() is the caller-facing contract.
+inline ApplyResult importCustomWallpaper(const QString& srcPathOrUrl) {
+    ApplyResult result;
+    QString canonical, extension;
+    qint64 size = -1;
+    if (!detail::validatePicture(srcPathOrUrl, &canonical, &extension,
+                                 &size, &result.error))
+        return result;
+    if (!detail::ensureStoreDir(&result.error)) return result;
+    QByteArray hashHex;
+    const QString temp = detail::copyToStoreTemp(
+        canonical, size, &hashHex, &result.error);
+    if (temp.isEmpty()) return result;
+    QString base = QFileInfo(canonical).completeBaseName();
+    base.replace(QRegularExpression(
+                     QStringLiteral("[^A-Za-z0-9._-]+")),
+                 QStringLiteral("-"));
+    while (base.startsWith(QLatin1Char('.'))
+           || base.startsWith(QLatin1Char('-')))
+        base.remove(0, 1);
+    base = base.left(48);
+    if (base.isEmpty()) base = QStringLiteral("wallpaper");
+    const QString dest = wallpaperStoreDir() + QLatin1Char('/') + base
+                         + QLatin1Char('-')
+                         + QString::fromLatin1(hashHex.left(12))
+                         + QLatin1Char('.') + extension;
+    if (!detail::placeInStore(temp, dest, hashHex, &result.error))
+        return result;
+    result.ok = true;
+    result.path = dest;
+    return result;
+}
+
+// Refresh the greeter mirror from the effective lock choice
+// (custom picture, or the built-in dark member). No resolvable
+// picture removes the mirror so the greeter falls back to its
+// packaged picture instead of showing a stale one.
+inline bool syncGreeterMirror(QString* error = nullptr) {
+    QString localError;
+    if (!error) error = &localError;
+    const QString source = resolveSource(true, false, QString());
+    const QString mirror = greeterMirrorPath();
+    if (source.isEmpty()) {
+        QFile::remove(mirror); // removes a link itself, not target
+        return true;
+    }
+    const QString path = QUrl(source).toLocalFile();
+    if (path == mirror) return true;
+    QString canonical, extension;
+    qint64 size = -1;
+    if (!detail::validatePicture(path, &canonical, &extension, &size,
+                                 error)) {
+        QFile::remove(mirror);
+        return false;
+    }
+    if (!detail::ensureStoreDir(error)) return false;
+    QByteArray hashHex;
+    const QString temp =
+        detail::copyToStoreTemp(canonical, size, &hashHex, error);
+    if (temp.isEmpty()) return false;
+    return detail::placeInStore(temp, mirror, hashHex, error);
+}
+
+// THE contract for Settings + Files: target is "desktop" or
+// "lock"; src is a local path or file:// URL. On success the
+// picture is stored, the wallpaper/* keys are written in one
+// sync (shell repaints live via its store watcher; the choice
+// persists across logout/reboot), a lock apply clears lockSame,
+// and the greeter mirror follows the effective lock picture.
+inline ApplyResult applyCustomWallpaper(const QString& target,
+                                        const QString& srcPathOrUrl) {
+    ApplyResult result;
+    if (target != QLatin1String("desktop")
+        && target != QLatin1String("lock")) {
+        result.error = QStringLiteral(
+            "Wallpaper can be set for the desktop or the lock "
+            "screen.");
+        return result;
+    }
+    result = importCustomWallpaper(srcPathOrUrl);
+    if (!result.ok) return result;
+    QVector<QPair<QString, QVariant>> entries = {
+        {QStringLiteral("wallpaper/") + target
+             + QStringLiteral("Custom"),
+         result.path},
+        {QStringLiteral("wallpaper/") + target
+             + QStringLiteral("Id"),
+         QStringLiteral("custom")},
+    };
+    if (target == QLatin1String("lock"))
+        entries.push_back(
+            {QStringLiteral("wallpaper/lockSame"), false});
+    sharedSetMany(entries);
+    // Read back: a choice that did not land in the store must
+    // not be reported as applied.
+    if (sharedGet(QStringLiteral("wallpaper/") + target
+                      + QStringLiteral("Id"),
+                  QString())
+                .toString()
+            != QLatin1String("custom")
+        || sharedGet(QStringLiteral("wallpaper/") + target
+                         + QStringLiteral("Custom"),
+                     QString())
+                   .toString()
+               != result.path
+        || (target == QLatin1String("lock")
+            && sharedGet(QStringLiteral("wallpaper/lockSame"), true)
+                   .toBool())) {
+        result.ok = false;
+        result.error = QStringLiteral(
+            "The wallpaper choice could not be saved.");
+        return result;
+    }
+    QString mirrorError;
+    if (!syncGreeterMirror(&mirrorError))
+        result.warning = QStringLiteral(
+            "Wallpaper set, but the sign-in screen picture could "
+            "not be updated: %1")
+                             .arg(mirrorError);
+    return result;
 }
 
 } // namespace GlassWallpaper

@@ -407,45 +407,27 @@ QVariantList SettingsBackend::wallpaperBuiltins() const {
     return out;
 }
 QVariantMap SettingsBackend::importWallpaper(const QString& url) {
-    auto fail = [](const QString& error) {
-        return QVariantMap{{QStringLiteral("ok"), false},
-                           {QStringLiteral("path"), QString()},
-                           {QStringLiteral("error"), error}};
-    };
-    const QString src = QUrl(url).toLocalFile();
-    if (src.isEmpty() || !QFile::exists(src))
-        return fail(tr("That picture could not be found."));
-    QImageReader reader(src);
-    if (!reader.canRead())
-        return fail(tr("That file is not a picture Vision can use (%1).")
-                        .arg(reader.errorString()));
-    const QString dir = QStandardPaths::writableLocation(
-                            QStandardPaths::GenericDataLocation)
-                        + QStringLiteral("/GlassOS/wallpapers");
-    if (!QDir().mkpath(dir))
-        return fail(tr("Could not create %1.").arg(dir));
-    const QFileInfo info(src);
-    QString base = info.completeBaseName();
-    base.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")),
-                 QStringLiteral("-"));
-    if (base.isEmpty()) base = QStringLiteral("wallpaper");
-    const QString suffix = info.suffix().toLower();
-    // Content-hash name: re-picking the same picture reuses the copy,
-    // a different picture with the same file name never overwrites it.
-    QFile in(src);
-    if (!in.open(QIODevice::ReadOnly))
-        return fail(tr("That picture could not be read."));
-    const QByteArray hash = QCryptographicHash::hash(
-        in.readAll(), QCryptographicHash::Sha256).toHex().left(12);
-    in.close();
-    const QString dest = dir + QLatin1Char('/') + base + QLatin1Char('-')
-                         + QString::fromLatin1(hash) + QLatin1Char('.')
-                         + suffix;
-    if (!QFile::exists(dest) && !QFile::copy(src, dest))
-        return fail(tr("Could not copy the picture into %1.").arg(dir));
-    return QVariantMap{{QStringLiteral("ok"), true},
-                       {QStringLiteral("path"), dest},
-                       {QStringLiteral("error"), QString()}};
+    // Copy-only; applyWallpaper below is the full contract. Both
+    // delegate to common/glasswallpaper.h so Settings and Files
+    // ("Set as Wallpaper") validate, cap and store identically.
+    const auto r = GlassWallpaper::importCustomWallpaper(url);
+    return QVariantMap{{QStringLiteral("ok"), r.ok},
+                       {QStringLiteral("path"), r.path},
+                       {QStringLiteral("error"), r.error},
+                       {QStringLiteral("warning"), r.warning}};
+}
+QVariantMap SettingsBackend::applyWallpaper(const QString& target,
+                                            const QString& url) {
+    const auto r = GlassWallpaper::applyCustomWallpaper(target, url);
+    return QVariantMap{{QStringLiteral("ok"), r.ok},
+                       {QStringLiteral("path"), r.path},
+                       {QStringLiteral("error"), r.error},
+                       {QStringLiteral("warning"), r.warning}};
+}
+void SettingsBackend::syncGreeterWallpaper() {
+    // Built-in / lockSame picks write keys directly from QML;
+    // keep the SDDM greeter mirror following the lock choice.
+    GlassWallpaper::syncGreeterMirror();
 }
 QStringList SettingsBackend::panes() const {
     // Video sidebar order (24:45): connections, personalisation

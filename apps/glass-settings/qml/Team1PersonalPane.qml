@@ -28,6 +28,9 @@ Flickable {
     }
     function wpSet(key, value) {
         Backend.sharedSet("wallpaper/" + key, value)
+        // Built-in / lockSame picks: the SDDM greeter mirror
+        // must follow the effective lock picture too.
+        Backend.syncGreeterWallpaper()
         root.wpError = ""
         root.prefRev++
     }
@@ -1609,10 +1612,14 @@ Flickable {
         title: qsTr("Choose a picture")
         nameFilters: [qsTr("Pictures (*.jpg *.jpeg *.png *.webp *.bmp)")]
         onAccepted: {
-            var r = Backend.importWallpaper(selectedFile.toString())
+            // One apply: copy + wallpaper/* keys in a single
+            // sync (a lock pick also clears lockSame, else the
+            // lock would keep showing the desktop picture).
+            var r = Backend.applyWallpaper(root.wpTarget,
+                                           selectedFile.toString())
             if (r.ok) {
-                root.wpSet(root.wpTarget + "Custom", r.path)
-                root.wpSet(root.wpTarget + "Id", "custom")
+                root.wpError = r.warning || ""
+                root.prefRev++
             } else root.wpError = r.error
         } }
 

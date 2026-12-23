@@ -80,14 +80,20 @@ check("openwithapp dispatch",
       "openWithPaths(selectedPaths()" in main_qml)
 check("wallpaper dispatch",
       "setAsWallpaper(selectedPaths()[0]" in main_qml)
-# Backend: shared wallpaper store keys (common/glasswallpaper.h)
-# exactly as Settings writes them, lockSame cleared for lock.
-for key in ("wallpaper/desktopCustom", "wallpaper/desktopId",
-            "wallpaper/lockCustom", "wallpaper/lockId",
-            "wallpaper/lockSame"):
-    check(f"shared key {key}", key in model_cpp)
-check("wallpaper import dir mirrors Settings",
-      '"/GlassOS/wallpapers"' in model_cpp)
+# Backend: Set as Wallpaper delegates to the ONE shared apply
+# contract (common/glasswallpaper.h applyCustomWallpaper, same
+# path Settings' picker takes): validated copy into
+# GlassOS/wallpapers, wallpaper/* keys in one sync, lockSame
+# cleared for lock, greeter mirror refreshed. The keys live in
+# the common header now, not re-implemented per app.
+check("wallpaper delegates to shared apply contract",
+      "GlassWallpaper::applyCustomWallpaper(target, src)"
+      in model_cpp)
+common_h = (app / ".." / ".." / "common"
+            / "glasswallpaper.h").read_text()
+for key in ("wallpaper/lockSame", "lock-greeter",
+            "/GlassOS/wallpapers"):
+    check(f"shared contract carries {key}", key in common_h)
 check("wallpaper formats gated to Settings picker set",
       "isWallpaperSuffix" in model_cpp)
 check("contextMenuIds declared", "contextMenuIds" in model_h)
