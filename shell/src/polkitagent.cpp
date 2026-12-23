@@ -41,6 +41,7 @@
 #include <PolkitQt1/Subject>
 #include <pwd.h>
 #include <unistd.h>
+#include "glassfont.h" // glassApplyVisionFont() in main()
 
 using namespace PolkitQt1;
 
@@ -544,4 +545,3 @@ int main(int argc, char** argv) {
 }
 
 #include "polkitagent.moc"
-#include "glassfont.h"
