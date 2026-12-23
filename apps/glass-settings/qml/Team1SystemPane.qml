@@ -121,8 +121,15 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         root.contentY = 0
         root.enterFrom(1, Theme.subpageTravel)
     }
+    function resetSub() {
+        root.stack = []; root.sub = ""; root.subTitle = ""
+        root.contentY = 0; root.refreshReal() }
     function goBack() {
-        if (root.stack.length === 0) return
+        // Empty stack with a sub open = deep link / openSub entry
+        // (Software Update): pop to the pane root, never strand.
+        if (root.stack.length === 0) {
+            if (root.sub.length > 0) root.resetSub()
+            return }
         var prev = root.stack[root.stack.length - 1]
         root.stack = root.stack.slice(0, -1)
         root.sub = prev.sub; root.subTitle = prev.title
@@ -923,10 +930,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         // Translate, not x: left+right anchors own x, so the old
         // x: root.slide binding was silently overridden.
         transform: Translate { x: root.slide }
-        // Back row (subpages only)
+        // Subpage title (mac grammar: no in-content back button;
+        // top chevron / sidebar re-click pop the subpage)
         Row { visible: root.sub.length > 0; spacing: 10
-            GlassButton { label: qsTr("Back to %1").arg(root.pane)
-                          onClicked: root.goBack() }
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
@@ -1054,8 +1060,8 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                             : Qt.PointingHandCursor
                                         onClicked: dev.activate()
                                     } } } } } } }
-            BackendError { message: Backend.soundError }
-            BackendError { message: Backend.soundBalanceError }
+            BackendError { messages: [Backend.soundError,
+                                      Backend.soundBalanceError] }
             GlassButton { label: Backend.soundBusy ? qsTr("Working…")
                                                    : qsTr("Refresh")
                           enabled: !Backend.soundBusy
@@ -1602,16 +1608,17 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                     < Backend.firewallAppRules.length - 1 } } } } }
             BackendError { message: Backend.firewallError } }
 
-        BackendError { message: root.pane === "Lock Screen"
-                                || root.pane === "Security"
-                                || root.pane === "Screen Time"
-                                || root.pane === "Users"
-                                || root.pane === "Family"
-                                || root.pane === "Privacy"
-                                ? Backend.wiredError : "" }
-        BackendError { message: root.pane === "Security"
-                                || root.sub === "firewall"
-                                ? PersonalInput.error : "" }
+        BackendError { messages: [
+            root.pane === "Lock Screen"
+                || root.pane === "Security"
+                || root.pane === "Screen Time"
+                || root.pane === "Users"
+                || root.pane === "Family"
+                || root.pane === "Privacy"
+                ? Backend.wiredError : "",
+            root.pane === "Security"
+                || root.sub === "firewall"
+                ? PersonalInput.error : "" ] }
         Repeater { model: root.sections
             delegate: T1Section { id: s
                 required property var modelData

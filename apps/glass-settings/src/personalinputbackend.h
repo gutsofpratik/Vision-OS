@@ -568,6 +568,19 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
+    // QML singleton factory: the pane-facing instance must NOT run
+    // readAll()'s ~17 synchronous subprocess probes on the GUI
+    // thread at first access -- that was the Settings open lag
+    // (blank content while the ctor blocked first paint, Dec 23).
+    // It starts empty and the existing worker-thread refresh()
+    // delivers real state via changed(). Direct construction
+    // (tests, worker snapshots) keeps the synchronous read.
+    static PersonalInputBackend* create(QQmlEngine* engine,
+                                        QJSEngine* scriptEngine);
+private:
+    struct DeferInitialRead {};
+    explicit PersonalInputBackend(DeferInitialRead);
+public:
 
     QString error() const { return m_error; }
     QString status() const { return m_status; }

@@ -182,7 +182,11 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     // Defaults + login items are cheap and shown on several panes;
     // read them once at startup (deferred: the singleton is created
     // during QML binding evaluation). Known Wi-Fi stays on-demand.
-    QTimer::singleShot(0, this, [this] {
+    // Idle warm-up only, well after first paint: at 0 ms these
+    // three probe chains competed with pane incubation and the
+    // wanted pane's own refreshReal (which re-reads defaults
+    // itself), feeding the open lag + timeout banners (Dec 23).
+    QTimer::singleShot(3000, this, [this] {
         refreshDefaultApps();
         refreshLoginItems();
         refreshFirewall();

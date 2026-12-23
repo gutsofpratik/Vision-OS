@@ -15,7 +15,7 @@ GlassWindow {
     // Sheets/dialogs already exist where grammar needs them (Add
     // User, Change Password, Join Network, Forget Network); no new
     // surface forced. Real back state for the capsule/menu bar:
-    canBack: win.history.length > 0
+    canBack: win.history.length > 0 || win.activeSub.length > 0
     // Back/Forward live at the top (video grammar); no injected
     // bottom-right back/undo/redo capsule in Settings.
     glassControls: false
@@ -45,6 +45,7 @@ GlassWindow {
     onSettingsRequested: searchInput.forceActiveFocus()
     onMenuAction: actionId => {
         if (actionId === "search") searchInput.forceActiveFocus()
+        else if (actionId === "back") win.goBack()
         else if (actionId === "general") win.goPane("General")
         else if (actionId === "users") win.goPane("Users")
     }
@@ -75,24 +76,69 @@ GlassWindow {
     Timer { interval: 60000; repeat: true; running: true
             onTriggered: win.applyAppearance() }
     property var history: []
+    // Forward entries: {pane, sub, title} so Forward re-enters a
+    // subpage popped by Back, mac grammar.
     property var forwardStack: []
+    // The visible pane-group item (same routing as activePaneFlick).
+    readonly property var activePaneItem:
+        (win.pane === "Wi-Fi" || win.pane === "Bluetooth"
+         || win.pane === "Network" || win.pane === "VPN"
+         || win.pane === "Energy") ? connectLoader.item
+        : (win.pane === "Sound" || win.pane === "Focus"
+           || win.pane === "Screen Time" || win.pane === "Lock Screen"
+           || win.pane === "Family" || win.pane === "Users"
+           || win.pane === "Privacy" || win.pane === "Security")
+          ? systemLoader.item
+        : (win.pane === "Internet Accounts"
+           || win.pane === "Passwords & Keys" || win.pane === "Apps"
+           || win.pane === "Devices" || win.pane === "Keyboard"
+           || win.pane === "Trackpad" || win.pane === "Mouse"
+           || win.pane === "Printers & Scanners"
+           || win.pane === "Advanced") ? inputLoader.item
+        : personalLoader.item
+    readonly property string activeSub:
+        win.activePaneItem && win.activePaneItem.sub
+        ? win.activePaneItem.sub : ""
     function goPane(name) {
-        if (name === win.pane) return
+        if (name === win.pane) {
+            // Sidebar re-click on the current pane returns to its
+            // root (mac grammar) instead of stranding a subpage.
+            if (win.activePaneItem && win.activeSub.length > 0)
+                win.activePaneItem.resetSub()
+            return
+        }
         win.history = win.history.concat([win.pane])
         win.forwardStack = []
         win.pane = name
     }
     function goBack() {
+        // Subpage pops before pane history (mac grammar): the top
+        // chevron is the only back affordance, no in-content
+        // back-to-pane buttons (Pratik Dec 23).
+        if (win.activeSub.length > 0 && win.activePaneItem) {
+            win.forwardStack = win.forwardStack.concat(
+                [{ pane: win.pane, sub: win.activeSub,
+                   title: win.activePaneItem.subTitle }])
+            win.activePaneItem.goBack()
+            return
+        }
         if (win.history.length === 0) return
-        win.forwardStack = win.forwardStack.concat([win.pane])
+        win.forwardStack = win.forwardStack.concat(
+            [{ pane: win.pane, sub: "", title: "" }])
         win.pane = win.history[win.history.length - 1]
         win.history = win.history.slice(0, -1)
     }
     function goForward() {
         if (win.forwardStack.length === 0) return
-        win.history = win.history.concat([win.pane])
-        win.pane = win.forwardStack[win.forwardStack.length - 1]
+        var next = win.forwardStack[win.forwardStack.length - 1]
         win.forwardStack = win.forwardStack.slice(0, -1)
+        if (next.pane !== win.pane) {
+            win.history = win.history.concat([win.pane])
+            win.pane = next.pane
+        }
+        if (next.sub && next.sub.length > 0 && win.activePaneItem
+                && win.activePaneItem.pane === win.pane)
+            win.activePaneItem.goSub(next.title, next.sub)
     }
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = "#0a84ff" // Settings blue (frame)
@@ -436,6 +482,7 @@ GlassWindow {
               spacing: 12
             GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
                               enabled: win.history.length > 0
+                                       || win.activeSub.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: win.goBack() }
             GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
@@ -550,8 +597,16 @@ GlassWindow {
                visible: search.text.length === 0
             Rectangle { anchors.fill: parent; color: Theme.contentSurface; z: -1 }
             property int preload: 0
-            Timer { interval: parent.preload === 0 ? 600 : 800
-                    repeat: true; running: parent.preload < 4
+            // Preload starts only once the wanted pane has painted
+            // and then staggers wide: starting at 600 ms made the
+            // other three groups compete with first paint and the
+            // window sat blank (Dec 23 VM proof, TCG-inflated but
+            // the contention is real on slow hardware too).
+            Timer { interval: parent.preload === 0 ? 2500 : 1500
+                    repeat: true
+                    running: parent.preload < 4
+                             && win.activePaneItem !== null
+                             && win.activePaneItem !== undefined
                     onTriggered: parent.preload++ }
             Loader { id: connectLoader; anchors.fill: parent
                      asynchronous: true
@@ -601,6 +656,43 @@ GlassWindow {
                      onLoaded: { item.anchors.fill = item.parent
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } } }
+        // Slow-open affordance: a quiet spinner only if the wanted
+        // pane has not painted after 350 ms (fast opens never
+        // flash it); hides itself the moment content lands.
+        Item { id: paneSpinner
+               anchors.centerIn: parent
+               width: 28; height: 28; z: 4
+               visible: opacity > 0
+               opacity: 0
+               Behavior on opacity { NumberAnimation {
+                   duration: Theme.fadeMs } }
+               Timer { interval: 350; repeat: false
+                       running: search.text.length === 0
+                                && !win.activePaneItem
+                       onTriggered: paneSpinner.opacity = 1
+                       onRunningChanged: if (!running)
+                           paneSpinner.opacity = 0 }
+               Canvas { id: spinnerArc; anchors.fill: parent
+                        property real angle: 0
+                        onAngleChanged: requestPaint()
+                        onPaint: {
+                            var ctx = getContext("2d")
+                            ctx.clearRect(0, 0, width, height)
+                            ctx.strokeStyle = Theme.muted
+                            ctx.lineWidth = 2.5
+                            ctx.lineCap = "round"
+                            ctx.beginPath()
+                            ctx.arc(width / 2, height / 2,
+                                    width / 2 - 3, angle,
+                                    angle + Math.PI * 1.25)
+                            ctx.stroke() }
+                        NumberAnimation on angle {
+                            from: 0; to: Math.PI * 2
+                            duration: 900; loops: Animation.Infinite
+                            running: paneSpinner.visible
+                                     && !Theme.reduceMotion } }
+               Accessible.role: Accessible.ProgressBar
+               Accessible.name: qsTr("Loading settings") }
         // Overlay scrollbars (video: thin grey thumb, sidebar +
         // content). Mode follows Appearance > Show scroll bars.
         GlassScrollBar { target: win.activePaneFlick

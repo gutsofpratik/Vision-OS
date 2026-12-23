@@ -18,6 +18,7 @@
 #include <QVector>
 #include <QMetaObject>
 #include <QPointer>
+#include <QTimer>
 #include <memory>
 #include <thread>
 #include <pwd.h>
@@ -1123,6 +1124,17 @@ static bool kdeConnectPluginEnabled(const QString& pluginKey) {
 PersonalInputBackend::PersonalInputBackend(QObject* parent)
     : QObject(parent) {
     readAll();
+}
+PersonalInputBackend::PersonalInputBackend(DeferInitialRead)
+    : QObject(nullptr) {
+    // First paint first: probe on the refresh worker thread.
+    QTimer::singleShot(0, this, [this] { refresh(); });
+}
+PersonalInputBackend* PersonalInputBackend::create(
+        QQmlEngine* engine, QJSEngine* scriptEngine) {
+    Q_UNUSED(engine)
+    Q_UNUSED(scriptEngine)
+    return new PersonalInputBackend(DeferInitialRead{});
 }
 void PersonalInputBackend::fail(const QString& message) {
     m_error = message;

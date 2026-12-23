@@ -8,7 +8,27 @@ import GlassUI
 Rectangle {
     id: root
     property string message: ""
-    visible: message.length > 0
+    // Stacked slots pass every candidate here; exactly one banner
+    // shows (first real failure). Background-refresh timeouts
+    // ("This is taking too long. Try again.") never banner: the
+    // probe was slow, not failed, the next refresh re-reads, and
+    // parallel chains used to stack identical copies (Dec 23 VM
+    // proof: General showed the same line up to 3x). Real
+    // failures (non-zero exit, missing tool, wrong password)
+    // still show verbatim/humanised below.
+    property var messages: []
+    readonly property string picked: {
+        var list = root.messages.length > 0 ? root.messages
+                                            : [root.message]
+        for (var i = 0; i < list.length; i++) {
+            var m = list[i] || ""
+            if (m.length > 0
+                    && m !== qsTr("This is taking too long. Try again."))
+                return m
+        }
+        return ""
+    }
+    visible: picked.length > 0
     width: parent ? parent.width : 520
     implicitHeight: errCol.implicitHeight + 20
     radius: Theme.radiusCard
@@ -18,7 +38,7 @@ Rectangle {
     border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
     border.width: 1
     readonly property bool devLeak: {
-        var m = root.message.toLowerCase()
+        var m = root.picked.toLowerCase()
         var tools = ["nmcli", "networkmanager", "bluetoothctl", "bluez",
                      "wpctl", "pipewire", "pactl", "pkexec", "busctl",
                      "systemctl", "is not installed", "connect to bus",
@@ -30,7 +50,7 @@ Rectangle {
     }
     readonly property string headline: {
         if (!root.devLeak) return ""
-        var m = root.message.toLowerCase()
+        var m = root.picked.toLowerCase()
         if (m.indexOf("nmcli") >= 0 || m.indexOf("networkmanager") >= 0
                 || m.indexOf("network") >= 0)
             return qsTr("Wi-Fi is unavailable on this computer.")
@@ -43,7 +63,7 @@ Rectangle {
         return qsTr("This setting is unavailable on this computer.")
     }
     readonly property string shown: root.devLeak ? root.headline
-                                                  : root.message
+                                                  : root.picked
     GlassIcon { name: "warning"; width: 16; height: 16
                 // Danger red glyph on its own tint misses contrast
                 // in light mode (same fix as the message text).

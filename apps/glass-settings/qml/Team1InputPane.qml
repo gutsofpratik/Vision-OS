@@ -73,8 +73,15 @@ Flickable {
         root.contentY = 0; root.slide = 0; root.fade = 1
         root.refreshReal()
     }
+    function resetSub() {
+        root.stack = []; root.sub = ""; root.subTitle = ""
+        root.contentY = 0; root.refreshReal() }
     function goBack() {
-        if (root.stack.length === 0) return
+        // Empty stack with a sub open = deep link / openSub entry
+        // (Software Update): pop to the pane root, never strand.
+        if (root.stack.length === 0) {
+            if (root.sub.length > 0) root.resetSub()
+            return }
         var prev = root.stack[root.stack.length - 1]
         root.stack = root.stack.slice(0, -1)
         root.slide = -22; root.fade = 0.25
@@ -1086,10 +1093,9 @@ Flickable {
         opacity: root.fade
         y: 10; spacing: 22
         transform: Translate { x: root.slide }
-        // Back row (subpages only)
+        // Subpage title (mac grammar: no in-content back button;
+        // top chevron / sidebar re-click pop the subpage)
         Row { visible: root.sub.length > 0; spacing: 10
-            GlassButton { label: qsTr("Back to %1").arg(root.pane)
-                          onClicked: root.goBack() }
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
@@ -1118,14 +1124,15 @@ Flickable {
                 icon: "printer"; title: qsTr("No printers")
                 detail: qsTr("Printers and scanners on your network appear here when the printing backend lands.") } }
 
-        BackendError { message: root.sub.length === 0
-            && (root.pane === "Apps"
-                || root.pane === "Internet Accounts")
-            ? Backend.defaultsError : "" }
-        BackendError { message: root.inList(root.pane, ["Keyboard", "Trackpad", "Mouse", "Advanced", "Printers & Scanners"])
-                                || root.inList(root.sub, ["modifier-keys", "mouse-advanced"])
-                                ? Backend.wiredError : "" }
-        BackendError { message: PersonalInput.error }
+        BackendError { messages: [
+            root.sub.length === 0
+                && (root.pane === "Apps"
+                    || root.pane === "Internet Accounts")
+                ? Backend.defaultsError : "",
+            root.inList(root.pane, ["Keyboard", "Trackpad", "Mouse", "Advanced", "Printers & Scanners"])
+                || root.inList(root.sub, ["modifier-keys", "mouse-advanced"])
+                ? Backend.wiredError : "",
+            PersonalInput.error ] }
         Text { visible: PersonalInput.status.length > 0
                width: parent.width; wrapMode: Text.WordWrap
                leftPadding: 14; rightPadding: 14

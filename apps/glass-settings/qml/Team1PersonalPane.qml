@@ -220,8 +220,15 @@ Flickable {
         root.sheetSub = name; root.sheetTitle = title
         genericSheet.open()
     }
+    function resetSub() {
+        root.stack = []; root.sub = ""; root.subTitle = ""
+        root.contentY = 0; root.refreshReal() }
     function goBack() {
-        if (root.stack.length === 0) return
+        // Empty stack with a sub open = deep link / openSub entry
+        // (Software Update): pop to the pane root, never strand.
+        if (root.stack.length === 0) {
+            if (root.sub.length > 0) root.resetSub()
+            return }
         var prev = root.stack[root.stack.length - 1]
         root.stack = root.stack.slice(0, -1)
         root.sub = prev.sub; root.subTitle = prev.title
@@ -1714,10 +1721,9 @@ Flickable {
         y: 10; spacing: root.pane === "General" ? 16 : 22
         // Translate, not x: left+right anchors own x.
         transform: Translate { x: root.slide }
-        // Back row (subpages only)
+        // Subpage title (mac grammar: no in-content back button;
+        // top chevron / sidebar re-click pop the subpage)
         Row { visible: root.sub.length > 0; spacing: 10
-            GlassButton { label: qsTr("Back to %1").arg(root.pane)
-                          onClicked: root.goBack() }
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
@@ -3068,16 +3074,16 @@ Flickable {
                    text: qsTr("Coverage for this device. Vision Care has no backend yet, so no cover is claimed here — status will appear when it lands.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout } }
-        BackendError { message: root.sub.length === 0
-            && (root.pane === "Appearance"
-                || root.pane === "Desktop & Dock"
-                || root.pane === "General")
-            ? Backend.defaultsError : "" }
-        BackendError { message: root.inList(root.pane, ["Accessibility", "Displays", "General", "Wallpaper"])
-                                ? Backend.wiredError : "" }
-        BackendError { message: root.pane === "General"
-                                ? Backend.networkError : "" }
-        BackendError { message: PersonalInput.error }
+        BackendError { messages: [
+            root.sub.length === 0
+                && (root.pane === "Appearance"
+                    || root.pane === "Desktop & Dock"
+                    || root.pane === "General")
+                ? Backend.defaultsError : "",
+            root.inList(root.pane, ["Accessibility", "Displays", "General", "Wallpaper"])
+                ? Backend.wiredError : "",
+            root.pane === "General" ? Backend.networkError : "",
+            PersonalInput.error ] }
         Text { visible: PersonalInput.status.length > 0
                width: parent.width; wrapMode: Text.WordWrap
                leftPadding: 14; rightPadding: 14

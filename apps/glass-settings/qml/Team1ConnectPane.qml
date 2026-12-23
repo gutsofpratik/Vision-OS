@@ -189,8 +189,15 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         root.contentY = 0; root.slide = 0; root.fade = 1
         root.refreshReal()
     }
+    function resetSub() {
+        root.stack = []; root.sub = ""; root.subTitle = ""
+        root.contentY = 0; root.refreshReal() }
     function goBack() {
-        if (root.stack.length === 0) return
+        // Empty stack with a sub open = deep link / openSub entry
+        // (Software Update): pop to the pane root, never strand.
+        if (root.stack.length === 0) {
+            if (root.sub.length > 0) root.resetSub()
+            return }
         var prev = root.stack[root.stack.length - 1]
         root.stack = root.stack.slice(0, -1)
         root.slide = -22; root.fade = 0.25
@@ -1455,10 +1462,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         opacity: root.fade
         y: 10; spacing: 22
         transform: Translate { x: root.slide }
-        // Back row (subpages only)
+        // Subpage title (mac grammar: no in-content back button;
+        // top chevron / sidebar re-click pop the subpage)
         Row { visible: root.sub.length > 0; spacing: 10
-            GlassButton { label: qsTr("Back to %1").arg(root.pane)
-                          onClicked: root.goBack() }
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
@@ -2036,9 +2042,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // Energy: profile/battery/sleep errors + refresh (real reads)
         Column { visible: root.pane === "Energy"
                  width: parent.width; spacing: 10
-            BackendError { message: Backend.powerError }
-            BackendError { message: Backend.wiredError }
-            BackendError { message: Backend.networkError }
+            BackendError { messages: [Backend.powerError,
+                                      Backend.wiredError,
+                                      Backend.networkError] }
             GlassButton { label: Backend.powerBusy ? qsTr("Working…")
                                                    : qsTr("Refresh")
                           enabled: !Backend.powerBusy
@@ -2137,12 +2143,12 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             // On the Wi-Fi pane the same nmcli failure arrives
             // as both wifiError (shown above) and networkError:
             // one card, not the identical text twice.
-            BackendError { message: Backend.networkError
-                                    === Backend.wifiError
-                                    && root.pane === "Wi-Fi"
-                                    && root.sub.length === 0
-                                    ? "" : Backend.networkError }
-            BackendError { message: Backend.knownWifiError } }
+            BackendError { messages: [
+                Backend.networkError === Backend.wifiError
+                    && root.pane === "Wi-Fi"
+                    && root.sub.length === 0
+                    ? "" : Backend.networkError,
+                Backend.knownWifiError ] } }
         // Firewall / Help failures, verbatim from the backend.
         Column { visible: root.pane === "Network"
                           || root.sub === "firewall"
@@ -2151,8 +2157,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                               && root.inList(root.pane,
                                              ["Wi-Fi", "Bluetooth"]))
                  width: parent.width; spacing: 6
-            BackendError { message: Backend.firewallError }
-            BackendError { message: Backend.helpError } }
+            BackendError { messages: [Backend.firewallError,
+                                      Backend.helpError] } }
         // Per-app firewall rules: listening apps (ss) crossed with
         // the firewalld default zone's open ports. Allow/Block
         // writes that port runtime + permanent, re-read confirmed.
