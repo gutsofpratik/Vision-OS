@@ -110,5 +110,19 @@ check("cc rim shift strong", "ccRimShift: 16" in theme)
 check("dock rim shift strong", "dockRimShift: 20" in theme)
 check("panel rim shift", "panelRimShift: 10" in theme)
 
+
+# 5. Corner reflection + animation safety (Dec 23 addition).
+panel = read("shell/qml/GlassPanel.qml")
+edge = read("shell/qml/GlassEdge.qml")
+for label, src in (("panel", panel), ("edge", edge)):
+    check(f"{label} corner reflection", "Corner reflection" in src)
+    check(f"{label} corner arcs canvas", "ctx.arc(corners[c][0]" in src)
+    check(f"{label} corner resize-only paint",
+          "onWidthChanged: requestPaint()" in src)
+check("VM no repaint mid-spring",
+      "jump && root.painted && !root.vmCheap" in backdrop)
+check("VM debounce settled", "root.vmCheap ? 320" in backdrop)
+check("VM repaint cap", "root.vmCheap ? 400 : 200" in backdrop)
+
 print(f"{n - len(fails)}/{n} PASS")
 sys.exit(1 if fails else 0)

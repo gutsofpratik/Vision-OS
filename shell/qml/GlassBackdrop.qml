@@ -288,7 +288,11 @@ Item {
             || Math.abs(root.height - root.lastSchedH) > 8
         root.lastSchedX = root.plateX; root.lastSchedY = root.plateY
         root.lastSchedW = root.width; root.lastSchedH = root.height
-        if (jump && root.painted) root.repaint()
+        // VM cheap: magnification/panel springs resize the
+        // plate every frame; immediate repaint per jump
+        // janked Dock animation (Pratik Dec 23). Bitmap
+        // stretches during spring, debounce lands settled.
+        if (jump && root.painted && !root.vmCheap) root.repaint()
         else root.schedule() }
     // Paint-key cache (delay round 3, Pratik Dec 20 "koi cheez
     // fast nahi khul rahi, same delay pehle ka"): every panel
@@ -355,7 +359,8 @@ Item {
     // Debounced: auto-hide slide / resize springs move the
     // plate every frame; the blurred copy riding along for
     // Theme.backdropDebounceMs is invisible, per-frame is not.
-    Timer { id: debounce; interval: Theme.backdropDebounceMs
+    Timer { id: debounce; interval: root.vmCheap ? 320
+                                     : Theme.backdropDebounceMs
             onTriggered: root.repaint() }
     function schedule() { if (!root.ready || !root.winVisible) return
         // Settled reopen / 4s refreshLive / prefs poke with an
@@ -401,7 +406,8 @@ Item {
         // re-fires for the settled position. First paint
         // (painted=false) is never capped.
         if (root.painted
-                && Date.now() - root.paintStartedMs < 200) {
+                && Date.now() - root.paintStartedMs
+                   < (root.vmCheap ? 400 : 200)) {
             debounce.restart(); return }
         root.pendingPaintKey = key
         root.paintInFlight = true

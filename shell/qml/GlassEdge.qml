@@ -53,5 +53,40 @@ Item {
                     GradientStop { position: 0.2; color: Theme.rimBottom }
                     GradientStop { position: 0.8; color: Theme.rimBottom }
                     GradientStop { position: 1.0; color: "transparent" } } }
+                // Corner reflection (Pratik Dec 23: Dock corners
+                // flat clear, no reflection): specular arcs
+                // wrapping all four corners, brightest top,
+                // fading down sides, faint bottom counter-arc.
+                // Static Canvas, resize paint only -- Dock
+                // magnification/panel springs cannot jank on it.
+                Canvas { anchors.fill: parent
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d"); ctx.reset()
+                        var r = Math.max(2, root.radius - 1)
+                        var w = width, h = height
+                        if (w < 8 || h < 8) return
+                        ctx.lineWidth = 1.4; ctx.lineCap = "round"
+                        var corners = [
+                            [r + 1, r + 1, Math.PI, 0.55],
+                            [w - r - 1, r + 1, -Math.PI / 2, 0.55],
+                            [w - r - 1, h - r - 1, 0, 0.16],
+                            [r + 1, h - r - 1, Math.PI / 2, 0.16]]
+                        for (var c = 0; c < 4; ++c)
+                            for (var i = 0; i < 10; ++i) {
+                                var t0 = i / 10
+                                var fade = c < 2
+                                    ? 1 - 0.75 * Math.abs(t0 - 0.25)
+                                    : 1 - 0.6 * t0
+                                ctx.strokeStyle = "rgba(255,255,255,"
+                                    + (corners[c][3] * fade
+                                       * (Theme.light ? 1 : 0.75)) + ")"
+                                ctx.beginPath()
+                                ctx.arc(corners[c][0], corners[c][1], r,
+                                        corners[c][2] + t0 * Math.PI / 2,
+                                        corners[c][2]
+                                        + (t0 + 0.1) * Math.PI / 2)
+                                ctx.stroke() } } }
         } }
 }
