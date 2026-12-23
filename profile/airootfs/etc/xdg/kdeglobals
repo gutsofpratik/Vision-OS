@@ -15,5 +15,14 @@ menuFont=Inter,10,-1,5,50,0,0,0,0,0
 toolBarFont=Inter,10,-1,5,50,0,0,0,0,0
 smallestReadableFont=Inter,8,-1,5,50,0,0,0,0,0
 
+[Colors:Selection]
+# Foreign Qt/KDE menus highlight with the Vision accent
+# pill (same #0a84ff as shell/app menus), not Breeze stock
+# blue-grey (Pratik Dec 23 premium menu).
+BackgroundNormal=10,132,255
+ForegroundNormal=255,255,255
+DecorationFocus=10,132,255
+DecorationHover=10,132,255
+
 [WM]
 activeFont=Inter,10,-1,5,50,0,0,0,0,0

@@ -146,6 +146,13 @@ package() {
     # (context menus, GTK dialogs; Dec 23 2026).
     install -Dm644 "$startdir/../../profile/airootfs/etc/xdg/$d/gtk.css" \
       "$pkgdir/etc/xdg/$d/gtk.css"
+    # VisionGlass GTK theme (Dec 23 premium menu): profile-only
+    # would leave installed systems on the stock Adwaita menu.
+    for v in gtk.css gtk-dark.css; do
+      install -Dm644 \
+        "$startdir/../../profile/airootfs/usr/share/themes/VisionGlass/$d/$v" \
+        "$pkgdir/usr/share/themes/VisionGlass/$d/$v"
+    done
   done
   # Selected-font fontconfig (Pratik, Dec 23: no stock-font areas
   # anywhere, incl. foreign/compat chrome). This lived ONLY as
@@ -232,6 +239,23 @@ package() {
     || { echo "glass-shell kdeglobals titlebar font missing"; return 1; }
   grep -qx 'gtk-font-name=Inter 10' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
     || { echo "glass-shell GTK font missing (stock GTK font)"; return 1; }
+  grep -qx 'gtk-theme-name=VisionGlass' \
+      "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
+    || { echo "glass-shell GTK menu theme unselected (stock menu)"; return 1; }
+  grep -qx 'gtk-theme-name=VisionGlass' \
+      "$pkgdir/etc/xdg/gtk-4.0/settings.ini" \
+    || { echo "glass-shell GTK4 menu theme unselected (stock menu)"; return 1; }
+  for f in usr/share/themes/VisionGlass/gtk-3.0/gtk.css \
+           usr/share/themes/VisionGlass/gtk-3.0/gtk-dark.css \
+           usr/share/themes/VisionGlass/gtk-4.0/gtk.css \
+           usr/share/themes/VisionGlass/gtk-4.0/gtk-dark.css; do
+    test -f "$pkgdir/$f" \
+      || { echo "glass-shell VisionGlass theme $f missing"; return 1; }
+    grep -q 'border-radius: 14px' "$pkgdir/$f" \
+      || { echo "glass-shell VisionGlass $f lost menu radius"; return 1; }
+  done
+  grep -q '^BackgroundNormal=10,132,255' "$pkgdir/etc/xdg/kdeglobals" \
+    || { echo "glass-shell KDE menu selection accent missing"; return 1; }
   grep -q '<family>Inter</family>' "$pkgdir/etc/fonts/conf.d/60-vision-fonts.conf" \
     || { echo "glass-shell fontconfig Inter alias missing"; return 1; }
   # Compat chrome specifics (Dec 20 Firefox): CSD apps forced to

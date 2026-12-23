@@ -1,0 +1,68 @@
+/* VisionGlass GTK3 dark variant: same menu grammar as
+   gtk.css, dark glass fill. Loaded when an app requests the
+   dark variant (gtk-application-prefer-dark-theme). */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+menu, .menu, popover.menu, popover.background.menu {
+  background-color: rgba(41, 41, 44, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42),
+              0 2px 8px rgba(0, 0, 0, 0.28);
+  font-family: Inter, sans-serif;
+  font-size: 13px;
+  color: #ffffff;
+}
+menu menuitem, .menu menuitem, popover.menu modelbutton,
+popover.menu menuitem {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: #ffffff;
+}
+menu menuitem:hover, .menu menuitem:hover,
+popover.menu modelbutton:hover, popover.menu menuitem:hover {
+  background-color: #0a84ff;
+  color: #ffffff;
+}
+menu menuitem:disabled, .menu menuitem:disabled,
+popover.menu modelbutton:disabled {
+  color: rgba(255, 255, 255, 0.38);
+  background-color: transparent;
+}
+menu separator, .menu separator, popover.menu separator {
+  background-color: rgba(255, 255, 255, 0.16);
+  min-height: 1px;
+  margin: 4px 10px 4px 28px;
+}
+menu menuitem accelerator, .menu menuitem accelerator {
+  color: rgba(255, 255, 255, 0.60);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+}
+menu menuitem:hover accelerator, .menu menuitem:hover accelerator {
+  color: rgba(255, 255, 255, 0.75);
+}
+menu arrow, .menu arrow {
+  min-width: 13px;
+  min-height: 13px;
+  color: rgba(255, 255, 255, 0.60);
+}
+menu menuitem:hover arrow, .menu menuitem:hover arrow {
+  color: #ffffff;
+}
+menu check, menu radio, .menu check, .menu radio {
+  min-width: 14px;
+  min-height: 14px;
+  margin-right: 8px;
+}
+tooltip {
+  background-color: rgba(41, 41, 44, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-family: Inter, sans-serif;
+  font-size: 12px;
+  color: #ffffff;
+}

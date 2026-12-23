@@ -371,9 +371,13 @@ QtObject {
     // appearances (video menus 08:10 read clean over any wallpaper).
     // Clear glass is for chrome; text menus get this one shared
     // token so shell and app menus stop being two materials.
+    // Alpha eased 0.86 -> 0.82/0.84 (Dec 23 premium menu):
+    // the GlassPanel rim/sheen now carries the material, so
+    // the fill can let a little more of the window through
+    // without ghosting text (no in-window backdrop blur).
     readonly property color menuGlass: solidGlass ? _solidPanel
-        : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.86)
-               : Qt.rgba(0.98, 0.98, 0.99, 0.86)
+        : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.82)
+               : Qt.rgba(0.98, 0.98, 0.99, 0.84)
     // Segmented selection is NEVER blue/accent (video 13:23): a
     // grey track with a lighter pill. Light track is a grey step
     // so the white pill reads on white content (white-on-white
@@ -516,6 +520,10 @@ QtObject {
     readonly property int radiusSheet: 18
     readonly property int radiusPopover: 14
     readonly property int radiusMenu: 14
+    // Menu hover pill: concentric inside radiusMenu at the
+    // 6px panel inset (14 - 6 - 1 hairline), one grammar
+    // for app + desktop menus (Pratik Dec 23 premium menu).
+    readonly property int radiusMenuItem: 7
     // Back-compat duration tokens, now canonical: spring = window
     // response (0 under RM: spatial consumers land in final geometry);
     // fade = 140 ms colour fade, 100 ms RM opacity-only path.

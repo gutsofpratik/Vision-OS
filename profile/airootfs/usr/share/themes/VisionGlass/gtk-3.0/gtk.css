@@ -1,0 +1,76 @@
+/* VisionGlass GTK3: Adwaita base, Vision menu grammar.
+   Pratik Dec 23, 2026: right-click menus in foreign/compat
+   apps read stock/default, not Mac premium. No gtk-theme-name
+   was set anywhere, so every GTK app (Firefox, Chromium-GTK,
+   file choosers) drew the plain Adwaita menu: square-ish,
+   tight rows, grey hover. This theme keeps the Adwaita base
+   for every other widget (import below, nothing re-styled
+   that Vision does not own) and re-draws only menus /
+   popovers to the shell grammar: 14px radius, 6px panel
+   inset, 28px rows, accent hover pill with 7px radius,
+   label-aligned separators, quiet accelerators, Inter. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+
+menu, .menu, popover.menu, popover.background.menu {
+  background-color: rgba(250, 250, 252, 0.94);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 14px;
+  padding: 6px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18),
+              0 2px 8px rgba(0, 0, 0, 0.10);
+  font-family: Inter, sans-serif;
+  font-size: 13px;
+  color: #1d1d1f;
+}
+menu menuitem, .menu menuitem, popover.menu modelbutton,
+popover.menu menuitem {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: #1d1d1f;
+}
+menu menuitem:hover, .menu menuitem:hover,
+popover.menu modelbutton:hover, popover.menu menuitem:hover {
+  background-color: #0a84ff;
+  color: #ffffff;
+}
+menu menuitem:disabled, .menu menuitem:disabled,
+popover.menu modelbutton:disabled {
+  color: rgba(29, 29, 31, 0.38);
+  background-color: transparent;
+}
+menu separator, .menu separator, popover.menu separator {
+  background-color: rgba(0, 0, 0, 0.12);
+  min-height: 1px;
+  margin: 4px 10px 4px 28px;
+}
+menu menuitem accelerator, .menu menuitem accelerator {
+  color: rgba(29, 29, 31, 0.55);
+  font-size: 11px;
+  letter-spacing: 0.3px;
+}
+menu menuitem:hover accelerator, .menu menuitem:hover accelerator {
+  color: rgba(255, 255, 255, 0.75);
+}
+menu arrow, .menu arrow {
+  min-width: 13px;
+  min-height: 13px;
+  color: rgba(29, 29, 31, 0.55);
+}
+menu menuitem:hover arrow, .menu menuitem:hover arrow {
+  color: #ffffff;
+}
+menu check, menu radio, .menu check, .menu radio {
+  min-width: 14px;
+  min-height: 14px;
+  margin-right: 8px;
+}
+tooltip {
+  background-color: rgba(250, 250, 252, 0.94);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-family: Inter, sans-serif;
+  font-size: 12px;
+  color: #1d1d1f;
+}

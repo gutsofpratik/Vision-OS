@@ -10,7 +10,14 @@
 // qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
-// Glass context / pull-down menu, macOS-first: translucent glass panel,
+// Glass context / pull-down menu, macOS-first (Pratik Dec 23:
+// right-click menu read stock/default, not Mac premium): the
+// panel is the shared GlassPanel material (sheen, inner glow,
+// specular top rim, bottom shade) over a soft layered shadow
+// stack -- never a flat rectangle with hard offset shadows.
+// One hover pill per panel fades in and snaps row to row
+// (instant tracking, Dec 20), separators align to the label
+// column, shortcut tails are quiet subhead. Translucent glass panel,
 // hairline, 13px rows, accent hover, danger rows red, checkmarks and
 // shortcut hints right-aligned, separators, disabled rows dimmed with
 // optional why-disabled tooltip text. Keyboard: Up/Down/Home/End,
@@ -424,23 +431,30 @@ Item {
             MouseArea { anchors.fill: parent; enabled: root._shown
                         onClicked: root.close()
                         onWheel: root.close() }
-            // Soft shadow: two offset translucent rounded rects
-            // under the panel (compositor shadow is KWin's job
-            // for windows; menus draw their own).
+            // Soft shadow: four layered rounds falling BELOW
+            // the panel (shell GlassPanel recipe, same
+            // shadowOpacities), widest faintest -- the old two
+            // full-size offset rects read as a hard stock
+            // drop shadow through the translucent fill.
             // Shadows scale WITH the panel: full-size shadows
             // under a still-scaling panel read as a black
             // trail/fringe behind the menu (Pratik Dec 20).
-            Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
-                        height: panel.height; radius: Theme.radiusMenu
-                        scale: panel.scale
-                        transformOrigin: panel.transformOrigin
-                        color: Theme.shadowSoft; opacity: panel.opacity }
-            Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
-                        height: panel.height; radius: Theme.radiusMenu
-                        scale: panel.scale
-                        transformOrigin: panel.transformOrigin
-                        color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
-            Rectangle {
+            Repeater { model: Theme.shadowOpacities
+                Rectangle { required property var modelData
+                            required property int index
+                            x: panel.x + [10, 6, 3, 1][index]
+                            y: panel.y + [30, 22, 15, 9][index]
+                            width: panel.width
+                                   - 2 * [10, 6, 3, 1][index]
+                            height: panel.height
+                                    - [30, 22, 15, 9][index] + 14
+                            radius: Math.max(0, Theme.radiusMenu
+                                             - [10, 6, 3, 1][index])
+                            scale: panel.scale
+                            transformOrigin: panel.transformOrigin
+                            color: Theme.shadowSoft
+                            opacity: panel.opacity * modelData * 1.5 } }
+            GlassPanel {
                 id: panel
                 x: root._panelX; y: root._panelY
                 width: root.menuWidth
@@ -454,13 +468,32 @@ Item {
                 border.color: Theme.hairline; border.width: 1
                 opacity: root._shown && surface._entered ? 1 : 0
                 scale: (root._shown && surface._entered)
-                       || Theme.reduceMotion ? 1 : 0.97
+                       || Theme.reduceMotion ? 1 : 0.98
                 transformOrigin: root._panelOrigin
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                        easing.type: Easing.OutCubic } }
                 Behavior on scale { enabled: !Theme.reduceMotion
                                                      NumberAnimation { duration: root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                      easing.type: Easing.OutCubic } }
+                // One hover pill (MenuBar grammar): fades in,
+                // snaps row to row -- instant tracking, no
+                // glide trail (Pratik Dec 20). Inset 6 from the
+                // panel edge, concentric radiusMenuItem.
+                Rectangle { id: menuPill; x: 6
+                    width: panel.width - 12; height: root.rowHeight
+                    radius: Theme.radiusMenuItem
+                    color: Theme.appAccent
+                    y: 6 + (root.currentIndex >= 0
+                            ? root._rowOffset(root.model,
+                                              root.currentIndex)
+                            : 0) - menuFlick.contentY
+                    opacity: root._shown && root.currentIndex >= 0
+                             && root.entryEnabled(root.currentIndex)
+                             ? 1 : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                                  ? Theme.reduceMotionFadeMs : 70
+                        easing.type: Easing.OutCubic } } }
                 Flickable {
                     id: menuFlick
                     anchors.fill: parent
@@ -542,22 +575,17 @@ Item {
                     // menu tree is built on open, so four Loaders
                     // per row were pure open-time allocation; a
                     // hidden part carries no text/icon name.
-                    Rectangle { // separator
+                    Rectangle { // separator, aligned to the
+                        // label column (mac grammar), not ruled
+                        // across the glyph gutter
                         visible: row._sep
                         anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        anchors.leftMargin: root._labelX
+                        anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         height: 1; color: Theme.hairline
                     }
-                    Rectangle { // hover / keyboard highlight: only the
-                        // current row's rect is visible at all (every
-                        // row used to render a transparent rect).
-                        visible: row.enabledRow && row._current
-                        anchors.fill: parent
-                        anchors.leftMargin: 5; anchors.rightMargin: 5
-                        radius: 6
-                        color: Theme.appAccent
-                    }
+                    // Highlight is the panel's single pill.
                     GlassIcon { // checkmark, drawn never unicode
                         visible: row._checked
                         x: 6; width: 14; height: 14
@@ -570,7 +598,7 @@ Item {
                     }
                     GlassIcon { // leading glyph, drawn (icon entries)
                         visible: !row._sep && row._icon.length > 0
-                        x: root._labelX - 26; width: 16; height: 16
+                        x: root._labelX - 25; width: 16; height: 16
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._icon
                         opacity: row._current && row.enabledRow ? 1
@@ -617,7 +645,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.hasTail ? row.tail : ""
                         font.family: Theme.font
-                        font.pixelSize: Theme.callout
+                        font.pixelSize: Theme.subhead
+                        font.letterSpacing: 0.3
                         opacity: row.enabledRow ? 1
                                : Theme.menuDisabledOpacity
                         color: row._current && row.enabledRow
@@ -658,29 +687,29 @@ Item {
                 }
                 }
             }
-            Rectangle { x: subPanel.x; y: subPanel.y + 5
-                        width: subPanel.width; height: subPanel.height
-                        radius: Theme.radiusMenu
-                        scale: subPanel.scale
-                        transformOrigin: subPanel.transformOrigin
-                        color: Theme.shadowSoft
-                        visible: root._subParent >= 0
-                                 || subPanel.opacity > 0.01
-                        opacity: subPanel.opacity }
-            Rectangle { x: subPanel.x; y: subPanel.y + 2
-                        width: subPanel.width; height: subPanel.height
-                        radius: Theme.radiusMenu
-                        scale: subPanel.scale
-                        transformOrigin: subPanel.transformOrigin
-                        color: Theme.shadowSoft
-                        visible: root._subParent >= 0
-                                 || subPanel.opacity > 0.01
-                        opacity: subPanel.opacity * 0.7 }
+            Repeater { model: Theme.shadowOpacities
+                Rectangle { required property var modelData
+                            required property int index
+                            x: subPanel.x + [10, 6, 3, 1][index]
+                            y: subPanel.y + [30, 22, 15, 9][index]
+                            width: subPanel.width
+                                   - 2 * [10, 6, 3, 1][index]
+                            height: subPanel.height
+                                    - [30, 22, 15, 9][index] + 14
+                            radius: Math.max(0, Theme.radiusMenu
+                                             - [10, 6, 3, 1][index])
+                            scale: subPanel.scale
+                            transformOrigin: subPanel.transformOrigin
+                            color: Theme.shadowSoft
+                            visible: root._subParent >= 0
+                                     || subPanel.opacity > 0.01
+                            opacity: subPanel.opacity
+                                     * modelData * 1.5 } }
             // Submenu panel: same delegate logic as the
             // parent panel above (keep row rendering in
             // sync); only entries/metrics/highlight/
             // hover-click targets and _hasSub differ.
-            Rectangle {
+            GlassPanel {
                 id: subPanel
                 x: root._subX; y: root._subY
                 width: root._subMetrics.width
@@ -695,13 +724,32 @@ Item {
                          && root._subParent >= 0 ? 1 : 0
                 scale: (root._shown && surface._entered
                         && root._subParent >= 0)
-                       || Theme.reduceMotion ? 1 : 0.97
+                       || Theme.reduceMotion ? 1 : 0.98
                 transformOrigin: root._subOrigin
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._subParent >= 0 ? Theme.menuInMs : Theme.menuOutMs
                                                        easing.type: Easing.OutCubic } }
                 Behavior on scale { enabled: !Theme.reduceMotion
                                                      NumberAnimation { duration: root._subParent >= 0 ? Theme.menuInMs : Theme.menuOutMs
                                                      easing.type: Easing.OutCubic } }
+                Rectangle { id: subPill; x: 6
+                    width: subPanel.width - 12
+                    height: root.rowHeight
+                    radius: Theme.radiusMenuItem
+                    color: Theme.appAccent
+                    y: 6 + (root._subIndex >= 0
+                            ? root._rowOffset(root._subModel,
+                                              root._subIndex)
+                            : 0) - subFlick.contentY
+                    opacity: root._shown && root._subParent >= 0
+                             && root._subIndex >= 0
+                             && root._subModel[root._subIndex]
+                             && !root._subModel[root._subIndex].separator
+                             && root._subModel[root._subIndex].enabled
+                                !== false ? 1 : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                                  ? Theme.reduceMotionFadeMs : 70
+                        easing.type: Easing.OutCubic } } }
                 Flickable {
                     id: subFlick
                     anchors.fill: parent
@@ -782,22 +830,15 @@ Item {
                     // menu tree is built on open, so four Loaders
                     // per row were pure open-time allocation; a
                     // hidden part carries no text/icon name.
-                    Rectangle { // separator
+                    Rectangle { // separator, label-aligned
                         visible: subRow._sep
                         anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        anchors.leftMargin: root._subLabelX
+                        anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         height: 1; color: Theme.hairline
                     }
-                    Rectangle { // hover / keyboard highlight: only the
-                        // current row's rect is visible at all (every
-                        // row used to render a transparent rect).
-                        visible: subRow.enabledRow && subRow._current
-                        anchors.fill: parent
-                        anchors.leftMargin: 5; anchors.rightMargin: 5
-                        radius: 6
-                        color: Theme.appAccent
-                    }
+                    // Highlight is the panel's single pill.
                     GlassIcon { // checkmark, drawn never unicode
                         visible: subRow._checked
                         x: 6; width: 14; height: 14
@@ -810,7 +851,7 @@ Item {
                     }
                     GlassIcon { // leading glyph, drawn (icon entries)
                         visible: !subRow._sep && subRow._icon.length > 0
-                        x: root._subLabelX - 26; width: 16; height: 16
+                        x: root._subLabelX - 25; width: 16; height: 16
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._icon
                         opacity: subRow._current && subRow.enabledRow ? 1
@@ -856,7 +897,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: subRow.hasTail ? subRow.tail : ""
                         font.family: Theme.font
-                        font.pixelSize: Theme.callout
+                        font.pixelSize: Theme.subhead
+                        font.letterSpacing: 0.3
                         opacity: subRow.enabledRow ? 1
                                : Theme.menuDisabledOpacity
                         color: subRow._current && subRow.enabledRow

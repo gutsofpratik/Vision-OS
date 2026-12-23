@@ -806,7 +806,7 @@ Window {
                                   ? Theme.popInMs : Theme.popOutMs
                     easing.type: Easing.OutQuint } }
             backdropSurface: "wallpaper"; backdropAnchor: "full"
-            width: 220; height: deskMenuCol.implicitHeight + 12
+            width: 228; height: deskMenuCol.implicitHeight + 12
             radius: Theme.radiusMenu; color: Theme.glass
             x: Math.max(6, Math.min(win.deskMenuX - width,
                                     win.width - width - 6))
@@ -826,19 +826,19 @@ Window {
                                          + win.deskMenuName
                         Accessible.onPressAction: deskRow.activate()
                         Rectangle { id: deskRowBg; anchors.fill: parent
-                            radius: Theme.radiusChip
+                            radius: Theme.radiusMenuItem
                             color: deskHover.hovered
                                    ? Theme.accent : "transparent" }
                         HoverHandler { id: deskHover }
                         GlassUI.GlassIcon { anchors.left: parent.left
                             anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            name: deskCtxItem.modelData.glyph; width: 15; height: 15
+                            name: deskCtxItem.modelData.glyph; width: 16; height: 16
                             haloColor: deskHover.hovered
                                        ? "transparent" : win.deskMenuHalo
                             color: deskHover.hovered ? "white" : Theme.text }
                         Text { anchors.left: parent.left
-                               anchors.leftMargin: 31
+                               anchors.leftMargin: 32
                                anchors.verticalCenter: parent.verticalCenter
                                text: deskCtxItem.modelData.label
                                color: deskHover.hovered
@@ -865,38 +865,48 @@ Window {
     component DeskMenuRow: Item {
         id: deskMenuRow
         required property var modelData
-        width: parent ? parent.width : 220
-        height: deskMenuRow.modelData.sep ? 9 : 27
+        // Submenus (Sort By) are checkmark + label only, mac
+        // grammar: a glyph AND a check crowding the gutter
+        // read stock (Pratik Dec 23 premium menu).
+        property bool showGlyph: true
+        width: parent ? parent.width : 228
+        height: deskMenuRow.modelData.sep ? 9 : 28
         Accessible.role: deskMenuRow.modelData.sep ? Accessible.NoRole
                                        : Accessible.MenuItem
         Accessible.name: deskMenuRow.modelData.label || ""
         Accessible.checked: deskMenuRow.modelData.checked === true
         Accessible.onPressAction: rowArea.activate()
-        Rectangle { anchors.centerIn: parent
-            width: parent.width - 16; height: 1
+        Rectangle { anchors.left: parent.left
+            anchors.leftMargin: deskMenuRow.showGlyph ? 42 : 28
+            anchors.right: parent.right; anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            height: 1
             color: Theme.hairline; visible: deskMenuRow.modelData.sep === true }
-        Rectangle { anchors.fill: parent; radius: 7
+        Rectangle { anchors.fill: parent; radius: Theme.radiusMenuItem
             color: rowHover.hovered && !deskMenuRow.modelData.sep
                    ? Theme.accent : "transparent" }
         HoverHandler { id: rowHover
             onHoveredChanged: if (hovered && !deskMenuRow.modelData.sep)
                 win.deskSubMenu = deskMenuRow.modelData.submenu || "" }
         GlassUI.GlassIcon { visible: !deskMenuRow.modelData.sep
+                                     && deskMenuRow.showGlyph
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            name: deskMenuRow.modelData.glyph || "more"; width: 15; height: 15
+            name: deskMenuRow.modelData.glyph || "more"; width: 16; height: 16
             haloColor: rowHover.hovered
                        ? "transparent" : win.deskMenuHalo
             color: rowHover.hovered ? "white" : Theme.text }
         GlassUI.GlassIcon { visible: deskMenuRow.modelData.checked === true
-            anchors.left: parent.left; anchors.leftMargin: 24
+            anchors.left: parent.left
+            anchors.leftMargin: deskMenuRow.showGlyph ? 24 : 7
             anchors.verticalCenter: parent.verticalCenter
-            name: "check"; width: 11; height: 11
+            name: "check"; width: 13; height: 13
             haloColor: rowHover.hovered
                        ? "transparent" : win.deskMenuHalo
             color: rowHover.hovered ? "white" : Theme.accent }
         Text { visible: !deskMenuRow.modelData.sep
-            anchors.left: parent.left; anchors.leftMargin: 40
+            anchors.left: parent.left
+            anchors.leftMargin: deskMenuRow.showGlyph ? 42 : 28
             anchors.right: parent.right; anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight; text: deskMenuRow.modelData.label || ""
@@ -908,7 +918,7 @@ Window {
         GlassUI.GlassIcon { visible: !!deskMenuRow.modelData.submenu
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            name: "chevron-right"; width: 12; height: 12
+            name: "chevron-right"; width: 13; height: 13
             haloColor: rowHover.hovered
                        ? "transparent" : win.deskMenuHalo
             color: rowHover.hovered ? "white" : win.deskMenuMuted }
@@ -937,8 +947,9 @@ Window {
         visible: win.deskCtxOpen || opacity > 0.01
         enabled: win.deskCtxOpen
         opacity: win.deskCtxOpen ? 1 : 0
-        scale: win.deskCtxOpen ? 1 : 0.97
-        transformOrigin: Item.TopLeft
+        scale: win.deskCtxOpen ? 1 : 0.98
+        transformOrigin: win.deskMenuX > x + width / 2
+                         ? Item.TopRight : Item.TopLeft
         Behavior on opacity { NumberAnimation {
             duration: win.deskCtxOpen
                       ? Theme.popInMs : Theme.popOutMs
@@ -948,7 +959,7 @@ Window {
                               ? Theme.popInMs : Theme.popOutMs
                 easing.type: Easing.OutQuint } }
         backdropSurface: "wallpaper"; backdropAnchor: "full"
-        width: 232; height: deskCtxCol.implicitHeight + 12
+        width: 240; height: deskCtxCol.implicitHeight + 12
         radius: Theme.radiusMenu; color: Theme.glass
         x: Math.max(6, Math.min(win.deskMenuX, win.width - width - 6))
         y: Math.max(34, Math.min(win.deskMenuY,
@@ -975,18 +986,18 @@ Window {
                           ? Theme.popInMs : Theme.popOutMs
                 easing.type: Easing.OutQuint } }
         backdropSurface: "wallpaper"; backdropAnchor: "full"
-        width: 220; height: deskSubCol.implicitHeight + 12
+        width: 228; height: deskSubCol.implicitHeight + 12
         radius: Theme.radiusMenu; color: Theme.glass
         x: deskCtx.x + deskCtx.width - 4 + width <= win.width - 6
            ? deskCtx.x + deskCtx.width - 4
            : Math.max(6, deskCtx.x - width + 4)
         y: Math.max(34, Math.min(
-            deskCtx.y + (win.deskSubMenu === "sort" ? 150 : 204),
+            deskCtx.y + (win.deskSubMenu === "sort" ? 158 : 214),
             win.height - height - 14))
         Column { id: deskSubCol; anchors.fill: parent
                  anchors.margins: 6; spacing: 0
             Repeater { model: win.deskSortItems
-                DeskMenuRow { } } } }
+                DeskMenuRow { showGlyph: false } } } }
 
     // ---- View Options inspector (round 2 B A2) ----
     // Free-floating non-modal panel, title + close dot, popup

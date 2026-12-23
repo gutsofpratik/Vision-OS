@@ -548,6 +548,9 @@ QtObject {
     // controls must not sparkle louder than the panel holding them).
     readonly property int radiusDock: 18 // at the 720p reference (Dock scales it), ~1/3 plate, not capsule
     readonly property int radiusMenu: 14
+    // Menu hover pill, concentric inside radiusMenu at the
+    // 6px inset; mirrors glass-ui Theme (Dec 23 premium menu).
+    readonly property int radiusMenuItem: 7
     readonly property int radiusTooltip: 12
     readonly property int radiusSmall: 8
     // Control Centre large cards (Display/Sound/detail share one corner).
