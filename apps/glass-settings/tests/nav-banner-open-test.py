@@ -61,7 +61,7 @@ be = qml['BackendError.qml']
 chk('BackendError messages list (one banner per slot)',
     'property var messages' in be and 'readonly property string picked' in be)
 chk('BackendError suppresses refresh timeout banner',
-    'm !== qsTr("This is taking too long. Try again.")' in be)
+    'line !== qsTr("This is taking too long. Try again.")' in be)
 chk('BackendError drops timeout/duplicate lines in multi-line errors',
     'kept.indexOf(line) < 0' in be)
 chk('BackendError visible only on picked real failure',
