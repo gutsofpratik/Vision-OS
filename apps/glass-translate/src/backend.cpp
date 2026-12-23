@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "dictation.h"
 #include "ocr.h"
+#include "languages.h"
 #include "speech.h"
 #include <QClipboard>
 #include <QDateTime>
@@ -11,6 +12,9 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -2425,8 +2429,7 @@ TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
     m_favourites = load(QStringLiteral("favourites"));
     const QString savedFrom = st.value(QStringLiteral("fromLang")).toString();
     const QString savedTo = st.value(QStringLiteral("toLang")).toString();
-    if (validLang(savedFrom) && validLang(savedTo)
-        && savedFrom != savedTo) {
+    if (GlassLanguages::validPair(savedFrom, savedTo)) {
         m_savedFrom = savedFrom;
         m_savedTo = savedTo;
     }
@@ -2436,7 +2439,7 @@ TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
         QJsonObject o = v.toObject();
         const QString f = o.value("from").toString();
         const QString t = o.value("to").toString();
-        if (validLang(f) && validLang(t) && f != t
+        if (GlassLanguages::validPair(f, t)
             && m_recentPairs.size() < 5)
             m_recentPairs << QVariantMap{{QStringLiteral("from"), f},
                                          {QStringLiteral("to"), t}};
@@ -3427,7 +3430,7 @@ QStringList TranslateBackend::phrasebook() const {
 }
 bool TranslateBackend::setLanguagePair(const QString& from,
                                        const QString& to) {
-    if (!validLang(from) || !validLang(to) || from == to) return false;
+    if (!GlassLanguages::validPair(from, to)) return false;
     m_savedFrom = from;
     m_savedTo = to;
     QVariantList recent;
@@ -3463,9 +3466,7 @@ QString TranslateBackend::shareText(const QString& source,
     if (source.trimmed().isEmpty() || target.trimmed().isEmpty())
         return QString();
     auto name = [](const QString& lang) {
-        return lang == QStringLiteral("hi") ? QStringLiteral("Hindi")
-             : lang == QStringLiteral("mr") ? QStringLiteral("Marathi")
-                                            : QStringLiteral("English");
+        return GlassLanguages::nameFor(lang);
     };
     QString out = name(from) + QStringLiteral(": ") + source.trimmed()
         + QLatin1Char('\n') + name(to) + QStringLiteral(": ")
@@ -3875,9 +3876,7 @@ QString TranslateBackend::exportList(const QString& kind,
         return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
     }
     auto name = [](const QString& lang) {
-        return lang == QStringLiteral("hi") ? QStringLiteral("Hindi")
-             : lang == QStringLiteral("mr") ? QStringLiteral("Marathi")
-                                            : QStringLiteral("English");
+        return GlassLanguages::nameFor(lang);
     };
     QStringList blocks;
     blocks << (kind == QStringLiteral("favourites")
@@ -5406,4 +5405,96 @@ void TranslateBackend::transcribeDictation() {
     proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(cmd.program, cmd.arguments);
     setDictationState(QStringLiteral("transcribing"));
+}
+
+// ---- language catalog + online translation (src/languages.*) ----
+QVariant TranslateBackend::languages() const {
+    return GlassLanguages::search(QString());
+}
+QVariant TranslateBackend::searchLanguages(const QString& query) const {
+    return GlassLanguages::search(query);
+}
+QString TranslateBackend::languageName(const QString& code) const {
+    return GlassLanguages::nameFor(code);
+}
+QString TranslateBackend::languageNative(const QString& code) const {
+    return GlassLanguages::nativeFor(code);
+}
+bool TranslateBackend::isOfflineLang(const QString& code) const {
+    return GlassLanguages::isOffline(code);
+}
+void TranslateBackend::cancelOnline() {
+    if (!m_onlineReply) return;
+    QNetworkReply* reply = m_onlineReply;
+    m_onlineReply = nullptr;
+    reply->abort();
+    reply->deleteLater();
+    emit onlineChanged();
+}
+bool TranslateBackend::translateOnline(const QString& text,
+                                       const QString& from,
+                                       const QString& to) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) return false;
+    if (!GlassLanguages::validPair(from, to)) {
+        m_error = tr("That language pair is not available.");
+        emit changed();
+        return false;
+    }
+    if (trimmed.size() > 2000) {
+        m_error = tr("Online translation is limited to 2000 "
+                     "characters at a time — shorten the text "
+                     "and try again.");
+        emit changed();
+        return false;
+    }
+    cancelOnline(); // a newer request replaces one in flight
+    if (!m_net) m_net = new QNetworkAccessManager(this);
+    QNetworkRequest request(
+        QUrl(GlassLanguages::onlineUrl(trimmed, from, to)));
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("VisionOS-Translate"));
+    request.setTransferTimeout(15000);
+    m_onlineFrom = from;
+    m_onlineTo = to;
+    m_onlineReply = m_net->get(request);
+    emit onlineChanged();
+    connect(m_onlineReply, &QNetworkReply::finished, this, [this] {
+        QNetworkReply* reply = m_onlineReply;
+        if (!reply) return; // cancelled/replaced already
+        m_onlineReply = nullptr;
+        const QString from = m_onlineFrom;
+        const QString to = m_onlineTo;
+        const QByteArray body = reply->readAll();
+        const QNetworkReply::NetworkError err = reply->error();
+        const int status = reply->attribute(
+            QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        reply->deleteLater();
+        emit onlineChanged();
+        if (err != QNetworkReply::NoError || status >= 400) {
+            emit onlineFailed(
+                status == 429
+                    ? tr("The online translation service is "
+                         "rate-limiting requests right now. "
+                         "Wait a moment and try again.")
+                    : tr("Online translation failed — check "
+                         "your internet connection and try "
+                         "again. Nothing was translated."),
+                from, to);
+            return;
+        }
+        const QVariantMap parsed =
+            GlassLanguages::parseOnlineResponse(body);
+        if (!parsed.value(QStringLiteral("ok")).toBool()) {
+            emit onlineFailed(
+                parsed.value(QStringLiteral("error")).toString(),
+                from, to);
+            return;
+        }
+        emit onlineFinished(
+            parsed.value(QStringLiteral("result")).toString(),
+            parsed.value(QStringLiteral("detected")).toString(),
+            from, to);
+    });
+    return true;
 }

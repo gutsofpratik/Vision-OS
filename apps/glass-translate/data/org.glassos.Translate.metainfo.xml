@@ -3,10 +3,10 @@
   <id>org.glassos.Translate</id>
   <pkgname>glass-translate</pkgname>
   <name>Translate</name>
-  <summary>Offline English–Hindi–Marathi dictionary</summary>
+  <summary>Translate between 120+ languages; English–Hindi–Marathi offline</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <description><p>Vision Translate: offline word-and-phrase dictionary for English, Hindi and Marathi, with romanisation, a personal glossary, history, favourites with flashcard review, a searchable dictionary browser, spoken output, image OCR and on-device dictation through system tools. No network is used.</p></description>
+  <description><p>Vision Translate: searchable language dropdowns for 120+ languages with detect-language and swap. English, Hindi and Marathi use the offline word-and-phrase dictionary on this device (romanisation, personal glossary, history, favourites with flashcard review, searchable dictionary browser, spoken output, image OCR, on-device dictation); other languages use the online Google Translate service and are labelled online, because that text leaves the device.</p></description>
   <launchable type="desktop-id">org.glassos.Translate.desktop</launchable>
   <icon type="stock">org.glassos.Translate</icon>
 </component>

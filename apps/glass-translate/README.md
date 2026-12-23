@@ -506,3 +506,29 @@ categories) — PASS 315/315 here; qmllint shows
 only the unresolved-GlassUI module class present when the
 module is not built locally. Live window/keyboard traversal
 in a real session still owed.
+
+All languages + visible tabs (Dec 23, 2026, Pratik): only
+English/Hindi/Marathi showed, and Practice/Dictionary sat below
+the panes under the fold so only Translate ever appeared. The
+section tabs (Translate / Tools / Practice / Dictionary) now sit
+at the top, always visible, and each tab is its own screen.
+Language pickers are searchable dropdowns (search field +
+scrollable list, native names, checkmark, keyboard/Accessible)
+over a 130-language catalog (`src/languages.*`), both sides,
+with the swap disc between them and **Detect language** as a
+source option. English/Hindi/Marathi pairs keep using the
+bundled offline dictionary instantly and never touch the
+network; every other pair — and Detect, and the explicit
+"Full-sentence online translation" button on offline pairs —
+goes to the online Google Translate service, debounced, labelled
+online in the target pane and the footer, because that text
+leaves the device. Failures (no connection, rate limit,
+unreadable reply, >2000 characters) are stated and never
+replaced with a guessed result; the detected language is shown
+in the source pane title. Listen/Dictate/From-image stay
+English/Hindi/Marathi-only (their system tools are) and hide
+for other languages instead of pretending. Pair persistence and
+recent pairs now accept any catalog pair incl. auto. Harness:
+tests/run-translate-test.sh gains catalog/search/URL/parse and
+pair checks (pure core; the live service was verified by hand,
+not in the harness).

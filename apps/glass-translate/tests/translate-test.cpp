@@ -15,6 +15,7 @@
 // throwaway HOME — no microphone or speech model needed.
 #include "backend.h"
 #include "dictation.h"
+#include "languages.h"
 #include "ocr.h"
 #include "speech.h"
 #include <QDir>
@@ -1401,8 +1402,11 @@ int main(int argc, char** argv) {
     check(!b.setLanguagePair(QStringLiteral("en"),
                              QStringLiteral("en"))
               && !b.setLanguagePair(QStringLiteral("en"),
-                                    QStringLiteral("fr")),
-          "language pair validation");
+                                    QStringLiteral("xx"))
+              && b.setLanguagePair(QStringLiteral("en"),
+                                   QStringLiteral("fr")),
+          "language pair validation (catalog-wide, xx refused)");
+    b.setLanguagePair(QStringLiteral("en"), QStringLiteral("hi"));
     check(b.setLanguagePair(QStringLiteral("mr"),
                             QStringLiteral("en"))
               && b.savedFromLang() == QStringLiteral("mr")
@@ -1412,13 +1416,13 @@ int main(int argc, char** argv) {
           "language pair saved, recent pair front");
     b.setLanguagePair(QStringLiteral("en"), QStringLiteral("hi"));
     b.setLanguagePair(QStringLiteral("mr"), QStringLiteral("en"));
-    check(b.recentPairs().size() == 2,
+    check(b.recentPairs().size() == 3, // + en->fr from validation above
           "recent pairs dedupe instead of growing");
     {
         TranslateBackend b2; // same throwaway HOME: reads QSettings
         check(b2.savedFromLang() == QStringLiteral("mr")
                   && b2.savedToLang() == QStringLiteral("en")
-                  && b2.recentPairs().size() == 2,
+                  && b2.recentPairs().size() == 3,
               "language pair and recents persist across instances");
     }
     b.clearHistory();
@@ -2398,6 +2402,111 @@ int main(int argc, char** argv) {
         check(b.flashcardStats().toMap().contains(
                   QStringLiteral("nextDue")),
               "flashcard stats carry nextDue");
+    }
+
+    // Language catalog + online core (no network in harness:
+    // catalog/search/URL/parse are pure; live service verified
+    // separately, never faked here).
+    {
+        using namespace GlassLanguages;
+        check(catalog().size() >= 120, "catalog has 120+ languages");
+        QSet<QString> codes;
+        bool dup = false, blank = false;
+        for (const Language& l : catalog()) {
+            if (codes.contains(l.code)) dup = true;
+            codes.insert(l.code);
+            if (l.name.isEmpty() || l.native.isEmpty()) blank = true;
+        }
+        check(!dup && !blank, "catalog codes unique, names present");
+        check(isOffline("en") && isOffline("hi") && isOffline("mr")
+                  && !isOffline("fr") && !isOffline("auto"),
+              "offline trio only");
+        check(isKnown("fr") && isKnown("ja") && isKnown("zh-CN")
+                  && isKnown("ta") && isKnown("ur")
+                  && !isKnown("xx") && !isKnown("auto"),
+              "known codes incl Indian + CJK");
+        check(validPair("auto", "fr") && validPair("fr", "en")
+                  && !validPair("fr", "fr") && !validPair("fr", "auto")
+                  && !validPair("xx", "en") && !validPair("en", "xx"),
+              "pair validation: auto source only, distinct");
+        check(nameFor("auto") == "Detect language"
+                  && nameFor("fr") == "French"
+                  && nativeFor("fr") == QString::fromUtf8("Français")
+                  && nativeFor("hi") == QString::fromUtf8("हिंदी"),
+              "names + native names");
+        const QVariantList all = GlassLanguages::search("");
+        check(all.size() == catalog().size(),
+              "empty search returns whole catalog");
+        auto firstCode = [](const QVariantList& v) {
+            return v.isEmpty() ? QString()
+                : v.first().toMap().value("code").toString();
+        };
+        check(firstCode(GlassLanguages::search("fran")) == "fr", "search prefix fran");
+        check(firstCode(GlassLanguages::search("FR")) == "fr", "search code case-insens");
+        check(firstCode(GlassLanguages::search(QString::fromUtf8("Français"))) == "fr",
+              "search native name");
+        check(firstCode(GlassLanguages::search("hindi")) == "hi", "search hindi");
+        check(firstCode(GlassLanguages::search("marathi")) == "mr", "search marathi");
+        check(firstCode(GlassLanguages::search("japan")) == "ja", "search japan");
+        check(GlassLanguages::search("zzzznope").isEmpty(), "search no match empty");
+        check(GlassLanguages::search("chinese").size() >= 2, "search chinese variants");
+        bool offlineFlags = true;
+        for (const QVariant& v : all) {
+            const QVariantMap m = v.toMap();
+            if (m.value("offline").toBool()
+                != isOffline(m.value("code").toString()))
+                offlineFlags = false;
+        }
+        check(offlineFlags, "offline flags honest in search rows");
+        const QString url = onlineUrl(
+            QString::fromUtf8("good morning & thanks?"), "en", "fr");
+        check(url.startsWith("https://translate.google.com/")
+                  && url.contains("sl=en") && url.contains("tl=fr")
+                  && url.contains("%26") && !url.contains(" & "),
+              "online URL encoded");
+        check(onlineUrl("bonjour", "auto", "en").contains("sl=auto"),
+              "online URL autodetect");
+        const QVariantMap ok1 = parseOnlineResponse(
+            "[[[\"Bonjour mon ami\",\"Good morning friend\",null,null,3]],null,\"en\"]");
+        check(ok1.value("ok").toBool()
+                  && ok1.value("result").toString() == "Bonjour mon ami"
+                  && ok1.value("detected").toString() == "en",
+              "parse single segment + detected");
+        const QVariantMap ok2 = parseOnlineResponse(
+            "[[[\"Hello \",\"Bonjour \"],[\"world\",\"le monde\"]],null,\"fr\"]");
+        check(ok2.value("result").toString() == "Hello world"
+                  && ok2.value("detected").toString() == "fr",
+              "parse joins segments");
+        check(!parseOnlineResponse("not json").value("ok").toBool()
+                  && !parseOnlineResponse("{}").value("ok").toBool()
+                  && !parseOnlineResponse("[]").value("ok").toBool()
+                  && !parseOnlineResponse("[[],null,\"en\"]")
+                          .value("ok").toBool(),
+              "parse malformed/empty refused, never invented");
+        // Backend surface + pair persistence beyond the trio.
+        check(b.languages().toList().size() == catalog().size()
+                  && b.languageName("de") == "German"
+                  && b.isOfflineLang("mr") && !b.isOfflineLang("de"),
+              "backend catalog surface");
+        check(b.setLanguagePair("auto", "fr")
+                  && b.savedFromLang() == "auto"
+                  && b.savedToLang() == "fr",
+              "auto->fr pair persists");
+        check(b.setLanguagePair("en", "ja")
+                  && b.recentPairs().first().toMap()
+                         .value("to").toString() == "ja",
+              "en->ja recent pair");
+        check(!b.setLanguagePair("ja", "ja")
+                  && !b.setLanguagePair("en", "xx"),
+              "invalid pairs refused");
+        check(b.shareText("hello", "bonjour", "en", "fr", "")
+                  .contains("French: bonjour"),
+              "share text names online languages");
+        check(!b.translateOnline("", "en", "fr")
+                  && !b.translateOnline(QString(2001, 'a'), "en", "fr")
+                  && !b.onlineBusy(),
+              "online empty/overlong refused before network");
+        b.setLanguagePair("en", "hi");
     }
     b.clearHistory(); b.clearFavourites(); b.clearGlossary();
 

@@ -1,0 +1,265 @@
+#include "languages.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QUrl>
+#include <QUrlQuery>
+#include <algorithm>
+
+namespace GlassLanguages {
+
+// code|English name|native name — the languages the online
+// service actually accepts, alphabetical by English name.
+const QVector<Language>& catalog() {
+    static const QVector<Language> list = [] {
+        QVector<Language> v;
+        const QString raw = QStringLiteral(R"LANG(
+af|Afrikaans|Afrikaans
+sq|Albanian|Shqip
+am|Amharic|አማርኛ
+ar|Arabic|العربية
+hy|Armenian|Հայերեն
+as|Assamese|অসমীয়া
+ay|Aymara|Aymar aru
+az|Azerbaijani|Azərbaycan
+bm|Bambara|Bamanankan
+eu|Basque|Euskara
+be|Belarusian|Беларуская
+bn|Bengali|বাংলা
+bho|Bhojpuri|भोजपुरी
+bs|Bosnian|Bosanski
+bg|Bulgarian|Български
+ca|Catalan|Català
+ceb|Cebuano|Cebuano
+ny|Chichewa|Chichewa
+zh-CN|Chinese (Simplified)|简体中文
+zh-TW|Chinese (Traditional)|繁體中文
+co|Corsican|Corsu
+hr|Croatian|Hrvatski
+cs|Czech|Čeština
+da|Danish|Dansk
+dv|Divehi|ދިވެހި
+doi|Dogri|डोगरी
+nl|Dutch|Nederlands
+en|English|English
+eo|Esperanto|Esperanto
+et|Estonian|Eesti
+ee|Ewe|Eʋegbe
+fil|Filipino|Filipino
+fi|Finnish|Suomi
+fr|French|Français
+fy|Frisian|Frysk
+gl|Galician|Galego
+ka|Georgian|ქართული
+de|German|Deutsch
+el|Greek|Ελληνικά
+gn|Guarani|Guarani
+gu|Gujarati|ગુજરાતી
+ht|Haitian Creole|Kreyòl ayisyen
+ha|Hausa|Hausa
+haw|Hawaiian|ʻŌlelo Hawaiʻi
+he|Hebrew|עברית
+hi|Hindi|हिंदी
+hmn|Hmong|Hmong
+hu|Hungarian|Magyar
+is|Icelandic|Íslenska
+ig|Igbo|Igbo
+ilo|Ilocano|Ilocano
+id|Indonesian|Bahasa Indonesia
+ga|Irish|Gaeilge
+it|Italian|Italiano
+ja|Japanese|日本語
+jv|Javanese|Basa Jawa
+kn|Kannada|ಕನ್ನಡ
+kk|Kazakh|Қазақша
+km|Khmer|ខ្មែរ
+rw|Kinyarwanda|Kinyarwanda
+ko|Korean|한국어
+kri|Krio|Krio
+ku|Kurdish (Kurmanji)|Kurdî
+ckb|Kurdish (Sorani)|کوردیی ناوەندی
+ky|Kyrgyz|Кыргызча
+lo|Lao|ລາວ
+la|Latin|Latina
+lv|Latvian|Latviešu
+ln|Lingala|Lingála
+lt|Lithuanian|Lietuvių
+lg|Luganda|Luganda
+lb|Luxembourgish|Lëtzebuergesch
+mk|Macedonian|Македонски
+mai|Maithili|मैथिली
+mg|Malagasy|Malagasy
+ms|Malay|Bahasa Melayu
+ml|Malayalam|മലയാളം
+mt|Maltese|Malti
+mi|Maori|Te reo Māori
+mr|Marathi|मराठी
+mni|Meiteilon (Manipuri)|মৈতৈলোন্
+lus|Mizo|Mizo ṭawng
+mn|Mongolian|Монгол
+my|Myanmar (Burmese)|မြန်မာ
+ne|Nepali|नेपाली
+no|Norwegian|Norsk
+or|Odia|ଓଡ଼ିଆ
+om|Oromo|Afaan Oromoo
+ps|Pashto|پښتو
+fa|Persian|فارسی
+pl|Polish|Polski
+pt|Portuguese|Português
+pa|Punjabi|ਪੰਜਾਬੀ
+qu|Quechua|Runasimi
+ro|Romanian|Română
+ru|Russian|Русский
+sm|Samoan|Gagana Samoa
+sa|Sanskrit|संस्कृतम्
+gd|Scots Gaelic|Gàidhlig
+nso|Sepedi|Sesotho sa Leboa
+sr|Serbian|Српски
+st|Sesotho|Sesotho
+sn|Shona|ChiShona
+sd|Sindhi|سنڌي
+si|Sinhala|සිංහල
+sk|Slovak|Slovenčina
+sl|Slovenian|Slovenščina
+so|Somali|Soomaali
+es|Spanish|Español
+su|Sundanese|Basa Sunda
+sw|Swahili|Kiswahili
+sv|Swedish|Svenska
+tg|Tajik|Тоҷикӣ
+ta|Tamil|தமிழ்
+tt|Tatar|Татарча
+te|Telugu|తెలుగు
+th|Thai|ไทย
+ti|Tigrinya|ትግርኛ
+tr|Turkish|Türkçe
+tk|Turkmen|Türkmen
+ak|Twi|Twi
+uk|Ukrainian|Українська
+ur|Urdu|اردو
+ug|Uyghur|ئۇيغۇرچە
+uz|Uzbek|Oʻzbek
+vi|Vietnamese|Tiếng Việt
+cy|Welsh|Cymraeg
+xh|Xhosa|isiXhosa
+yi|Yiddish|ייִדיש
+yo|Yoruba|Yorùbá
+zu|Zulu|isiZulu
+)LANG");
+        for (const QString& line :
+             raw.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = line.split(QLatin1Char('|'));
+            if (f.size() != 3) continue;
+            v.push_back({f[0], f[1], f[2],
+                         f[0] == QStringLiteral("en")
+                             || f[0] == QStringLiteral("hi")
+                             || f[0] == QStringLiteral("mr")});
+        }
+        return v;
+    }();
+    return list;
+}
+
+bool isKnown(const QString& code) {
+    for (const Language& l : catalog())
+        if (l.code == code) return true;
+    return false;
+}
+bool isOffline(const QString& code) {
+    return code == QStringLiteral("en") || code == QStringLiteral("hi")
+        || code == QStringLiteral("mr");
+}
+bool validPair(const QString& from, const QString& to) {
+    if (!isKnown(to) || from == to) return false;
+    return from == QStringLiteral("auto") || isKnown(from);
+}
+QString nameFor(const QString& code) {
+    if (code == QStringLiteral("auto"))
+        return QStringLiteral("Detect language");
+    for (const Language& l : catalog())
+        if (l.code == code) return l.name;
+    return code;
+}
+QString nativeFor(const QString& code) {
+    for (const Language& l : catalog())
+        if (l.code == code) return l.native;
+    return QString();
+}
+
+QVariantList search(const QString& query) {
+    const QString q = query.trimmed().toLower();
+    struct Scored { int rank; int order; const Language* lang; };
+    QVector<Scored> hits;
+    int order = 0;
+    for (const Language& l : catalog()) {
+        ++order;
+        if (q.isEmpty()) { hits.push_back({3, order, &l}); continue; }
+        const QString code = l.code.toLower();
+        const QString name = l.name.toLower();
+        const QString native = l.native.toLower();
+        int rank = -1;
+        if (code == q || name == q || native == q) rank = 0;
+        else if (name.startsWith(q) || native.startsWith(q)
+                 || code.startsWith(q)) rank = 1;
+        else if (name.contains(q) || native.contains(q)) rank = 2;
+        if (rank >= 0) hits.push_back({rank, order, &l});
+    }
+    std::sort(hits.begin(), hits.end(),
+              [](const Scored& a, const Scored& b) {
+                  return a.rank != b.rank ? a.rank < b.rank
+                                          : a.order < b.order;
+              });
+    QVariantList out;
+    for (const Scored& h : hits)
+        out << QVariantMap{
+            {QStringLiteral("code"), h.lang->code},
+            {QStringLiteral("name"), h.lang->name},
+            {QStringLiteral("native"), h.lang->native},
+            {QStringLiteral("offline"), h.lang->offline}};
+    return out;
+}
+
+QString onlineUrl(const QString& text, const QString& from,
+                  const QString& to) {
+    QUrl url(QStringLiteral(
+        "https://translate.google.com/translate_a/single"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("client"), QStringLiteral("gtx"));
+    query.addQueryItem(QStringLiteral("sl"), from);
+    query.addQueryItem(QStringLiteral("tl"), to);
+    query.addQueryItem(QStringLiteral("dt"), QStringLiteral("t"));
+    query.addQueryItem(QStringLiteral("q"), text);
+    url.setQuery(query);
+    return url.toString(QUrl::FullyEncoded);
+}
+
+QVariantMap parseOnlineResponse(const QByteArray& body) {
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    if (!doc.isArray() || doc.array().isEmpty()
+        || !doc.array().at(0).isArray())
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("result"), QString()},
+                {QStringLiteral("detected"), QString()},
+                {QStringLiteral("error"),
+                 QStringLiteral("The online translation service "
+                                "sent an unreadable reply.")}};
+    QString result;
+    for (const QJsonValue& seg : doc.array().at(0).toArray())
+        if (seg.isArray() && !seg.toArray().isEmpty())
+            result += seg.toArray().at(0).toString();
+    QString detected;
+    if (doc.array().size() > 2)
+        detected = doc.array().at(2).toString();
+    if (result.trimmed().isEmpty())
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("result"), QString()},
+                {QStringLiteral("detected"), detected},
+                {QStringLiteral("error"),
+                 QStringLiteral("The online translation service "
+                                "returned no translation.")}};
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("result"), result},
+            {QStringLiteral("detected"), detected},
+            {QStringLiteral("error"), QString()}};
+}
+
+} // namespace GlassLanguages

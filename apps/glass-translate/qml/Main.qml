@@ -3,18 +3,19 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import GlassUI
 import GlassTranslate
-// Translate — Tahoe grammar: transparent unified toolbar, segmented
-// language pickers around a swap disc, source/target panes as grouped
-// inset cards with icon-capsule actions, floating glass history /
-// favourites sidebar. Offline English / Hindi / Marathi dictionary
-// (word and phrase lookup, honestly labelled: not sentence machine
-// translation). Image OCR (file picker or drop on the source pane)
-// reads still images through the system tesseract into the source
-// pane; dictation records the microphone with pw-record and
-// transcribes on-device with whisper-cli + a ggml model,
-// appending to the source pane. The dictionary browser searches
-// every stored entry by English, Hindi, Marathi or romanisation.
-// No network is used, ever.
+// Translate — Tahoe grammar: transparent unified toolbar, section
+// tabs (Translate / Tools / Practice / Dictionary) always visible
+// under it, searchable language dropdowns around a swap disc,
+// source/target panes as grouped inset cards, floating glass
+// history / favourites sidebar. English / Hindi / Marathi use the
+// bundled offline dictionary (word and phrase lookup, honestly
+// labelled: not sentence machine translation) and never touch the
+// network; every other language — and Detect language, and an
+// explicit full-sentence request — is translated by the online
+// service and labelled online, because the text leaves the device.
+// Image OCR and dictation stay on-device system tools. The
+// dictionary browser searches every stored entry by English,
+// Hindi, Marathi or romanisation.
 // Original design.
 GlassWindow {
     id: win
@@ -67,6 +68,8 @@ GlassWindow {
               action: "app:quiz-hi" },
             { label: qsTr("Quiz Marathi to English"),
               action: "app:quiz-mr" },
+            { label: qsTr("Practice"), action: "app:practice" },
+            { label: qsTr("Dictionary"), action: "app:dictionary" },
             { label: qsTr("My Glossary"), action: "app:glossary" },
             { sep: true },
             { label: qsTr("Larger Pane Text"), action: "app:font-bigger" },
@@ -132,6 +135,8 @@ GlassWindow {
         else if (actionId === "flashcards") win.startFlashcards()
         else if (actionId === "quiz-hi") win.startQuiz("hi")
         else if (actionId === "quiz-mr") win.startQuiz("mr")
+        else if (actionId === "practice") win.section = "practice"
+        else if (actionId === "dictionary") win.section = "dictionary"
         else if (actionId === "glossary") { win.section = "dictionary"
             glossEn.forceActiveFocus() }
         else if (actionId === "undo-clear") Translator.undoClear()
@@ -209,18 +214,28 @@ GlassWindow {
     property int quizPicked: -1 // -1 until an option is tapped
     property string importReport: "" // last glossary import result
     property real swapRot: 0 // swap disc spins a half-turn per swap
-    readonly property var langOptions: [
-        { label: qsTr("English"), value: "en" },
-        { label: "हिंदी", value: "hi" },
-        { label: "मराठी", value: "mr" } ]
-    function langName(code) {
-        return code === "hi" ? qsTr("Hindi") : code === "mr" ? qsTr("Marathi")
-             : qsTr("English")
+    // True when both sides are in the bundled offline dictionary.
+    readonly property bool offlinePair:
+        Translator.isOfflineLang(win.fromLang)
+        && Translator.isOfflineLang(win.toLang)
+    property bool onlineResult: false // result came from online service
+    property string onlineDetected: "" // detected source (auto mode)
+    property string onlineError: ""
+    function langName(code) { return Translator.languageName(code) }
+    function langLabel(code) {
+        if (code === "auto") return qsTr("Detect language")
+        var nat = Translator.languageNative(code)
+        var name = Translator.languageName(code)
+        return nat.length > 0 && nat !== name
+            ? name + " · " + nat : name
     }
     function esc(t) {
         return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
     function run() {
+        if (!win.offlinePair) { win.runOnline(); return }
+        win.onlineResult = false; win.onlineError = ""
+        Translator.cancelOnline()
         var r = Translator.translateEx(input.text, win.fromLang, win.toLang)
         win.result = r.result; win.roman = r.roman
         win.sourceRoman = r.sourceRoman || ""
@@ -302,6 +317,32 @@ GlassWindow {
             return x.word.toLowerCase() !== last.toLowerCase() })
         if (input.text.trim().length > 0 && win.known > 0) historyTimer.restart()
     }
+    // Online pair (or Detect language): debounce, then ask the
+    // service. The result is labelled online in the target pane;
+    // a failure says so and keeps no invented result.
+    function runOnline() {
+        win.onlineResult = false
+        win.result = ""; win.resultRich = ""; win.roman = ""
+        win.sourceRoman = ""; win.wordBreakdown = []
+        win.numberWords = []; win.suggestions = []
+        win.unknownFixes = []; win.unknowns = []
+        win.alsoOther = ({}); win.example = ({}); win.grammar = ({})
+        win.antonym = ({}); win.synonyms = []; win.negation = ({})
+        win.known = 0; win.total = 0; win.derived = 0
+        win.detectedLang = ""; win.onlineDetected = ""
+        if (input.text.trim().length === 0) {
+            win.onlineError = ""; Translator.cancelOnline(); return
+        }
+        onlineTimer.restart()
+    }
+    // Explicit full-sentence online translation of an offline
+    // pair (the dictionary result stays until this returns).
+    function translateOnlineNow() {
+        if (input.text.trim().length === 0) return
+        win.onlineError = ""
+        Translator.translateOnline(input.text, win.fromLang,
+                                   win.toLang)
+    }
     function stripCore(t) {
         return String(t).replace(/^["'(]+/, "").replace(/[.,!?;:"']+$/, "")
     }
@@ -330,7 +371,12 @@ GlassWindow {
         resultPane.opacity = 0.3; resultFade.restart()
     }
     function setFrom(code) {
-        if (code === win.toLang) win.toLang = win.fromLang
+        if (code === win.toLang)
+            win.toLang = win.fromLang === "auto"
+                ? (win.onlineDetected.length > 0
+                   && win.onlineDetected !== code
+                   ? win.onlineDetected : "en")
+                : win.fromLang
         win.fromLang = code; win.persistPair(); win.run(); win.fadeResult()
     }
     function setTo(code) {
@@ -338,8 +384,13 @@ GlassWindow {
         win.toLang = code; win.persistPair(); win.run(); win.fadeResult()
     }
     function swap() {
+        // Detect-language has nothing to swap into until the
+        // service has actually detected a language.
+        var from = win.fromLang === "auto" ? win.onlineDetected
+                                           : win.fromLang
+        if (from.length === 0 || from === win.toLang) return
         win.swapRot += 180
-        var t = win.fromLang; win.fromLang = win.toLang; win.toLang = t
+        win.fromLang = win.toLang; win.toLang = from
         win.persistPair()
         if (win.result.length > 0)
             input.text = win.result.replace(/\[\?([^\]]+)\]/g, "$1")
@@ -381,6 +432,7 @@ GlassWindow {
             Translator.startDictation(win.fromLang)
     }
     function restore(entry) {
+        win.section = "translate"
         win.fromLang = entry.from; win.toLang = entry.to
         win.persistPair()
         input.text = entry.source; win.run(); input.forceActiveFocus()
@@ -400,7 +452,8 @@ GlassWindow {
         if (block.length > 0) Translator.copyText(block)
     }
     function toggleFav() {
-        if (input.text.trim().length === 0 || win.known === 0) return
+        if (input.text.trim().length === 0
+                || (win.known === 0 && !win.onlineResult)) return
         Translator.toggleFavourite(input.text.trim(), win.result,
                                    win.fromLang, win.toLang)
     }
@@ -418,7 +471,6 @@ GlassWindow {
         win.flashQueue = Translator.flashcardQueue()
         win.flashIndex = 0; win.flashRevealed = false
         win.flashActive = win.flashQueue.length > 0
-        win.sideTab = "favourites"; win.sideOpen = true
     }
     function gradeFlash(known) {
         if (win.flashIndex >= win.flashQueue.length) return
@@ -433,6 +485,7 @@ GlassWindow {
     }
     function loadEntry(entry) {
         if (!entry || !entry.en) return
+        win.section = "translate"
         win.fromLang = "en"
         if (win.toLang === "en") win.toLang = "hi"
         win.persistPair()
@@ -479,6 +532,26 @@ GlassWindow {
             onTriggered: Translator.recordHistory(input.text.trim(), win.result,
                                                  win.fromLang, win.toLang) }
     Timer { id: copiedTimer; interval: 1600; onTriggered: win.copied = false }
+    Timer { id: onlineTimer; interval: 650
+            onTriggered: Translator.translateOnline(
+                input.text, win.fromLang, win.toLang) }
+    Connections {
+        target: Translator
+        function onOnlineFinished(result, detected, from, to) {
+            // Stale reply for a pair the user already left.
+            if (from !== win.fromLang || to !== win.toLang) return
+            win.onlineResult = true; win.onlineError = ""
+            win.onlineDetected = detected
+            win.result = result; win.resultRich = win.esc(result)
+            win.roman = ""
+            if (input.text.trim().length > 0) historyTimer.restart()
+        }
+        function onOnlineFailed(message, from, to) {
+            if (from !== win.fromLang || to !== win.toLang) return
+            win.onlineResult = false; win.onlineError = message
+            if (!win.offlinePair) { win.result = ""; win.resultRich = "" }
+        }
+    }
 
     component Chip: Rectangle {
         id: chip
@@ -536,6 +609,156 @@ GlassWindow {
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
     }
+    // Language dropdown button (mac Translate grammar): pill with
+    // the language name and a chevron; opens the searchable
+    // picker popover. Keyboard + Accessible press included.
+    component LangButton: Rectangle {
+        id: langBtn
+        property string code: "en"
+        property string sideLabel: ""
+        signal tapped()
+        height: 36; radius: 18
+        color: langBtnArea.containsMouse ? Theme.capsuleHover
+                                         : Theme.capsule
+        border.width: 1
+        border.color: langBtn.activeFocus ? Theme.focusRing
+                                          : Theme.hairline
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        activeFocusOnTab: true
+        Keys.onSpacePressed: langBtn.tapped()
+        Keys.onReturnPressed: langBtn.tapped()
+        Keys.onEnterPressed: langBtn.tapped()
+        Keys.onDownPressed: langBtn.tapped()
+        Accessible.role: Accessible.Button
+        Accessible.focusable: true
+        Accessible.name: qsTr("%1 language: %2. Press to choose from all languages.")
+            .arg(langBtn.sideLabel).arg(win.langLabel(langBtn.code))
+        Accessible.onPressAction: langBtn.tapped()
+        Text { anchors.left: parent.left; anchors.leftMargin: 16
+               anchors.right: langChevron.left; anchors.rightMargin: 6
+               anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
+               text: win.langLabel(langBtn.code)
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.callout
+               font.weight: Font.DemiBold }
+        GlassIcon { id: langChevron; name: "chevron-down"
+                    width: 14; height: 14; color: Theme.muted
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter }
+        MouseArea { id: langBtnArea; anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: { langBtn.forceActiveFocus()
+                                 langBtn.tapped() } }
+    }
+    // Searchable language picker: search field + scrollable list
+    // of every language (native name, Offline tag for the bundled
+    // dictionary trio, checkmark on the current one). The source
+    // picker also offers Detect language. Enter picks the first
+    // match; Esc / click-away closes (GlassPopover).
+    component LangPicker: GlassPopover {
+        id: picker
+        property string side: "from"
+        property string current: "en"
+        property string query: ""
+        signal picked(string code)
+        panelWidth: 348; panelHeight: 470
+        function openPicker(anchor, code) {
+            picker.current = code
+            picker.query = ""; pickerSearch.text = ""
+            picker.openAt(anchor)
+            pickerSearch.forceActiveFocus()
+        }
+        function rows() {
+            var out = []
+            var q = picker.query.trim().toLowerCase()
+            if (picker.side === "from"
+                    && (q.length === 0
+                        || "detect language".indexOf(q) >= 0
+                        || "auto".indexOf(q) >= 0))
+                out.push({ code: "auto", name: qsTr("Detect language"),
+                           native: "", offline: false })
+            var hits = Translator.searchLanguages(picker.query)
+            for (var i = 0; i < hits.length; ++i) out.push(hits[i])
+            return out
+        }
+        Column { anchors.fill: parent; spacing: 8
+            GlassTextField { id: pickerSearch; width: parent.width
+                search: true; clearButton: true
+                placeholder: qsTr("Search languages…")
+                Accessible.name: qsTr("Search languages")
+                onTextChanged: picker.query = text
+                onAccepted: {
+                    var r = picker.rows()
+                    if (r.length > 0) {
+                        picker.picked(r[0].code); picker.close() } }
+                Keys.onEscapePressed: picker.close() }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: picker.rows().length === 0
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   text: qsTr("No language matches “%1”.").arg(picker.query) }
+            ListView { id: pickerList; width: parent.width
+                height: parent.height - pickerSearch.height - 8
+                clip: true; spacing: 2
+                model: picker.rows()
+                delegate: Rectangle { id: langRow
+                    required property var modelData
+                    width: pickerList.width; height: 38
+                    radius: Theme.radiusRow
+                    readonly property bool isCurrent:
+                        langRow.modelData.code === picker.current
+                    color: langRowArea.containsMouse ? Theme.hover
+                           : langRow.isCurrent ? Theme.selection
+                                               : "transparent"
+                    border.width: langRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
+                    activeFocusOnTab: true
+                    function activate() {
+                        picker.picked(langRow.modelData.code)
+                        picker.close() }
+                    Keys.onSpacePressed: langRow.activate()
+                    Keys.onReturnPressed: langRow.activate()
+                    Keys.onEnterPressed: langRow.activate()
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: langRow.modelData.name
+                        + (langRow.modelData.offline
+                           ? qsTr(", works offline") : "")
+                    Accessible.checked: langRow.isCurrent
+                    Accessible.onPressAction: langRow.activate()
+                    GlassIcon { visible: langRow.isCurrent
+                        name: "check"; width: 13; height: 13
+                        color: Theme.accentText
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    Text { anchors.left: parent.left
+                           anchors.leftMargin: 30
+                           anchors.right: offlineTag.left
+                           anchors.rightMargin: 8
+                           anchors.verticalCenter: parent.verticalCenter
+                           elide: Text.ElideRight
+                           text: langRow.modelData.native.length > 0
+                                 && langRow.modelData.native
+                                    !== langRow.modelData.name
+                               ? langRow.modelData.name + "  ·  "
+                                 + langRow.modelData.native
+                               : langRow.modelData.name
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.callout }
+                    Text { id: offlineTag
+                           visible: langRow.modelData.offline === true
+                           anchors.right: parent.right
+                           anchors.rightMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: qsTr("Offline")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
+                    MouseArea { id: langRowArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: langRow.activate() } } } }
+    }
 
     // Pure content ground (white light / near-black dark); glass is
     // chrome only — floating sidebar + toolbar capsules float over it.
@@ -585,18 +808,36 @@ GlassWindow {
                          x: Theme.pageMargin; y: 16
                          width: parent.width - Theme.pageMargin * 2
                          spacing: 16
-                    // language bar: segmented pickers + swap disc
+                    // Section tabs: ALWAYS visible at the top
+                    // (they used to sit below the panes, under
+                    // the fold, so only Translate ever showed).
+                    Item { width: parent.width; height: Theme.segmentedH
+                        GlassSegmented {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: qsTr("Section")
+                            options: [
+                                { label: qsTr("Translate"), value: "translate" },
+                                { label: qsTr("Tools"), value: "tools" },
+                                { label: qsTr("Practice"), value: "practice" },
+                                { label: qsTr("Dictionary"), value: "dictionary" } ]
+                            value: win.section
+                            onChanged: function(v) { win.section = v } } }
+                    // language bar: dropdown pickers + swap disc
                     Item { width: parent.width; height: 40
+                           visible: win.section === "translate"
                         // Segmented minimum (284) x2 + swap would
                         // overlap at the 820 minimum window; cap
                         // each picker to half the bar (labels elide
                         // inside their cells instead of colliding).
-                        GlassSegmented { anchors.left: parent.left
+                        LangButton { id: fromLangBtn; objectName: "fromLangBtn"
+                                         anchors.left: parent.left
                                          anchors.verticalCenter: parent.verticalCenter
-                                         width: Math.min(implicitWidth,
-                                             (parent.width - 56) / 2)
-                            options: win.langOptions; value: win.fromLang
-                            onChanged: function(v) { win.setFrom(v) } }
+                                         width: (parent.width - 56) / 2
+                            code: win.fromLang
+                            sideLabel: qsTr("Source")
+                            onTapped: fromPicker.openPicker(
+                                fromLangBtn, win.fromLang) }
                         // Soft shadow (glass-ui pattern: offset
                         // shadowSoft rect), accent focus ring
                         // outside the disc, hover wash. Glyph is
@@ -651,19 +892,22 @@ GlassWindow {
                             Accessible.focusable: true
                             Accessible.name: qsTr("Swap languages")
                             Accessible.description: qsTr("%1 to %2")
-                                .arg(win.langName(win.fromLang))
-                                .arg(win.langName(win.toLang))
+                                .arg(win.langLabel(win.fromLang))
+                                .arg(win.langLabel(win.toLang))
                             Accessible.onPressAction: win.swap() }
-                        GlassSegmented { anchors.right: parent.right
+                        LangButton { id: toLangBtn; objectName: "toLangBtn"
+                                         anchors.right: parent.right
                                          anchors.verticalCenter: parent.verticalCenter
-                                         width: Math.min(implicitWidth,
-                                             (parent.width - 56) / 2)
-                            options: win.langOptions; value: win.toLang
-                            onChanged: function(v) { win.setTo(v) } } }
+                                         width: (parent.width - 56) / 2
+                            code: win.toLang
+                            sideLabel: qsTr("Target")
+                            onTapped: toPicker.openPicker(
+                                toLangBtn, win.toLang) } }
                     // Recent language pairs (persisted), one tap
                     // back; the current pair is not repeated.
                     Flow { width: parent.width; spacing: 8
-                           visible: Translator.recentPairs.length > 1
+                           visible: win.section === "translate"
+                                    && Translator.recentPairs.length > 1
                         Text { text: qsTr("Recent"); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.callout
                                height: 30
@@ -682,10 +926,11 @@ GlassWindow {
                                        input.forceActiveFocus() } } } }
                     // panes as grouped inset cards
                     Row { id: paneRow; width: parent.width; spacing: 12
+                          visible: win.section === "translate"
                           // Fill the window: fixed 258 left the
                           // bottom half dead at default height.
                           readonly property real fillH:
-                              Math.max(258, mainFlick.height - 148)
+                              Math.max(258, mainFlick.height - 196)
                           height: Math.max(fillH,
                                            sourceCol.implicitHeight + 32,
                                            targetCol.implicitHeight + 32)
@@ -705,7 +950,11 @@ GlassWindow {
                                                Math.max(36, parent.width
                                                    - fromActions.width - 8))
                                            elide: Text.ElideRight
-                                           text: win.langName(win.fromLang)
+                                           text: win.fromLang === "auto"
+                                               && win.onlineDetected.length > 0
+                                               ? qsTr("Detected: %1").arg(
+                                                     win.langName(win.onlineDetected))
+                                               : win.langLabel(win.fromLang)
                                            color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.title3
@@ -718,6 +967,7 @@ GlassWindow {
                                     GlassGroup { id: fromActions
                                         GlassIconButton {
                                             visible: Translator.speechAvailable
+                                                     && Translator.isOfflineLang(win.fromLang)
                                             icon: Translator.speaking
                                                   && Translator.speakingSide === "source"
                                                   ? "stop" : "sound"
@@ -752,7 +1002,7 @@ GlassWindow {
                                         boundsBehavior: Flickable.StopAtBounds
                                         contentHeight: Math.max(height,
                                             input.implicitHeight)
-                                    TextEdit { id: input; width: inputFlick.width
+                                    TextEdit { id: input; objectName: "sourceInput"; width: inputFlick.width
                                                height: Math.max(inputFlick.height,
                                                    implicitHeight)
                                                color: Theme.text; font.family: Theme.font
@@ -769,7 +1019,7 @@ GlassWindow {
                                                selectedTextColor: Theme.text
                                                Accessible.role: Accessible.EditableText
                                                Accessible.name: qsTr("Text to translate from %1")
-                                                   .arg(win.langName(win.fromLang))
+                                                   .arg(win.langLabel(win.fromLang))
                                                cursorDelegate: Rectangle {
                                                    width: 2; color: Theme.accentText
                                                    visible: input.activeFocus }
@@ -787,7 +1037,9 @@ GlassWindow {
                                            wrapMode: Text.Wrap
                                            text: win.fromLang === "en" ? qsTr("Type English words or a phrase…")
                                                : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
-                                               : "मराठी शब्द लिहा… (romanised works too)"
+                                               : win.fromLang === "mr" ? "मराठी शब्द लिहा… (romanised works too)"
+                                               : win.fromLang === "auto" ? qsTr("Type or paste text — its language is detected online…")
+                                               : qsTr("Type %1 text…").arg(win.langName(win.fromLang))
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: Translator.paneFontSize
                                            lineHeight: 1.3 } }
                                 // Romanisation of the source itself
@@ -842,8 +1094,9 @@ GlassWindow {
                                     // failures land in the error line
                                     // and never wipe the typed text.
                                     GlassButton { id: dictateButton
-                                        visible: Translator.dictationAvailable
-                                                 || Translator.dictationState !== "idle"
+                                        visible: Translator.isOfflineLang(win.fromLang)
+                                                 && (Translator.dictationAvailable
+                                                 || Translator.dictationState !== "idle")
                                         enabled: Translator.dictationAvailable
                                                  || Translator.dictationState !== "idle"
                                         label: Translator.dictationState === "recording"
@@ -858,8 +1111,9 @@ GlassWindow {
                                     // failures land in the error line
                                     // and never wipe the typed text.
                                     GlassButton { id: imageButton
-                                        visible: Translator.ocrAvailable
-                                                 || Translator.ocrBusy
+                                        visible: Translator.isOfflineLang(win.fromLang)
+                                                 && (Translator.ocrAvailable
+                                                 || Translator.ocrBusy)
                                         enabled: Translator.ocrAvailable
                                                  || Translator.ocrBusy
                                         label: Translator.ocrBusy
@@ -898,7 +1152,7 @@ GlassWindow {
                                                Math.max(36, parent.width
                                                    - toActions.width - 8))
                                            elide: Text.ElideRight
-                                           text: win.langName(win.toLang)
+                                           text: win.langLabel(win.toLang)
                                            color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.title3
@@ -911,6 +1165,7 @@ GlassWindow {
                                     GlassGroup { id: toActions
                                         GlassIconButton {
                                             visible: Translator.speechAvailable
+                                                     && Translator.isOfflineLang(win.toLang)
                                             icon: Translator.speaking
                                                   && Translator.speakingSide === "target"
                                                   ? "stop" : "sound"
@@ -930,7 +1185,8 @@ GlassWindow {
                                                    ? qsTr("Remove favourite")
                                                    : qsTr("Favourite")
                                             selected: win.isFav(input.text.trim())
-                                            enabled: input.text.trim().length > 0 && win.known > 0
+                                            enabled: input.text.trim().length > 0
+                                                 && (win.known > 0 || win.onlineResult)
                                             onClicked: win.toggleFav() }
                                         GlassIconButton {
                                             icon: win.copied ? "check" : "copy"
@@ -988,11 +1244,42 @@ GlassWindow {
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
                                 Flow { width: parent.width; spacing: 8
+                                    Text { width: Math.min(implicitWidth,
+                                                           parent.width)
+                                           elide: Text.ElideRight
+                                           height: 24
+                                           verticalAlignment: Text.AlignVCenter
+                                           visible: Translator.onlineBusy
+                                               || win.onlineResult
+                                               || win.onlineError.length > 0
+                                               || !win.offlinePair
+                                           color: win.onlineError.length > 0
+                                               ? Theme.dangerText
+                                               : Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           Accessible.role: Accessible.StaticText
+                                           Accessible.name: text
+                                           text: Translator.onlineBusy
+                                               ? qsTr("Translating online…")
+                                               : win.onlineError.length > 0
+                                               ? win.onlineError
+                                               : win.onlineResult
+                                               ? qsTr("Online translation · Google Translate service")
+                                               : qsTr("Online translation — text is sent to the Google Translate service") }
+                                    GlassButton {
+                                        label: qsTr("Full-sentence online translation")
+                                        visible: win.offlinePair
+                                            && input.text.trim().length > 0
+                                            && !win.onlineResult
+                                        enabled: !Translator.onlineBusy
+                                        onClicked: win.translateOnlineNow() }
                                     Rectangle { width: Math.min(
                                                     covText.implicitWidth + 20,
                                                     parent.width)
                                                 height: 24; radius: 12
                                                 visible: win.total > 0
+                                                         && !win.onlineResult
                                                 color: win.known === win.total
                                                        ? Theme.selection
                                                        : Theme.capsule
@@ -1029,25 +1316,10 @@ GlassWindow {
                                     GlassButton { label: qsTr("Copy roman")
                                         visible: win.roman.length > 0 && win.toLang !== "en"
                                         onClicked: Translator.copyText(win.roman) } } } } }
-                    // Section picker: one secondary section at
-                    // a time; Translate keeps the single screen.
-                    Item { width: parent.width
-                           height: Theme.segmentedH
-                        GlassSegmented {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.verticalCenter: parent.verticalCenter
-                            label: qsTr("Section")
-                            options: [
-                                { label: qsTr("Translate"), value: "translate" },
-                                { label: qsTr("Tools"), value: "tools" },
-                                { label: qsTr("Practice"), value: "practice" },
-                                { label: qsTr("Dictionary"), value: "dictionary" } ]
-                            value: win.section
-                            onChanged: function(v) { win.section = v } } }
                     // Word-by-word breakdown: tap a row to copy
                     // that gloss; unknown words say so.
                     Column { width: parent.width; spacing: 8
-                             visible: win.wordBreakdown.length > 0
+                             visible: win.section === "translate" && win.wordBreakdown.length > 0
                         SectionLabel { text: qsTr("Word by word") }
                         Flow { width: parent.width; spacing: 8
                             Repeater { model: win.wordBreakdown
@@ -1086,7 +1358,8 @@ GlassWindow {
                     // suggestions
                     Flow { width: parent.width; spacing: 8
                           visible: height > 1; clip: true
-                          height: win.suggestions.length > 0
+                          height: win.section === "translate"
+                                  && win.suggestions.length > 0
                                   ? implicitHeight : 0
                           opacity: win.suggestions.length > 0 ? 1 : 0
                           Behavior on height { NumberAnimation {
@@ -1107,7 +1380,8 @@ GlassWindow {
                     // did-you-mean fixes for unknown words
                     Flow { width: parent.width; spacing: 8
                           visible: height > 1; clip: true
-                          height: win.unknownFixes.length > 0
+                          height: win.section === "translate"
+                                  && win.unknownFixes.length > 0
                                   ? implicitHeight : 0
                           opacity: win.unknownFixes.length > 0 ? 1 : 0
                           Behavior on height { NumberAnimation {
@@ -1130,7 +1404,7 @@ GlassWindow {
                     // Stored example sentence for a single known
                     // word; tapping loads it for translation.
                     Flow { width: parent.width; spacing: 8
-                           visible: win.example.en !== undefined
+                           visible: win.section === "translate" && win.example.en !== undefined
                         Text { text: qsTr("Example"); color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
@@ -1143,6 +1417,7 @@ GlassWindow {
                                Accessible.description: qsTr("Example sentence: %1 Press to translate it.")
                                    .arg(win.example.en || "")
                                onTapped: {
+                                   win.section = "translate"
                                    win.fromLang = "en"
                                    if (win.toLang === "en") win.toLang = "hi"
                                    win.persistPair()
@@ -1153,7 +1428,7 @@ GlassWindow {
                     // adjective comparative/superlative. Tap a
                     // form to translate it.
                     Flow { width: parent.width; spacing: 8
-                           visible: win.grammar.known === true
+                           visible: win.section === "translate" && win.grammar.known === true
                         Text { text: win.grammar.past !== undefined
                                      ? qsTr("Verb forms")
                                      : qsTr("Adjective forms")
@@ -1181,7 +1456,7 @@ GlassWindow {
                     // Stored antonym + synonyms for a single
                     // English word; tap to translate that word.
                     Flow { width: parent.width; spacing: 8
-                           visible: win.antonym.known === true
+                           visible: win.section === "translate" && win.antonym.known === true
                                     || win.synonyms.length > 0
                         Text { text: qsTr("Opposite / similar")
                                color: Theme.muted
@@ -1215,7 +1490,7 @@ GlassWindow {
                     // stored dictionary forms (tap to copy). The
                     // sentence itself is never rewritten.
                     Flow { width: parent.width; spacing: 8
-                           visible: win.negation.negated === true
+                           visible: win.section === "translate" && win.negation.negated === true
                         Text { text: qsTr("Negation (%1) in %2")
                                      .arg((win.negation.markers || []).join(", "))
                                      .arg(win.langName(win.toLang))
@@ -1234,7 +1509,8 @@ GlassWindow {
                     // The third language too, from translateAll:
                     // tap to make it the target.
                     Flow { width: parent.width; spacing: 8
-                           visible: win.alsoOther.lang !== undefined
+                           visible: win.section === "translate"
+                                    && win.alsoOther.lang !== undefined
                                     && input.text.trim().length > 0
                         Text { text: qsTr("Also in %1")
                                    .arg(win.langName(win.alsoOther.lang || ""))
@@ -1250,7 +1526,7 @@ GlassWindow {
                     // Unknown words, deduplicated: tap one to add
                     // it to My glossary (fields prefilled).
                     Flow { width: parent.width; spacing: 8
-                           visible: win.unknowns.length > 0
+                           visible: win.section === "translate" && win.unknowns.length > 0
                         Text { text: qsTr("Not in dictionary — add to glossary")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout; height: 30
@@ -1270,6 +1546,7 @@ GlassWindow {
                                            glossHi.text = modelData.word
                                        else
                                            glossMr.text = modelData.word
+                                       win.section = "dictionary"
                                        glossEn.forceActiveFocus() } } } }
                     // Tools: file import/export, clipboard watch,
                     // flashcards. All local; nothing leaves the
@@ -1496,7 +1773,8 @@ GlassWindow {
                                     Repeater { model: modelData.phrases
                                         Chip { required property string modelData
                                                label: modelData
-                                               onTapped: { win.fromLang = "en"
+                                               onTapped: { win.section = "translate"
+                                                           win.fromLang = "en"
                                                            if (win.toLang === "en") win.toLang = "hi"
                                                            win.persistPair()
                                                            input.text = modelData; win.run()
@@ -1552,6 +1830,7 @@ GlassWindow {
                                            .arg(modelData.en).arg(modelData.hi)
                                            .arg(modelData.mr)
                                        onTapped: {
+                                           win.section = "translate"
                                            win.fromLang = "en"
                                            if (win.toLang === "en") win.toLang = "hi"
                                            win.persistPair()
@@ -1664,10 +1943,9 @@ GlassWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             onClicked: Translator.clearError() } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           visible: win.section !== "translate"
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           text: qsTr("Works offline with the dictionary on this device. Unknown words are marked, never guessed.") }
+                           text: qsTr("English, Hindi and Marathi work offline with the dictionary on this device — unknown words are marked, never guessed. Other languages and Detect language use the online Google Translate service, so that text leaves this device.") }
                 } // mainCol: picker + sections are Column children,
                   // not Flickable siblings piled at y=0
             }
@@ -1973,4 +2251,11 @@ GlassWindow {
                onActivated: win.openExport(
                    Translator.exportList("favourites"),
                    "translate-favourites.txt") }
+
+    LangPicker { id: fromPicker; side: "from"
+                 onPicked: function(code) { win.setFrom(code)
+                                            input.forceActiveFocus() } }
+    LangPicker { id: toPicker; side: "to"
+                 onPicked: function(code) { win.setTo(code)
+                                            input.forceActiveFocus() } }
 }

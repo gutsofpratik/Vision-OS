@@ -5,6 +5,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QNetworkAccessManager;
+class QNetworkReply;
 class QProcess;
 class QTimer;
 
@@ -14,7 +16,10 @@ class QTimer;
 // the UI says so plainly. Unknown words are marked [?word], never
 // guessed. Romanisation is stored per entry (not generated), so it is
 // only shown where the dictionary actually knows it. History and
-// favourites persist in QSettings (local only, no network anywhere).
+// favourites persist in QSettings (local only). Pairs outside
+// English/Hindi/Marathi (and explicit full-sentence requests)
+// use the online service in src/languages.* and are labelled
+// online in the UI; the offline trio never touches the network.
 // Listen speaks the source or the translation through the system
 // speech tool (spd-say / espeak-ng / espeak, src/speech.*); with no
 // tool installed it says so instead of faking a speaking state.
@@ -76,6 +81,8 @@ class TranslateBackend : public QObject {
     // True after Clear History/Favourites until the snapshot is
     // restored or replaced, so an accidental clear is undoable.
     Q_PROPERTY(bool canUndoClear READ canUndoClear NOTIFY changed)
+    // True while an online translation request is in flight.
+    Q_PROPERTY(bool onlineBusy READ onlineBusy NOTIFY onlineChanged)
 public:
     explicit TranslateBackend(QObject* parent = nullptr);
     ~TranslateBackend() override;
@@ -364,10 +371,39 @@ public:
     Q_INVOKABLE void cancelDictation();
     // Dev-only: true when GLASS_DEMO_SEED is set, so screenshot QA
     // seeds a representative example instead of an empty window.
+    // Full language catalog for the searchable dropdowns
+    // ([{code,name,native,offline}], src/languages.*). Only
+    // English/Hindi/Marathi are offline (bundled dictionary);
+    // every other pair is translated by the online service and
+    // labelled as such in the UI. Source may also be "auto"
+    // (detect language, online only).
+    Q_INVOKABLE QVariant languages() const;
+    Q_INVOKABLE QVariant searchLanguages(const QString& query) const;
+    Q_INVOKABLE QString languageName(const QString& code) const;
+    Q_INVOKABLE QString languageNative(const QString& code) const;
+    Q_INVOKABLE bool isOfflineLang(const QString& code) const;
+    bool onlineBusy() const { return m_onlineReply != nullptr; }
+    // Translate `text` from `from` ("auto" detects) to `to` via
+    // the online service. Asynchronous: onlineFinished(result,
+    // detected, from, to) on success, onlineFailed(message,
+    // from, to) on any failure (no network, service error,
+    // unreadable reply) — a result is never invented. A new
+    // request replaces one in flight. Text over 2000 characters
+    // is refused up front (service request limit), not truncated.
+    Q_INVOKABLE bool translateOnline(const QString& text,
+                                     const QString& from,
+                                     const QString& to);
+    Q_INVOKABLE void cancelOnline();
     Q_INVOKABLE bool screenshotDemo() const { return !qgetenv("GLASS_DEMO_SEED").isEmpty(); }
     Q_INVOKABLE bool screenshotMode() const { return !qgetenv("GLASS_SCREENSHOT").isEmpty(); }
 signals:
     void changed();
+    void onlineChanged();
+    void onlineFinished(const QString& result,
+                        const QString& detected,
+                        const QString& from, const QString& to);
+    void onlineFailed(const QString& message,
+                      const QString& from, const QString& to);
     void speechChanged();
     void ocrChanged();
     void dictationChanged();
@@ -412,6 +448,9 @@ private:
     int m_flashStreak = 0;      // consecutive grading days
     int m_flashBestStreak = 0;
     QString m_flashLastDay;     // ISO date of last grade
+    QNetworkAccessManager* m_net = nullptr;
+    QNetworkReply* m_onlineReply = nullptr;
+    QString m_onlineFrom, m_onlineTo;
     QProcess* m_speech = nullptr;
     QString m_speechTool;       // executable path of m_speech
     QString m_speakingSide;
