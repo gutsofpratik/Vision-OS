@@ -234,8 +234,20 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 forgetDialog.open() } } }
     function inList(v, list) { return list.indexOf(v) >= 0 }
     function mapVal(map, key) { return map[key] }
+    // First paint before probes: refreshReal spawns subprocess
+    // chains that starve QML incubation/layout on slow CPUs and
+    // the pane sat blank (Dec 23 VM: General blank >3 min TCG).
+    // Defer until the column has real height, then refresh once;
+    // values update live via changed() when probes land.
+    property bool _firstPaintDone: false
+    onContentHeightChanged: {
+        if (!root._firstPaintDone && root.contentHeight > 200) {
+            root._firstPaintDone = true
+            root.refreshReal() } }
     function refreshReal() {
         if (!root.visible) return
+        if (!root._firstPaintDone && root.contentHeight <= 200)
+            return
         // onPaneChanged + onVisibleChanged both fire on a
         // cross-group select; without this guard every select
         // spawned the backend refresh set twice (Dec 20 2026

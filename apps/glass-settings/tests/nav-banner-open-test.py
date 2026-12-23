@@ -48,7 +48,12 @@ chk('sidebar same-pane re-click clears sub',
 chk('View > Back wired', 'actionId === "back"' in main)
 chk('preload gated on painted wanted pane',
     'win.activePaneItem !== null' in main
-    and 'interval: parent.preload === 0 ? 2500 : 1500' in main)
+    and 'interval: parent.preload === 0 ? 15000 : 8000' in main
+    and 'win.activePaneItem.contentHeight > 200' in main)
+for p in panes:
+    chk(f'{p}: refreshReal deferred until first paint',
+        '_firstPaintDone' in qml[p]
+        and 'root.contentHeight <= 200' in qml[p])
 chk('slow-open spinner present, delayed',
     'id: paneSpinner' in main and 'interval: 350' in main)
 
@@ -78,7 +83,7 @@ chk('direct ctor keeps synchronous read (tests/snapshots)',
                    r': QObject\(parent\) \{\s*readAll\(\);', pic)))
 sb = (src / 'settingsbackend.cpp').read_text()
 chk('ctor warm-up probes delayed past first paint',
-    'QTimer::singleShot(3000, this' in sb
+    'QTimer::singleShot(15000, this' in sb
     and 'QTimer::singleShot(0, this, [this] {\n        refreshDefaultApps'
     not in sb)
 chk('timeout error string unchanged in backend',

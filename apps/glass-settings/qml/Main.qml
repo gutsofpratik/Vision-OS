@@ -602,11 +602,12 @@ GlassWindow {
             // other three groups compete with first paint and the
             // window sat blank (Dec 23 VM proof, TCG-inflated but
             // the contention is real on slow hardware too).
-            Timer { interval: parent.preload === 0 ? 2500 : 1500
+            Timer { interval: parent.preload === 0 ? 15000 : 8000
                     repeat: true
                     running: parent.preload < 4
                              && win.activePaneItem !== null
                              && win.activePaneItem !== undefined
+                             && win.activePaneItem.contentHeight > 200
                     onTriggered: parent.preload++ }
             Loader { id: connectLoader; anchors.fill: parent
                      asynchronous: true
@@ -668,7 +669,9 @@ GlassWindow {
                    duration: Theme.fadeMs } }
                Timer { interval: 350; repeat: false
                        running: search.text.length === 0
-                                && !win.activePaneItem
+                                && (!win.activePaneItem
+                                    || win.activePaneItem.contentHeight
+                                       <= 200)
                        onTriggered: paneSpinner.opacity = 1
                        onRunningChanged: if (!running)
                            paneSpinner.opacity = 0 }

@@ -186,7 +186,7 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     // three probe chains competed with pane incubation and the
     // wanted pane's own refreshReal (which re-reads defaults
     // itself), feeding the open lag + timeout banners (Dec 23).
-    QTimer::singleShot(3000, this, [this] {
+    QTimer::singleShot(15000, this, [this] {
         refreshDefaultApps();
         refreshLoginItems();
         refreshFirewall();
