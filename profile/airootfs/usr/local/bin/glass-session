@@ -78,6 +78,77 @@ if (exec >>"$HOME/.local/state/glass-session.log") 2>/dev/null; then
 fi
 echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
+# VM/software-GL backdrop effects OFF before KWin starts
+# (compat perf Dec 23 2026): the glass effect stands itself
+# down on llvmpipe/vmwgfx, but stock blur (kwinrc
+# blurEnabled=true, the real-GPU translucency floor) and
+# contrast never did -- each registers a BackgroundEffectItem
+# repaint expansion behind the Aurorae titlebar mask and any
+# blur-region window, so on software GL the compositor
+# recaptured+blurred the backdrop on every frame a foreign
+# window moved (drag black trails) and never idled
+# (kwin_wayland 101-108% CPU at idle, QEMU gen665). The
+# shell already paints Clear veil/Canvas glass on these
+# drivers (softwareGlass), so backdrop effects buy nothing
+# here. Disable the backdrop trio in the USER kwinrc (the
+# /etc/xdg defaults stay real-GPU-correct) before exec'ing
+# KWin: no paint chain, no repaint expansion, no heartbeat
+# race. GLASS_VM_EFFECTS=1 opts back in (QA). Driver list
+# matches shell softwareGlass()/main.cpp exactly.
+glass_vm_effects_off() {
+  [[ "${GLASS_VM_EFFECTS:-}" == "1" ]] && return 0
+  local drm_dir="/sys/class/drm"
+  if [[ "${GLASS_SESSION_TEST_HARNESS:-}" == "1" \
+        && -n "${GLASS_DRM_DIR:-}" ]]; then
+    drm_dir="$GLASS_DRM_DIR"
+  fi
+  local card drv vm=0
+  for card in "$drm_dir"/card[0-9]*; do
+    [[ -L "$card/device/driver" || -e "$card/device/driver" ]] || continue
+    drv="$(readlink -f "$card/device/driver" 2>/dev/null || true)"
+    case "${drv##*/}" in
+      vmwgfx|bochs-drm|virtio-pci|simpledrm|vboxvideo|qxl|cirrus)
+        vm=1 ;;
+    esac
+  done
+  [[ "$vm" == "1" ]] || return 0
+  local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local kwinrc="$cfg_dir/kwinrc"
+  mkdir -p "$cfg_dir" 2>/dev/null || return 0
+  local tmp
+  tmp="$(mktemp "$cfg_dir/.kwinrc.XXXXXX" 2>/dev/null)" || return 0
+  # Set the three keys inside [Plugins], preserving every
+  # other line/section; create the section when absent.
+  if [[ -f "$kwinrc" ]]; then
+    awk '
+      BEGIN { inplug=0; seen=0
+              n=split("blurEnabled glassEnabled contrastEnabled", keys, " ") }
+      /^\[Plugins\][[:space:]]*$/ { inplug=1; seen=1; print; next }
+      /^\[/ { if (inplug) { for (i=1;i<=n;i++)
+                  if (!done[keys[i]]) print keys[i] "=false"
+                inplug=0 } print; next }
+      { if (inplug) { for (i=1;i<=n;i++)
+            if ($0 ~ "^" keys[i] "=") { print keys[i] "=false"
+                                        done[keys[i]]=1; next } }
+        print }
+      END { if (inplug) { for (i=1;i<=n;i++)
+                if (!done[keys[i]]) print keys[i] "=false" }
+            else if (!seen) { print "[Plugins]"
+                for (i=1;i<=n;i++) print keys[i] "=false" } }
+    ' "$kwinrc" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  else
+    printf '[Plugins]\nblurEnabled=false\nglassEnabled=false\ncontrastEnabled=false\n' > "$tmp"
+  fi
+  if cmp -s "$tmp" "$kwinrc" 2>/dev/null; then
+    rm -f "$tmp"
+  elif mv -f "$tmp" "$kwinrc" 2>/dev/null; then
+    echo "glass-session: VM/software GL: backdrop effects (blur/glass/contrast) disabled in $kwinrc"
+  else
+    rm -f "$tmp"
+  fi
+}
+glass_vm_effects_off
+
 # Session services that must exist before the shell paints.
 systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XDG_SESSION_DESKTOP 2>/dev/null || true
 # graphical-session.target is RefuseManualStart=yes; starting our own

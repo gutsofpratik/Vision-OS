@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'scripts/check-compat-perf.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'scripts/check-compat-perf.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
   workflow_dispatch:
 
 permissions:
@@ -279,3 +279,6 @@ jobs:
       - name: Security regression guards
         shell: bash
         run: python3 scripts/security-guards-test.py
+      - name: Compat perf guards (VM backdrop effects off)
+        shell: bash
+        run: python3 scripts/check-compat-perf.py

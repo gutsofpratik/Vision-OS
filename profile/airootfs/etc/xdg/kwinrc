@@ -15,9 +15,14 @@
 [Plugins]
 glassEnabled=true
 # Stock blur explicitly on: it is the translucency floor under
-# shell surfaces. If the glass effect cannot load (VM GL), blur
-# still keeps the Dock/menu bar translucent instead of the
-# opaque black slab seen in the Dec 19 VMware shot.
+# shell surfaces on real GPUs. On VM/software GL it is the
+# opposite of a floor: blur+contrast repaint-expansion behind
+# the Aurorae titlebar mask recaptures on every foreign-window
+# drag frame and never idles (kwin 101-108% CPU, QEMU gen665),
+# so glass-session disables blur/glass/contrast in the user
+# kwinrc on VM drivers before KWin starts (Dec 23 compat
+# perf); the shell Clear veil is the VM glass. This /etc/xdg
+# default stays on for real GPUs.
 blurEnabled=true
 # Menu-bar focus reporter: without this the script is installed
 # but never loaded, so the menu bar never follows the focused
