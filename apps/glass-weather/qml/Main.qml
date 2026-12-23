@@ -7,7 +7,8 @@ import GlassWeather
 // search-as-you-type place picker, current conditions hero, 24-hour
 // strip, 7-day range bars, details grid. Offline keeps the last real
 // snapshot, clearly marked stale; nothing is ever invented. Current
-// location is GeoClue2-only (never IP-guessed); severe-weather alerts
+// location is a system fix first, then an honest approximate fix
+// from the internet connection (labelled approximate); alerts
 // are Open-Meteo-derived (labelled) plus official NWS alerts for US
 // places, with one-shot desktop notifications for severe alerts.
 GlassWindow {
@@ -250,6 +251,25 @@ GlassWindow {
         && Weather.selectedIndex < Weather.places.length
         ? Weather.places[Weather.selectedIndex] : null
     readonly property bool hasData: win.place !== null && win.place.hasData === true
+    // The saved current-location place, if one exists yet. The
+    // sidebar row reads it for its subtitle; the backend selects
+    // it instantly on tap while a fresh fix is fetched.
+    readonly property var currentPlace: {
+        for (var i = 0; i < Weather.places.length; ++i)
+            if (Weather.places[i].isCurrentLocation)
+                return Weather.places[i]
+        return null
+    }
+    function currentSubtitle() {
+        if (Weather.locating) return qsTr("Finding your location…")
+        var p = win.currentPlace
+        if (!p) return qsTr("Use your current location")
+        if (p.locationStale)
+            return qsTr("Last known · tap to update")
+        if (p.locationSource === "ip")
+            return qsTr("Approximate · tap to update")
+        return qsTr("Tap to update")
+    }
     property int _lastSel: 0
     property bool searchOpen: false
     property bool sidebarOpen: true
@@ -706,7 +726,7 @@ GlassWindow {
                     onTriggered: Weather.searchPlaces(searchField.text) }
             // No globe/refresh capsules in the toolbar (r1
             // t=720s: sidebar toggle only); refresh is in the
-            // menu, current location in the empty sidebar.
+            // menu, current location is the sidebar's top row.
             }
     }
 
@@ -998,13 +1018,14 @@ GlassWindow {
                                     mouse.accepted = false } }
                             onAccepted: searchField.accepted() }
                         Rectangle { id: locRow
-                                    // Frame sidebar is search +
-                                    // place cards only (r1
-                                    // t=720s); this row is the
-                                    // empty-state action.
-                                    visible: Weather.places.length === 0
+                                    // Always present (mac grammar:
+                                    // Current Location lives at the
+                                    // top of the sidebar list). It
+                                    // used to vanish once any place
+                                    // existed, leaving no location
+                                    // button anywhere in the window.
                                     width: parent.width
-                                    height: visible ? 36 : 0
+                                    height: 44
                                     radius: Theme.radiusRow
                                     color: locArea.containsMouse
                                            ? (Theme.dark ? Qt.rgba(1,1,1,0.14)
@@ -1026,8 +1047,7 @@ GlassWindow {
                                     Weather.useCurrentLocation() }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Use Current Location")
-                            Accessible.description: Weather.locating
-                                ? qsTr("Locating") : ""
+                            Accessible.description: win.currentSubtitle()
                             Accessible.onPressAction: {
                                 if (!Weather.locating)
                                     Weather.useCurrentLocation() }
@@ -1040,20 +1060,46 @@ GlassWindow {
                                 easing.type: Easing.OutCubic } }
                             Row { anchors.left: parent.left
                                   anchors.leftMargin: 8
+                                  anchors.right: parent.right
+                                  anchors.rightMargin: 8
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
-                                GlassIcon { name: "globe"; width: 16
-                                            height: 16; color: win.sideInk
+                                // Filled location arrow (mac
+                                // location.fill), accent-tinted
+                                // like the reference; the old
+                                // globe ring read as a web button.
+                                GlassIcon { name: "location"; width: 16
+                                            height: 16
+                                            color: Weather.locating
+                                                ? win.sideMuted
+                                                : Theme.accentText
                                             anchors.verticalCenter: parent.verticalCenter }
-                                Text { anchors.verticalCenter: parent.verticalCenter
-                                       color: Weather.locating
-                                              ? win.sideMuted : win.sideInk
-                                       font.family: Theme.font
-                                       font.pixelSize: Theme.fontSize
-                                       font.weight: Font.DemiBold
-                                       text: Weather.locating
-                                           ? qsTr("Locating…")
-                                           : qsTr("Current Location") } }
+                                Column { anchors.verticalCenter: parent.verticalCenter
+                                         width: parent.width - 52
+                                         spacing: 0
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           color: Weather.locating
+                                                  ? win.sideMuted : win.sideInk
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold
+                                           text: win.currentPlace
+                                               && win.currentPlace.name
+                                                  !== "Current Location"
+                                               ? win.displayName(win.currentPlace)
+                                               : qsTr("Current Location") }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           color: win.sideMuted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           text: win.currentSubtitle() } }
+                                GlassIcon { name: "refresh"; width: 14
+                                            height: 14; color: win.sideMuted
+                                            visible: win.currentPlace !== null
+                                                && !Weather.locating
+                                            anchors.verticalCenter: parent.verticalCenter } }
                             MouseArea { id: locArea; anchors.fill: parent
                                         hoverEnabled: true
                                         enabled: !Weather.locating
@@ -1175,13 +1221,26 @@ GlassWindow {
                                                  - (placeCard.modelData.pinned
                                                     ? 52 : 36)))
                                          spacing: 2
-                                    Text { text: win.displayName(placeCard.modelData)
-                                           width: parent.width
-                                           elide: Text.ElideRight
-                                           color: "white"
-                                           font.family: Theme.font
-                                           font.pixelSize: Theme.title3
-                                           font.weight: Font.DemiBold }
+                                    Row { width: parent.width; spacing: 4
+                                        // Mac grammar: the
+                                        // current-location card
+                                        // carries the location
+                                        // arrow beside its name.
+                                        GlassIcon { name: "location"
+                                            width: 12; height: 12
+                                            color: "white"
+                                            visible: placeCard.modelData.isCurrentLocation === true
+                                            anchors.verticalCenter: parent.verticalCenter }
+                                        Text { text: win.displayName(placeCard.modelData)
+                                               width: parent.width
+                                                   - (placeCard.modelData.isCurrentLocation
+                                                      ? 16 : 0)
+                                               elide: Text.ElideRight
+                                               color: "white"
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.title3
+                                               font.weight: Font.DemiBold
+                                               anchors.verticalCenter: parent.verticalCenter } }
                                     Text { width: parent.width
                                            elide: Text.ElideRight
                                            color: Qt.rgba(1,1,1,0.9)
@@ -1734,10 +1793,19 @@ GlassWindow {
                                lineHeight: Theme.lineHeightBody }
                         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                                       label: Weather.locating
-                                          ? qsTr("Locating…")
+                                          ? qsTr("Finding your location…")
                                           : qsTr("Use Current Location")
                                       enabled: !Weather.locating
-                                      onClicked: Weather.useCurrentLocation() } } }
+                                      onClicked: Weather.useCurrentLocation() }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               horizontalAlignment: Text.AlignHCenter
+                               visible: Weather.locationNote.length > 0
+                               text: Weather.locationNote
+                               color: Theme.dark ? Qt.rgba(1,1,1,0.88)
+                                                 : Qt.rgba(0.09,0.20,0.29,0.75)
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               lineHeight: Theme.lineHeightBody } } }
 
                 // Place saved but no successful fetch yet
                 GlassPanel { width: parent.width; radius: Theme.radiusCard
@@ -1840,9 +1908,12 @@ GlassWindow {
                                         && win.place.isCurrentLocation === true
                                color: Qt.rgba(1,1,1,0.85); font.family: Theme.font
                                font.pixelSize: Theme.subhead
-                               text: win.place && win.place.locationStale
-                                   ? qsTr("Last known location — tap the location button to update")
-                                   : qsTr("Current location via GeoClue2") } } }
+                               text: !win.place ? ""
+                                   : win.place.locationStale
+                                   ? qsTr("Last known location — tap Current Location to update")
+                                   : win.place.locationSource === "ip"
+                                   ? qsTr("Approximate location · from your internet connection")
+                                   : qsTr("Current location") } } }
 
                 // Air quality + map (AQI real when fetched; the map
                 // is real OpenStreetMap tiles centred on the place,
@@ -3607,7 +3678,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
-                           text: qsTr("Derived alerts are labelled; US places also get official NWS alerts. Map © OpenStreetMap contributors.") } }
+                           text: qsTr("Derived alerts are labelled; US places also get official NWS alerts. Map © OpenStreetMap contributors. Approximate location, when shown, comes from your internet connection.") } }
                     GlassGroup {
                         anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "trash"

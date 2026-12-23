@@ -350,6 +350,10 @@
    "mactahoe_symbolic": "edit-find-symbolic",
    "svg": "mactahoe/livetext.svg"
   },
+  "location": {
+   "mactahoe_symbolic": "mark-location-symbolic",
+   "svg": "mactahoe/location.svg"
+  },
   "lock": {
    "mactahoe_symbolic": "system-lock-screen-symbolic",
    "svg": "mactahoe/lock.svg"

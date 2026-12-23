@@ -2,13 +2,14 @@
 # Build on Arch:  cd packaging/glass-weather && makepkg -f   (glass-ui first)
 pkgname=glass-weather
 pkgver=0.1.0
-pkgrel=30
+pkgrel=31
 pkgdesc="Vision OS Weather: Live weather for your saved places, from Open-Meteo"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative')
-optdepends=('geoclue: current-location fix via GeoClue2')
+# geoclue is a hard depend: current location tries the system fix
+# first (approximate internet fallback after that, labelled).
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'geoclue')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()

@@ -437,3 +437,31 @@ Packaging pkgrel 14 (.SRCINFO resynced). Still missing:
 official alerts outside the US (no source); full app build,
 offscreen smoke and live-session checks of the new
 cards/fields (real Open-Meteo `snow_depth` responses) still owed.
+
+Current location fix (Dec 23, 2026, Pratik: not fetching, showing
+error; sidebar icon everything): root cause was GeoClue2-only
+location with a 30 s wait and raw technical error text — in a VM
+(no Wi-Fi scan; the Mozilla location service GeoClue relied on is
+gone) it could never produce a fix, so every tap ended in a
+"GeoClue2 ..." error. Now: cached current-location place is
+selected instantly on tap, the system fix is tried first with a
+9 s bound, and any system failure (no service/source, refusal,
+timeout, unusable fix) falls through to an approximate location
+from the internet connection (ipwho.is, then ipapi.co; keyless),
+labelled "Approximate" in the sidebar row, region line, hero and
+note — never passed off as precise, city search offered when it
+is wrong. Permission refusal is named in plain language. Only
+when both routes fail is a note shown, plain-language, with any
+last-known place kept on screen. Policy/parsing/notes are pure in
+src/location.* (harness tests/run-location-test.sh, 100 checks;
+guards tests/run-location-guards.py). Sidebar: the Current
+Location row is now always at the top of the sidebar (it vanished
+once any place existed, leaving no location button anywhere),
+with the new shared filled location-arrow glyph
+(assets/system-icons/mactahoe/location.svg, mac location.fill
+grammar; the old globe ring read as a web button), city +
+Approximate/Last known subtitle and a refresh glyph; the
+current-location place card carries the arrow beside its name,
+like macOS. geoclue is a hard package depend now (was
+optdepends). Packaging: glass-weather pkgrel 31, glass-ui
+pkgrel 95 (new glyph), .SRCINFO resynced.

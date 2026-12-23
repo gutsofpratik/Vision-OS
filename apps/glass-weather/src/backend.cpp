@@ -2,6 +2,7 @@
 #include "astro.h"
 #include "bodylimit.h"
 #include "derived.h"
+#include "location.h"
 #include "maptiles.h"
 #include "placeorder.h"
 #include "summary.h"
@@ -51,8 +52,9 @@
 //             official=true only for National Weather Service alerts,
 //             derived Open-Meteo threshold alerts are official=false.
 //   alertsNote, alertsChecked (source status, shown under the banner)
-//   isCurrentLocation, locationAccuracy (m), locationUpdated,
-//   locationStale (true for a restored fix until GeoClue2 re-runs)
+//   isCurrentLocation, locationAccuracy (m; 0 = unknown, IP fixes),
+//   locationUpdated, locationSource ("system" | "ip" approximate),
+//   locationStale (true for a restored fix until it is re-found)
 //   pinned (optional; pinned places sort to the sidebar top)
 //   fetchedAt (epoch seconds of the last successful fetch; the
 //     honest cache age, distinct from the place-local "updated")
@@ -208,9 +210,9 @@ QString failureText(QNetworkReply* reply) {
                                     + wait);
     }
     if (status >= 400)
-        return QStringLiteral("Open-Meteo replied with HTTP ")
-            + QString::number(status);
-    return QStringLiteral("network error — you may be offline");
+        return QStringLiteral(
+            "the weather service couldn't answer just now");
+    return QStringLiteral("you may be offline");
 }
 QNetworkRequest requestFor(const QUrl& url) {
     QNetworkRequest req(url);
@@ -518,13 +520,14 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
 
 WeatherBackend::WeatherBackend(QObject* parent) : QObject(parent) {
     m_locationTimer.setSingleShot(true);
-    m_locationTimer.setInterval(30000);
+    // 9 s, not 30: a system with no location source (VM, no Wi-Fi
+    // scan) never answers, and half a minute of spinner followed
+    // by a technical error read as a broken app. On timeout the
+    // approximate internet-connection lookup takes over.
+    m_locationTimer.setInterval(9000);
     connect(&m_locationTimer, &QTimer::timeout, this, [this] {
-        locationFailed(QStringLiteral(
-            "GeoClue2 did not return a location within 30 seconds "
-            "(check for a system location-authorisation prompt). "
-            "Search for a place instead — Weather never guesses your "
-            "location from your IP address."), m_locationGeneration);
+        geoClueFailed(weatherlocation::Failure::Timeout,
+                      m_locationGeneration);
     });
     load();
     // Tile-cache prune walks/stats every cached PNG; idle
@@ -1933,14 +1936,19 @@ void WeatherBackend::fetchForecastNow(int index) {
     });
 }
 
-// ---- Current location (GeoClue2, system bus) -------------------------
-// org.freedesktop.GeoClue2.Manager.GetClient -> Client object; set
+// ---- Current location ----------------------------------------------
+// System fix first (GeoClue2, system bus): GetClient -> set
 // DesktopId + RequestedAccuracyLevel, Start(), then LocationUpdated
-// (or the cached Location property) gives a Location object whose
-// Latitude/Longitude/Accuracy properties are the fix. Authorisation
-// is GeoClue2's own (a system agent prompts); any failure is shown
-// verbatim-ish in locationNote with the manual-search fallback. The
-// IP address is never used to guess a location.
+// (or the cached Location property) gives the fix. Any system
+// failure — no service, no source (VMs have no Wi-Fi scan and the
+// old Mozilla location service is gone), refusal, timeout, an
+// unusable fix — falls through to an approximate location from the
+// internet connection (ipwho.is, then ipapi.co; both keyless),
+// labelled approximate in the sidebar, hero and note. Only when
+// that also fails does the user see a note, in plain language
+// (src/location.*), with any last-known place kept on screen and
+// manual city search as the way forward. Raw D-Bus/HTTP errors
+// are never shown.
 
 int WeatherBackend::findPlace(double lat, double lon) const {
     for (int i = 0; i < m_places.size(); ++i) {
@@ -1957,11 +1965,6 @@ QDBusMessage geoClueCall(const QString& path, const QString& iface,
                          const QString& method) {
     return QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.GeoClue2"), path, iface, method);
-}
-QString manualFallback() {
-    return QStringLiteral(
-        " Search for a place instead — Weather never guesses your "
-        "location from your IP address.");
 }
 } // namespace
 
@@ -1983,32 +1986,113 @@ void WeatherBackend::stopLocationClient() {
                               QStringLiteral("Stop")));
 }
 
-void WeatherBackend::locationFailed(const QString& note, int generation) {
+int WeatherBackend::currentLocationIndex() const {
+    for (int i = 0; i < m_places.size(); ++i)
+        if (m_places.at(i).toMap()
+                .value(QStringLiteral("isCurrentLocation")).toBool())
+            return i;
+    return -1;
+}
+
+// Total failure: system fix and approximate lookup both failed.
+// Plain language only; a last-known place stays selected.
+void WeatherBackend::locationFailed(weatherlocation::Failure failure,
+                                    int generation) {
     if (!m_locating) return; // e.g. a queued timeout after success
     if (generation != m_locationGeneration) return; // stale session
     ++m_locationGeneration; // invalidate its pending watchers
     stopLocationClient();
     m_locating = false;
     m_locationReading = false;
-    m_locationNote = note;
+    m_locationNote = weatherlocation::failureNote(
+        failure, currentLocationIndex() >= 0);
     emit changed();
+}
+
+// The system could not produce a fix. That is the normal case in
+// a VM, not an error worth showing: try the approximate lookup.
+void WeatherBackend::geoClueFailed(weatherlocation::Failure failure,
+                                   int generation) {
+    if (!m_locating || generation != m_locationGeneration) return;
+    stopLocationClient();
+    m_locationReading = false;
+    startIpFallback(failure, generation, false);
+}
+
+void WeatherBackend::startIpFallback(weatherlocation::Failure failure,
+                                     int generation,
+                                     bool secondService) {
+    if (!m_locating || generation != m_locationGeneration) return;
+    // Two independent keyless services, tried in order; either one
+    // answering is enough. The reply shape is parsed strictly in
+    // src/location.* — a drifted or error shape is no fix at all.
+    const QUrl url(secondService
+                       ? QStringLiteral("https://ipapi.co/json/")
+                       : QStringLiteral("https://ipwho.is/"));
+    QNetworkRequest req = requestFor(url);
+    req.setTransferTimeout(8000);
+    QNetworkReply* reply = m_net.get(req);
+    weatherbody::guardReply(reply);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, failure, generation, secondService] {
+        reply->deleteLater();
+        if (!m_locating || generation != m_locationGeneration)
+            return;
+        std::optional<weatherlocation::Fix> fix;
+        if (reply->error() == QNetworkReply::NoError) {
+            QJsonObject root =
+                QJsonDocument::fromJson(reply->readAll()).object();
+            fix = secondService
+                ? weatherlocation::parseIpApi(root)
+                : weatherlocation::parseIpWho(root);
+        }
+        if (!fix) {
+            if (!secondService) {
+                startIpFallback(failure, generation, true);
+                return;
+            }
+            // Keep the more actionable reason: a permission refusal
+            // is worth naming; otherwise the network is the story.
+            locationFailed(
+                failure == weatherlocation::Failure::PermissionDenied
+                    ? failure
+                    : weatherlocation::Failure::Network,
+                generation);
+            return;
+        }
+        ++m_locationGeneration; // session done; stale watchers die
+        m_locating = false;
+        m_locationReading = false;
+        m_locationNote =
+            failure == weatherlocation::Failure::PermissionDenied
+                ? weatherlocation::permissionNote()
+                : weatherlocation::approximateNote();
+        applyLocationFix(*fix, QString(), QDateTime::currentDateTime(),
+                         false);
+    });
 }
 
 void WeatherBackend::useCurrentLocation() {
     if (m_locating) return;
-    QDBusConnection bus = QDBusConnection::systemBus();
     const int generation = ++m_locationGeneration;
-    if (!bus.isConnected()) {
-        m_locating = true; // locationFailed expects a live session
-        locationFailed(QStringLiteral(
-            "No system D-Bus, so GeoClue2 location is unavailable.")
-            + manualFallback(), generation);
-        return;
+    // Cached last location, shown instantly: selecting it now means
+    // the tap always lands somewhere real while the fresh fix is
+    // fetched behind it, never on a spinner or an error.
+    const int cached = currentLocationIndex();
+    if (cached >= 0 && m_selected != cached) {
+        m_selected = cached;
+        save();
     }
     m_locating = true;
     m_locationReading = false;
-    m_locationNote = QStringLiteral("Locating via GeoClue2…");
+    m_locationNote = weatherlocation::locatingNote();
     emit changed();
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.isConnected()) {
+        startIpFallback(weatherlocation::Failure::Unavailable,
+                        generation, false);
+        return;
+    }
     m_locationTimer.start();
     beginLocationSession(generation, false);
 }
@@ -2032,18 +2116,9 @@ void WeatherBackend::beginLocationSession(int generation,
         if (!m_locating || generation != m_locationGeneration) return;
         QDBusPendingReply<QDBusObjectPath> reply = *w;
         if (reply.isError()) {
-            QString name = reply.error().name();
-            if (name.contains(QStringLiteral("ServiceUnknown"))
-                || name.contains(QStringLiteral("NameHasNoOwner"))
-                || name.contains(QStringLiteral("NoReply")))
-                locationFailed(QStringLiteral(
-                    "The GeoClue2 location service is not available on "
-                    "this system.") + manualFallback(), generation);
-            else
-                locationFailed(QStringLiteral("GeoClue2 refused a "
-                                              "location client (")
-                               + name + QStringLiteral(").")
-                               + manualFallback(), generation);
+            geoClueFailed(weatherlocation::failureForDbusName(
+                              reply.error().name()),
+                          generation);
             return;
         }
         m_clientPath = reply.value().path();
@@ -2061,9 +2136,8 @@ void WeatherBackend::startLocationClient(int generation,
         QStringLiteral("LocationUpdated"), this,
         SLOT(onLocationUpdated(QDBusObjectPath,QDBusObjectPath)));
     if (!connected) {
-        locationFailed(QStringLiteral(
-            "Could not subscribe to GeoClue2 location updates.")
-            + manualFallback(), generation);
+        geoClueFailed(weatherlocation::Failure::Unavailable,
+                      generation);
         return;
     }
     auto doStart = [this, generation, freshClientRetry]() {
@@ -2093,23 +2167,8 @@ void WeatherBackend::startLocationClient(int generation,
                     beginLocationSession(generation, true);
                     return;
                 }
-                if (name.contains(QStringLiteral("NotAuthorized"))
-                    || name.contains(QStringLiteral("AccessDenied")))
-                    locationFailed(QStringLiteral(
-                        "Location access was not authorised (GeoClue2 "
-                        "needs a system location agent to approve "
-                        "Weather, or Weather whitelisted in its "
-                        "config).") + manualFallback(), generation);
-                else if (name.contains(
-                             QStringLiteral("NoGeolocationAvailable")))
-                    locationFailed(QStringLiteral(
-                        "GeoClue2 has no location source available on "
-                        "this device.") + manualFallback(), generation);
-                else
-                    locationFailed(QStringLiteral("GeoClue2 could not "
-                                                  "start locating (")
-                                   + name + QStringLiteral(").")
-                                   + manualFallback(), generation);
+                geoClueFailed(weatherlocation::failureForDbusName(name),
+                              generation);
                 return;
             }
             // A cached fix may already sit in the Location property;
@@ -2161,17 +2220,15 @@ void WeatherBackend::startLocationClient(int generation,
         auto* watcher = new QDBusPendingCallWatcher(
             QDBusConnection::systemBus().asyncCall(set), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this,
-                [this, watcher, generation, prop, next](
+                [this, watcher, generation, next](
                     QDBusPendingCallWatcher* w) {
             w->deleteLater();
             if (!m_locating || generation != m_locationGeneration) return;
             QDBusPendingReply<> reply = *w;
             if (reply.isError()) {
-                locationFailed(QStringLiteral(
-                    "GeoClue2 rejected the %1 setting (%2), so "
-                    "locating was not started.")
-                    .arg(prop, reply.error().name())
-                    + manualFallback(), generation);
+                geoClueFailed(weatherlocation::failureForDbusName(
+                                  reply.error().name()),
+                              generation);
                 return;
             }
             next();
@@ -2219,10 +2276,8 @@ void WeatherBackend::readLocation(const QString& locationPath,
                 m_locationReading = false;
                 return;
             }
-            locationFailed(QStringLiteral(
-                "GeoClue2 returned a location that could not be read (")
-                + reply.error().name() + QStringLiteral(").")
-                + manualFallback(), generation);
+            geoClueFailed(weatherlocation::Failure::Invalid,
+                          generation);
             return;
         }
         QVariantMap props = reply.value();
@@ -2238,9 +2293,8 @@ void WeatherBackend::readLocation(const QString& locationPath,
         if (!haveLat || !haveLon || !qIsFinite(lat) || !qIsFinite(lon)
             || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
             if (fromCache) { m_locationReading = false; return; }
-            locationFailed(QStringLiteral(
-                "GeoClue2 returned an invalid location.")
-                + manualFallback(), generation);
+            geoClueFailed(weatherlocation::Failure::Invalid,
+                          generation);
             return;
         }
         if (!qIsFinite(accuracy) || accuracy < 0) accuracy = 0;
@@ -2266,55 +2320,57 @@ void WeatherBackend::readLocation(const QString& locationPath,
         m_locationNote.clear();
         if (fixStale)
             m_locationNote = QStringLiteral(
-                "GeoClue2's newest fix is from %1 (%2 min old), so "
-                "it is marked last-known rather than current.")
-                .arg(fixTime.toString(QStringLiteral("HH:mm")))
-                .arg(ageSecs / 60);
+                "Showing your last known location from %1. Tap "
+                "Current Location to update it.")
+                .arg(fixTime.toString(QStringLiteral("HH:mm")));
         else if (accuracy > 10000)
             m_locationNote = QStringLiteral(
-                "GeoClue2 returned a coarse fix (±%1 km); the "
-                "forecast may be for a nearby area.")
+                "Your location is approximate (within about %1 km), "
+                "so the forecast may be for a nearby area.")
                 .arg(qRound(accuracy / 1000.0));
-        applyLocationFix(lat, lon, accuracy, description, fixTime,
-                         fixStale);
+        weatherlocation::Fix fix;
+        fix.lat = lat;
+        fix.lon = lon;
+        fix.accuracyM = accuracy;
+        fix.source = weatherlocation::Source::System;
+        applyLocationFix(fix, description, fixTime, fixStale);
     });
 }
 
-void WeatherBackend::applyLocationFix(double lat, double lon,
-                                      double accuracyM,
-                                      const QString& description,
-                                      const QDateTime& fixTime,
-                                      bool fixStale) {
-    QString region = QStringLiteral("Current Location · GeoClue2");
-    if (accuracyM >= 1000)
-        region = QStringLiteral("Current Location · ±%1 km · GeoClue2")
-                     .arg(accuracyM / 1000.0, 0, 'f', 1);
-    else if (accuracyM > 0)
-        region = QStringLiteral("Current Location · ±%1 m · GeoClue2")
-                     .arg(qRound(accuracyM));
-    if (!description.isEmpty())
+void WeatherBackend::applyLocationFix(
+    const weatherlocation::Fix& fix, const QString& description,
+    const QDateTime& fixTime, bool fixStale) {
+    // IP fixes arrive with their city and are labelled approximate;
+    // system fixes start as "Current Location" and are named by the
+    // reverse-geocode lookup below. Neither invents a name.
+    const bool approximate =
+        fix.source == weatherlocation::Source::IpApproximate;
+    QString region = weatherlocation::regionLabel(
+        fix.source, fix.accuracyM, fix.region, fix.country);
+    if (!approximate && !description.isEmpty())
         region += QStringLiteral(" · ") + description;
+    const QString name = fix.city.isEmpty()
+        ? QStringLiteral("Current Location") : fix.city;
     // The fix's own time, not "now": an old fix must not look fresh.
     const QString fixStamp = (fixTime.isValid()
                                   ? fixTime
                                   : QDateTime::currentDateTime())
                                  .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
-    int idx = -1;
-    for (int i = 0; i < m_places.size(); ++i)
-        if (m_places.at(i).toMap()
-                .value(QStringLiteral("isCurrentLocation")).toBool()) {
-            idx = i;
-            break;
-        }
+    const int idx0 = currentLocationIndex();
+    int idx = idx0;
     if (idx >= 0) {
         QVariantMap p = m_places.at(idx).toMap();
-        bool moved = qAbs(p.value(QStringLiteral("lat")).toDouble() - lat) > 0.05
-            || qAbs(p.value(QStringLiteral("lon")).toDouble() - lon) > 0.05;
-        p[QStringLiteral("lat")] = lat;
-        p[QStringLiteral("lon")] = lon;
-        p[QStringLiteral("name")] = QStringLiteral("Current Location");
+        bool moved = qAbs(p.value(QStringLiteral("lat")).toDouble()
+                          - fix.lat) > 0.05
+            || qAbs(p.value(QStringLiteral("lon")).toDouble()
+                    - fix.lon) > 0.05;
+        p[QStringLiteral("lat")] = fix.lat;
+        p[QStringLiteral("lon")] = fix.lon;
+        p[QStringLiteral("name")] = name;
         p[QStringLiteral("region")] = region;
-        p[QStringLiteral("locationAccuracy")] = accuracyM;
+        p[QStringLiteral("locationAccuracy")] = fix.accuracyM;
+        p[QStringLiteral("locationSource")] =
+            weatherlocation::sourceTag(fix.source);
         p[QStringLiteral("locationStale")] = fixStale;
         p[QStringLiteral("locationUpdated")] = fixStamp;
         if (moved) {
@@ -2330,14 +2386,16 @@ void WeatherBackend::applyLocationFix(double lat, double lon,
         m_places[idx] = p;
     } else {
         m_places << QVariantMap{
-            {QStringLiteral("name"), QStringLiteral("Current Location")},
+            {QStringLiteral("name"), name},
             {QStringLiteral("region"), region},
-            {QStringLiteral("lat"), lat},
-            {QStringLiteral("lon"), lon},
+            {QStringLiteral("lat"), fix.lat},
+            {QStringLiteral("lon"), fix.lon},
             {QStringLiteral("hasData"), false},
             {QStringLiteral("stale"), false},
             {QStringLiteral("isCurrentLocation"), true},
-            {QStringLiteral("locationAccuracy"), accuracyM},
+            {QStringLiteral("locationAccuracy"), fix.accuracyM},
+            {QStringLiteral("locationSource"),
+             weatherlocation::sourceTag(fix.source)},
             {QStringLiteral("locationStale"), fixStale},
             {QStringLiteral("locationUpdated"), fixStamp}};
         idx = int(m_places.size()) - 1;
@@ -2347,13 +2405,15 @@ void WeatherBackend::applyLocationFix(double lat, double lon,
     save();
     emit changed();
     fetchForecast(idx);
-    reverseGeocodeCurrent(lat, lon);
+    // IP fixes already carry their city; only a system fix needs
+    // naming, and only it may be renamed by the lookup.
+    if (!approximate) reverseGeocodeCurrent(fix.lat, fix.lon);
 }
 
-// Name the fix (city/region) via BigDataCloud's keyless client
+// Name a system fix (city/region) via BigDataCloud's keyless client
 // reverse-geocode endpoint; failure simply keeps "Current Location"
-// with coordinates/accuracy — no name is ever invented. Coordinates
-// already go to Open-Meteo for the forecast itself.
+// — no name is ever invented. Coordinates already go to Open-Meteo
+// for the forecast itself.
 void WeatherBackend::reverseGeocodeCurrent(double lat, double lon) {
     QUrl url(QStringLiteral(
         "https://api.bigdatacloud.net/data/reverse-geocode-client"));
@@ -2380,6 +2440,13 @@ void WeatherBackend::reverseGeocodeCurrent(double lat, double lon) {
             QVariantMap p = m_places.at(i).toMap();
             if (!p.value(QStringLiteral("isCurrentLocation")).toBool())
                 continue;
+            // A newer approximate fix superseded this lookup; its
+            // city/approximate label must not be overwritten.
+            if (weatherlocation::sourceFromTag(
+                    p.value(QStringLiteral("locationSource"))
+                        .toString())
+                == weatherlocation::Source::IpApproximate)
+                return;
             if (qAbs(p.value(QStringLiteral("lat")).toDouble() - lat) > 0.1
                 || qAbs(p.value(QStringLiteral("lon")).toDouble() - lon) > 0.1)
                 return; // a newer fix superseded this name lookup
@@ -2390,7 +2457,6 @@ void WeatherBackend::reverseGeocodeCurrent(double lat, double lon) {
             if (!parts.isEmpty())
                 region += QStringLiteral(" · ")
                     + parts.join(QStringLiteral(", "));
-            region += QStringLiteral(" · via BigDataCloud");
             p[QStringLiteral("name")] = city;
             p[QStringLiteral("region")] = region;
             m_places[i] = p;
@@ -2441,17 +2507,10 @@ void WeatherBackend::fetchNwsAlerts(double lat, double lon) {
         QVariantMap p = m_places.at(idx).toMap();
         if (reply->error() != QNetworkReply::NoError) {
             // Keep any previous official alerts; say they may be old.
-            int status = reply->attribute(
-                QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            p[QStringLiteral("alertsNote")] =
-                QStringLiteral("National Weather Service alerts could "
-                               "not be checked (")
-                + (status >= 400
-                       ? QStringLiteral("api.weather.gov replied HTTP ")
-                             + QString::number(status)
-                       : QStringLiteral("network error"))
-                + QStringLiteral("); showing derived Open-Meteo "
-                                 "alerts and any last official alerts.");
+            p[QStringLiteral("alertsNote")] = QStringLiteral(
+                "National Weather Service alerts couldn't be checked "
+                "just now; showing derived Open-Meteo alerts and any "
+                "last official alerts.");
             m_places[idx] = p;
             save();
             emit changed();

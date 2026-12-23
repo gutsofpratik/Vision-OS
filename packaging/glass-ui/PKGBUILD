@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-ui && makepkg -f
 pkgname=glass-ui
 pkgver=0.1.0
-pkgrel=94
+pkgrel=95
 pkgdesc="Vision OS shared Qt6/QML design system (glass material, controls, theme)"
 arch=('x86_64')
 url="https://openhorizonlab.org"

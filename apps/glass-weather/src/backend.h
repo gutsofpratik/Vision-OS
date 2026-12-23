@@ -1,5 +1,6 @@
 #pragma once
 #include "derived.h"
+#include "location.h"
 #include "units.h"
 #include <QDateTime>
 #include <QDBusObjectPath>
@@ -20,10 +21,13 @@
 // real data clearly marked stale — never invented weather. With no
 // successful fetch ever, a place shows no weather and says why.
 //
-// Current location comes from GeoClue2 (system D-Bus,
-// org.freedesktop.GeoClue2) only. If GeoClue2 is unavailable or not
-// authorised, the UI says so and the user searches manually — the
-// location is never guessed from the IP address.
+// Current location: a system fix (GeoClue2, system D-Bus) first;
+// when the system cannot produce one (no agent/source — the common
+// VM case — refusal, or timeout) an approximate location from the
+// internet connection is used and labelled approximate, never
+// passed off as precise. The last known current-location place is
+// shown instantly while a fresh fix is fetched. Notes are plain
+// language (src/location.*); raw service errors never reach the UI.
 //
 // Severe-weather alerts are per place: thresholds derived from the
 // Open-Meteo forecast (labelled derived, not official) plus, for US
@@ -217,9 +221,11 @@ public:
     }
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshPlace(int index);
-    // Ask GeoClue2 for the current location and select (creating or
-    // updating) the "current location" place. Failure sets
-    // locationNote with the honest reason + manual-search fallback.
+    // Find the current location and select (creating or updating)
+    // the "current location" place: cached place shown instantly,
+    // system fix first, honest approximate fallback after that.
+    // Total failure sets a plain-language locationNote and keeps
+    // any last-known place on screen.
     Q_INVOKABLE void useCurrentLocation();
     // Centre the Air Quality Map on a place at the current zoom for
     // a width x height viewport; fetches (or reuses cached) tiles.
@@ -254,7 +260,15 @@ private:
     // GetClient races: GetClient can hand back the client being
     // deleted). Every session carries a generation; watchers from
     // a timed-out session must not apply into, or kill, the next.
-    void locationFailed(const QString& note, int generation);
+    // System fix failed: fall through to the approximate lookup
+    // (same generation, still locating) instead of erroring out.
+    void geoClueFailed(weatherlocation::Failure failure,
+                       int generation);
+    void startIpFallback(weatherlocation::Failure failure,
+                         int generation, bool secondService);
+    void locationFailed(weatherlocation::Failure failure,
+                        int generation);
+    int currentLocationIndex() const;
     void stopLocationClient();
     void beginLocationSession(int generation, bool freshClientRetry);
     void startLocationClient(int generation, bool freshClientRetry);
@@ -263,7 +277,7 @@ private:
     // keep waiting for LocationUpdated.
     void readLocation(const QString& locationPath, int generation,
                       bool fromCache);
-    void applyLocationFix(double lat, double lon, double accuracyM,
+    void applyLocationFix(const weatherlocation::Fix& fix,
                           const QString& description,
                           const QDateTime& fixTime, bool fixStale);
     void reverseGeocodeCurrent(double lat, double lon);
