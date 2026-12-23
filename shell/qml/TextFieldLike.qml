@@ -51,7 +51,14 @@ Rectangle {
     property string backdropSurface: ""
     property string backdropAnchor: ""
     readonly property bool fieldFocused: input.activeFocus
-    height: 44; radius: 22; color: root.bare ? "transparent" : root.fill
+    height: 44; radius: 22
+    // Veil counted ONCE (Dec 23): body fill + veil rect over
+    // the backdrop double-counted it -- with the VM backdrop
+    // stood down that was ~0.94 opaque charcoal at Tinted
+    // (Pratik photo: dark opaque Spotlight). Backdrop
+    // surfaces keep only the veil rect over the backdrop.
+    color: root.bare || root.backdropSurface !== ""
+           ? "transparent" : root.fill
     border.color: root.bare ? "transparent"
                   : input.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: input.activeFocus

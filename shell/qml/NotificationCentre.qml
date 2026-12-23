@@ -164,8 +164,7 @@ Window {
         // GlassBackdrop per card on software graphics was
         // pure GUI-thread cost (canvas already stood down).
         Loader { anchors.fill: parent
-            active: !Theme.softwareGlass
-                    && !Theme.reduceTransparency
+            active: !Theme.reduceTransparency
             sourceComponent: GlassBackdrop {
                 anchors.fill: parent
                 surface: "notifications"

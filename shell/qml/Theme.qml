@@ -398,8 +398,11 @@ QtObject {
     readonly property color glassShadeBottom: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(0, 0, 0, 0.12)
-    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.22)
-                                          : Qt.rgba(0, 0, 0, 0.50)
+    // Pratik Dec 23: unnecessary/heavy shadows removed --
+    // mac pieces sit almost shadowless on wallpaper
+    // (f-0053/f-0057); only a whisper of lift remains.
+    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.14)
+                                          : Qt.rgba(0, 0, 0, 0.32)
     readonly property color text: light ? "#1d1d1f" : "white"
     // Muted carries real text (subtitles, details) over glass on
     // arbitrary wallpaper: 0.56/0.64 fell under 4.5:1 on bright art.
@@ -613,20 +616,20 @@ QtObject {
     // ~0.008-0.028 (shadow colour x layer) -- nearly nothing
     // (08-C7); raised ~3x so plates read as lifted, darkest
     // directly under the plate, no shadow above the top rim.
-    readonly property var shadowOpacities: [0.10, 0.16, 0.22, 0.30]
+    readonly property var shadowOpacities: [0.04, 0.06, 0.08, 0.10]
     // Per-piece shadow for panel-less glass (CC pills/circles,
     // banners, widget cards): each piece casts its own small
     // soft shadow (video CC 01:30), tighter than a plate's.
     readonly property color pieceShadow: shadow
-    readonly property var pieceShadowOpacities: [0.14, 0.22, 0.32]
-    readonly property int pieceShadowOffsetY: 6
-    readonly property int pieceShadowSpread: 10
+    readonly property var pieceShadowOpacities: [0.05, 0.07, 0.09]
+    readonly property int pieceShadowOffsetY: 3
+    readonly property int pieceShadowSpread: 6
     // Secondary-ink opacities: ghost/completion text and the
     // scroll thumb share one step; the Dock running indicator
     // sits slightly firmer so it reads over bright wallpaper.
     readonly property real ghostOpacity: 0.75
     readonly property real dockIndicatorOpacity: 0.85
-    readonly property real knobShadowOpacity: 0.55
+    readonly property real knobShadowOpacity: 0.35
     // Keyboard focus ring weight (CC transport / Widgets grip).
     readonly property int focusBorderWidth: 1
     // Launcher fallback icon plate corner (72px plate).

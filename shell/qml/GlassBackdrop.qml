@@ -43,15 +43,22 @@ Item {
     // precedent as qa/icon-dir): qa/wallpaper, qa/screen
     // ("1600x1000"), qa/surface-offset-<surface> ("x,y" where
     // the harness composites the surface). Inert in sessions.
-    // Software/VM graphics (llvmpipe/vmwgfx/bochs): no
-    // Canvas at all (ShellPrefs.softwareGlass) -- the
-    // multi-tap software paint starved the GUI thread and
-    // panels never mapped (gen647/648). Panels map instantly
-    // on the Clear veil: truly clear, wallpaper colour
-    // through, no white veil, no black. Hardware GPUs get
-    // the full Canvas clear+blur+rim recipe.
-    readonly property bool canvasEnabled:
-        !ShellPrefs.softwareGlass()
+    // Software/VM graphics (llvmpipe/vmwgfx/bochs): the
+    // multi-tap Canvas paint starved the GUI thread and
+    // panels never mapped (gen647/648), so it stood down
+    // entirely -- but the KWin effect ALSO stands down on
+    // VM renderers, so glass had NO blur and NO refraction
+    // on Pratik's VMware (Dec 23: "glass is not even
+    // refracting", dark opaque Spotlight/CC). VM now gets
+    // the cheap recipe: ONE downscale drawImage into a
+    // quarter-res layer (downscale+upscale = blur), then
+    // the same rim strips sampled toward centre (the
+    // bend). No taps, no filter, one small paint per
+    // surface per open, staggered like hardware. Panels
+    // still map instantly on the veil; backdrop lands
+    // behind it. Hardware keeps the full recipe.
+    readonly property bool vmCheap: ShellPrefs.softwareGlass()
+    readonly property bool canvasEnabled: true
     property string surface: ""
     property string anchorKind: ""
     readonly property bool coreSurface:
@@ -228,7 +235,7 @@ Item {
     // kernel reach + rim sample travel, so edge pixels blend
     // wallpaper from outside the plate like real glass.
     readonly property real margin: Math.ceil(root.rimShift
-                                             + root.blurSigma * 2.5)
+        + (root.vmCheap ? 6 : root.blurSigma * 2.5))
     visible: root.ready
 
     // Natural size probe: implicit size must be the image's
@@ -237,8 +244,7 @@ Item {
     // stretched over the plate, Dec 20 proof). Same process
     // as the wallpaper window, so the decode is cache-shared.
     Image { id: probe; visible: false; asynchronous: true
-        source: root.canvasEnabled && root.winVisible
-            ? root.effSource : ""
+        source: root.winVisible ? root.effSource : ""
         onStatusChanged: root.schedule() }
     // Lane H: loadImage decodes the FULL wallpaper into
     // each canvas. Prewarmed hidden panels (Search/CC at
@@ -248,11 +254,11 @@ Item {
     // every canvas image + bitmap on hide so a closed
     // panel holds no backdrop memory.
     function loadImages() {
-        if (!root.canvasEnabled || !root.winVisible
-                || root.effSource === "") return
+        if (!root.winVisible || root.effSource === "") return
         blurCanvas.loadImage(root.effSource)
-        sharpCanvas.loadImage(root.effSource)
-        tempCanvas.loadImage(root.effSource) }
+        if (!root.vmCheap) {
+            sharpCanvas.loadImage(root.effSource)
+            tempCanvas.loadImage(root.effSource) } }
     function releaseImages() {
         if (root.effSource !== "") {
             blurCanvas.unloadImage(root.effSource)
@@ -424,7 +430,7 @@ Item {
     // Half-resolution offscreen layers (Dec 20 perf: 49 full-size
     // drawImage taps per surface froze VMware software rendering;
     // a blurred layer at 0.5x is visually identical, 4x cheaper).
-    readonly property real layerScale: 0.5
+    readonly property real layerScale: root.vmCheap ? 0.25 : 0.5
     // Layer sizes are integer-ceiled: pill widths are
     // fractional (label implicitWidth), so a fractional
     // Canvas width left tempCanvas.width (74.4375) wider
@@ -503,6 +509,17 @@ Item {
                 root.sharpPaintedH = sharpCanvas.height
             }
             var sigma = Math.max(0.5, root.blurSigma)
+            if (root.vmCheap) {
+                // One draw into the quarter-res layer: the
+                // downscale is the blur, mainCanvas upscale
+                // smooths it, rim strips bend it. No taps.
+                try { ctx.filter = "none" } catch (e) {}
+                ctx.drawImage(root.effSource, sr[0], sr[1],
+                              sr[2], sr[3], dx, dy, dw, dh)
+                root.markLayerPainted()
+                mainCanvas.requestPaint()
+                return
+            }
             if (root.smoothBlur
                     && tempCanvas.isImageLoaded(root.effSource)) {
                 // Separable gaussian: horizontal taps into

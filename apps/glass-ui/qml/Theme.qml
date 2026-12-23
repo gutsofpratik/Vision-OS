@@ -198,7 +198,7 @@ QtObject {
     // soft shadow on the white content): buttons cast, the
     // Dock plate does not.
     readonly property color toolbarShadow: dark
-        ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0, 0, 0, 0.16)
+        ? Qt.rgba(0, 0, 0, 0.28) : Qt.rgba(0, 0, 0, 0.10)
     readonly property color toolbarGlass: "transparent"
     // Knob underside shadow, shell Theme mirror (batch72/76):
     // the white slider/toggle knob carried only its hairline
@@ -206,7 +206,7 @@ QtObject {
     // washed out (card 243 vs knob 255, same study wallpaper).
     readonly property color knobShadow: dark
         ? Qt.rgba(0, 0, 0, 0.50) : Qt.rgba(0, 0, 0, 0.26)
-    readonly property real knobShadowOpacity: 0.55
+    readonly property real knobShadowOpacity: 0.35
     // Sidebar sits DARKER than content in both appearances
     // (round2 7:41 dark Finder: sidebar ~#1e201f, content
     // ~#272924; round1 2:50 Settings: pale-grey sidebar, white
@@ -333,14 +333,16 @@ QtObject {
         : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.30)
     readonly property int focusRingWidth: 1
     readonly property int focusRingOffset: 3
-    readonly property int shadowAnchoredY: 5   // menu, popover
-    readonly property int shadowCentredY: 6    // dialog, sheet
-    readonly property int shadowContactY: 2
-    readonly property real shadowContactOpacity: 0.7
-    readonly property var shadowOpacities: [0.10, 0.16, 0.22, 0.30]
-    readonly property var pieceShadowOpacities: [0.14, 0.22, 0.32]
-    readonly property int pieceShadowOffsetY: 6
-    readonly property int pieceShadowSpread: 10
+    // Pratik Dec 23: unnecessary/heavy shadows removed,
+    // mirror shell Theme -- soft mac lift only.
+    readonly property int shadowAnchoredY: 3   // menu, popover
+    readonly property int shadowCentredY: 4    // dialog, sheet
+    readonly property int shadowContactY: 1
+    readonly property real shadowContactOpacity: 0.45
+    readonly property var shadowOpacities: [0.04, 0.06, 0.08, 0.10]
+    readonly property var pieceShadowOpacities: [0.05, 0.07, 0.09]
+    readonly property int pieceShadowOffsetY: 3
+    readonly property int pieceShadowSpread: 6
     // Share/popover row hover is GREY, never accent (round1
     // 7:48 Share sheet rows; accent hover is menu grammar).
     readonly property color popoverRowHover: hover
@@ -407,8 +409,8 @@ QtObject {
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
     // and the window inner-edge shade. Dark/light both covered.
     readonly property int windowRadius: 22
-    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.38)
-                                              : Qt.rgba(0, 0, 0, 0.20)
+    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.24)
+                                              : Qt.rgba(0, 0, 0, 0.12)
     readonly property color windowShade: dark ? Qt.rgba(0, 0, 0, 0.28)
                                                : Qt.rgba(0, 0, 0, 0.12)
     // ---- Canonical pixel grid (POLISH8_DESIGN.md; base unit 4) ----

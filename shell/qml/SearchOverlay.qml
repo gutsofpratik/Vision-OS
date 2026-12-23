@@ -919,7 +919,7 @@ Window {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top
             height: morphRow.height + resultsCard.height
-            radius: 22; color: Theme.glass
+            radius: 22; color: "transparent" // veil once, below
             border.color: Theme.hairline; border.width: 1
             GlassBackdrop { anchors.fill: parent
                 visible: !Theme.reduceTransparency
@@ -1123,8 +1123,7 @@ Window {
                              : Math.max(0, Math.min(1,
                                    (win.morph - 0.12) / 0.25))
                     visible: opacity > 0.01
-                    color: chipHover.hovered ? Theme.cardHover
-                                             : Theme.glass
+                    color: "transparent" // veil once, below
                     border.color: chip.activeFocus ? Theme.focusRing
                                                    : Theme.hairline
                     border.width: chip.activeFocus ? 1 : 1
@@ -1222,7 +1221,8 @@ Window {
                         radius: 22 }
                     Rectangle { anchors.fill: parent; radius: 22
                         visible: !Theme.reduceTransparency
-                        color: chip.color }
+                        color: chipHover.hovered
+                               ? Theme.cardHover : Theme.glass }
                     GlassUI.GlassIcon { anchors.centerIn: parent
                         name: chip.modelData.icon; weight: "bold"
                         width: 20; height: 20; color: Theme.text

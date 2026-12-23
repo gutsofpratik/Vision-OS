@@ -178,7 +178,7 @@ Rectangle {
     // No per-card backdrop Canvas on VM (NC plate carries
     // the glass; banner cards keep veil+edge there).
     Loader { anchors.fill: parent
-        active: !Theme.softwareGlass && !root.captionClassic
+        active: !root.captionClassic
                 && Theme.captionStyle !== "Transparent background"
                 && !Theme.reduceTransparency
         sourceComponent: GlassBackdrop { anchors.fill: parent

@@ -98,8 +98,8 @@ bd = read("shell/qml/GlassBackdrop.qml")
 check("backdrop panels ignore effect heartbeat",
       "coreSurface" in bd and "glassEffectActive" in bd)
 check("backdrop no 1.5s poll", "interval: 1500" not in bd)
-check("backdrop canvas software gate kept",
-      "!ShellPrefs.softwareGlass()" in bd)
+check("backdrop VM cheap recipe (Dec 23 refraction)",
+      "vmCheap" in bd and "canvasEnabled: true" in bd)
 check("backdrop release on hide", "releaseImages" in bd)
 
 menu = read("shell/qml/MenuBar.qml")
@@ -130,8 +130,8 @@ for name in ("NotificationCentre", "Launcher",
 nc = read("shell/qml/NotificationCentre.qml")
 check("NC real plate", 'backdropSurface: "notifications"' in nc
       and "material: false" not in nc)
-check("NC per-card backdrop VM-gated",
-      "active: !Theme.softwareGlass" in nc)
+check("NC per-card backdrop paints on VM (cheap)",
+      "active: !Theme.reduceTransparency" in nc)
 check("launcher deferred prepare",
       "prepareTimer" in read("shell/qml/Launcher.qml")
       and "onOpenChanged: { if (win.open) win.prepare()" not in
