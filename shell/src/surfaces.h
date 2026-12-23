@@ -26,9 +26,12 @@ inline KeyboardMode keyboardModeFor(QStringView name, bool menuOpen) {
         // Accessible press + dwell are their non-pointer routes,
         // so a click must not steal focus from the app.
         return KeyboardMode::None;
-    if (name == u"lock" || name == u"welcome")
+    if (name == u"lock" || name == u"welcome"
+        || name == u"systemdialog")
         // Welcome: first-run hello owns keys until Get
         // Started / skip, like the lock owns them until auth.
+        // SystemDialog: modal power alert owns keys (Esc
+        // cancels, Return confirms) until answered.
         return KeyboardMode::Exclusive;
     if (name == u"menubar" || name == u"dock")
         return menuOpen ? KeyboardMode::OnDemand : KeyboardMode::None;

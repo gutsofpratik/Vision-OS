@@ -65,3 +65,18 @@ code is QPrintDialog as a non-UI fallback in glass-text.
 - A Vision permission-portal backend (camera/mic/location
   prompts in glass grammar) is future work; KDE backend serves
   those interfaces meanwhile under VisionGlass chrome.
+
+## Shell system dialog (Dec 23, dialogs+fonts lane)
+
+Restart / Shut Down / Log Out were an inline "Confirm Restart"
+menu row; now `shell/qml/SystemDialog.qml`: full-output
+pale-grey wash Light / black dim Dark, centred near-opaque
+card radius 20, Vision mark, left-aligned Inter 15 DemiBold
+heading + 13 muted body, stacked full-width 34px pills
+(primary accent with Mac 60 s countdown, Cancel grey), Esc
+cancels, backdrop click swallowed, Exclusive keys,
+automatic-login caveat on Log Out, lock-first checked
+`System.sessionAction` on confirm. Sleep/Lock immediate.
+Archive extract-conflict + password dialogs restacked to the
+same grammar; deprecated `glyph: "!"` removed (Calculator/
+Disks/Translate). Guard: `scripts/dialog-audit-test.py`.

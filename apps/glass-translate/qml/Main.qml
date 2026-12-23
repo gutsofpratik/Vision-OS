@@ -1844,7 +1844,7 @@ GlassWindow {
                                             onClicked: win.restore(sideRow.modelData) } } } } }
             } }
     }
-    GlassDialog { id: clearDialog; destructive: true; glyph: "!"
+    GlassDialog { id: clearDialog; destructive: true
                   title: win.sideTab === "history"
                          ? qsTr("Clear history?")
                          : qsTr("Clear favourites?")

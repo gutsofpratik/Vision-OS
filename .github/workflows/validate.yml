@@ -114,6 +114,8 @@ jobs:
         run: python3 scripts/check-srcinfo-test.py && python3 scripts/check-srcinfo.py
       - name: Font audit (zero stock-font areas)
         run: python3 scripts/font-audit-test.py
+      - name: Dialog audit (Mac dialog grammar inventory)
+        run: python3 scripts/dialog-audit-test.py
       - name: Validate packaging and profile
         shell: bash
         run: |

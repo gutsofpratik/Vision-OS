@@ -34,7 +34,8 @@ QtObject {
     // Lock is the central invariant: locking closes every
     // panel; opening while locked is refused (closing stays
     // allowed, so Escape paths never wedge).
-    onLockedChanged: if (locked) { closeOverlays(); swipeAccum = 0 }
+    onLockedChanged: if (locked) { closeOverlays(); swipeAccum = 0
+                                   systemDialogAction = "" }
     // The only user/logind lock entry. Without PAM there is no
     // honest unlock, so locking is refused outright instead of
     // showing a click-to-unlock fallback anyone could use.
@@ -84,6 +85,22 @@ QtObject {
     function toggleWidgets() { togglePanel("widgets") }
     function toggleAccessibility() { togglePanel("accessibility") }
     function closeOverlays() { openPanel = "" }
+    // System dialog (Restart/Shut Down/Log Out, Dec 23 Mac
+    // redesign): "" = closed, else the pending action. The
+    // dialog surface (SystemDialog.qml) owns countdown +
+    // lock-first execution; this singleton only names it.
+    // Never while locked -- the lock surface owns power
+    // confirms there. Opening closes every panel.
+    property string systemDialogAction: ""
+    function requestSystemDialog(action) {
+        if (locked) return false
+        if (action !== "restart" && action !== "shutdown"
+                && action !== "logout") return false
+        closeOverlays()
+        systemDialogAction = action
+        return true
+    }
+    function closeSystemDialog() { systemDialogAction = "" }
     // Settings > Mouse > Swipe between pages (Theme.mouseSwipePages,
     // shared customize/*): horizontal scrolling inside an open
     // panel pages to the neighbouring panel. WheelHandlers in the

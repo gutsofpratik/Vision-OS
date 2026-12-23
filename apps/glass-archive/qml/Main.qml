@@ -619,7 +619,7 @@ GlassWindow {
                                     GlassIcon { anchors.centerIn: parent
                                         visible: row.modelData.unsafe
                                         name: "warning"; width: 15; height: 15
-                                        color: Theme.dangerText } } }
+                       color: Theme.dangerText } } }
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left
                                         anchors.leftMargin: 42
@@ -1061,23 +1061,18 @@ GlassWindow {
                         easing.type: Easing.OutCubic } }
             Column { id: col; anchors.fill: parent; anchors.margins: 22
                      spacing: 10
-                Rectangle { anchors.horizontalCenter: parent.horizontalCenter
-                            width: 52; height: 52; radius: Theme.radiusCard
-                            color: Theme.dangerFill
-                            border.color: Theme.hairline; border.width: 1
-                    GlassIcon { anchors.centerIn: parent; name: "warning"
-                                width: 26; height: 26; color: "white" } }
+                GlassIcon { name: "warning"; width: 40; height: 40
+                            color: Theme.danger }
                 Text { id: conflictTitle; width: parent.width
                        wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: Theme.title3; font.bold: true
+                       font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold
                        text: Arc.extractConflicts.length === 1
                            ? qsTr("1 item already exists")
                            : qsTr("%1 items already exist")
                                  .arg(Arc.extractConflicts.length) }
                 Text { width: parent.width; wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; lineHeight: 1.25
                        text: qsTr("Extracting into %1 would replace:")
@@ -1107,30 +1102,37 @@ GlassWindow {
                                text: qsTr("…and %1 more")
                                      .arg(Arc.extractConflicts.length - 6) } } }
                 Text { width: parent.width; wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; lineHeight: 1.25
                        text: qsTr("Replace overwrites them. Skip Existing keeps them and extracts everything else. Nothing has been written yet.") }
                 Item { width: 1; height: 4 }
-                Row { anchors.horizontalCenter: parent.horizontalCenter
-                      spacing: 10
-                    GlassButton { id: cancelBtn; label: qsTr("Cancel")
-                                  width: Math.max(96, implicitWidth)
-                                  KeyNavigation.tab: skipBtn
-                                  KeyNavigation.backtab: replaceBtn
-                                  onClicked: Arc.cancelExtractConflict() }
+                // Stacked full-width pills (GlassDialog
+                // grammar): safe primary on top, destructive
+                // as red text on grey, Cancel last.
+                Column { width: parent.width; spacing: 8
                     GlassButton { id: skipBtn; label: qsTr("Skip Existing")
                                   primary: true
-                                  width: Math.max(96, implicitWidth)
+                                  width: parent.width
+                                  height: Theme.alertButtonH
+                                  radius: Theme.alertButtonH / 2
                                   KeyNavigation.tab: replaceBtn
                                   KeyNavigation.backtab: cancelBtn
                                   onClicked: Arc.resolveExtractConflict(false) }
                     GlassButton { id: replaceBtn; label: qsTr("Replace")
-                                  danger: true
-                                  width: Math.max(96, implicitWidth)
+                                  labelColor: Theme.danger
+                                  width: parent.width
+                                  height: Theme.alertButtonH
+                                  radius: Theme.alertButtonH / 2
                                   KeyNavigation.tab: cancelBtn
                                   KeyNavigation.backtab: skipBtn
-                                  onClicked: Arc.resolveExtractConflict(true) } } } }
+                                  onClicked: Arc.resolveExtractConflict(true) }
+                    GlassButton { id: cancelBtn; label: qsTr("Cancel")
+                                  width: parent.width
+                                  height: Theme.alertButtonH
+                                  radius: Theme.alertButtonH / 2
+                                  KeyNavigation.tab: skipBtn
+                                  KeyNavigation.backtab: replaceBtn
+                                  onClicked: Arc.cancelExtractConflict() } } } }
         Shortcut { sequence: "Escape"; enabled: conflictDlg.shown
                    onActivated: Arc.cancelExtractConflict() }
         // Focused button's Return wins; unfocused Return takes the safe
@@ -1196,21 +1198,15 @@ GlassWindow {
                         easing.type: Easing.OutCubic } }
             Column { id: pwCol; anchors.fill: parent; anchors.margins: 22
                      spacing: 10
-                Rectangle { anchors.horizontalCenter: parent.horizontalCenter
-                            width: 52; height: 52; radius: Theme.radiusCard
-                            color: Theme.accent
-                            border.color: Theme.hairline; border.width: 1
-                    GlassIcon { anchors.centerIn: parent; name: "lock"
-                                width: 26; height: 26
-                                color: Theme.accentInk } }
+                GlassIcon { name: "lock"; width: 40; height: 40
+                            color: Theme.appAccentText }
                 Text { id: pwTitle; width: parent.width
                        wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: Theme.title3; font.bold: true
+                       font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold
                        text: qsTr("Password required") }
                 Text { width: parent.width; wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; lineHeight: 1.25
                        text: qsTr("%1 is password-protected. Enter its password to continue — it is kept in memory for this session only.")
@@ -1245,25 +1241,27 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize } }
                 Text { visible: Arc.passwordError.length > 0
                        width: parent.width; wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
                        color: Theme.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        text: Arc.passwordError }
                 Item { width: 1; height: 4 }
-                Row { anchors.horizontalCenter: parent.horizontalCenter
-                      spacing: 10
-                    GlassButton { id: pwCancelBtn; label: qsTr("Cancel")
-                                  width: Math.max(96, implicitWidth)
-                                  KeyNavigation.tab: pwUnlockBtn
-                                  KeyNavigation.backtab: pwField
-                                  onClicked: { pwField.text = ""
-                                               Arc.cancelPassword() } }
+                Column { width: parent.width; spacing: 8
                     GlassButton { id: pwUnlockBtn; label: qsTr("Unlock"); primary: true
-                                  width: Math.max(96, implicitWidth)
-                                  KeyNavigation.tab: pwField
-                                  KeyNavigation.backtab: pwCancelBtn
+                                  width: parent.width
+                                  height: Theme.alertButtonH
+                                  radius: Theme.alertButtonH / 2
+                                  KeyNavigation.tab: pwCancelBtn
+                                  KeyNavigation.backtab: pwField
                                   enabled: pwField.text.length > 0
-                                  onClicked: pwDlg.submit() } } } }
+                                  onClicked: pwDlg.submit() }
+                    GlassButton { id: pwCancelBtn; label: qsTr("Cancel")
+                                  width: parent.width
+                                  height: Theme.alertButtonH
+                                  radius: Theme.alertButtonH / 2
+                                  KeyNavigation.tab: pwField
+                                  KeyNavigation.backtab: pwUnlockBtn
+                                  onClicked: { pwField.text = ""
+                                               Arc.cancelPassword() } } } } }
         function submit() {
             if (pwField.text.length === 0) return
             var pw = pwField.text
@@ -1299,8 +1297,7 @@ GlassWindow {
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: Math.min(implicitWidth, win.width - 80)
                        wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
-                       text: qsTr("Drop to open, or to add to a new archive")
+                                              text: qsTr("Drop to open, or to add to a new archive")
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold } } } }

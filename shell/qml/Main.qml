@@ -27,6 +27,11 @@ Item {
     NotificationCentre { id: notificationsPanel }
     WidgetsPanel { id: widgetsPanel }
     AccessibilityPanel { id: accessibilityPanel }
+    // System dialog (Restart/Shut Down/Log Out): persistent
+    // full-output surface like the panels, driven
+    // imperatively below -- binding-only surfaces never
+    // mapped in the VM (Dec 23 panel lesson).
+    SystemDialog { id: systemDialog }
     // One dismiss/activate/log path for all six panels.
     // Losing activation while open = outside click;
     // ShellState.closePanel records it so the menu-bar
@@ -109,6 +114,17 @@ Item {
         function onFrameSwapped() {
             root.panelFrameSwapped("accessibility") } }
     Connections { target: ShellState
+        function onSystemDialogActionChanged() {
+            if (ShellState.systemDialogAction !== "") {
+                systemDialog.show()
+                systemDialog.requestActivate()
+            } else if (systemDialog.visible) {
+                systemDialog.hide()
+            }
+            System.logShellEvent("systemdialog action=\""
+                + ShellState.systemDialogAction + "\" visible="
+                + systemDialog.visible)
+        }
         function onOpenPanelChanged() {
             System.logShellEvent("panel toggle openPanel=\""
                 + ShellState.openPanel + "\"")
@@ -398,6 +414,12 @@ Item {
         else if (surface === "accessibility")
             ShellState.showPanel("accessibility")
         else if (surface === "lock") ShellState.locked = true
+        else if (surface === "systemdialog-restart")
+            ShellState.requestSystemDialog("restart")
+        else if (surface === "systemdialog-shutdown")
+            ShellState.requestSystemDialog("shutdown")
+        else if (surface === "systemdialog-logout")
+            ShellState.requestSystemDialog("logout")
         var menu = ShellState.locked ? ""
             : ShellPrefs.getString("qa/menu", "")
         // Anchor under the named title itself (openTitleById),

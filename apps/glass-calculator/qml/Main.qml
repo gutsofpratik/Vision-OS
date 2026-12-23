@@ -1813,7 +1813,7 @@ GlassWindow {
     // Shared GlassContextMenu (the previous hand-rolled Rectangle had
     // no model/openAt/shown/close, so clicking the mode button threw
     // and never opened; only the --menu screenshot flag masked it).
-    GlassDialog { id: clearDialog; destructive: true; glyph: "!"
+    GlassDialog { id: clearDialog; destructive: true
                   title: win.pendingClear === "notes"
                          ? qsTr("Clear Math Notes?") : qsTr("Clear history?")
                   message: win.pendingClear === "notes"

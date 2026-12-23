@@ -1057,7 +1057,7 @@ GlassWindow {
             else if (id === "copyInfo")
                 Disks.copyText(Disks.volumeInfoText(vol.device, vol.mountPoint),
                                qsTr("volume info")) } }
-    GlassDialog { id: confirmDialog; destructive: true; glyph: "!"
+    GlassDialog { id: confirmDialog; destructive: true
                   confirmLabel: win.pendingAction.length > 0
                                 ? win.pendingAction : qsTr("Continue")
                   onConfirmed: {

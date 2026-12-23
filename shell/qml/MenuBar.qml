@@ -57,7 +57,7 @@ Window {
     // itemsFor() builds a fresh array+objects per call; the pill
     // bindings + Repeater model each called it, so one highlight
     // move allocated the menu ~5x and any dependency flip inside
-    // itemsFor (Theme.light, ShellState panels, confirmAction)
+    // itemsFor (Theme.light, ShellState panels)
     // handed the Repeater a new model identity, recreating every
     // row delegate. One cached property: rebuilt only when a real
     // input changes, shared by pill and rows.
@@ -209,7 +209,6 @@ Window {
                         ShellPrefs.publishGlassRects(
                             "menubar", []) } } } }
     onHeightChanged: win.trackRects()
-    property string confirmAction: ""
     // Lock-first power actions (security batch25 P1-A): logout,
     // restart, shutdown and sleep raise the lock surface
     // BEFORE the session ends / the machine suspends, so a failed terminate or a wake
@@ -684,7 +683,6 @@ Window {
     }
     function closeAll() { win.openMenu = ""; win.highlight = -1
                           win.titlePillShown = false
-                          win.confirmAction = ""
                           submenuOpenTimer.stop()
                           submenuCloseTimer.stop() }
     // Hover intent: opening waits a beat (sweeping across rows does
@@ -888,14 +886,10 @@ Window {
             { sep: true },
             { label: "Lock Screen", action: "lock" },
             { label: "Sleep", action: "sleep" },
-            { label: win.confirmAction === "restart" ? "Confirm Restart" : "Restart…", action: "restart" },
-            { label: win.confirmAction === "shutdown" ? "Confirm Shut Down" : "Shut Down…", action: "shutdown" },
+            { label: "Restart…", action: "restart" },
+            { label: "Shut Down…", action: "shutdown" },
             { sep: true },
-            { label: win.confirmAction === "logout"
-                     ? (System.autoLoginUser() !== ""
-                        ? "Confirm Log Out (automatic login is on — may sign straight back in)"
-                        : "Confirm Log Out")
-                     : "Log Out " + user + "…", action: "logout" } ])
+            { label: "Log Out " + user + "…", action: "logout" } ])
         }
         if (name === "__app__") {
             // mac app menu, only what exists (Pratik Dec 20: jo
@@ -1036,13 +1030,15 @@ Window {
             }
             return
         }
-        if ((action === "restart" || action === "shutdown"
-                || action === "logout")
-                && win.confirmAction !== action) {
-            win.confirmAction = action; return // menu stays open to confirm
-        }
-        win.confirmAction = ""
         win.openMenu = ""; win.highlight = -1
+        // Restart/Shut Down/Log Out: the Mac system dialog
+        // confirms (Dec 23), not an inline menu row. The
+        // dialog owns countdown + lock-first execution.
+        if (action === "restart" || action === "shutdown"
+                || action === "logout") {
+            ShellState.requestSystemDialog(action)
+            return
+        }
         if (action === "about") Apps.launchExec("glass-about")
         else if (action === "settings") Apps.launchExec("glass-settings")
         else if (action === "settings-displays")
@@ -1051,8 +1047,9 @@ Window {
         else if (action === "files") Apps.launchExec("glass-files")
         else if (action === "terminal") Apps.launchExec("glass-terminal")
         else if (action === "lock") ShellState.requestLock()
-        else if (action === "sleep" || action === "restart"
-                 || action === "shutdown" || action === "logout")
+        else if (action === "sleep")
+            // Sleep is immediate (Mac grammar); restart/
+            // shutdown/logout confirmed in SystemDialog.
             // Lock first (batch25 P1-A), then the checked
             // sessionAction after the lock paints (lockThen):
             // logout via logoutSession's logind TerminateSession

@@ -149,9 +149,13 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
         ls->setAnchors({LS::AnchorTop, LS::AnchorRight});
         ls->setExclusiveZone(-1);
     } else if (name == QLatin1String("lock")
-               || name == QLatin1String("welcome")) {
+               || name == QLatin1String("welcome")
+               || name == QLatin1String("systemdialog")) {
         // Welcome: first-run hello, full-output Overlay like
         // the lock (above menu bar/Dock/apps, exclusive -1).
+        // SystemDialog: modal Restart/Shut Down/Log Out alert,
+        // same full-output Overlay so the wash covers the
+        // menu bar/Dock too (Mac modal grammar).
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({LS::AnchorTop, LS::AnchorBottom, LS::AnchorLeft, LS::AnchorRight});
         ls->setExclusiveZone(-1);
