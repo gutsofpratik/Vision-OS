@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.TextEditor</id>
+  <pkgname>glass-text</pkgname>
   <name>Text Editor</name>
   <summary>Write plain text and Markdown, quietly</summary>
   <metadata_license>CC0-1.0</metadata_license>

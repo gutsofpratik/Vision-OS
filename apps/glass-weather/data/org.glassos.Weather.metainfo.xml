@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Weather</id>
+  <pkgname>glass-weather</pkgname>
   <name>Weather</name>
   <summary>Live weather for your saved places, from Open-Meteo</summary>
   <metadata_license>CC0-1.0</metadata_license>

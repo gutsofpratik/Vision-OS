@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Spreadsheet</id>
+  <pkgname>glass-spreadsheet</pkgname>
   <name>Spreadsheet</name>
   <summary>Grid with formulas, saved as CSV or JSON</summary>
   <metadata_license>CC0-1.0</metadata_license>

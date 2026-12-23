@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Files</id>
+  <pkgname>glass-files</pkgname>
   <name>Files</name>
   <summary>Browse and organise your files</summary>
   <metadata_license>CC0-1.0</metadata_license>

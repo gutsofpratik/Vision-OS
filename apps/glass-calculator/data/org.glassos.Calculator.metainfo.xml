@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>org.glassos.Calculator</id>
+  <pkgname>glass-calculator</pkgname>
   <name>Calculator</name>
   <summary>Basic, scientific and programmer calculator with Convert and Math Notes</summary>
   <metadata_license>CC0-1.0</metadata_license>

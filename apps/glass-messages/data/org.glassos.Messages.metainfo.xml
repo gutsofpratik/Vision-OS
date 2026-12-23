@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Messages</id>
+  <pkgname>glass-messages</pkgname>
   <name>Messages</name>
   <summary>Local conversations, stored only on this device</summary>
   <metadata_license>CC0-1.0</metadata_license>

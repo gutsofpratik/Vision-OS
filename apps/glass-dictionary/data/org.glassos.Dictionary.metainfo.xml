@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Dictionary</id>
+  <pkgname>glass-dictionary</pkgname>
   <name>Dictionary</name>
   <summary>Offline word lookup plus your own words</summary>
   <metadata_license>CC0-1.0</metadata_license>

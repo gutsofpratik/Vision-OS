@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Stickies</id>
+  <pkgname>glass-stickies</pkgname>
   <name>Stickies</name>
   <summary>Sticky notes that stay on this device</summary>
   <metadata_license>CC0-1.0</metadata_license>

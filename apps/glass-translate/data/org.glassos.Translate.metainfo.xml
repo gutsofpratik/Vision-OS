@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>org.glassos.Translate</id>
+  <pkgname>glass-translate</pkgname>
   <name>Translate</name>
   <summary>Offline English–Hindi–Marathi dictionary</summary>
   <metadata_license>CC0-1.0</metadata_license>

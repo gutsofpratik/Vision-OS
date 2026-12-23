@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Store</id>
+  <pkgname>glass-store</pkgname>
   <name>Store</name>
   <summary>Install apps with a pre-install dry run</summary>
   <metadata_license>CC0-1.0</metadata_license>

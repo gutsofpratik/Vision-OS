@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Disks</id>
+  <pkgname>glass-disks</pkgname>
   <name>Disks</name>
   <summary>Mounted filesystems and their real sizes</summary>
   <metadata_license>CC0-1.0</metadata_license>

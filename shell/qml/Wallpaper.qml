@@ -416,6 +416,18 @@ Window {
             }
             win.deskCtxOpen = false; win.deskSubMenu = ""
             win.selectedDesktopItem = ""
+            // Desktop click-away (mac grammar, VM proof Dec 23):
+            // panels are narrow top-right surfaces, so a click
+            // on the desktop never reaches their click-away
+            // MouseArea, and the wallpaper surface (keyboard
+            // None) does not deactivate the OnDemand panel --
+            // NC/Widgets stayed open on outside click. The
+            // desktop owns that click: close the open panel
+            // and consume it (no reveal/showDesktop this click).
+            if (ShellState.openPanel !== "") {
+                ShellState.closeOverlays()
+                return
+            }
             if (win.revealMode === "Always"
                     || (win.revealMode === "Only in Stage"
                         && win.stageOn))

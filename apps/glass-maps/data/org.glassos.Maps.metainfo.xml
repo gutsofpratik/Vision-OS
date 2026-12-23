@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Maps</id>
+  <pkgname>glass-maps</pkgname>
   <name>Maps</name>
   <summary>Saved map pins you can open in OpenStreetMap</summary>
   <metadata_license>CC0-1.0</metadata_license>

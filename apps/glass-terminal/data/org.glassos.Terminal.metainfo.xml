@@ -2,6 +2,7 @@
 <!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Terminal</id>
+  <pkgname>glass-terminal</pkgname>
   <name>Terminal</name>
   <summary>Command line, tabs and shell integration</summary>
   <metadata_license>CC0-1.0</metadata_license>
