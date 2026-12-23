@@ -79,8 +79,10 @@ for name, pid in PANELS.items():
           or "onEscapePressed" in s)
 
 surf = read("shell/src/surfacehost.cpp")
-check("surfacehost no input mask", "setMask" not in surf
-      and "inputMask" not in surf and "applyInputMask" not in surf)
+# Input mask is Dock-grown-band only (context-dismiss audit
+# Dec 23): setInputRects exists, panels never call it.
+check("surfacehost dock-only input mask",
+      "setInputRects" in surf and "applyInputMask" not in surf)
 check("surfacehost no surfaceConfigured",
       "surfaceConfigured" not in surf)
 check("surfacehost panels overlay",

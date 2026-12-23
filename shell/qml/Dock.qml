@@ -219,7 +219,36 @@ Window {
           : win.bdScreenH - win.height
     property int rectTrackTicks: 0
     property int _rectUnchanged: 0
-    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+    // Input mask while grown (context/stack/preview): the
+    // expanded invisible band must not swallow clicks meant
+    // for the desktop/app behind it -- band clicks pass
+    // through and dismiss via overlay-owner/activation,
+    // mac grammar. Idle Dock keeps no mask (full surface),
+    // so plate hover/auto-hide behaviour is unchanged.
+    // Rects = plate + whichever panel is shown, window
+    // coordinates, small margin for shadow-edge clicks.
+    function updateInputMask() {
+        if (!win.contextShown && !win.stackShown
+                && !win.previewShown) {
+            SurfaceHost.setInputRects(win, [])
+            return
+        }
+        var rects = []
+        var items = [plate]
+        if (win.contextShown) items.push(contextPanel)
+        if (win.stackShown) items.push(stackPanel)
+        if (win.previewShown) items.push(previewPanel)
+        if (win.tooltipShown) items.push(tooltip)
+        for (var i = 0; i < items.length; ++i) {
+            var it = items[i]
+            var pt = it.mapToItem(null, 0, 0)
+            rects.push(Qt.rect(pt.x - 2, pt.y - 2,
+                               it.width + 4, it.height + 4))
+        }
+        SurfaceHost.setInputRects(win, rects)
+    }
+    function trackRects() { win.updateInputMask()
+                            win.rectTrackTicks = Theme.rectTrackTicks
                             win._rectUnchanged = 0
                             // Publish now, not in 33ms; only
                             // keep ticking while geometry moves.
@@ -233,6 +262,8 @@ Window {
                 if (--win.rectTrackTicks <= 0) stop() } }
     onWidthChanged: win.trackRects()
     onHeightChanged: win.trackRects()
+    onContextCentreChanged: win.updateInputMask()
+    onStackPanelCentreChanged: win.updateInputMask()
     onContextNameChanged: { win.trackRects()
         if (win.contextName !== "") {
             win._ctxWasActive = win.active
@@ -421,11 +452,22 @@ Window {
     property bool stackOpen: false
     property var stackItems: []
     property real stackPanelCentre: 0
-    function closeStack() { win.stackShown = false
+    function closeStack() {
                             win.stackOpen = false
                             if (win.contextName === "")
                                 ShellState.releaseOverlay("dock")
+                            // Deferred collapse (see keyboardHold):
+                            // surface stays expanded through the
+                            // exit fade, shrinks on the timer --
+                            // never inside click delivery.
+                            if (win.stackShown)
+                                stackDismissTimer.restart()
                             win.trackRects() }
+    Timer { id: stackDismissTimer
+            interval: Theme.popOutMs + 50
+            onTriggered: { if (!win.stackOpen) {
+                               win.stackShown = false
+                               win.trackRects() } } }
     function activateStack(name) {
         win.closeContext()
         if (name === "Trash") { win.closeStack(); Apps.openTrash(); return }
@@ -440,6 +482,7 @@ Window {
             Apps.openDownloads(); return }
         win.stackPanelCentre = win.stackCentreFor(0)
         win.hoverLabel = ""; win.hoverStack = ""
+        stackDismissTimer.stop()
         win.stackShown = true
         win.stackOpen = true
         win.trackRects()
@@ -505,6 +548,19 @@ Window {
     // real count + Empty confirm; Downloads/Apps are Open-only
     // (their old disabled info rows said nothing actionable).
     property string contextName: ""
+    // Keyboard-interactivity hold (context-dismiss crash
+    // audit Dec 23): C++ watcher flips OnDemand<->None on
+    // THIS, not contextName. Open sets it with the name;
+    // close clears contextName logically at once but holds
+    // keyboard + expanded surface until the exit fade ends
+    // (dismiss timer), so dismiss is never a synchronous
+    // shrink + keyboard flip + rect publish inside click
+    // delivery -- Dock was the only dialog that collapsed
+    // its layer surface in the click handler. Timer-based,
+    // never opacity-keyed: gen664 removed opacity>0.01
+    // stay-expanded because a stuck fade stuck the surface;
+    // a timer always fires.
+    property string keyboardHold: ""
     property string contextExec: ""
     property bool contextRunning: false
     property bool contextRecent: false
@@ -706,16 +762,30 @@ Window {
         win.hoverLabel = ""; win.hoverStack = ""
         if (win.contextKind === "trash") Apps.refreshTrash()
         win.rebuildContext()
+        contextDismissTimer.stop()
         win.contextShown = true
         win.contextName = name
+        win.keyboardHold = name
     }
     function closeContext() {
-        win.contextShown = false
+        // Logical close now (name/highlight/hover/overlay);
+        // surface collapse + keyboard flip deferred to the
+        // dismiss timer, after the exit fade and outside
+        // click delivery (context-dismiss crash audit).
         win.contextName = ""; win.contextConfirmEmpty = false
         win.contextMessage = ""; win.contextHighlight = -1
         win.typeBuffer = ""
+        win.hoverLabel = ""; win.hoverStack = ""
         if (!win.stackOpen) ShellState.releaseOverlay("dock")
+        if (win.contextShown) contextDismissTimer.restart()
+        else win.keyboardHold = ""
     }
+    Timer { id: contextDismissTimer
+            interval: Theme.popOutMs + 50
+            onTriggered: { if (win.contextName === "") {
+                               win.contextShown = false
+                               win.keyboardHold = ""
+                               win.trackRects() } } }
     function contextAction(action) {
         if (action === "empty") {
             // First click only arms the confirm row; nothing deleted.
@@ -2343,7 +2413,12 @@ Window {
     // right-click on empty Dock surface dismisses too (icon
     // right-clicks sit above this area and switch context).
     MouseArea { anchors.fill: parent; z: -1
-        visible: win.contextName !== "" || win.stackOpen
+        // Visible through the exit fade (shown booleans),
+        // enabled only while logically open: the area that
+        // delivered the dismiss click must not hide itself
+        // mid-delivery (context-dismiss crash audit).
+        visible: win.contextShown || win.stackShown
+        enabled: win.contextName !== "" || win.stackOpen
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: { win.closeContext(); win.closeStack() } }
     Timer { interval: 8000; running: win.contextName !== ""

@@ -203,5 +203,30 @@ check("glasswindow resize loader survives snap",
 check("glasswindow resize hidden when maximised",
       "visible: win.chromeActive" in gw)
 
+# --- Dock dismiss deferral (context-dismiss audit) ---
+check("dock keyboardHold", 'property string keyboardHold' in dock)
+check("dock close defers shown collapse",
+      "contextDismissTimer.restart()" in dock
+      and "stackDismissTimer.restart()" in dock)
+check("dock dismiss timer clears keyboard",
+      'win.keyboardHold = ""' in dock)
+check("dock open sets keyboardHold", "win.keyboardHold = name" in dock)
+check("dock click-away visible through fade",
+      "visible: win.contextShown || win.stackShown" in dock)
+check("dock click-away enabled logical only",
+      'enabled: win.contextName !== "" || win.stackOpen' in dock)
+check("dock input mask grown only",
+      "function updateInputMask()" in dock
+      and "SurfaceHost.setInputRects(win, [])" in dock)
+maincpp = read("shell/src/main.cpp")
+check("main watches keyboardHold",
+      "keyboardHoldChanged" in maincpp)
+check("present-watch exposed gate",
+      "menubarWindow->isExposed()" in maincpp)
+check("present-watch lock exempt kept",
+      "GlassLock::markerPath()" in maincpp)
+surf = read("shell/src/surfacehost.cpp")
+check("surfacehost setInputRects", "setInputRects" in surf)
+
 print(f"{n - len(fails)}/{n} checks passed")
 sys.exit(1 if fails else 0)

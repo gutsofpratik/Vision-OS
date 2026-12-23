@@ -158,8 +158,8 @@ check("heartbeat freshness 2.5s", "< 2500" in prefs
 eff = read("effects/kwin-glass/src/glasseffect.cpp")
 check("effect heartbeat 1s", "nowMs - lastMs >= 1000" in eff)
 host_cpp = read("shell/src/surfacehost.cpp")
-check("no input mask", "setMask" not in host_cpp
-      and "inputMask" not in host_cpp)
+check("dock-only input mask", "setInputRects" in host_cpp
+      and host_cpp.count("setMask") == 2)
 # gen644 Lane B: effect stands down on VM/software GL (black
 # capture + KWin hang, heartbeat stood Canvas down); backdrop
 # first-paint stagger is always-on, not startup-only.

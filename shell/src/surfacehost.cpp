@@ -3,6 +3,8 @@
 #include "surfaces.h"
 #include <QDebug>
 #include <QQuickWindow>
+#include <QRegion>
+#include <QRectF>
 #ifdef GLASS_HAVE_LAYER_SHELL
 #include <LayerShellQt/Window>
 #endif
@@ -64,6 +66,22 @@ private:
     QQuickWindow* m_window;
     const char* m_property;
 };
+void SurfaceHost::setInputRects(QObject* window,
+                                const QVariantList& rects) {
+    auto* w = qobject_cast<QQuickWindow*>(window);
+    if (!w) return;
+    if (rects.isEmpty()) {
+        w->setMask(QRegion());
+        return;
+    }
+    QRegion region;
+    for (const QVariant& v : rects) {
+        const QRectF r = v.toRectF();
+        if (r.isValid())
+            region += r.toAlignedRect();
+    }
+    w->setMask(region);
+}
 void SurfaceHost::watchMenuKeyboard(QQuickWindow* w, const char* signal,
                               const char* property) {
     auto* watcher = new MenuKeyboardWatcher(w, property);

@@ -210,8 +210,11 @@ int main(int argc, char* argv[]) {
                     SurfaceHost::watchMenuKeyboard(w, SIGNAL(openMenuChanged()),
                                       "openMenu");
                 if (n == QLatin1String("dock"))
-                    SurfaceHost::watchMenuKeyboard(w, SIGNAL(contextNameChanged()),
-                                      "contextName");
+                    // keyboardHold, not contextName: Dock defers the
+                    // keyboard flip until its exit fade ends
+                    // (context-dismiss crash audit Dec 23).
+                    SurfaceHost::watchMenuKeyboard(w, SIGNAL(keyboardHoldChanged()),
+                                      "keyboardHold");
                 if (n == QLatin1String("wallpaper") || n == QLatin1String("menubar")
                     || n == QLatin1String("dock"))
                     w->show();
@@ -311,6 +314,19 @@ int main(int argc, char* argv[]) {
             if (!menubarWindow) return;
             const QString marker = GlassLock::markerPath();
             if (!marker.isEmpty() && QFile::exists(marker)) {
+                presentMisses = 0; proofRequestedMs = 0; return;
+            }
+            // Overview/Mission Control/fullscreen stand-down
+            // (overview/random crash audit Dec 23): while the
+            // compositor covers/hides the menu bar it
+            // legitimately does not present, however long the
+            // user sits there -- counting those as misses
+            // exit(1)-restarted the shell ~90 s into Overview,
+            // read as a sudden desktop crash. Not exposed =
+            // not proof-eligible: reset and wait. A wedged
+            // render thread on a VISIBLE desktop still misses
+            // and recovers exactly as before.
+            if (!menubarWindow->isExposed()) {
                 presentMisses = 0; proofRequestedMs = 0; return;
             }
             const qint64 now = monoMsNow();

@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 class QQuickWindow;
 // Layer-shell configuration for shell surfaces, extracted from
@@ -23,6 +24,15 @@ public:
     explicit SurfaceHost(QObject* parent = nullptr)
         : QObject(parent) {}
     Q_INVOKABLE void configure(QObject* window);
+    // Dock grown-band input mask (context-dismiss crash
+    // audit Dec 23): while the Dock surface is expanded for
+    // a context/stack/preview panel, only plate+panel rects
+    // take input; the invisible band passes clicks through
+    // to desktop/app (which dismiss via overlay owner /
+    // activation). Empty list clears the mask (full surface,
+    // idle Dock unchanged). Panels/menu bar never call this.
+    Q_INVOKABLE void setInputRects(QObject* window,
+                                   const QVariantList& rects);
     static void configureWindow(QQuickWindow* w);
     // Menu bar / Dock: flip keyboard interactivity with the
     // QML menu-open property (see surfacehost.cpp).
