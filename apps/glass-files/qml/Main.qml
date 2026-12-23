@@ -425,6 +425,15 @@ GlassWindow {
         function onNotice(message) { win.noticeText = message; noticeTimer.restart() } }
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
+    // Resident reopen deep link (Dock Trash/Downloads while
+    // Files is resident-hidden): navigate the existing
+    // window instead of spawning a second Files process.
+    function openResidentLocation(loc) {
+        if (loc === "trash://" || loc === "trash:///")
+            Files.navigateStandard("trash")
+        else if (loc && loc.length > 0)
+            Files.goToPath(loc)
+    }
     Component.onCompleted: {
         if (initialLocation === "trash://" || initialLocation === "trash:///")
             Files.navigateStandard("trash")

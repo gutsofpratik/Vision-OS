@@ -14,6 +14,31 @@
 // older reporter still works against a newer shell (D-Bus tells the
 // overloads apart by signature); this reporter and the shell ship
 // in the same glass-shell package, so they upgrade together.
+// Dock window previews (Pratik Dec 23): publish the full
+// window list so hovering a Dock icon can show that app's
+// open windows (App Exposé grammar). Titles/state only --
+// no pixels leave the compositor here.
+function reportWindowList() {
+    var ws = workspace.windows
+        || (workspace.windowList ? workspace.windowList() : []);
+    var out = [];
+    for (var i = 0; i < ws.length && out.length < 64; ++i) {
+        var w = ws[i];
+        if (!w || w.specialWindow || w.desktopWindow) continue;
+        out.push({
+            caption: w.caption || "",
+            resourceClass: w.resourceClass || "",
+            desktopFileName: w.desktopFileName || "",
+            pid: w.pid || 0,
+            minimized: !!w.minimized,
+            internalId: String(w.internalId || "")
+        });
+    }
+    callDBus("org.glassos.ShellMenu", "/org/glassos/ShellMenu",
+             "org.glassos.ShellMenu", "SetWindowList",
+             JSON.stringify(out));
+}
+
 function report(window) {
     if (!window) {
         // Last window closed / desktop focused: clear, or the menu
@@ -45,18 +70,23 @@ function hookWindow(window) {
     // Guard each signal: special/layer windows and older KWin
     // builds may not expose all of them, and one missing signal
     // must not kill the whole script.
-    if (window.captionChanged)
+    if (window.captionChanged) {
         window.captionChanged.connect(reportIfActive);
+        window.captionChanged.connect(reportWindowList);
+    }
     if (window.fullScreenChanged)
         window.fullScreenChanged.connect(reportIfActive);
-    if (window.minimizedChanged)
+    if (window.minimizedChanged) {
         window.minimizedChanged.connect(reportIfActive);
+        window.minimizedChanged.connect(reportWindowList);
+    }
 }
 
 workspace.windowActivated.connect(report);
 if (workspace.windowAdded) {
     workspace.windowAdded.connect(function (window) {
         hookWindow(window);
+        reportWindowList();
         // A window can open already-active without a separate
         // activation (or with its caption set only after adding);
         // captionChanged above covers the late-caption case.
@@ -71,7 +101,9 @@ if (workspace.windowRemoved) {
         var i = hooked.indexOf(window);
         if (i !== -1)
             hooked.splice(i, 1);
+        reportWindowList();
         report(workspace.activeWindow);
+reportWindowList();
     });
 }
 // Windows that already exist when the script (re)loads get the

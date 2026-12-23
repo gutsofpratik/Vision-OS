@@ -96,6 +96,18 @@ public:
     // Files is fixed like Finder). showInFiles opens the
     // folder holding the app's .desktop file in Files.
     Q_INVOKABLE bool quitApp(const QString& exec);
+    // Fresh (uncached) running check for the Dock context
+    // menu: the 15 s dot timer must never decide whether
+    // Quit/Hide exist -- right-clicking a just-opened app
+    // showed only Open/Keep/Show (Pratik Dec 23).
+    Q_INVOKABLE bool isRunningApp(const QString& exec);
+    // Hide / raise every window of an app via a one-shot
+    // KWin script matched by PID (integers only in the
+    // generated script; identity = canonical exe path,
+    // generic interpreters refuse like quitApp).
+    Q_INVOKABLE bool hideApp(const QString& exec);
+    Q_INVOKABLE bool raiseApp(const QString& exec);
+    Q_INVOKABLE QVariantList pidsForApp(const QString& exec);
     Q_INVOKABLE bool setDockPinned(const QString& exec, bool keep);
     Q_INVOKABLE bool showInFiles(const QString& exec) const;
     // Downloads stack popover: newest items [{name,path,isDir}].
@@ -131,6 +143,17 @@ private:
     // Settings > Desktop & Dock > Show suggested and recent apps:
     // execs this shell launched, newest first, shell-local store.
     void recordRecent(const QString& exec);
+    // Canonical app identity: the same app arrives as
+    // "/usr/bin/glass-settings" (.desktop), "glass-settings"
+    // (menu bar) and "glass-settings --pane=X" (deep link).
+    // Comparing raw exec strings made a pinned app launched
+    // bare reappear as a duplicate "recent" with Keep in
+    // Dock and no Quit (Pratik Dec 23). Resolve every form
+    // to the scanned app index / its canonical exec.
+    int appIndexForExec(const QString& exec) const;
+    QString canonicalExec(const QString& exec) const;
+    QList<long> appPids(const QString& exec) const;
+    bool kwinWindowVerb(const QString& exec, bool hide);
     struct FileIndexEntry {
         QString name;
         QString nameLower;

@@ -214,15 +214,66 @@ Item {
                         GradientStop { position: 0.18
                             color: root.clearPlate
                                 ? Qt.rgba(1, 1, 1, Theme.light
-                                          ? 0.42 : 0.28)
+                                          ? 0.60 : 0.45)
                                 : Theme.specular }
                         GradientStop { position: 0.82
                             color: root.clearPlate
                                 ? Qt.rgba(1, 1, 1, Theme.light
-                                          ? 0.42 : 0.28)
+                                          ? 0.60 : 0.45)
                                 : Theme.specular }
                         GradientStop { position: 1.0; color: "transparent" }
                     } }
+
+                // Corner reflection (Pratik Dec 23 photo: Dock
+                // flat clear, no reflection around corners):
+                // specular arcs wrapping each corner + side
+                // rims, clear plate only. Top corners catch
+                // the light, bottom corners whisper -- never a
+                // uniform chalk ring, never milky fill.
+                Canvas { anchors.fill: parent
+                    visible: root.clearPlate
+                        && !Theme.reduceTransparency
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        var r = Math.max(0, root.radius - 1)
+                        var topA = Theme.light ? 0.65 : 0.50
+                        var botA = Theme.light ? 0.35 : 0.28
+                        ctx.lineWidth = 1.6
+                        function arc(cx, cy, a0, a1, alpha) {
+                            ctx.beginPath()
+                            ctx.strokeStyle =
+                                "rgba(255,255,255," + alpha + ")"
+                            ctx.arc(cx, cy, r, a0, a1)
+                            ctx.stroke()
+                        }
+                        arc(r + 1, r + 1, Math.PI, Math.PI * 1.5, topA)
+                        arc(width - r - 1, r + 1,
+                            Math.PI * 1.5, Math.PI * 2, topA)
+                        arc(r + 1, height - r - 1,
+                            Math.PI * 0.5, Math.PI, botA)
+                        arc(width - r - 1, height - r - 1,
+                            0, Math.PI * 0.5, botA)
+                        // Side rims fading from top light down.
+                        var g = ctx.createLinearGradient(0, 0, 0, height)
+                        g.addColorStop(0, "rgba(255,255,255,"
+                            + topA * 0.8 + ")")
+                        g.addColorStop(0.5, "rgba(255,255,255,"
+                            + botA * 0.6 + ")")
+                        g.addColorStop(1, "rgba(255,255,255,"
+                            + botA + ")")
+                        ctx.strokeStyle = g
+                        ctx.beginPath()
+                        ctx.moveTo(1, r + 1)
+                        ctx.lineTo(1, height - r - 1)
+                        ctx.moveTo(width - 1, r + 1)
+                        ctx.lineTo(width - 1, height - r - 1)
+                        ctx.stroke()
+                    }
+                    onWidthChanged: requestPaint()
+                    onHeightChanged: requestPaint()
+                    Component.onCompleted: requestPaint()
+                }
                 // Bottom rim shade: refracted edge darkening, same fade.
                 Rectangle { anchors.bottom: parent.bottom
                     anchors.bottomMargin: 1

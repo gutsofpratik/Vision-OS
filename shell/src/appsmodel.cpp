@@ -33,6 +33,9 @@
 #define SYS_pidfd_send_signal 424
 #endif
 #include <QDateTime>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     // No synchronous scan here (Dec 20 23:20 lane A): the
     // .desktop parse + icon-index walk used to run inside
@@ -695,7 +698,16 @@ bool AppsModel::launchExec(const QString& exec,bool terminal) {
     if(parts.isEmpty()) return false;
     if(terminal){ parts.prepend(QStringLiteral("-e")); parts.prepend(QStringLiteral("konsole")); }
     const bool ok = launchProgram(parts.takeFirst(),parts);
-    if (ok) recordRecent(exec);
+    if (ok) {
+        recordRecent(exec);
+        // The process may not have exec'd when recordRecent
+        // rebuilt the Dock, and the dot timer is 15 s: a
+        // just-opened app showed no dot and its right-click
+        // menu had no Quit/Hide (Pratik Dec 23). Re-check
+        // shortly after launch instead of polling faster.
+        QTimer::singleShot(450, this, [this] { refreshRunning(); });
+        QTimer::singleShot(1600, this, [this] { refreshRunning(); });
+    }
     return ok;
 }
 QVariantList AppsModel::recentApps() const {
@@ -704,10 +716,12 @@ QVariantList AppsModel::recentApps() const {
         ? QSettings().value(
               QStringLiteral("dock/recentExecs")).toStringList()
         : m_dockRecentExecs;
+    QSet<int> seenIdx;
     for (const QString& exec : recent) {
-        const auto it = m_byExec.constFind(exec);
-        if (it == m_byExec.constEnd()) continue;
-        const AppEntry& a = m_apps[it.value()];
+        const int i = appIndexForExec(exec);
+        if (i < 0 || seenIdx.contains(i)) continue;
+        seenIdx.insert(i);
+        const AppEntry& a = m_apps[i];
         out.append(QVariantMap{{QStringLiteral("name"), a.name},
                                {QStringLiteral("exec"), a.exec}});
         if (out.size() >= 8) break;
@@ -729,7 +743,202 @@ bool AppsModel::makeFolder(const QString& path) const {
     if (path.isEmpty() || QFileInfo::exists(path)) return false;
     return QDir().mkdir(path);
 }
-void AppsModel::recordRecent(const QString& exec) {
+static QSet<QString> runningComms(const QSet<QString>& wanted);
+
+int AppsModel::appIndexForExec(const QString& exec) const {
+    const QString e = exec.trimmed();
+    if (e.isEmpty()) return -1;
+    auto it = m_byExec.constFind(e);
+    if (it != m_byExec.constEnd()) return it.value();
+    // Strip field codes + arguments: "glass-settings
+    // --pane=X", "/usr/bin/glass-files %f" (already exact),
+    // "glass-files /home/user" (Trash/Downloads launches).
+    QString cmd = e;
+    static const QRegularExpression fieldCodes(
+        QStringLiteral("%[fFuUdDnNickvm]"));
+    cmd.remove(fieldCodes);
+    const QStringList parts = QProcess::splitCommand(cmd.trimmed());
+    if (parts.isEmpty()) return -1;
+    const QString prog = parts.first();
+    it = m_byExec.constFind(prog);
+    if (it != m_byExec.constEnd()) return it.value();
+    if (prog.startsWith(QStringLiteral("/usr/bin/"))) {
+        it = m_byExec.constFind(prog.mid(9));
+        if (it != m_byExec.constEnd()) return it.value();
+    }
+    // Bare name for an app whose .desktop Exec carries args
+    // ("/usr/bin/glass-files %f"): match by bin, unique only.
+    const QString bin = QFileInfo(prog).fileName();
+    int found = -1;
+    for (int i = 0; i < m_apps.size(); ++i) {
+        if (m_apps[i].bin != bin) continue;
+        if (found >= 0) return -1; // ambiguous: refuse
+        found = i;
+    }
+    return found;
+}
+QString AppsModel::canonicalExec(const QString& exec) const {
+    const int i = appIndexForExec(exec);
+    return i >= 0 ? m_apps[i].exec : exec;
+}
+bool AppsModel::isRunningApp(const QString& exec) {
+    const int i = appIndexForExec(exec);
+    if (i < 0) return false;
+    // Same comm identity as the running dot, scanned fresh
+    // at click time (runningComms is defined below).
+    return !runningComms({m_apps[i].bin}).isEmpty();
+}
+QList<long> AppsModel::appPids(const QString& exec) const {
+    QList<long> out;
+    const int idx = appIndexForExec(exec);
+    if (idx < 0) return out;
+    QString cmd = m_apps[idx].exec;
+    static const QRegularExpression fieldCodes(
+        QStringLiteral("%[fFuUdDnNickvm]"));
+    cmd.remove(fieldCodes);
+    const QStringList parts = QProcess::splitCommand(cmd.trimmed());
+    if (parts.isEmpty()) return out;
+    const QString program = parts.first();
+    const QString base = QFileInfo(program).fileName().toLower();
+    // Generic interpreters/wrappers share their exe with
+    // unrelated apps: hiding/raising by exe would hit them
+    // all. Refuse honestly (quitApp has the identifying-arg
+    // machinery; window verbs do not guess).
+    static const QSet<QString> generic = {
+        QStringLiteral("sh"), QStringLiteral("bash"),
+        QStringLiteral("env"), QStringLiteral("flatpak"),
+        QStringLiteral("wine"), QStringLiteral("mono"),
+        QStringLiteral("java"), QStringLiteral("electron"),
+        QStringLiteral("node"), QStringLiteral("xdg-open")};
+    if (generic.contains(base) || base.startsWith(QStringLiteral("python"))
+            || base.startsWith(QStringLiteral("perl"))
+            || base.startsWith(QStringLiteral("ruby")))
+        return out;
+    QString expected;
+    if (program.startsWith(QLatin1Char('/')))
+        expected = QFileInfo(program).canonicalFilePath();
+    else {
+        const QString found = QStandardPaths::findExecutable(program);
+        if (!found.isEmpty())
+            expected = QFileInfo(found).canonicalFilePath();
+    }
+    if (expected.isEmpty()) return out;
+    const uid_t uid = ::getuid();
+    DIR* proc = ::opendir("/proc");
+    if (!proc) return out;
+    while (const dirent* e = ::readdir(proc)) {
+        const char* name = e->d_name;
+        if (name[0] < '0' || name[0] > '9') continue;
+        char* end = nullptr;
+        const long pid = std::strtol(name, &end, 10);
+        if (!end || *end || pid <= 1 || pid == ::getpid()) continue;
+        char path[64];
+        std::snprintf(path, sizeof(path), "/proc/%ld", pid);
+        struct stat st{};
+        if (::stat(path, &st) != 0 || st.st_uid != uid) continue;
+        std::snprintf(path, sizeof(path), "/proc/%ld/exe", pid);
+        char target[PATH_MAX];
+        const ssize_t n = ::readlink(path, target, sizeof(target) - 1);
+        if (n <= 0 || n >= ssize_t(sizeof(target) - 1)) continue;
+        target[n] = '\0';
+        QString exe = QString::fromUtf8(target);
+        if (exe.endsWith(QStringLiteral(" (deleted)"))) exe.chop(10);
+        if (QFileInfo(exe).canonicalFilePath() == expected
+                || exe == expected)
+            out.append(pid);
+    }
+    ::closedir(proc);
+    return out;
+}
+bool AppsModel::kwinWindowVerb(const QString& exec, bool hide) {
+    const QList<long> pids = appPids(exec);
+    if (pids.isEmpty()) return false;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) return false;
+    // Generated one-shot KWin script. Only validated integer
+    // PIDs are embedded -- no exec/name text ever reaches
+    // the compositor script, so there is nothing to inject.
+    QStringList pidList;
+    for (long pid : pids) pidList << QString::number(pid);
+    const QString script = QStringLiteral(
+        "(function(){var pids=[%1];"
+        "var ws=workspace.windows||(workspace.windowList?workspace.windowList():[]);"
+        "var last=null;"
+        "for(var i=0;i<ws.length;++i){var w=ws[i];"
+        "if(!w||w.specialWindow||w.desktopWindow)continue;"
+        "if(pids.indexOf(w.pid)<0)continue;"
+        "%2 last=w;}"
+        "%3})();")
+        .arg(pidList.join(QLatin1Char(',')),
+             hide ? QStringLiteral("if(w.minimizable!==false)w.minimized=true;")
+                  : QStringLiteral("w.minimized=false;"),
+             hide ? QString()
+                  : QStringLiteral("if(last)workspace.activeWindow=last;"));
+    // Private temp file under the runtime dir (0700 by
+    // session convention); deleted once KWin has run it.
+    const QString runtime = QStandardPaths::writableLocation(
+        QStandardPaths::RuntimeLocation);
+    if (runtime.isEmpty()) return false;
+    static int counter = 0;
+    const QString path = runtime + QStringLiteral("/glass-dock-verb-%1-%2.js")
+        .arg(::getpid()).arg(++counter);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.write(script.toUtf8());
+    f.close();
+    const QString scriptName = QStringLiteral("glass-dock-verb-")
+        + QString::number(::getpid()) + QLatin1Char('-')
+        + QString::number(counter);
+    QDBusMessage load = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
+        QStringLiteral("org.kde.kwin.Scripting"),
+        QStringLiteral("loadScript"));
+    load << path << scriptName;
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(load), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [watcher, scriptName, path] {
+        watcher->deleteLater();
+        const QVariantList args = watcher->isError()
+            ? QVariantList() : watcher->reply().arguments();
+        const int scriptId = args.isEmpty() ? -1 : args.at(0).toInt();
+        if (scriptId < 0) { QFile::remove(path); return; }
+        QDBusMessage run = QDBusMessage::createMethodCall(
+            QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/Scripting/Script")
+                + QString::number(scriptId),
+            QStringLiteral("org.kde.kwin.Script"),
+            QStringLiteral("run"));
+        auto* runWatcher = new QDBusPendingCallWatcher(
+            QDBusConnection::sessionBus().asyncCall(run));
+        connect(runWatcher, &QDBusPendingCallWatcher::finished,
+                runWatcher, [runWatcher, scriptName, path] {
+            runWatcher->deleteLater();
+            QFile::remove(path);
+            QDBusMessage unload = QDBusMessage::createMethodCall(
+                QStringLiteral("org.kde.KWin"),
+                QStringLiteral("/Scripting"),
+                QStringLiteral("org.kde.kwin.Scripting"),
+                QStringLiteral("unloadScript"));
+            unload << scriptName;
+            QDBusConnection::sessionBus().asyncCall(unload);
+        });
+    });
+    return true;
+}
+bool AppsModel::hideApp(const QString& exec) {
+    return kwinWindowVerb(exec, true);
+}
+bool AppsModel::raiseApp(const QString& exec) {
+    return kwinWindowVerb(exec, false);
+}
+QVariantList AppsModel::pidsForApp(const QString& exec) {
+    QVariantList out;
+    for (long pid : appPids(exec)) out.append(int(pid));
+    return out;
+}
+void AppsModel::recordRecent(const QString& execIn) {
+    const QString exec = canonicalExec(execIn);
     if (exec.trimmed().isEmpty()) return;
     QStringList recent = m_dockRecentExecs.isEmpty()
         ? m_settings->value(
@@ -1193,13 +1402,41 @@ bool AppsModel::quitApp(const QString& exec){
         ::close(pidfd);
     }
     ::closedir(proc);
-    if(signalled) refreshRunning();
+    if(signalled){
+        // Quit is the real close (mac grammar, Pratik Dec
+        // 23): a non-pinned app's icon leaves the Dock
+        // instead of lingering as a "recent" forever. Drop
+        // every alias form of this app from recents.
+        const int qi = appIndexForExec(exec);
+        if(qi>=0){
+            QStringList recent=m_dockRecentExecs;
+            recent.removeIf([this,qi](const QString& e){
+                return appIndexForExec(e)==qi; });
+            if(recent!=m_dockRecentExecs){
+                m_dockRecentExecs=recent;
+                QSettings st; st.setValue(
+                    QStringLiteral("dock/recentExecs"),recent);
+                if(m_settings) m_settings->setValue(
+                    QStringLiteral("dock/recentExecs"),recent);
+                if(m_recentSyncTimer) m_recentSyncTimer->stop();
+                st.sync();
+            }
+        }
+        m_dockDirty=true;
+        refreshRunning();
+        // SIGTERM is async: re-check once the process is
+        // actually gone so dot/icon clear promptly.
+        QTimer::singleShot(600,this,[this]{refreshRunning();});
+        QTimer::singleShot(1800,this,[this]{refreshRunning();});
+    }
     return signalled;
 }
-bool AppsModel::setDockPinned(const QString& exec,bool keep){
+bool AppsModel::setDockPinned(const QString& execIn,bool keep){
+    const int appIdx=appIndexForExec(execIn);
+    if(appIdx<0
+            ||execIn==QStringLiteral("glass-launcher")) return false;
+    const QString exec=m_apps[appIdx].exec;
     const auto it=m_byExec.constFind(exec);
-    if(it==m_byExec.constEnd()
-            ||exec==QStringLiteral("glass-launcher")) return false;
     // Files stays like Finder on macOS: no Remove row, and
     // the backend refuses too so no caller can strand it.
     if(!keep&&m_apps[it.value()].bin==QStringLiteral("glass-files"))
@@ -1224,11 +1461,15 @@ bool AppsModel::setDockPinned(const QString& exec,bool keep){
         list->removeAll(QString());
         *list=list->mid(0,128);
     }
-    if(keep){ if(!kept.contains(exec)) kept<<exec;
-              removed.removeAll(exec); }
-    else { kept.removeAll(exec);
-           if(!removed.contains(exec)) removed<<exec;
-           recent.removeAll(exec); order.removeAll(exec); }
+    // Purge every alias form (bare/absolute/with-args) of
+    // this app from all lists, then store canonical only:
+    // an alias left in recents resurfaced as a duplicate
+    // recent icon next to the pinned one (Pratik Dec 23).
+    for(QStringList* list:{&kept,&removed,&recent,&order})
+        list->removeIf([this,appIdx](const QString& e){
+            return appIndexForExec(e)==appIdx; });
+    if(keep){ kept<<exec; }
+    else { removed<<exec; }
     s.setValue(QStringLiteral("dock/keptExecs"),kept);
     s.setValue(QStringLiteral("dock/removedExecs"),removed);
     s.setValue(QStringLiteral("dock/recentExecs"),recent);
@@ -1327,36 +1568,50 @@ QVariantList AppsModel::dock() const {
     // Pinned Dock: first-party Glass apps in macOS-like order,
     // only if installed (indices resolved in reload()).
     struct Pick { const AppEntry* app; QString bin; bool recent; };
-    QVector<Pick> picks; QSet<QString> wanted; QSet<QString> pinnedExecs;
+    QVector<Pick> picks; QSet<QString> wanted;
+    // Identity is the scanned app INDEX, never the raw exec
+    // string: pinned "/usr/bin/glass-settings" vs recent
+    // "glass-settings" (menu-bar launch) compared unequal,
+    // so every opened pinned app duplicated as a recent
+    // with Keep in Dock / no Quit (Pratik Dec 23).
+    QSet<int> pickedIdx, removedIdx;
+    for (const QString& e : m_dockRemovedExecs) {
+        const int i = appIndexForExec(e);
+        if (i >= 0) removedIdx.insert(i);
+    }
     for (int i : m_pinnedIndices) {
+        if (removedIdx.contains(i) || pickedIdx.contains(i)) continue;
         const AppEntry& a = m_apps[i];
-        if (m_dockRemovedExecs.contains(a.exec)) continue;
-        const QString& bin = a.bin;
-        pinnedExecs.insert(a.exec);
-        picks.push_back({&a, bin, false}); wanted.insert(bin);
+        pickedIdx.insert(i);
+        picks.push_back({&a, a.bin, false}); wanted.insert(a.bin);
     }
     // Keep in Dock: user-kept apps join the pinned group
     // (drag-reorderable, not recents) until removed.
     for (const QString& exec : m_dockKeptExecs) {
-        if (pinnedExecs.contains(exec)
-                || m_dockRemovedExecs.contains(exec)) continue;
-        const auto it = m_byExec.constFind(exec);
-        if (it == m_byExec.constEnd()) continue;
-        const AppEntry& a = m_apps[it.value()];
-        pinnedExecs.insert(a.exec);
+        const int i = appIndexForExec(exec);
+        if (i < 0 || removedIdx.contains(i)
+                || pickedIdx.contains(i)) continue;
+        const AppEntry& a = m_apps[i];
+        pickedIdx.insert(i);
         picks.push_back({&a, a.bin, false}); wanted.insert(a.bin);
     }
     // User drag-reorder wins over the default pinned order;
     // apps not in the saved list keep default order after it.
-    if (!m_dockOrderExecs.isEmpty())
+    if (!m_dockOrderExecs.isEmpty()) {
+        QHash<int,int> orderOf;
+        for (int n = 0; n < m_dockOrderExecs.size(); ++n) {
+            const int i = appIndexForExec(m_dockOrderExecs[n]);
+            if (i >= 0 && !orderOf.contains(i)) orderOf.insert(i, n);
+        }
         std::stable_sort(picks.begin(), picks.end(),
-            [this](const Pick& x, const Pick& y){
-                int xi=m_dockOrderExecs.indexOf(x.app->exec);
-                int yi=m_dockOrderExecs.indexOf(y.app->exec);
-                if (xi<0) xi=1000000;
-                if (yi<0) yi=1000000;
-                return xi<yi;
+            [this, &orderOf](const Pick& x, const Pick& y){
+                const int xi = orderOf.value(
+                    int(x.app - m_apps.constData()), 1000000);
+                const int yi = orderOf.value(
+                    int(y.app - m_apps.constData()), 1000000);
+                return xi < yi;
             });
+    }
     if(!(prefStamp==m_dockPrefStamp)){
         m_dockPrefStamp=prefStamp;
         const QVariant pref = GlassWallpaper::sharedGet(
@@ -1367,19 +1622,38 @@ QVariantList AppsModel::dock() const {
             || pref.toString() == QLatin1String("true")
             || pref.toString() == QLatin1String("1");
     }
-    if (m_dockShowRecent) {
-        const QStringList& recent = m_dockRecentExecs;
+    // Unpinned apps show ONLY while running (Pratik Dec 23
+    // 18:50: "after closing it, it should not be kept in
+    // the dock"). No persistent recents clutter, no silent
+    // auto-pin: the running section is derived from live
+    // processes, so close/quit removes the icon and next
+    // login does not resurrect it. Resident apps (window
+    // closed, process alive) honestly keep icon + dot
+    // until Dock Quit. Remove-from-Dock on a running
+    // pinned app lands here as running-only, then leaves
+    // on quit -- removedIdx suppresses pinning, never the
+    // running icon. Recent-list order first, then any
+    // other running app (opened outside the shell).
+    {
+        QSet<QString> allBins;
+        for (const AppEntry& a : m_apps) allBins.insert(a.bin);
+        const QSet<QString> runningAll = runningComms(allBins);
         int added = 0;
-        for (const QString& exec : recent) {
-            if (added >= 3 || pinnedExecs.contains(exec)
-                    || m_dockRemovedExecs.contains(exec)) continue;
-            const auto it = m_byExec.constFind(exec);
-            if (it == m_byExec.constEnd()) continue;
-            const AppEntry& a = m_apps[it.value()];
+        auto addRunning = [&](int i) {
+            if (added >= 8 || i < 0 || pickedIdx.contains(i))
+                return;
+            const AppEntry& a = m_apps[i];
+            if (!runningAll.contains(a.bin)) return;
+            pickedIdx.insert(i);
             picks.push_back({&a, a.bin, true});
             wanted.insert(a.bin);
             ++added;
-        }
+        };
+        if (m_dockShowRecent)
+            for (const QString& exec : m_dockRecentExecs)
+                addRunning(appIndexForExec(exec));
+        for (int i = 0; i < m_apps.size(); ++i)
+            addRunning(i);
     }
     const QSet<QString> running = runningComms(wanted);
     // The 3 s tick rebuilds this list even when nothing

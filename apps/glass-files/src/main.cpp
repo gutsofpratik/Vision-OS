@@ -4,6 +4,7 @@
 #include <QUrl>
 #include <QQmlContext>
 #include "glassscreenshot.h"
+#include "glassresident.h"
 #include "glassfont.h"
 #include "filesmodel.h"
 #include "mimeiconprovider.h"
@@ -14,6 +15,7 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-files"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Files"));
+    if (GlassResident::forwardToResident()) return 0;
     QQmlApplicationEngine engine;
     // Icon-theme mimetype artwork for file rows/Get Info;
     // FilesModel only issues URLs for names the theme has.
@@ -30,5 +32,6 @@ int main(int argc, char* argv[]) {
     engine.load(QUrl(QStringLiteral("qrc:/GlassFiles/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 1;
     glassInstallScreenshotHook(engine);
+    GlassResident::install(engine);
     return app.exec();
 }

@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QTimer>
 #include <functional>
 #include <QStandardPaths>
@@ -1038,6 +1039,125 @@ void FocusedApp::applySetFocusedWindow(const QString& caption,
     applyDbusMenuForFocused();
     writeFirstRunProfile(cls, m_appName, m_source, origin);
     emit changed();
+}
+
+
+void FocusedApp::SetWindowList(const QString& windowsJson) {
+    auto apply = [this, windowsJson] {
+        const QJsonDocument doc =
+            QJsonDocument::fromJson(windowsJson.toUtf8());
+        if (!doc.isArray()) return;
+        QVariantList out;
+        for (const QJsonValue& v : doc.array()) {
+            const QJsonObject o = v.toObject();
+            const QString caption =
+                o.value(QStringLiteral("caption")).toString().left(200);
+            const int pid = o.value(QStringLiteral("pid")).toInt();
+            if (pid <= 0) continue;
+            out.append(QVariantMap{
+                {QStringLiteral("caption"), caption},
+                {QStringLiteral("resourceClass"),
+                 o.value(QStringLiteral("resourceClass")).toString().left(128)},
+                {QStringLiteral("desktopFileName"),
+                 o.value(QStringLiteral("desktopFileName")).toString().left(128)},
+                {QStringLiteral("pid"), pid},
+                {QStringLiteral("minimized"),
+                 o.value(QStringLiteral("minimized")).toBool()},
+                {QStringLiteral("internalId"),
+                 o.value(QStringLiteral("internalId")).toString().left(64)}});
+            if (out.size() >= 64) break;
+        }
+        if (out != m_windows) {
+            m_windows = out;
+            emit windowsChanged();
+        }
+    };
+    if (!calledFromDBus()) { apply(); return; }
+    authenticatedCall([apply](int senderPid, const QString&,
+                              const QString& exePath) {
+        if (senderPid > 0 && isKwinExe(exePath)) apply();
+    });
+}
+
+bool FocusedApp::runKwinWindowIdAction(const QString& internalId,
+                                       bool close) {
+    // UUID only: the id is embedded in a generated KWin
+    // script, so anything else refuses before generation.
+    static const QRegularExpression uuid(QStringLiteral(
+        "^\\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}"
+        "-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\}?$"));
+    if (!uuid.match(internalId).hasMatch()) return false;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) return false;
+    const QString script = QStringLiteral(
+        "(function(){var id=\"%1\";"
+        "var ws=workspace.windows||(workspace.windowList?workspace.windowList():[]);"
+        "for(var i=0;i<ws.length;++i){var w=ws[i];"
+        "if(!w||String(w.internalId)!==id)continue;"
+        "%2 return;}})();")
+        .arg(internalId,
+             close ? QStringLiteral("w.closeWindow();")
+                   : QStringLiteral(
+                         "w.minimized=false;"
+                         "workspace.activeWindow=w;"));
+    const QString runtime = QStandardPaths::writableLocation(
+        QStandardPaths::RuntimeLocation);
+    if (runtime.isEmpty()) return false;
+    const QString path = runtime
+        + QStringLiteral("/glass-window-id-%1-%2.js")
+              .arg(::getpid()).arg(++m_windowIdActionCounter);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    f.write(script.toUtf8());
+    f.close();
+    const QString scriptName = QStringLiteral("glass-window-id-")
+        + QString::number(::getpid()) + QLatin1Char('-')
+        + QString::number(m_windowIdActionCounter);
+    QDBusMessage load = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
+        QStringLiteral("org.kde.kwin.Scripting"),
+        QStringLiteral("loadScript"));
+    load << path << scriptName;
+    auto* watcher = new QDBusPendingCallWatcher(
+        bus.asyncCall(load), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [watcher, scriptName, path] {
+        watcher->deleteLater();
+        const QVariantList args = watcher->isError()
+            ? QVariantList() : watcher->reply().arguments();
+        const int scriptId = args.isEmpty() ? -1 : args.at(0).toInt();
+        if (scriptId < 0) { QFile::remove(path); return; }
+        QDBusMessage run = QDBusMessage::createMethodCall(
+            QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/Scripting/Script")
+                + QString::number(scriptId),
+            QStringLiteral("org.kde.kwin.Script"),
+            QStringLiteral("run"));
+        auto* runWatcher = new QDBusPendingCallWatcher(
+            QDBusConnection::sessionBus().asyncCall(run));
+        connect(runWatcher, &QDBusPendingCallWatcher::finished,
+                runWatcher, [runWatcher, scriptName, path] {
+            runWatcher->deleteLater();
+            QFile::remove(path);
+            QDBusMessage unload = QDBusMessage::createMethodCall(
+                QStringLiteral("org.kde.KWin"),
+                QStringLiteral("/Scripting"),
+                QStringLiteral("org.kde.kwin.Scripting"),
+                QStringLiteral("unloadScript"));
+            unload << scriptName;
+            QDBusConnection::sessionBus().asyncCall(unload);
+        });
+    });
+    return true;
+}
+bool FocusedApp::focusWindow(const QString& internalId) {
+    return runKwinWindowIdAction(internalId, false);
+}
+bool FocusedApp::closeWindow(const QString& internalId) {
+    return runKwinWindowIdAction(internalId, true);
 }
 
 bool FocusedApp::runKwinWindowAction(const QString& verb) {

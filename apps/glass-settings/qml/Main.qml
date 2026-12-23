@@ -78,6 +78,12 @@ GlassWindow {
     // during exactly the blank window it exists for.
     property bool contentPainted: false
     onPaneChanged: win.contentPainted = false
+    // Fallback: if frameSwapped stalls (software GL / occluded
+    // first frame), content must still load -- keying pane
+    // creation solely to frameSwapped left first-open content
+    // stuck blank/input-dead (Pratik Dec 23).
+    Timer { interval: 1200; running: !win.shellPainted
+            onTriggered: win.shellPainted = true }
     Connections { target: win
         function onFrameSwapped() {
             if (!win.shellPainted) win.shellPainted = true
@@ -656,7 +662,7 @@ GlassWindow {
             // other three groups compete with first paint and the
             // window sat blank (Dec 23 VM proof, TCG-inflated but
             // the contention is real on slow hardware too).
-            Timer { interval: parent.preload === 0 ? 15000 : 8000
+            Timer { interval: parent.preload === 0 ? 45000 : 20000
                     repeat: true
                     running: parent.preload < 4
                              && win.activePaneItem !== null

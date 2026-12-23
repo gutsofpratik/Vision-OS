@@ -235,11 +235,14 @@ Item {
         // forever; fall back to the Clear preset instead.
         Theme.glassAlpha = isFinite(alpha) && alpha > 0
             ? Math.min(0.95, Math.max(0.1, alpha)) : 0.2
-        // Lane H: software/VM graphics also reduce motion
-        // (springs/cascades keep every surface repainting
-        // in software; panels must map instantly there).
+        // Software/VM graphics: panels map instantly via the
+        // softwareGlass token, but Reduce Motion is the
+        // user's accessibility choice ONLY. Coupling them
+        // (4a4ce09) killed Dock magnification + all shell
+        // animation on VMware (Pratik Dec 23 regression:
+        // "Dock animation was working before").
         Theme.softwareGlass = ShellPrefs.softwareGlass()
-        Theme.reduceMotion = ShellPrefs.softwareGlass() || asBool(
+        Theme.reduceMotion = asBool(
             ShellPrefs.sharedGet("a11y/reduceMotion", ""),
             ShellPrefs.getString("a11y/reduce-motion", "0") === "1")
         Theme.reduceTransparency = asBool(

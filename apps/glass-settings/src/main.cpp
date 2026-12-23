@@ -5,6 +5,7 @@
 #include <QQuickWindow>
 #include <QUrl>
 #include "glassscreenshot.h"
+#include "glassresident.h"
 #include "glassfont.h"
 #include "settingsbackend.h"
 #include <glasspreferences.h>
@@ -23,6 +24,7 @@ int main(int argc, char* argv[]) {
     if (timing)
         qWarning("settings-timing app-created %lld ms",
                  (long long)clock.elapsed());
+    if (GlassResident::forwardToResident()) return 0;
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
 
@@ -48,5 +50,6 @@ int main(int argc, char* argv[]) {
         }
     }
     glassInstallScreenshotHook(engine);
+    GlassResident::install(engine);
     return app.exec();
 }

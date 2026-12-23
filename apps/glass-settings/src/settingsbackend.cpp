@@ -189,7 +189,7 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     // three probe chains competed with pane incubation and the
     // wanted pane's own refreshReal (which re-reads defaults
     // itself), feeding the open lag + timeout banners (Dec 23).
-    QTimer::singleShot(15000, this, [this] {
+    QTimer::singleShot(25000, this, [this] {
         refreshDefaultApps();
         refreshLoginItems();
         refreshFirewall();
@@ -3112,12 +3112,31 @@ void SettingsBackend::checkSystemUpdates() {
             + staleNote + restartLatchNote();
         emit systemUpdateChanged();
     };
+<<<<<<< HEAD
     // Read-only check NEVER prompts (Pratik Dec 23: password
     // dialog at multiple areas / unprompted). /var/lib/pacman
     // perms are healed by tmpfiles + glass-store scriptlet;
     // if still unreadable, report honestly -- applying an
     // update (one explicit pkexec) repairs them.
     auto failCheck = [this](const QString& error) {
+=======
+    // Perms chicken-and-egg (Dec 22): /var/lib/pacman shipped
+    // 2770 root:nobody, so the user check fails "could not open
+    // database", no update is ever listed, Update Now never
+    // appears, and the perms heal inside the update never lands.
+    // When the failure is exactly that, re-check once as root
+    // (pkexec pacman -Qu, read-only): updates list honestly and
+    // applying them repairs the permissions. Any other failure
+    // keeps the plain failed-check state.
+    auto failCheck = [this, finishCheck](const QString& error) {
+        // NEVER prompt for a read-only check (Pratik Dec 23:
+        // unprompted password dialog). The old fallback ran
+        // pkexec pacman -Qu when the DB was unreadable: a
+        // password prompt for merely *looking*. Report the
+        // failure honestly; applying an update (explicit
+        // click) is the only prompt, and it repairs perms.
+        Q_UNUSED(finishCheck);
+>>>>>>> dbf20fc (fix(dock,apps): Quit/Hide menu, running-only unpinned icons, window previews, resident reopen, no unprompted polkit (Pratik Dec 23))
         m_sysBusy = false; m_sysChecking = false;
         m_sysChecked = true; m_sysCheckFailed = true;
         m_sysUpdates.clear();

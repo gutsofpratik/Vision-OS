@@ -4,6 +4,7 @@
 #include <QUrl>
 #include <QProcessEnvironment>
 #include "glassscreenshot.h"
+#include "glassresident.h"
 #include "glassfont.h"
 #include "backend.h"
 #include <glasspreferences.h>
@@ -13,6 +14,7 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-store"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Store"));
+    if (GlassResident::forwardToResident()) return 0;
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
 
@@ -28,5 +30,6 @@ int main(int argc, char* argv[]) {
     if (!page.isEmpty())
         engine.rootObjects().first()->setProperty("page", page);
     glassInstallScreenshotHook(engine);
+    GlassResident::install(engine);
     return app.exec();
 }

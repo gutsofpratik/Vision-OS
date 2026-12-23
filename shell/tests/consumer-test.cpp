@@ -244,7 +244,10 @@ int main(int argc, char** argv) {
         if (v.toMap().value("name").toString() == "Zeta"
                 && v.toMap().value("recent").toBool())
             recentInDock = true;
-    expect(recentInDock, "recent app in dock");
+    // Running-only rule (Pratik Dec 23 18:50): /bin/false
+    // already exited, so its icon must NOT be kept.
+    expect(!recentInDock,
+           "closed unpinned app not kept in dock");
     sharedSet("customize/desktop-dock-show-suggested-and-recent-apps-in-dock",
               false);
     recentInDock = false;
@@ -492,6 +495,92 @@ int main(int argc, char** argv) {
         QFile::remove(gone);
         expect(!apps.showInFiles("/bin/true --gone-show"),
                "show in files refuses deleted desktop entry");
+    }
+    // Dock identity / running-menu regression (Pratik Dec
+    // 23): a pinned app launched by bare name must not
+    // duplicate as a "recent" (Keep in Dock, no Quit), the
+    // context menu running check is fresh, and Quit removes
+    // a non-pinned app's icon instead of leaving a recent.
+    {
+        writeFile(data + "/applications/calctest.desktop",
+            "[Desktop Entry]\nType=Application\nName=CalcTest\n"
+            "Exec=/usr/bin/glass-calculator\n");
+        apps.reload(); waitApps(apps);
+        QSettings st;
+        st.setValue("dock/recentExecs",
+                    QStringList{"glass-calculator",
+                                "/usr/bin/glass-calculator"});
+        st.sync();
+        apps.refreshRunning();
+        int calcCount = 0; bool calcRecent = true;
+        for (const QVariant& v : apps.dock())
+            if (v.toMap().value("name").toString() == "CalcTest") {
+                ++calcCount;
+                calcRecent = v.toMap().value("recent").toBool();
+            }
+        expect(calcCount == 1,
+               "pinned app not duplicated as recent");
+        expect(!calcRecent, "pinned app not flagged recent");
+        expect(!apps.isRunningApp("glass-no-such-exec"),
+               "fresh running check unknown app false");
+        expect(!apps.hideApp("glass-no-such-exec"),
+               "hide unknown app refused");
+        expect(!apps.raiseApp("glass-no-such-exec"),
+               "raise unknown app refused");
+        expect(apps.pidsForApp("glass-no-such-exec").isEmpty(),
+               "pids unknown app empty");
+        // Quit removes the recent icon.
+        const QString bin2 = QDir::homePath()
+            + "/glass-quit2-test-bin";
+        QFile::remove(bin2);
+        expect(QFile::copy("/bin/sleep", bin2),
+               "quit-recent fixture copied");
+        QFile::setPermissions(bin2, QFileDevice::ExeOwner
+            | QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        writeFile(data + "/applications/quit2.desktop",
+            "[Desktop Entry]\nType=Application\nName=Quit2Test\nExec="
+            + bin2.toUtf8() + "\n");
+        apps.reload(); waitApps(apps);
+        expect(apps.launchExec(bin2 + " 30"),
+               "quit-recent fixture launched");
+        spin(400);
+        expect(apps.isRunningApp(bin2),
+               "fresh running check sees launched app");
+        bool inDock = false;
+        for (const QVariant& v : apps.dock())
+            if (v.toMap().value("name").toString() == "Quit2Test")
+                inDock = true;
+        expect(inDock, "launched app in dock as recent");
+        expect(apps.quitApp(bin2), "quit recent app signals");
+        spin(600);
+        apps.refreshRunning();
+        inDock = false;
+        for (const QVariant& v : apps.dock())
+            if (v.toMap().value("name").toString() == "Quit2Test")
+                inDock = true;
+        expect(!inDock, "quit removes non-pinned dock icon");
+        expect(!apps.isRunningApp(bin2),
+               "fresh running check clear after quit");
+    }
+    // Window list for Dock previews: reporter JSON parses,
+    // invalid internalId never reaches a KWin script.
+    {
+        FocusedApp fa;
+        fa.SetWindowList(
+            "[{\"caption\":\"Home\",\"resourceClass\":"
+            "\"org.glassos.Files\",\"desktopFileName\":"
+            "\"org.glassos.Files\",\"pid\":1234,"
+            "\"minimized\":false,\"internalId\":"
+            "\"{11111111-2222-3333-4444-555555555555}\"},"
+            "{\"caption\":\"Bad\",\"pid\":0}]");
+        expect(fa.windows().size() == 1
+               && fa.windows().first().toMap()
+                      .value("caption").toString() == "Home",
+               "window list parses, pid-less dropped");
+        expect(!fa.focusWindow("not-a-uuid; rm -rf"),
+               "focus window rejects non-uuid id");
+        expect(!fa.closeWindow(""),
+               "close window rejects empty id");
     }
     // OnlyShowIn / TryExec scoping: other desktops' entries and
     // entries whose binary is missing never list.

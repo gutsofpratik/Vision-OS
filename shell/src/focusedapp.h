@@ -86,6 +86,11 @@ class FocusedApp : public QObject, protected QDBusContext {
     // fullscreen menu-bar behaviour read these, not a guess.
     Q_PROPERTY(bool windowFullScreen READ windowFullScreen NOTIFY changed)
     Q_PROPERTY(bool windowMinimized READ windowMinimized NOTIFY changed)
+    // All open windows from the KWin reporter (Dock hover
+    // previews / App Exposé, Pratik Dec 23): [{caption,
+    // resourceClass, desktopFileName, pid, minimized,
+    // internalId}]. Empty until the reporter speaks.
+    Q_PROPERTY(QVariantList windows READ windows NOTIFY windowsChanged)
 public:
     explicit FocusedApp(QObject* parent = nullptr);
     QString appId() const { return m_appId; }
@@ -119,6 +124,7 @@ public:
     }
     bool windowFullScreen() const { return m_windowFullScreen; }
     bool windowMinimized() const { return m_windowMinimized; }
+    QVariantList windows() const { return m_windows; }
     // Origin classification from the KWin reporter's identity
     // triple. Static + public so QA/tests can pin the table.
     static QString classifyOrigin(const QString& resourceClass,
@@ -158,10 +164,17 @@ public slots:
                                       const QString& resourceClass,
                                       const QString& resourceName, int pid,
                                       bool fullScreen, bool minimized);
+    // KWin reporter: full window list as JSON (Dock previews).
+    // Same compositor-only authentication as SetFocusedWindow.
+    void SetWindowList(const QString& windowsJson);
 public:
     // Dispatch a menu item. actionId "app:<id>" goes to the focused app
     // (directed MenuAction or dbusmenu Event); false if undeliverable.
     Q_INVOKABLE bool invokeAction(const QString& actionId, int dbusMenuId);
+    // Dock preview card actions, by KWin internalId (UUID,
+    // validated before it reaches the generated script).
+    Q_INVOKABLE bool focusWindow(const QString& internalId);
+    Q_INVOKABLE bool closeWindow(const QString& internalId);
     // com.canonical.AppMenu.Registrar target (via adaptor below).
     // senderService/senderPid are the bus-authenticated identity
     // of the registering process; its menu is shown only while
@@ -182,6 +195,7 @@ private slots:
     void onDbusLayoutUpdated(uint revision, int parent);
 signals:
     void changed();
+    void windowsChanged();
     // No ActionInvoked broadcast signal: menu verbs are
     // dispatched only as directed, credential-checked
     // org.glassos.AppMenu.MenuAction calls to the verified
@@ -243,6 +257,10 @@ private:
     // (minimise/zoom/fullscreen/close). False when the script
     // file or the session bus is unavailable -- never faked.
     bool runKwinWindowAction(const QString& verb);
+    bool runKwinWindowIdAction(const QString& internalId,
+                               bool close);
+    QVariantList m_windows;
+    int m_windowIdActionCounter = 0;
     void fetchDbusMenu(const QString& key, const QString& service,
                        const QString& path);
     // Desktop fallback identity (login / desktop click / last
