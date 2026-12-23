@@ -24,7 +24,7 @@ import GlassFiles
 // once. macOS-first, no ribbon.
 GlassWindow {
     id: win
-    sidebarPaneWidth: Theme.sidebarWidth
+    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -219,6 +219,7 @@ GlassWindow {
             win.activeModel.navigateStandard(actionId.substring(3))
     }
     color: "transparent" // Liquid Glass body from GlassWindow
+    property bool sidebarOpen: true
     property bool dualPane: Files.dualPane
     // Bare-key shortcuts (Space/Return/Delete/arrows…) are live only
     // when no control holds keyboard focus and no sheet, dialog or
@@ -535,7 +536,10 @@ GlassWindow {
     Sidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left
-        width: Theme.sidebarWidth
+        width: win.sidebarOpen ? Theme.sidebarWidth : 0
+        visible: width > 1; clip: true
+        Behavior on width { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } }
         model: win.activeModel; dropHandler: win.performDrop
         springLoader: springLoader
         onEditSavedSearch: name => savedSearchSheet.openEdit(name)
@@ -548,19 +552,30 @@ GlassWindow {
         onCloseClicked: win.close()
         onMinimiseClicked: win.showMinimized()
         onZoomClicked: win.toggleMaximised() }
+    // Fixed after the traffic lights in BOTH states (never jumps):
+    // inside the sidebar header when open, beside the lights when
+    // hidden. Same x/y in every sidebar app (Dec 23 standard).
+    GlassGroup { x: 78; y: 5; z: 60
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: win.sidebarOpen = !win.sidebarOpen } }
     // ---- Toolbar: icon groups in glass capsules, no slab ----
     GlassToolbar {
         id: toolbar; anchors.top: parent.top; anchors.left: sidebar.right
-        anchors.leftMargin: 4; anchors.right: parent.right
+        // Hidden: clear the fixed traffic+toggle cluster (x14..116)
+        // so back/title never slide under it (Photos regression).
+        anchors.leftMargin: win.sidebarOpen ? 4 : 120
+        Behavior on anchors.leftMargin { NumberAnimation {
+            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+        anchors.right: parent.right
         height: Theme.toolbarHeight
         scrolled: win.activePaneItem.scrolledTop
         Row { anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter; spacing: 12
-            GlassGroup {
-                GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
-                    enabled: win.activeModel.canGoBack; onClicked: win.activeModel.goBack() }
-                GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
-                    enabled: win.activeModel.canGoForward; onClicked: win.activeModel.goForward() } }
+            GlassNavButtons {
+                canBack: win.activeModel.canGoBack
+                canForward: win.activeModel.canGoForward
+                onBack: win.activeModel.goBack()
+                onForward: win.activeModel.goForward() }
             Text { anchors.verticalCenter: parent.verticalCenter
                 text: win.folderTitle(); color: Theme.text
                     // Title gets what the right groups + search

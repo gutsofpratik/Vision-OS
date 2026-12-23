@@ -1,5 +1,6 @@
-<svg height='16' width='16' xmlns='http://www.w3.org/2000/svg'>
-  <path
-     d="M 10,13 5,8 10,3 Z"
-     fill="#ffffff" />
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+ <!-- Stroke chevron (mac grammar). Was a solid filled triangle
+      (pan-start), which read as a chunky play button at toolbar
+      size - Pratik Dec 23. -->
+ <path d="M10.4 3.4L5.6 8l4.8 4.6" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -135,14 +135,18 @@ GlassWindow {
                    text: win.slides[win.current].body } }
         Row { anchors.bottom: parent.bottom; anchors.bottomMargin: 20
               anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
-            GlassButton { label: qsTr("← Prev"); enabled: win.current > 0
-                          onClicked: win.go(win.current - 1) }
+            GlassNavButtons { showForward: false
+                              backLabel: qsTr("Previous slide")
+                              canBack: win.current > 0
+                              onBack: win.go(win.current - 1) }
             Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    text: (win.current + 1) + " / " + win.slides.length }
-            GlassButton { label: qsTr("Next →")
+            GlassGroup { GlassIconButton { icon: "chevron-right"
+                          label: qsTr("Next slide")
+                          implicitWidth: 30; implicitHeight: 28
                           enabled: win.current < win.slides.length - 1
-                          onClicked: win.go(win.current + 1) }
+                          onClicked: win.go(win.current + 1) } }
             GlassButton { label: qsTr("Exit (Esc)"); onClicked: win.presenting = false } }
     }
 }

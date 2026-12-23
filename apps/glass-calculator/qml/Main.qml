@@ -998,16 +998,15 @@ GlassWindow {
                         onZoomClicked: {} }
         // History sidebar toggle (shared icon button: tooltip +
         // accentText focus ring the hand-rolled copy lacked).
-        GlassIconButton {
+        GlassGroup {
             id: sidebarBtn
             anchors.left: parent.left; anchors.leftMargin: 78
             anchors.verticalCenter: parent.verticalCenter
-            icon: "sidebar"; label: qsTr("History")
-            selected: win.showTape
-            Accessible.checkable: true
-            Accessible.checked: win.showTape
-            onClicked: { win.showTape = !win.showTape
-                         win.applySize(); win.savePrefs() } }
+            GlassSidebarToggle { sidebarOpen: win.showTape
+                toolTip: win.showTape ? qsTr("Hide History Sidebar")
+                                      : qsTr("Show History Sidebar")
+                onToggled: { win.showTape = !win.showTape
+                             win.applySize(); win.savePrefs() } } }
         Text { anchors.left: sidebarBtn.right; anchors.leftMargin: 12
                anchors.verticalCenter: parent.verticalCenter
                visible: win.mode === "convert" || win.mode === "notes"

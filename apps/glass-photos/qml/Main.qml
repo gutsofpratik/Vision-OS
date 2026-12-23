@@ -982,14 +982,12 @@ GlassWindow {
         visible: width > 1; clip: true; z: 5
         Behavior on width { NumberAnimation { duration: Theme.springMs
                                               easing.type: Easing.OutCubic } } }
-    IconBtn { kind: "sidebar"
-              label: win.sidebarOpen ? qsTr("Hide sidebar")
-                                     : qsTr("Show sidebar"); z: 11
-        y: 12
-        x: win.sidebarOpen ? sidebar.x + sidebar.width - width - 10 : 92
-        Behavior on x { NumberAnimation { duration: Theme.springMs
-                                          easing.type: Easing.OutCubic } }
-        onClicked: win.sidebarOpen = !win.sidebarOpen }
+    // Fixed after the traffic lights in BOTH states (was: x172
+    // open -> x92 hidden, floating alone, centre 6px below the
+    // lights - Pratik Dec 23 "logo and name not aligned").
+    GlassGroup { x: 78; y: 5; z: 11
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: win.sidebarOpen = !win.sidebarOpen } }
     TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
                     anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
                     onCloseClicked: win.close()
@@ -999,14 +997,18 @@ GlassWindow {
     GlassToolbar {
         id: toolbar
         anchors.top: parent.top; anchors.left: sidebar.right
-        anchors.leftMargin: 8; anchors.right: parent.right
+        // Hidden: toolbar clears traffic+toggle cluster so the
+        // back capsule/title never slide under the lights.
+        anchors.leftMargin: win.sidebarOpen ? 8 : 128
+        Behavior on anchors.leftMargin { NumberAnimation {
+            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+        anchors.right: parent.right
         height: Theme.toolbarHeight; z: 10
-        GlassGroup { visible: !!win.current
+        GlassNavButtons { visible: !!win.current; showForward: false
+            backLabel: qsTr("Back to grid")
             anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            GlassIconButton { icon: "chevron-left"
-                label: qsTr("Back to grid")
-                onClicked: win.current = "" } }
+            onBack: win.current = "" }
         Text { visible: !!win.current && win.meta.name !== undefined
             anchors.left: parent.left; anchors.leftMargin: 66
             anchors.verticalCenter: parent.verticalCenter

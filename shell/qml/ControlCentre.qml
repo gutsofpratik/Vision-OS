@@ -187,7 +187,7 @@ Window {
         { key: "display", label: "Display", icon: "sun", cat: "Display & Brightness" },
         { key: "sound", label: "Sound", icon: "sound", cat: "Sound" },
         { key: "nowplaying", label: "Now Playing", icon: "music", cat: "Now Playing" },
-        { key: "stage", label: "Stage", icon: "sidebar", macGlyph: "stage", cat: "Desktop" },
+        { key: "stage", label: "Stage", icon: "stage", macGlyph: "stage", cat: "Desktop" },
         { key: "screenshot", label: "Screenshot", icon: "screenshot", cat: "Utilities" } ]
     property string pickerCat: "All Controls"
     property string pickerQuery: ""

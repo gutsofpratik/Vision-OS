@@ -817,37 +817,12 @@ GlassWindow {
                     onMinimiseClicked: win.showMinimized()
                     onZoomClicked: win.toggleMaximised() }
             GlassGroup {
-                Rectangle { id: swBtn_calendars; width: Theme.iconButtonW
-                    height: Theme.iconButtonH; radius: Theme.radiusCard
-                    color: win.sidebarMode === "calendars" ? Theme.sidebarSelection
-                        : (swArea_calendars.containsMouse ? Theme.hover : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                    border.color: swBtn_calendars.activeFocus ? Theme.focusRing
-                                                            : "transparent"
-                    border.width: swBtn_calendars.activeFocus ? 1 : 0
-                    objectName: "localFocus"; activeFocusOnTab: true
-                    scale: swArea_calendars.pressed && !Theme.reduceMotion
-                           ? Theme.pressScaleIcon : 1
-                    Behavior on scale { NumberAnimation {
-                        duration: Theme.reduceMotion ? 0 : Theme.pressMs
-                        easing.type: Easing.OutCubic } }
-                    Keys.onSpacePressed: win.sidebarMode =
-                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
-                    Keys.onReturnPressed: win.sidebarMode =
-                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
-                    Keys.onEnterPressed: win.sidebarMode =
-                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
-                    GlassIcon { anchors.centerIn: parent; name: "calendar"
-                        width: Theme.iconGlyph; height: Theme.iconGlyph
-                        color: Theme.text }
-                    MouseArea { id: swArea_calendars; anchors.fill: parent; hoverEnabled: true
-                        onClicked: { swBtn_calendars.forceActiveFocus()
-                            win.sidebarMode = win.sidebarMode === "calendars" ? "hidden" : "calendars" } }
-                    Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("Calendars")
-                    Accessible.checked: win.sidebarMode === "calendars"
-                    Accessible.onToggleAction: win.sidebarMode =
-                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
-                    Accessible.onPressAction: win.sidebarMode =
+                GlassSidebarToggle {
+                    sidebarOpen: win.sidebarMode !== "hidden"
+                    toolTip: win.sidebarMode === "hidden"
+                             ? qsTr("Show Calendars Sidebar")
+                             : qsTr("Hide Sidebar")
+                    onToggled: win.sidebarMode =
                         win.sidebarMode === "calendars" ? "hidden" : "calendars" }
                 Rectangle { id: swBtn_invitations
                     visible: win.newInviteCount > 0
@@ -886,6 +861,9 @@ GlassWindow {
                     MouseArea { id: swArea_invitations; anchors.fill: parent; hoverEnabled: true
                         onClicked: { swBtn_invitations.forceActiveFocus()
                             win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" } }
+                    GlassTooltip { text: qsTr("Invitations")
+                                   shown: swArea_invitations.containsMouse
+                                   above: false }
                     Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("Invitations")
                     Accessible.checked: win.sidebarMode === "invitations"
                     Accessible.onToggleAction: win.sidebarMode =
@@ -1075,6 +1053,7 @@ GlassWindow {
         Row { width: parent.width
             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous month")
                 implicitWidth: 24; implicitHeight: 22
+                glyphSize: 13
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: win.shiftMonth(-1) }
             Text { width: parent.width - 48; height: 22; elide: Text.ElideRight
@@ -1085,6 +1064,7 @@ GlassWindow {
                    font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
             GlassIconButton { icon: "chevron-right"; label: qsTr("Next month")
                 implicitWidth: 24; implicitHeight: 22
+                glyphSize: 13
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: win.shiftMonth(1) } }
         Grid { columns: 7; spacing: 0; width: parent.width

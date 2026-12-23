@@ -1397,6 +1397,12 @@ GlassWindow {
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
     }
 
+    // Fixed left toggle both states (was right-side, the only
+    // app with it there - mac toggles are left).
+    GlassGroup { x: 78; y: 5; z: 60
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: { win.sidebarOpen = !win.sidebarOpen
+                Doc.setSetting("sidebar", win.sidebarOpen ? "1" : "0") } } }
     // ---- Toolbar: icon capsules only ----
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
@@ -1408,7 +1414,7 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         Row { anchors.left: parent.left
-              anchors.leftMargin: win.sidebarOpen ? 106 + 162 * (sidebarItem.width / 248) : 72
+              anchors.leftMargin: win.sidebarOpen ? 106 + 162 * (sidebarItem.width / 248) : 124
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Text { text: (win.doc ? (/^untitled/.test(win.baseName(win.doc.path)) ? qsTr("Untitled") : win.baseName(win.doc.path)) : qsTr("Untitled")) + "  ⌄"
                    color: Theme.text; font.family: Theme.font
@@ -1428,10 +1434,6 @@ GlassWindow {
         Row { anchors.right: parent.right; anchors.rightMargin: 20
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                GlassIconButton { icon: "sidebar"; label: qsTr("Documents")
-                                  selected: win.sidebarOpen
-                    onClicked: { win.sidebarOpen = !win.sidebarOpen
-                        Doc.setSetting("sidebar", win.sidebarOpen ? "1" : "0") } }
                 GlassIconButton { icon: "plus"; label: qsTr("New document")
                     onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } }
                 // Save (Ctrl+S, dirty dot by the title) and

@@ -693,16 +693,17 @@ Window {
         }
     }
 
-    // --- Injected Glass custom controls (back/undo/redo) -------------
-    // Part of the compatibility layer: appears automatically in every
-    // Glass app that declares canBack/canUndo. Floating bottom-right
-    // capsule (Team7 polish8: top-right collided with every app's
-    // toolbar-right buttons, e.g. Mail Drafts/Compose/Account).
-    // Apps opt out with glassControls:false.
+    // --- Injected Glass custom controls (undo/redo ONLY) -----------
+    // Back was removed Dec 23 (Pratik): it duplicated the real
+    // toolbar back capsule (Settings had three backs with the
+    // menu-bar pill, also removed). Every app owns its back in
+    // its toolbar via GlassNavButtons; canBack now only feeds
+    // the menu. Undo/redo stay: no toolbar home in Text yet.
+    // Floating bottom-right capsule; opt out glassControls:false.
     // Capsule (3 Canvas icons + Repeater) built only when the app
     // actually declares back/undo/redo; most windows never pay for it.
     Loader {
-        active: win.glassControls && (win.canBack || win.canUndo || win.canRedo)
+        active: win.glassControls && (win.canUndo || win.canRedo)
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.bottom: parent.bottom; anchors.bottomMargin: 14; z: 9995
         sourceComponent: Rectangle {
@@ -722,7 +723,6 @@ Window {
                 // recreated all three delegates (+ Canvas icons) on
                 // every undo-state flip while typing.
                 model: [
-                    { icon: "chevron-left", label: qsTr("Back"), act: "back" },
                     { icon: "undo", label: qsTr("Undo"), act: "undo" },
                     { icon: "redo", label: qsTr("Redo"), act: "redo" } ]
                 delegate: Item {
@@ -734,24 +734,32 @@ Window {
                     readonly property string _icon: modelData.icon
                     readonly property string _label: modelData.label
                     readonly property string _act: modelData.act
-                    readonly property bool on: index === 0 ? win.canBack
-                                             : index === 1 ? win.canUndo
+                    readonly property bool on: index === 0 ? win.canUndo
                                                            : win.canRedo
-                    width: 28; height: 24
+                    width: 34; height: 28
                     function activate() {
-                        if (_act === "back") win.backRequested()
-                        else if (_act === "undo") win.undoRequested()
+                        if (_act === "undo") win.undoRequested()
                         else win.redoRequested() }
+                    Rectangle { anchors.fill: parent; radius: 14
+                        color: !ctl.on ? "transparent"
+                             : ctlArea.pressed ? Theme.sidebarSelectionHover
+                             : ctlArea.containsMouse ? Theme.hover
+                             : "transparent" }
                     scale: ctlArea.pressed && ctl.on && !Theme.reduceMotion
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs } }
                     GlassIcon { anchors.centerIn: parent; width: 17; height: 17
                                 name: ctl._icon
-                                color: ctl.on ? Theme.text : Theme.muted }
+                                color: ctl.on ? Theme.text
+                                              : Theme.disabledGlyph }
                     MouseArea { id: ctlArea; anchors.fill: parent
                                 enabled: ctl.on
+                                hoverEnabled: ctl.on
                                 onClicked: ctl.activate() }
+                    GlassTooltip { text: ctl._label
+                                   shown: ctlArea.containsMouse && ctl.on
+                                   above: true }
                     Accessible.role: Accessible.Button
                     Accessible.name: ctl._label
                     Accessible.onPressAction: if (ctl.on) ctl.activate()

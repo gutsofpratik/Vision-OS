@@ -7,6 +7,9 @@ Rectangle {
     property string icon: "search"
     property string label: ""
     property bool selected: false
+    // Glyph box override (small hit areas, e.g. Calendar
+    // mini-month 24x22 wants a 13 glyph, not 17).
+    property int glyphSize: Theme.iconGlyph
     // Tooltip API consumer apps already set (round1): text
     // defaults to the label, "" disables; toolTipAbove for
     // bottom-bar buttons. GlassTooltip auto-places; the flag is
@@ -33,6 +36,7 @@ Rectangle {
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
          : root.selected ? (Theme.dark ? Theme.segmentedPill
                                        : Theme.sidebarSelection)
+         : area.pressed ? Theme.sidebarSelectionHover
          : (area.containsMouse ? Theme.hover : "transparent")
     border.color: root._focused ? Theme.focusRing : "transparent"
     border.width: root._focused ? 2 : 0
@@ -52,8 +56,8 @@ Rectangle {
     }
     GlassIcon { anchors.centerIn: parent; name: root.icon
                 weight: root.selected ? "fill" : "bold"
-                width: Theme.iconGlyph; height: Theme.iconGlyph
-                color: !root.enabled ? Theme.disabledText
+                width: root.glyphSize; height: root.glyphSize
+                color: !root.enabled ? Theme.disabledGlyph
                  : root.selected ? Theme.text
                  : Qt.rgba(Theme.text.r, Theme.text.g,
                            Theme.text.b, 0.72) }

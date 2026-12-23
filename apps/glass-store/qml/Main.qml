@@ -13,7 +13,7 @@ import GlassStore
 // copy or account. Installs are per-user; there is no store account.
 GlassWindow {
     id: win
-    sidebarPaneWidth: 224
+    sidebarPaneWidth: win.sidebarOpen ? 224 : 0
     canBack: win.page === "detail"
     glassControls: false
     onBackRequested: win.closeDetail()
@@ -22,6 +22,7 @@ GlassWindow {
     color: "transparent"
     // Danger as small text/glyph: Theme.dangerText (>=5:1 both
     // bodies; the old local copy kept raw Theme.danger in dark).
+    property bool sidebarOpen: true
     property string page: "discover"
     property string currentCategory: ""
     property var detailApp: null // app shown on the detail page
@@ -244,23 +245,6 @@ GlassWindow {
                 asynchronous: true; cache: true
                 visible: status === Image.Ready }
     }
-    component BackButton: Rectangle {
-        signal clicked()
-        width: 30; height: 30; radius: 15
-        color: backArea.pressed ? Theme.selection
-               : backArea.containsMouse ? Theme.hover : Theme.capsule
-        border.width: 1; border.color: Theme.hairline
-        activeFocusOnTab: true
-        Keys.onSpacePressed: clicked()
-        Keys.onReturnPressed: clicked()
-        GlassIcon { anchors.centerIn: parent; name: "chevron-left"
-                    width: 14; height: 14; color: Theme.text }
-        MouseArea { id: backArea; anchors.fill: parent
-                    hoverEnabled: true; onClicked: parent.clicked() }
-        Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
-        Accessible.focusable: true
-        Accessible.onPressAction: clicked()
-    }
     component ProgressRing: Item {
         property int value: -1
         width: 44; height: 44
@@ -358,7 +342,10 @@ GlassWindow {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: 224
+        width: win.sidebarOpen ? 224 : 0
+        visible: width > 1; clip: true
+        Behavior on width { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } }
         Column { anchors.fill: parent; anchors.margins: 14; spacing: 4
             Item { width: parent.width; height: 30
                 TrafficLights { anchors.left: parent.left; anchors.leftMargin: 4
@@ -490,8 +477,22 @@ GlassWindow {
         }
     }
 
+    TrafficLights { visible: !win.sidebarOpen; z: 60
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.top: parent.top; anchors.topMargin: 14
+                    onCloseClicked: win.close()
+                    onMinimiseClicked: win.showMinimised()
+                    onZoomClicked: win.toggleMaximised() }
+    GlassGroup { x: 78; y: 5; z: 60
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: win.sidebarOpen = !win.sidebarOpen } }
+
     // ---- Content ----
     Item { anchors.left: sidebar.right; anchors.right: parent.right
+           // Hidden: clear traffic+toggle cluster.
+           anchors.leftMargin: win.sidebarOpen ? 0 : 112
+           Behavior on anchors.leftMargin { NumberAnimation {
+               duration: Theme.springMs; easing.type: Easing.OutCubic } }
            anchors.top: parent.top; anchors.bottom: parent.bottom
         // Fixed header: large title · status · busy / cancel
         Column { id: header; x: Theme.pageMargin; y: 20
@@ -766,7 +767,8 @@ GlassWindow {
                 // ---------- App detail page ----------
                 Column { visible: win.page === "detail" && win.detailApp !== null
                          width: parent.width; spacing: 14
-                    BackButton { onClicked: win.closeDetail() }
+                    GlassNavButtons { showForward: false
+                        onBack: win.closeDetail() }
                     Row { width: parent.width; spacing: 16
                         AppTile { width: 88; height: 88
                                   name: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""

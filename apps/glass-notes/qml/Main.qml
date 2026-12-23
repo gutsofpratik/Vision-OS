@@ -956,26 +956,27 @@ GlassWindow {
     }
     MouseArea { anchors.fill: parent; z: 80; visible: win.menuOpen.length > 0
                 onClicked: win.menuOpen = "" }
+    // One fixed toggle both states (was two buttons swapping
+    // across the window on toggle).
+    GlassGroup { x: 78; y: 5; z: 70
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: win.sidebarOpen = !win.sidebarOpen } }
     GlassToolbar {
         id: notesToolbar
         anchors.top: parent.top; anchors.left: parent.left
-        anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 84
+        anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 124
         Behavior on anchors.leftMargin { NumberAnimation {
             duration: Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 60
         Keys.onPressed: event => win.typeToCreate(event)
         TrafficLights { visible: !win.sidebarOpen
-            anchors.left: parent.left; anchors.leftMargin: -68
+            anchors.left: parent.left; anchors.leftMargin: -110
             anchors.verticalCenter: parent.verticalCenter
             onCloseClicked: win.close()
             onMinimiseClicked: win.showMinimized()
             onZoomClicked: win.toggleMaximised() }
         Row { anchors.left: parent.left; anchors.leftMargin: Theme.margin
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassGroup { pad: 3; visible: !win.sidebarOpen
-                GlassIconButton { icon: "sidebar"; label: qsTr("Show sidebar")
-                    implicitWidth: 30; implicitHeight: 28
-                    onClicked: win.sidebarOpen = true } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
                 // Bound by the actions row: with search open at
                 // minimum width a fixed 240 title slides under it.
@@ -1332,9 +1333,7 @@ GlassWindow {
                                 GlassIconButton { icon: "folder"; label: qsTr("New folder")
                                     implicitWidth: 30; implicitHeight: 28
                                     onClicked: win.newFolder() }
-                                GlassIconButton { icon: "sidebar"; label: qsTr("Hide sidebar")
-                                    implicitWidth: 30; implicitHeight: 28
-                                    onClicked: win.sidebarOpen = false } }
+                            }
                             TrafficLights { anchors.left: parent.left
                                             anchors.leftMargin: 2
                                             anchors.verticalCenter: parent.verticalCenter

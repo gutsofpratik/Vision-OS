@@ -683,11 +683,8 @@ GlassWindow {
                 onMinimiseClicked: win.showMinimized()
                 onZoomClicked: win.toggleMaximised() }
             GlassGroup {
-                GlassIconButton { icon: "sidebar"
-                    label: win.sidebarOpen ? qsTr("Hide sidebar")
-                                           : qsTr("Show sidebar")
-                    selected: win.sidebarOpen
-                    onClicked: win.sidebarOpen = !win.sidebarOpen } } }
+                GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+                    onToggled: win.sidebarOpen = !win.sidebarOpen } } }
         Row { anchors.right: parent.right; anchors.rightMargin: 20
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField; width: 0; visible: false

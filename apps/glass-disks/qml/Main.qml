@@ -351,15 +351,15 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        ToolAction { x: 104; anchors.top: parent.top; anchors.topMargin: 6
-                     icon: "sidebar"; label: qsTr("View"); toggle: true
-                     selected: win.sidebarVisible
-                     onClicked: win.sidebarVisible = !win.sidebarVisible }
+        GlassGroup { x: 78; y: 5; z: 60
+            GlassSidebarToggle { sidebarOpen: win.sidebarVisible
+                onToggled: win.sidebarVisible = !win.sidebarVisible } }
         // Title lives on the CONTENT side of the seam and rides
         // sidebarAnim, so it is never sliced by the sidebar edge
         // (Dec 23 photo: "Disks" clipped at the seam) and slides
         // with the pane instead of jumping when it toggles.
-        Text { x: Math.max(172, win.sidebarAnim + 20)
+        // Min x clears the fixed toggle cluster (78..116).
+        Text { x: Math.max(128, win.sidebarAnim + 20)
                anchors.top: parent.top; anchors.topMargin: 16
                width: Math.max(60, parent.width - x - 280)
                elide: Text.ElideRight

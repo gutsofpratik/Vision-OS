@@ -38,7 +38,7 @@ import GlassMusic
 // previous library, and results publish all at once on completion.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.mini ? 0 : 207
+    sidebarPaneWidth: win.mini || !win.sidebarOpen ? 0 : 207
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -169,6 +169,7 @@ GlassWindow {
     // Mini player (macOS Window > Mini Player): same window shrunk
     // to artwork + transport; library state untouched, Esc or the
     // expand button returns to the exact previous size.
+    property bool sidebarOpen: true
     property bool mini: false
     property bool miniLarge: false   // mini Large Artwork state
     property int savedWidth: 1120
@@ -824,7 +825,12 @@ GlassWindow {
         color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left
-        width: 207; z: 5 }
+        width: win.sidebarOpen ? 207 : 0; z: 5; clip: true
+        Behavior on width { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } } }
+    GlassGroup { x: 78; y: 5; z: 60; visible: !win.mini
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: win.sidebarOpen = !win.sidebarOpen } }
     HoverHandler { id: winHover }
     TrafficLights { visible: true
                     anchors.left: win.mini ? parent.left : sidebar.left
@@ -840,7 +846,8 @@ GlassWindow {
         anchors.right: parent.right; height: 8 }
 
     // ---- sidebar content (ref order) ------------------------------------
-    Item { anchors.fill: sidebar; z: 5; visible: !win.mini
+    Item { anchors.fill: sidebar; z: 5
+           visible: !win.mini && sidebar.width > 40
             Flickable {
                 anchors.fill: parent
                 anchors.bottomMargin: scanStatus.visible ? 98 : 64
@@ -968,7 +975,11 @@ GlassWindow {
                 id: mainArea; visible: !win.mini
                 anchors.top: toolbar.bottom; anchors.bottom: nowBar.top
                 anchors.bottomMargin: 8
-                anchors.left: sidebar.right; anchors.leftMargin: 8
+                anchors.left: sidebar.right
+                // Hidden: title clears traffic+toggle cluster.
+                anchors.leftMargin: win.sidebarOpen ? 8 : 120
+                Behavior on anchors.leftMargin { NumberAnimation {
+                    duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 anchors.right: parent.right
                 anchors.rightMargin: win.showLyrics ? 336
                                      : win.showQueue ? 259 : 8

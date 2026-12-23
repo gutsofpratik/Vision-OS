@@ -1716,29 +1716,6 @@ Window {
                         titleHover.hovered, title.width) }
             } }
     }
-    Rectangle { // injected custom controls for the focused app
-        visible: FocusedApp.canBack
-        anchors.left: titleRow.right; anchors.leftMargin: 10
-        anchors.top: parent.top; anchors.topMargin: 3
-        width: customRow.implicitWidth + 10; height: 22; radius: 11
-        color: Theme.card; border.color: Theme.hairline; border.width: 1
-        Row { id: customRow; anchors.centerIn: parent; spacing: 2
-            Item { width: 24; height: 22
-                   GlassUI.GlassIcon { anchors.centerIn: parent; name: "chevron-left"
-                       width: 15; height: 15
-                       color: FocusedApp.canBack ? Theme.text : Theme.muted }
-                   Accessible.role: Accessible.Button
-                   Accessible.name: "Back"
-                   Accessible.onPressAction:
-                       if (FocusedApp.canBack) FocusedApp.invokeAction("app:back", -1)
-                   DwellArea { anchors.fill: parent; anchors.margins: -5
-                       enabled: FocusedApp.canBack
-                       dwellArmed: FocusedApp.canBack
-                       onDwellActivated:
-                           FocusedApp.invokeAction("app:back", -1)
-                       onClicked: FocusedApp.invokeAction("app:back", -1) } }
-        }
-    }
         Row { anchors.right: parent.right; anchors.rightMargin: 8; anchors.top: parent.top; height: 28; spacing: 8
             // Tray menu extras (StatusNotifier host): foreign apps'
             // tray icons live in the bar like macOS menu extras.

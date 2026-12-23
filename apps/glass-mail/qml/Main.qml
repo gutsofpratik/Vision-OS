@@ -70,7 +70,14 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.visibility === Window.Maximized
                             ? win.showNormal() : win.showMaximized() }
-        Text { anchors.left: parent.left; anchors.leftMargin: 104
+        GlassNavButtons { visible: win.canBack; showForward: false
+                anchors.left: parent.left; anchors.leftMargin: 78
+                anchors.verticalCenter: parent.verticalCenter
+                onBack: win.mode = "drafts" }
+        Text { anchors.left: parent.left
+                anchors.leftMargin: win.canBack ? 132 : 104
+                Behavior on anchors.leftMargin { NumberAnimation {
+                    duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Mail"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }

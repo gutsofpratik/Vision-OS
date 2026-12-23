@@ -306,6 +306,13 @@ QtObject {
     // both appearances (WCAG AA for normal text is 4.5:1; disabled
     // controls are exempt, but the label must stay legible).
     readonly property color disabledText: dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
+    // Disabled GLYPH ink (toolbar chevrons, sidebar toggle):
+    // frames f-0232/f-1486 show pale grey, far lighter than
+    // disabledText (which is for legible disabled labels).
+    // Increase Contrast lifts it, never to full ink.
+    readonly property color disabledGlyph: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.52) : Qt.rgba(0,0,0,0.50))
+        : (dark ? Qt.rgba(1,1,1,0.30) : Qt.rgba(0,0,0,0.28))
     // Disabled MENU rows (context/share/popup menus) fade to
     // this opacity of primary ink, mac grammar (Pratik
     // Dec 22). disabledText above stays for disabled

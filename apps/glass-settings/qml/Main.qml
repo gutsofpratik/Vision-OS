@@ -537,17 +537,15 @@ GlassWindow {
            anchors.right: parent.right
         Row { visible: search.text.length === 0
               anchors.top: parent.top; anchors.topMargin: 14
-              anchors.left: parent.left; anchors.leftMargin: Theme.formMargin
+              anchors.left: parent.left; anchors.leftMargin: 20
               spacing: 12
-            GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
-                              enabled: win.history.length > 0
-                                       || win.activeSub.length > 0
-                              anchors.verticalCenter: parent.verticalCenter
-                              onClicked: win.goBack() }
-            GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
-                              enabled: win.forwardStack.length > 0
-                              anchors.verticalCenter: parent.verticalCenter
-                              onClicked: win.goForward() }
+            GlassNavButtons {
+                anchors.verticalCenter: parent.verticalCenter
+                canBack: win.history.length > 0
+                         || win.activeSub.length > 0
+                canForward: win.forwardStack.length > 0
+                onBack: win.goBack()
+                onForward: win.goForward() }
             Text { text: win.displayName(win.pane); color: Theme.text
                    width: Math.min(implicitWidth, 420)
                    elide: Text.ElideRight

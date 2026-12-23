@@ -11,7 +11,7 @@ import GlassReminders
 // shows in-app. Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: Theme.sidebarWidth
+    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -74,6 +74,7 @@ GlassWindow {
         }
     }
 
+    property bool sidebarOpen: true
     property string mode: "today"      // today|scheduled|all|flagged|completed|list|smart
     property string selectedListId: ""
     property string selectedSmartId: ""
@@ -760,7 +761,9 @@ GlassWindow {
     // ---- unified toolbar -------------------------------------------------
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
-        anchors.leftMargin: Theme.sidebarWidth + 16
+        anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 124
+        Behavior on anchors.leftMargin { NumberAnimation {
+            duration: Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
         // No app-title header (mac grammar: the list title below
         // is the title); overdue count only, quiet, when nonzero.
@@ -775,12 +778,25 @@ GlassWindow {
                                   onClicked: win.openInspector(null) } } }
     }
 
+    TrafficLights { visible: !win.sidebarOpen; z: 60
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.top: parent.top; anchors.topMargin: 14
+                    onCloseClicked: win.close()
+                    onMinimiseClicked: win.showMinimised()
+                    onZoomClicked: win.toggleMaximised() }
+    GlassGroup { x: 78; y: 5; z: 60
+        GlassSidebarToggle { sidebarOpen: win.sidebarOpen
+            onToggled: win.sidebarOpen = !win.sidebarOpen } }
     Row {
         anchors.fill: parent
 
         // ================= Floating sidebar =================
         Item {
-            width: Theme.sidebarWidth; height: parent.height
+            width: win.sidebarOpen ? Theme.sidebarWidth : 0
+            height: parent.height; clip: true
+            visible: width > 1
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
             GlassSidebar { anchors.fill: parent
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
