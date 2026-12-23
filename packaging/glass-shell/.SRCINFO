@@ -1,7 +1,9 @@
 pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-	pkgrel = 280
+	pkgrel = 281
+	pkgrel = 276
+	pkgrel = 254
 	backup = etc/sddm.conf.d/vision-theme.conf
 	backup = etc/sddm.conf.d/zz-vision-greeter.conf
 	backup = etc/xdg/kwinrc

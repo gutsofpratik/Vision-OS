@@ -1395,7 +1395,11 @@ void PersonalInputBackend::copyStateFrom(
 static QString cornerLabel(const QString& value) {
     if (value.isEmpty() || value == QStringLiteral("None"))
         return QStringLiteral("—");
-    if (value == QStringLiteral("Overview")) return QStringLiteral("Overview");
+    // Mission Control replaced stock Overview (Dec 23 2026);
+    // the legacy border value reads as Mission Control.
+    if (value == QStringLiteral("MissionControl")
+        || value == QStringLiteral("Overview"))
+        return QStringLiteral("Mission Control");
     if (value == QStringLiteral("KRunner")
         || value == QStringLiteral("ApplicationLauncher"))
         return QStringLiteral("Search");
@@ -1406,7 +1410,9 @@ static QString cornerLabel(const QString& value) {
     return value; // unknown KWin action, shown verbatim
 }
 static QString cornerValue(const QString& label) {
-    if (label == QStringLiteral("Overview")) return QStringLiteral("Overview");
+    if (label == QStringLiteral("Mission Control")
+        || label == QStringLiteral("Overview"))
+        return QStringLiteral("MissionControl");
     if (label == QStringLiteral("Search")) return QStringLiteral("KRunner");
     if (label == QStringLiteral("Desktop")) return QStringLiteral("ShowDesktop");
     if (label == QStringLiteral("Lock Screen")) return QStringLiteral("LockScreen");
@@ -1995,12 +2001,15 @@ void PersonalInputBackend::readAll() {
                          QStringLiteral("RecentDocuments"),
                          QStringLiteral("MaxEntries"),
                          QStringLiteral("10"));
+    // Mission Control shortcut (our effect registers it;
+    // stock Overview is disabled and its binding is dormant).
     const QString overview = iniGet(
         configDir() + QStringLiteral("/kglobalshortcutsrc"),
-        QStringLiteral("kwin"), QStringLiteral("Overview"), QString());
+        QStringLiteral("kwin"),
+        QStringLiteral("Mission Control"), QString());
     const QString binding = overview.section(QLatin1Char(','), 0, 0).trimmed();
     m_overviewShortcut = binding.isEmpty()
-        ? tr("Meta+W (KWin default)")
+        ? tr("Meta+W (default)")
         : binding == QStringLiteral("none") ? tr("Not bound") : binding;
     static const char* corners[4] = {"TopLeft", "TopRight",
                                      "BottomLeft", "BottomRight"};
@@ -2017,6 +2026,17 @@ void PersonalInputBackend::readAll() {
                             + corner,
                         QString())
                         .toString();
+        // Mission Control corners live in the edge script's
+        // config group (ElectricBorders stays None: the stock
+        // enum cannot name a custom effect).
+        if ((value.isEmpty()
+             || value == QStringLiteral("None"))
+            && iniGet(kwin,
+                      QStringLiteral(
+                          "Script-glass-mission-control-edges"),
+                      corner, QString())
+                   == QStringLiteral("MissionControl"))
+            value = QStringLiteral("MissionControl");
         m_hotCorners[i] = cornerLabel(value);
     }
 
@@ -2697,9 +2717,15 @@ void PersonalInputBackend::readAll() {
         || asBool(iniGet(kwin, QStringLiteral("Windows"),
                          QStringLiteral("PerOutputVirtualDesktops"),
                          QString()), false);
+    // The gesture belongs to our Mission Control effect now.
+    // It is an effect config key, NOT the plugin switch:
+    // gesture Off must not kill the shortcut/hot corner.
+    // Contract: [Effect-glass-mission-control] GestureEnabled.
     m_overviewGesture = asBool(
-        iniGet(kwin, QStringLiteral("Plugins"),
-               QStringLiteral("overviewEnabled"), QString()), true)
+        iniGet(kwin,
+               QStringLiteral("Effect-glass-mission-control"),
+               QStringLiteral("GestureEnabled"), QString()),
+        true)
         ? tr("Swipe up with four fingers") : tr("Off");
     // Per-app window rules (kwinrulesrc groups; [General] holds
     // the rule count/list, every other group is one rule).
@@ -3261,12 +3287,15 @@ void PersonalInputBackend::setHotCorner(const QString& corner,
             ? QStringLiteral("BottomLeft")
             : QStringLiteral("BottomRight");
     QString error;
+    const QString value = cornerValue(label);
+    const bool mission =
+        value == QStringLiteral("MissionControl");
     if (hotCornerModifierOn()) {
         // Parked: the shell fires this label with Option held
         // and restores it to kwinrc when the row goes off.
         sharedCustomizeSet(QStringLiteral("hot-corners-saved-")
                                + key,
-                           cornerValue(label));
+                           value);
         if (!iniSet(kwinPath(),
                     QStringLiteral("ElectricBorders"), key,
                     QStringLiteral("None"), error)) {
@@ -3274,7 +3303,24 @@ void PersonalInputBackend::setHotCorner(const QString& corner,
         }
     } else if (!iniSet(kwinPath(),
                        QStringLiteral("ElectricBorders"), key,
-                       cornerValue(label), error)) {
+                       // Mission Control has no stock border
+                       // action: border None, edge script below.
+                       mission ? QStringLiteral("None") : value,
+                       error)) {
+        fail(error); return;
+    }
+    // Keep the edge script's corner map in step in both
+    // modes: while the modifier row is on the script must
+    // NOT also fire (that would double-toggle), so it only
+    // registers the corner when the row is off.
+    if (!iniSet(kwinPath(),
+                QStringLiteral(
+                    "Script-glass-mission-control-edges"),
+                key,
+                mission && !hotCornerModifierOn()
+                    ? QStringLiteral("MissionControl")
+                    : QStringLiteral("None"),
+                error)) {
         fail(error); return;
     }
     readAll(); kwinReconfigure();
@@ -4247,15 +4293,17 @@ void PersonalInputBackend::openPasswordManager() {
 }
 
 // Shortcut categories -> kglobalshortcutsrc sections. A single-key
-// category (Overview) restores just that binding; the rest remove
+// category (Mission Control) restores just that binding; the rest remove
 // the whole section so KGlobalAccel defaults apply again.
 struct ShortcutCategory {
     QStringList sections;
     QString singleKey; // in sections.first(), when set
 };
 static ShortcutCategory shortcutCategory(const QString& category) {
-    if (category == QStringLiteral("Overview"))
-        return {{QStringLiteral("kwin")}, QStringLiteral("Overview")};
+    if (category == QStringLiteral("Mission Control")
+        || category == QStringLiteral("Overview"))
+        return {{QStringLiteral("kwin")},
+                QStringLiteral("Mission Control")};
     if (category == QStringLiteral("Search"))
         return {{QStringLiteral("org.kde.krunner.desktop")}, QString()};
     if (category == QStringLiteral("Screenshots"))
@@ -5384,20 +5432,25 @@ void PersonalInputBackend::setOverviewGesture(const QString& label) {
     m_error.clear(); m_status.clear();
     const bool on = label == tr("Swipe up with four fingers");
     if (!on && label != tr("Off")) {
-        fail(tr("Unknown Overview gesture: %1").arg(label));
+        fail(tr("Unknown Mission Control gesture: %1").arg(label));
         return;
     }
     QString error;
-    if (!iniSet(kwinPath(), QStringLiteral("Plugins"),
-                QStringLiteral("overviewEnabled"),
+    if (!iniSet(kwinPath(),
+                QStringLiteral("Effect-glass-mission-control"),
+                QStringLiteral("GestureEnabled"),
                 on ? QStringLiteral("true")
-                   : QStringLiteral("false"), error)) {
+                   : QStringLiteral("false"), error)
+        // Stock Overview never comes back as a side effect.
+        || !iniSet(kwinPath(), QStringLiteral("Plugins"),
+                   QStringLiteral("overviewEnabled"),
+                   QStringLiteral("false"), error)) {
         fail(error); return;
     }
     readAll();
     kwinReconfigure();
     if (m_overviewGesture != label)
-        fail(tr("Overview gesture was set to %1, but kwinrc still "
+        fail(tr("Mission Control gesture was set to %1, but kwinrc still "
                 "reports %2.").arg(label, m_overviewGesture));
     else emit changed();
 }

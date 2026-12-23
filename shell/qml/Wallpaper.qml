@@ -261,6 +261,9 @@ Window {
         // Running it on every shared-store write (a Settings
         // slider drag fires many) re-read the file five times
         // per write for a state that had not changed.
+        // One-time migration off stock KWin Overview (user
+        // kwinrc overrides profile defaults); no-op after.
+        if (!win.prefsApplied) System.applyMissionControlDefaults()
         if (!win.prefsApplied || cornerMod !== win.cornerModifier)
             System.applyHotCornerModifier()
         win.cornerModifier = cornerMod
@@ -289,7 +292,13 @@ Window {
     property bool cornerModifier: false
     property double cornerCooldownUntil: 0
     function noteCornerHover(mx, my, modifiers) {
+        // Guard every input: a 0-size surface during output
+        // hotplug/resize made every position a "corner", and
+        // an undefined modifiers value threw in the handler.
         if (!win.cornerModifier || ShellState.locked) return
+        if (!(win.width > 8) || !(win.height > 8)) return
+        if (typeof mx !== "number" || typeof my !== "number"
+                || typeof modifiers !== "number") return
         if ((modifiers & Qt.AltModifier) === 0) return
         var now = Date.now()
         if (now < win.cornerCooldownUntil) return
@@ -306,7 +315,10 @@ Window {
         if (action === "LockScreen") {
             ShellState.requestLock()
         } else if (action === "ShowDesktop") System.showDesktop()
-        else if (action === "Overview") System.overview()
+        // "Overview" is the legacy parked label: it means
+        // Mission Control now, never the stock effect.
+        else if (action === "MissionControl"
+                 || action === "Overview") System.missionControl()
         else if (action === "KRunner"
                  || action === "ApplicationLauncher") {
             if (!ShellState.searchOpen) ShellState.toggleSearch()

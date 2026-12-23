@@ -249,7 +249,7 @@ int main(int argc, char* argv[]) {
         shared.sync();
     }
     b.refresh();
-    check(b.hotCornerTopLeft() == "Overview",
+    check(b.hotCornerTopLeft() == "Mission Control",
           "hot corner: parked label shown while modifier on");
     b.setHotCorner("topRight", "Lock Screen");
     check(b.error().isEmpty()

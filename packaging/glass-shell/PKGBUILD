@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=280
+pkgrel=281
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
@@ -57,6 +57,20 @@ package() {
     "$pkgdir/usr/share/kwin/scripts/glass-focus-reporter/metadata.json"
   install -Dm644 "$startdir/../../shell/data/kwin/glass-focus-reporter/contents/code/main.js" \
     "$pkgdir/usr/share/kwin/scripts/glass-focus-reporter/contents/code/main.js"
+  # Mission Control declarative KWin effect (Dec 23 2026):
+  # replaces stock Overview (white/black void on Vision OS --
+  # it paints Plasma's theme/wallpaper, which we do not ship).
+  # Scripted-effect package layout: metadata.json at the package
+  # root, contents/ui/main.qml entry, contents/config/main.xml
+  # schema; enabled + stock overview disabled in /etc/xdg/kwinrc
+  # [Plugins]. Ships in glass-shell because the shell invokes it
+  # (System.missionControl) and the wallpapers it blurs ship here.
+  install -Dm644 "$startdir/../../effects/glass-mission-control/metadata.json" \
+    "$pkgdir/usr/share/kwin/effects/glass-mission-control/metadata.json"
+  install -Dm644 "$startdir/../../effects/glass-mission-control/contents/ui/main.qml" \
+    "$pkgdir/usr/share/kwin/effects/glass-mission-control/contents/ui/main.qml"
+  install -Dm644 "$startdir/../../effects/glass-mission-control/contents/config/main.xml" \
+    "$pkgdir/usr/share/kwin/effects/glass-mission-control/contents/config/main.xml"
   # One-shot KWin window-action scripts (foreign Window menu:
   # minimise/zoom/fullscreen/close). FocusedApp resolves them via
   # GenericDataLocation glassos/kwin/glass-window-action/<verb>.js
@@ -96,6 +110,16 @@ package() {
   ldd "$pkgdir/usr/lib/qt6/plugins/org.kde.kdecoration3/org.glassos.visionglass.so" \
     | grep -q 'libkdecorations3' \
     || { echo "glass-shell VisionGlass decoration not linked to KDecoration3"; return 1; }
+  for f in metadata.json contents/ui/main.qml contents/config/main.xml; do
+    test -f "$pkgdir/usr/share/kwin/effects/glass-mission-control/$f" \
+      || { echo "glass-shell mission-control effect $f missing"; return 1; }
+  done
+  grep -q '"Id": "glass-mission-control"' \
+    "$pkgdir/usr/share/kwin/effects/glass-mission-control/metadata.json" \
+    || { echo "glass-shell mission-control effect id drift"; return 1; }
+  grep -q '"X-Plasma-API": "declarativescript"' \
+    "$pkgdir/usr/share/kwin/effects/glass-mission-control/metadata.json" \
+    || { echo "glass-shell mission-control effect API drift"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/decoration.svg" \
     || { echo "glass-shell VisionGlass decoration missing"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/close.svg" \
@@ -194,6 +218,12 @@ package() {
     || { echo "glass-shell kwinrc decoration selection missing"; return 1; }
   grep -q '^ButtonsOnLeft=XIA' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell kwinrc traffic-light buttons missing"; return 1; }
+  # Mission Control owns Meta+W/swipe/corners; stock Overview
+  # must stay off or it reopens the white/black void (Dec 23).
+  grep -q '^glass-mission-controlEnabled=true$' "$pkgdir/etc/xdg/kwinrc" \
+    || { echo "glass-shell kwinrc mission-control not enabled"; return 1; }
+  grep -q '^overviewEnabled=false$' "$pkgdir/etc/xdg/kwinrc" \
+    || { echo "glass-shell kwinrc stock overview not disabled"; return 1; }
   grep -q '^Theme=MacTahoe-dark' "$pkgdir/etc/xdg/kdeglobals" \
     || { echo "glass-shell kdeglobals icon theme missing"; return 1; }
   grep -q '^font=Inter,' "$pkgdir/etc/xdg/kdeglobals" \

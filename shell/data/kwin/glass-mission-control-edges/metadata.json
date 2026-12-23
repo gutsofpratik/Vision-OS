@@ -1,0 +1,1 @@
+{"KPackageStructure":"KWin/Script","KPlugin":{"Description":"Registers Mission Control hot corners with KWin screen edges (stock electric borders cannot name a custom effect)","Id":"glass-mission-control-edges","License":"GPL-3.0-or-later","Name":"Glass Mission Control Edges","Version":"0.1"},"X-Plasma-API":"javascript","X-Plasma-MainScript":"code/main.js"}

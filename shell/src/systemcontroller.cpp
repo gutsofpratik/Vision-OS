@@ -4231,7 +4231,7 @@ bool SystemController::applyHotCornerModifier(){
     // turning Require-modifier off would restore it -- then
     // never touch the corner again: a corner the user later
     // sets deliberately in Settings > Hot Corners stands.
-    // Overview itself is untouched (Meta+W shortcut).
+    // Mission Control keeps Meta+W via our own effect.
     const QString removedKey=QStringLiteral(
         "customize/hot-corner-topleft-removed");
     if(!GlassWallpaper::sharedGet(removedKey,QVariant())
@@ -4259,7 +4259,13 @@ bool SystemController::applyHotCornerModifier(){
         if(require){
             if(!current.isEmpty()
                && current!=QLatin1String("None")){
-                GlassWallpaper::sharedSet(savedKey,current);
+                // Legacy stock value parks as Mission Control:
+                // restoring "Overview" would resurrect the
+                // grey stock effect (Dec 23 2026).
+                GlassWallpaper::sharedSet(savedKey,
+                    current==QLatin1String("Overview")
+                        ? QStringLiteral("MissionControl")
+                        : current);
                 ok=iniSet(kwin,
                           QStringLiteral("ElectricBorders"),
                           corner,QStringLiteral("None")) && ok;
@@ -4269,9 +4275,23 @@ bool SystemController::applyHotCornerModifier(){
             const QString saved=GlassWallpaper::sharedGet(
                 savedKey,QVariant()).toString();
             if(!saved.isEmpty()){
+                // Mission Control has no KWin electric-border
+                // action (the enum is stock-only): the border
+                // stays None and the glass-mission-control-
+                // edges script registers the corner instead.
+                const bool mission=
+                    saved==QLatin1String("MissionControl")
+                    || saved==QLatin1String("Overview");
                 ok=iniSet(kwin,
                           QStringLiteral("ElectricBorders"),
-                          corner,saved) && ok;
+                          corner,
+                          mission ? QStringLiteral("None")
+                                  : saved) && ok;
+                ok=iniSet(kwin,QStringLiteral(
+                              "Script-glass-mission-control-edges"),
+                          corner,
+                          mission ? QStringLiteral("MissionControl")
+                                  : QStringLiteral("None")) && ok;
                 GlassWallpaper::sharedSet(savedKey,QString());
                 dirty=true;
             }
@@ -4345,14 +4365,229 @@ QString SystemController::noteOptionKey(bool held){
     return held ? QStringLiteral("tiling-on")
                 : QStringLiteral("tiling-off");
 }
-bool SystemController::overview(){
-    QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
+// --- Mission Control (replaces stock KWin Overview) ---
+// Invocation contract with effects/glass-mission-control:
+//   plugin Id        "glass-mission-control"
+//   shortcut name    "Mission Control" (component kwin,
+//                    default Meta+W; Ctrl+Up welcome too)
+//   toggle           Effects.toggleEffect must activate /
+//                    deactivate when no shortcut is registered
+// Bare D-Bus messages with a hard timeout throughout: the old
+// QDBusInterface path introspected synchronously and blocked
+// the UI thread for as long as a hung KWin took to answer --
+// a frozen desktop reads as a crash. 1.5 s worst case, then
+// an honest false; the stock Overview is never a fallback.
+static QDBusMessage missionDbusCall(const QString& service,
+                                    const QString& path,
+                                    const QString& iface,
+                                    const QString& method,
+                                    const QVariantList& args){
+    QDBusMessage msg=QDBusMessage::createMethodCall(
+        service,path,iface,method);
+    if(!args.isEmpty()) msg.setArguments(args);
+    return QDBusConnection::sessionBus().call(
+        msg,QDBus::Block,1500);
+}
+bool SystemController::missionControl(){
+    if(!QDBusConnection::sessionBus().isConnected())
+        return false;
+    // Coalesce double-fires (hot corner + edge script, key
+    // auto-repeat): a second toggle inside 300 ms would open
+    // and instantly close Mission Control.
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(now-m_lastMissionControlMs<300) return true;
+    // Respect an explicit user disable of the plugin itself
+    // (glass-mission-controlEnabled=false): loadEffect
+    // would otherwise force-load a plugin the user turned off.
+    const QString kwin=a11yConfigRoot()
+        +QStringLiteral("/kwinrc");
+    if(iniGet(kwin,QStringLiteral("Plugins"),
+              QStringLiteral("glass-mission-controlEnabled"))
+            ==QLatin1String("false"))
+        return false;
+    // Sync the blurred backdrop picture first (effect config
+    // contract): the resolved desktop wallpaper -- custom
+    // picture or the light/dark built-in -- as an absolute
+    // path in kwinrc [Effect-glass-mission-control]
+    // WallpaperPath. Only on change, then reconfigureEffect
+    // so the running effect re-reads it before it shows.
+    {
+        const bool light=!GlassWallpaper::sharedGet(
+            QStringLiteral("appearance/dark"),true).toBool();
+        const QString path=QUrl(GlassWallpaper::resolveSource(
+            false,light,QString())).toLocalFile();
+        if(!path.isEmpty()
+           && iniGet(kwin,QStringLiteral(
+                         "Effect-glass-mission-control"),
+                     QStringLiteral("WallpaperPath"))!=path
+           && iniSet(kwin,QStringLiteral(
+                         "Effect-glass-mission-control"),
+                     QStringLiteral("WallpaperPath"),path)){
+            missionDbusCall(
+                QStringLiteral("org.kde.KWin"),
+                QStringLiteral("/Effects"),
+                QStringLiteral("org.kde.kwin.Effects"),
+                QStringLiteral("reconfigureEffect"),
+                {QStringLiteral("glass-mission-control")});
+        }
+    }
+    const QString effect=QStringLiteral("glass-mission-control");
+    QDBusMessage reply=missionDbusCall(
+        QStringLiteral("org.kde.KWin"),
+        QStringLiteral("/Effects"),
+        QStringLiteral("org.kde.kwin.Effects"),
+        QStringLiteral("isEffectLoaded"),{effect});
+    const bool loaded=
+        reply.type()!=QDBusMessage::ErrorMessage
+        && !reply.arguments().isEmpty()
+        && reply.arguments().first().toBool();
+    if(!loaded){
+        reply=missionDbusCall(
+            QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/Effects"),
+            QStringLiteral("org.kde.kwin.Effects"),
+            QStringLiteral("loadEffect"),{effect});
+        if(reply.type()==QDBusMessage::ErrorMessage
+           || reply.arguments().isEmpty()
+           || !reply.arguments().first().toBool())
+            return false; // effect missing/unsupported: honest
+    }
+    // Prefer the effect's own shortcut when registered (works
+    // for declarative SceneEffect + ShortcutHandler and for
+    // C++ effects alike); verify registration first, because
+    // invokeShortcut on an unknown name is not a reliable
+    // error. toggleEffect is the fallback for toggle-only
+    // effects. Exactly one of the two fires.
+    reply=missionDbusCall(
+        QStringLiteral("org.kde.kglobalaccel"),
         QStringLiteral("/component/kwin"),
         QStringLiteral("org.kde.kglobalaccel.Component"),
-        QDBusConnection::sessionBus());
-    if(!accel.isValid()) return false;
-    const QDBusMessage reply=accel.call(
-        QStringLiteral("invokeShortcut"),
-        QStringLiteral("Overview"));
+        QStringLiteral("shortcutNames"),{});
+    const bool shortcutKnown=
+        reply.type()!=QDBusMessage::ErrorMessage
+        && !reply.arguments().isEmpty()
+        && reply.arguments().first().toStringList().contains(
+               QStringLiteral("Mission Control"));
+    if(shortcutKnown){
+        reply=missionDbusCall(
+            QStringLiteral("org.kde.kglobalaccel"),
+            QStringLiteral("/component/kwin"),
+            QStringLiteral("org.kde.kglobalaccel.Component"),
+            QStringLiteral("invokeShortcut"),
+            {QStringLiteral("Mission Control")});
+    }else{
+        reply=missionDbusCall(
+            QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/Effects"),
+            QStringLiteral("org.kde.kwin.Effects"),
+            QStringLiteral("toggleEffect"),{effect});
+    }
+    const bool ok=
+        reply.type()!=QDBusMessage::ErrorMessage;
+    if(ok) m_lastMissionControlMs=now;
+    return ok;
+}
+bool SystemController::overview(){
+    return missionControl();
+}
+bool SystemController::applyMissionControlDefaults(){
+    const QString migratedKey=QStringLiteral(
+        "customize/mission-control-migrated");
+    if(GlassWallpaper::sharedGet(migratedKey,QVariant())
+            .toBool())
+        return true;
+    const QString kwin=a11yConfigRoot()
+        +QStringLiteral("/kwinrc");
+    bool ok=true, dirty=false;
+    auto setKey=[&](const QString& group,const QString& key,
+                    const QString& value){
+        if(iniGet(kwin,group,key)==value) return;
+        ok=iniSet(kwin,group,key,value) && ok;
+        dirty=true;
+    };
+    // Stock Overview off even when an old Settings gesture
+    // toggle wrote overviewEnabled=true into the user file
+    // (that overrides the /etc/xdg default). Our effect and
+    // the corner-edge script on only when unset, so a choice
+    // the user already made after updating stands.
+    setKey(QStringLiteral("Plugins"),
+           QStringLiteral("overviewEnabled"),
+           QStringLiteral("false"));
+    if(iniGet(kwin,QStringLiteral("Plugins"),
+              QStringLiteral("glass-mission-controlEnabled"))
+            .isEmpty())
+        setKey(QStringLiteral("Plugins"),
+               QStringLiteral("glass-mission-controlEnabled"),
+               QStringLiteral("true"));
+    if(iniGet(kwin,QStringLiteral("Plugins"),
+              QStringLiteral(
+                  "glass-mission-control-edgesEnabled"))
+            .isEmpty())
+        setKey(QStringLiteral("Plugins"),
+               QStringLiteral(
+                   "glass-mission-control-edgesEnabled"),
+               QStringLiteral("true"));
+    // Corners/touch edges still pointing at stock Overview
+    // become Mission Control: border None (stock enum has no
+    // custom action), action parked for modifier mode, and
+    // the edge script told to register the corner.
+    static const char* corners[4]={"TopLeft","TopRight",
+                                   "BottomLeft","BottomRight"};
+    for(const char* c:corners){
+        const QString corner=QLatin1String(c);
+        if(iniGet(kwin,QStringLiteral("ElectricBorders"),
+                  corner)==QLatin1String("Overview")){
+            setKey(QStringLiteral("ElectricBorders"),corner,
+                   QStringLiteral("None"));
+            setKey(QStringLiteral(
+                       "Script-glass-mission-control-edges"),
+                   corner,QStringLiteral("MissionControl"));
+            GlassWallpaper::sharedSet(
+                QStringLiteral("customize/hot-corners-saved-")
+                    +corner,
+                QStringLiteral("MissionControl"));
+        }
+        if(iniGet(kwin,QStringLiteral("TouchEdges"),corner)
+                ==QLatin1String("Overview"))
+            setKey(QStringLiteral("TouchEdges"),corner,
+                   QStringLiteral("None"));
+    }
+    if(dirty) kwinReconfigure();
+    if(ok) GlassWallpaper::sharedSet(migratedKey,true);
+    return ok;
+}
+bool SystemController::tileFocusedWindow(const QString& zone){
+    static const QHash<QString,QString> shortcuts={
+        {QStringLiteral("left"),
+         QStringLiteral("Window Quick Tile Left")},
+        {QStringLiteral("right"),
+         QStringLiteral("Window Quick Tile Right")},
+        {QStringLiteral("top"),
+         QStringLiteral("Window Quick Tile Top")},
+        {QStringLiteral("bottom"),
+         QStringLiteral("Window Quick Tile Bottom")},
+        {QStringLiteral("top-left"),
+         QStringLiteral("Window Quick Tile Top Left")},
+        {QStringLiteral("top-right"),
+         QStringLiteral("Window Quick Tile Top Right")},
+        {QStringLiteral("bottom-left"),
+         QStringLiteral("Window Quick Tile Bottom Left")},
+        {QStringLiteral("bottom-right"),
+         QStringLiteral("Window Quick Tile Bottom Right")},
+        {QStringLiteral("maximize"),
+         QStringLiteral("Window Maximize")},
+        {QStringLiteral("centre"),
+         QStringLiteral("Window Center")},
+        {QStringLiteral("center"),
+         QStringLiteral("Window Center")}};
+    const QString name=shortcuts.value(zone.trimmed().toLower());
+    if(name.isEmpty()
+       || !QDBusConnection::sessionBus().isConnected())
+        return false;
+    const QDBusMessage reply=missionDbusCall(
+        QStringLiteral("org.kde.kglobalaccel"),
+        QStringLiteral("/component/kwin"),
+        QStringLiteral("org.kde.kglobalaccel.Component"),
+        QStringLiteral("invokeShortcut"),{name});
     return reply.type()!=QDBusMessage::ErrorMessage;
 }

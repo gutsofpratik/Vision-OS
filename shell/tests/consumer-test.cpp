@@ -1824,7 +1824,7 @@ int main(int argc, char** argv) {
         QSettings s(QStringLiteral("GlassOS"),
                     QStringLiteral("glass-ui"));
         expect(s.value("customize/hot-corners-saved-TopLeft")
-                       .toString() == "Overview"
+                       .toString() == "MissionControl"
                    && s.value("customize/hot-corners-saved-"
                               "BottomRight").toString()
                           == "LockScreen",
@@ -1841,10 +1841,46 @@ int main(int argc, char** argv) {
         cornerKwin2.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(cornerKwin2.readAll())
             : QString();
-    expect(restored.contains("TopLeft=Overview")
+    // Mission Control restores as border None + edge-script
+    // config, never as stock ElectricBorders=Overview; the
+    // other corners restore verbatim.
+    expect(restored.contains("TopLeft=None")
+               && !restored.contains("TopLeft=Overview")
+               && restored.contains("TopLeft=MissionControl")
                && restored.contains("TopRight=KRunner")
                && restored.contains("BottomRight=LockScreen"),
-           "kwinrc borders restored verbatim");
+           "kwinrc borders restored, Mission Control via script");
+    // Mission Control migration: a user kwinrc still carrying
+    // stock Overview (plugin + corners + touch edge) is
+    // rewritten once; a deliberate later choice stands.
+    writeFile(cornerRoot + "/kwinrc",
+              "[Plugins]\noverviewEnabled=true\n"
+              "[ElectricBorders]\nTopLeft=Overview\n"
+              "TopRight=KRunner\n"
+              "[TouchEdges]\nTop=Overview\n");
+    sharedSet("customize/mission-control-migrated", false);
+    expect(sys.applyMissionControlDefaults(),
+           "mission control migration runs");
+    {
+        QFile f(cornerRoot + "/kwinrc");
+        const QString body = f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll()) : QString();
+        expect(body.contains("overviewEnabled=false")
+                   && body.contains(
+                          "glass-mission-controlEnabled=true")
+                   && body.contains(
+                          "glass-mission-control-edgesEnabled=true")
+                   && body.contains("TopLeft=None")
+                   && body.contains("TopLeft=MissionControl")
+                   && body.contains("TopRight=KRunner")
+                   && body.contains("Top=None")
+                   && !body.contains("=Overview"),
+               "stock Overview migrated to Mission Control");
+    }
+    expect(sys.applyMissionControlDefaults(),
+           "mission control migration is one-time");
+    expect(!sys.tileFocusedWindow("diagonal"),
+           "tile: unknown zone refused honestly");
     qunsetenv("GLASS_SHELL_CONFIG_ROOT");
 
     // AutoFill contact: contactResults carries the e-mail the

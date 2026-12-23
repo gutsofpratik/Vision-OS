@@ -36,6 +36,17 @@ glass-focus-reporterEnabled=true
 magiclampEnabled=true
 scaleEnabled=true
 fadeEnabled=true
+# Mission Control replaces stock KWin Overview (Pratik,
+# Dec 23 2026: white/black void Overview photo). Our effect
+# on, stock Overview OFF -- otherwise Meta+W, touch edges and
+# any ElectricBorders=Overview corner still open the grey
+# stock effect. The edges script registers hot corners set to
+# Mission Control (electric borders cannot name a custom
+# effect). Existing user kwinrc files are migrated once by
+# the shell (System.applyMissionControlDefaults).
+glass-mission-controlEnabled=true
+glass-mission-control-edgesEnabled=true
+overviewEnabled=false
 
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
 # server-side decoration at all (frameless GlassWindow + the force
@@ -66,14 +77,33 @@ ButtonsOnRight=
 # carries the discs.
 [Windows]
 BorderlessMaximizedWindows=false
+# Snap/alignment zones: dragging a window to a screen edge
+# tiles it (top = maximise, sides = halves, corners =
+# quarters) with KWin's preview. The alignment picker itself
+# is the Mission Control effect's; System.tileFocusedWindow
+# applies a picked zone. Hold-Option-to-tile (Settings) parks
+# this key while on.
+ElectricBorderTiling=true
 
-# No top-left hot corner (Pratik, Dec 19 2026 VM verdict):
-# KWin's default TopLeft electric border opens the grey
-# Overview when the pointer merely points at the corner.
-# Removed entirely; Overview stays on its keyboard shortcut
-# (Meta+W) and any corner the user sets in Settings.
+# No stock hot corners (Pratik, Dec 19 + Dec 23 2026): KWin's
+# default TopLeft electric border opens the grey Overview
+# when the pointer merely points at the corner. All four are
+# None here -- a corner the user sets to Mission Control in
+# Settings is registered by the glass-mission-control-edges
+# script, never as ElectricBorders=Overview. Meta+W belongs
+# to our effect's "Mission Control" shortcut.
 [ElectricBorders]
 TopLeft=None
+TopRight=None
+BottomLeft=None
+BottomRight=None
+# Same for touch edges: no swipe opens stock Overview; the
+# Mission Control effect owns its own gesture.
+[TouchEdges]
+Top=None
+Bottom=None
+Left=None
+Right=None
 
 # Effect parameters read by GlassEffect::loadConfig (group Effect-glass).
 # Defaults are the study recipe; listed explicitly so the live session is

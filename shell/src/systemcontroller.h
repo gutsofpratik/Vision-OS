@@ -315,10 +315,30 @@ public:
     // so the harness can drive it without a keyboard.
     Q_INVOKABLE bool applyHoldOptionTiling();
     Q_INVOKABLE QString noteOptionKey(bool held);
-    // Hot-corner Overview action (and any shell surface that
-    // needs it): KWin Overview via kglobalaccel, false when
-    // KWin/the shortcut is unreachable.
+    // Mission Control (Dec 23 2026, replaces stock KWin
+    // Overview everywhere): toggles OUR glass-mission-control
+    // effect -- loadEffect if needed, then the effect's
+    // "Mission Control" kglobalaccel shortcut when registered,
+    // else Effects.toggleEffect. NEVER invokes the stock
+    // "Overview" shortcut/effect. False honestly when KWin or
+    // the effect is unreachable/disabled. overview() is the
+    // legacy QML name, kept as an alias with the new meaning.
+    Q_INVOKABLE bool missionControl();
     Q_INVOKABLE bool overview();
+    // One-time migration off stock Overview for existing
+    // ~/.config/kwinrc (profile defaults cannot override a
+    // user file): overviewEnabled=false, our effect + edge
+    // script enabled when unset, ElectricBorders/TouchEdges
+    // "Overview" corners become Mission Control (parked +
+    // script config, never restored as stock). Idempotent;
+    // called by the desktop surface on first pref apply.
+    Q_INVOKABLE bool applyMissionControlDefaults();
+    // Snap/alignment picker action: tile the focused window
+    // to a zone ("left","right","top","bottom","top-left",
+    // "top-right","bottom-left","bottom-right","maximize",
+    // "centre") via KWin's Window Quick Tile shortcuts.
+    // False for an unknown zone or unreachable KWin.
+    Q_INVOKABLE bool tileFocusedWindow(const QString& zone);
     // Settings > Displays > Automatically adjust brightness:
     // ambient-light sensor (IIO illuminance) -> backlight, only
     // while the pref is on and a sensor exists. Returns true when
@@ -754,6 +774,7 @@ private:
     QTimer m_fnSingleTimer;
     bool m_keyWatchActive = false;
     bool m_optionHeld = false;
+    qint64 m_lastMissionControlMs = 0; // toggle debounce
     qint64 m_lastFnMs = -1, m_lastCtrlMs = -1;
     int m_vol=-1,m_bright=-1,m_batt=-1;
     // Panel-data cache (PANEL DATA API): slice values,

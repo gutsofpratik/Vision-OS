@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Vision OS contributors"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "Vision OS Mission Control: blurred-wallpaper Spaces and window overview with snap layouts, replacing the stock KWin Overview",
+        "EnabledByDefault": false,
+        "Icon": "preferences-desktop-effects",
+        "Id": "glass-mission-control",
+        "License": "GPL-3.0-or-later",
+        "Name": "Mission Control",
+        "Version": "0.1.0"
+    },
+    "X-KDE-Ordering": 70,
+    "X-Plasma-API": "declarativescript"
+}

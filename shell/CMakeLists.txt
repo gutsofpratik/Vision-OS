@@ -130,6 +130,15 @@ else()
         "against kdecoration for the real compat chrome.")
 endif()
 install(TARGETS glass-shell glass-lockguard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Mission Control hot-corner edge script (Dec 23 2026): KWin
+# electric borders cannot name a custom effect, so corners set
+# to Mission Control are registered by this script instead of
+# the stock Overview border. Installed here (not only in the
+# PKGBUILD) so every cmake install ships it.
+install(FILES data/kwin/glass-mission-control-edges/metadata.json
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/kwin/scripts/glass-mission-control-edges)
+install(FILES data/kwin/glass-mission-control-edges/contents/code/main.js
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/kwin/scripts/glass-mission-control-edges/contents/code)
 install(FILES data/glass-shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 # SDDM greeter theme: logout terminates the session, so the

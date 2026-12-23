@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+    <kcfgfile name=""/>
+    <group name="">
+        <!-- Absolute path of the Vision OS desktop picture to blur
+             behind Mission Control. The shell rewrites this key in
+             kwinrc [Effect-glass-mission-control] from the shared
+             wallpaper store before invoking the effect
+             (SystemController::overview), so a custom picture or a
+             light/dark flip is what gets blurred. The default is
+             the shipped dark First Light art, never a Plasma
+             containment wallpaper (Vision OS has none; the stock
+             Overview read that empty source and painted its light
+             theme colour: the white wash Pratik photographed
+             Dec 23 2026). -->
+        <entry name="WallpaperPath" type="String">
+            <default>/usr/share/backgrounds/glassos/glass-first-light-dark.jpg</default>
+        </entry>
+        <entry name="GestureEnabled" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="AnimationDuration" type="Int">
+            <default>240</default>
+        </entry>
+    </group>
+</kcfg>
