@@ -82,3 +82,18 @@ entry {
     color: #1c1c20;
   }
 }
+
+/* CSD traffic lights (Dec 23 2026 photo): headerbar window
+ * buttons are 12px discs on the left, glyphs only while the
+ * headerbar is hovered (cluster grammar). */
+headerbar button.titlebutton, .titlebar button.titlebutton {
+  min-width: 12px; min-height: 12px;
+  padding: 0; margin: 0 4px;
+  border-radius: 50%; border: none; box-shadow: none;
+  color: transparent;
+}
+headerbar button.titlebutton.close { background-color: #ff5f57; }
+headerbar button.titlebutton.minimize { background-color: #febc2e; }
+headerbar button.titlebutton.maximize { background-color: #28c840; }
+headerbar:hover button.titlebutton { color: rgba(0,0,0,0.55); }
+headerbar button.titlebutton:backdrop { background-color: #8e8e93; }

@@ -99,6 +99,36 @@ else()
     message(WARNING "PolkitQt6-1 not found: glass-polkit-agent "
         "not built; session falls back to the KDE polkit agent.")
 endif()
+# Foreign-window compat chrome: native KDecoration3 plugin
+# (org.glassos.visionglass). Aurorae v2 cannot clip rounded
+# bottom corners, show cluster-hover glyphs, or follow shell
+# Dark/Light + Clear/Tinted; the plugin can, and its shadow-only
+# style lets CSD browsers keep tabs+buttons in one row while KWin
+# still adds shadow/outline/rounded clipping. QUIET find like
+# LayerShellQt for compile-test hosts; Arch packaging depends on
+# kdecoration + kcoreaddons and asserts the plugin is installed.
+find_package(KDecoration3 QUIET)
+find_package(KF6CoreAddons QUIET)
+if(TARGET KDecoration3::KDecoration)
+    add_library(visionglass-decoration MODULE
+        decoration/visionglassdecoration.cpp)
+    set_target_properties(visionglass-decoration PROPERTIES
+        OUTPUT_NAME org.glassos.visionglass PREFIX "")
+    target_link_libraries(visionglass-decoration PRIVATE
+        Qt6::Core Qt6::Gui KDecoration3::KDecoration)
+    if(TARGET KF6::CoreAddons)
+        target_link_libraries(visionglass-decoration PRIVATE
+            KF6::CoreAddons)
+    endif()
+    install(TARGETS visionglass-decoration
+        LIBRARY DESTINATION
+            ${CMAKE_INSTALL_LIBDIR}/qt6/plugins/org.kde.kdecoration3)
+else()
+    message(WARNING "KDecoration3 not found: VisionGlass native "
+        "decoration not built; foreign windows fall back to the "
+        "Aurorae VisionGlass theme. Arch packaging must build "
+        "against kdecoration for the real compat chrome.")
+endif()
 install(TARGETS glass-shell glass-lockguard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/glass-shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

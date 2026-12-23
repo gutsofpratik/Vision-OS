@@ -63,6 +63,18 @@ export QT_QPA_PLATFORM=wayland
 # Without it Qt falls back to the generic theme + hicolor, which
 # is the plain/letter-tile icon look seen in the Dec 19 VM shot.
 export QT_QPA_PLATFORMTHEME=kde
+# Foreign-app compat defaults (Dec 23 2026): prefer native
+# Wayland (crisp HiDPI, KWin shadow/rounded clipping) with
+# XWayland fallback, never hard-fail an app that only speaks X11.
+# Qt foreign apps must not draw their own Wayland CSD titlebar:
+# KWin's VisionGlass decoration is the one titlebar. User-set
+# values win (:-), these are session defaults only.
+export MOZ_ENABLE_WAYLAND="${MOZ_ENABLE_WAYLAND:-1}"
+export ELECTRON_OZONE_PLATFORM_HINT="${ELECTRON_OZONE_PLATFORM_HINT:-auto}"
+export GDK_BACKEND="${GDK_BACKEND:-wayland,x11}"
+export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-wayland,x11}"
+export _JAVA_AWT_WM_NONREPARENTING="${_JAVA_AWT_WM_NONREPARENTING:-1}"
+export QT_WAYLAND_DISABLE_WINDOWDECORATION="${QT_WAYLAND_DISABLE_WINDOWDECORATION:-1}"
 # NVIDIA GBM backend ONLY when an NVIDIA device exists; forcing it on
 # Intel/AMD/VM (bochs/virtio) kills KWin's GBM init -> black session.
 if [[ -e /dev/nvidiactl ]]; then
@@ -150,12 +162,12 @@ glass_vm_effects_off() {
 glass_vm_effects_off
 
 # Session services that must exist before the shell paints.
-systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XDG_SESSION_DESKTOP 2>/dev/null || true
+systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XDG_SESSION_DESKTOP MOZ_ENABLE_WAYLAND ELECTRON_OZONE_PLATFORM_HINT GDK_BACKEND SDL_VIDEODRIVER _JAVA_AWT_WM_NONREPARENTING QT_WAYLAND_DISABLE_WINDOWDECORATION 2>/dev/null || true
 # graphical-session.target is RefuseManualStart=yes; starting our own
 # BindsTo target pulls it in, so xdg-autostart units (installer,
 # polkit agent, KDE Connect) actually run. daemon-reload first so the
 # autostart generator sees XDG_CURRENT_DESKTOP=Glass:KDE.
-dbus-update-activation-environment --systemd XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XDG_SESSION_DESKTOP 2>/dev/null || true
+dbus-update-activation-environment --systemd XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XDG_SESSION_DESKTOP MOZ_ENABLE_WAYLAND ELECTRON_OZONE_PLATFORM_HINT GDK_BACKEND SDL_VIDEODRIVER _JAVA_AWT_WM_NONREPARENTING QT_WAYLAND_DISABLE_WINDOWDECORATION 2>/dev/null || true
 # glass-session.target is started by glass-session-shell, KWin's
 # --exit-with-session client, so autostart units inherit a live
 # WAYLAND_DISPLAY instead of racing the compositor.

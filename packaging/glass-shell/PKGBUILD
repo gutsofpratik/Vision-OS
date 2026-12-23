@@ -9,7 +9,9 @@ backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/xdg/kscreenlockerrc' 'etc/xdg/mimeapps.list'
         'etc/xdg/gtk-3.0/settings.ini' 'etc/xdg/gtk-4.0/settings.ini'
         'etc/xdg/gtk-3.0/gtk.css' 'etc/xdg/gtk-4.0/gtk.css'
-        'etc/firefox/policies/policies.json')
+        'etc/firefox/policies/policies.json' 'etc/chromium/initial_preferences'
+        'etc/chromium/master_preferences' 'etc/opt/chrome/initial_preferences'
+        'etc/opt/chrome/master_preferences')
 install=glass-shell.install
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
@@ -18,7 +20,7 @@ license=('GPL-3.0-or-later')
 # Control Centre/menu-bar tools: nmcli, bluetoothctl, pactl/wpctl,
 # brightnessctl, kscreen-doctor, xdg-open, spd-say/espeak-ng announce,
 # orca screen reader, pw-record+wtype dictation, ping connectivity
-depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'aurorae' 'pam'
+depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'aurorae' 'kdecoration' 'kcoreaddons' 'pam'
          'networkmanager' 'bluez-utils' 'bluez' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
@@ -35,7 +37,7 @@ optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'glass-monitor: menu Activity Monitor entry')
 # layer-shell-qt/pam are QUIET finds: without them the shell builds
 # degraded (plain windows, prototype unlock) under the same pkgrel.
-makedepends=('cmake' 'ninja' 'layer-shell-qt' 'pam' 'qt6-base' 'qt6-declarative' 'polkit-qt6')
+makedepends=('cmake' 'ninja' 'layer-shell-qt' 'pam' 'qt6-base' 'qt6-declarative' 'polkit-qt6' 'kdecoration' 'kcoreaddons')
 source=()
 sha256sums=()
 options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
@@ -89,6 +91,11 @@ package() {
     test -f "$pkgdir/usr/share/glassos/kwin/glass-window-action/$verb.js" \
       || { echo "glass-shell kwin window-action $verb.js missing"; return 1; }
   done
+  test -f "$pkgdir/usr/lib/qt6/plugins/org.kde.kdecoration3/org.glassos.visionglass.so" \
+    || { echo "glass-shell VisionGlass native decoration missing"; return 1; }
+  ldd "$pkgdir/usr/lib/qt6/plugins/org.kde.kdecoration3/org.glassos.visionglass.so" \
+    | grep -q 'libkdecorations3' \
+    || { echo "glass-shell VisionGlass decoration not linked to KDecoration3"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/decoration.svg" \
     || { echo "glass-shell VisionGlass decoration missing"; return 1; }
   test -f "$pkgdir/usr/share/aurorae/themes/VisionGlass/close.svg" \
@@ -135,6 +142,12 @@ package() {
   # general CSD closure; this stops duplicate Firefox buttons.
   install -Dm644 "$startdir/../../profile/airootfs/etc/firefox/policies/policies.json" \
     "$pkgdir/etc/firefox/policies/policies.json"
+  # Chromium-class integrated frame for new profiles (tabs +
+  # buttons one row, KWin shadow-only adds shadow/clipping).
+  for f in etc/chromium/initial_preferences etc/chromium/master_preferences \
+           etc/opt/chrome/initial_preferences etc/opt/chrome/master_preferences; do
+    install -Dm644 "$startdir/../../profile/airootfs/$f" "$pkgdir/$f"
+  done
   # Session launcher + crash supervisor + session target.
   # Same story: installer copied these from the live ISO, so a
   # supervisor fix could never reach an installed system via
@@ -177,7 +190,7 @@ package() {
     test -f "$pkgdir/$f" \
       || { echo "glass-shell session default $f missing"; return 1; }
   done
-  grep -q '^theme=__aurorae__svg__VisionGlass' "$pkgdir/etc/xdg/kwinrc" \
+  grep -q '^theme=VisionGlass$' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell kwinrc decoration selection missing"; return 1; }
   grep -q '^ButtonsOnLeft=XIA' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell kwinrc traffic-light buttons missing"; return 1; }
@@ -194,13 +207,15 @@ package() {
   # Compat chrome specifics (Dec 20 Firefox): CSD apps forced to
   # server decoration, maximised keeps titlebar, Aurorae v2 id,
   # no duplicate GTK CSD buttons, Firefox title-bar policy.
-  grep -q '^library=org.kde.kwin.aurorae.v2$' "$pkgdir/etc/xdg/kwinrc" \
+  grep -q '^library=org.glassos.visionglass$' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell kwinrc Aurorae v2 id missing"; return 1; }
   grep -q '^BorderlessMaximizedWindows=false$' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell maximised windows would lose traffic lights"; return 1; }
+  grep -q '^decorationpolicy=client-preference$' "$pkgdir/etc/xdg/kwinrulesrc" \
+    || { echo "glass-shell CSD browser shadow rule missing"; return 1; }
   grep -q '^decorationpolicy=server$' "$pkgdir/etc/xdg/kwinrulesrc" \
     || { echo "glass-shell foreign server-decoration rule missing"; return 1; }
-  grep -q '^gtk-decoration-layout=:$' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
+  grep -q '^gtk-decoration-layout=close,minimize,maximize:$' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
     || { echo "glass-shell GTK CSD button layout missing"; return 1; }
   grep -q 'browser.tabs.inTitlebar' "$pkgdir/etc/firefox/policies/policies.json" \
     || { echo "glass-shell Firefox title-bar policy missing"; return 1; }

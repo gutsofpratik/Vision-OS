@@ -2209,6 +2209,31 @@ int main(int argc, char** argv) {
         kwin.close();
         expect(!body.contains(QStringLiteral("nan")),
                "syncGlassEffect NaN alpha writes no nan");
+        // Compat chrome migration: Aurorae VisionGlass user
+        // config moves to the native plugin; custom stays.
+        writeFile(root + QStringLiteral("/kwinrc"),
+                  "[org.kde.kdecoration2]\n"
+                  "library=org.kde.kwin.aurorae.v2\n"
+                  "theme=__aurorae__svg__VisionGlass\n"
+                  "ButtonsOnLeft=XIA\nButtonsOnRight=\n");
+        spin(50);
+        prefs.syncGlassEffect(0.2, false, false, true);
+        body = kwin.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kwin.readAll()) : QString();
+        kwin.close();
+        expect(body.contains(QStringLiteral(
+                   "library=org.glassos.visionglass")),
+               "syncGlassEffect migrates Aurorae to native decoration");
+        writeFile(root + QStringLiteral("/kwinrc"),
+                  "[org.kde.kdecoration2]\n"
+                  "library=org.kde.breeze\ntheme=Breeze\n");
+        spin(50);
+        prefs.syncGlassEffect(0.2, false, false, true);
+        body = kwin.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kwin.readAll()) : QString();
+        kwin.close();
+        expect(body.contains(QStringLiteral("library=org.kde.breeze")),
+               "syncGlassEffect never stomps a custom decoration");
         qunsetenv("GLASS_SHELL_CONFIG_ROOT");
         // Centre identity marker: search/launcher claim and
         // release, and one surface's close cannot erase the

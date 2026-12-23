@@ -465,9 +465,52 @@ public:
                 have[line.left(eq).trimmed()] =
                     line.mid(eq + 1).trimmed();
         }
+        // Compat chrome migration (Dec 23 2026 photo): an
+        // installed user's kwinrc may still name the Aurorae
+        // VisionGlass theme (KWin's own migration writes it),
+        // which would keep the square-corner separate strip
+        // forever despite /etc/xdg moving to the native plugin.
+        // Migrate only our own/absent decoration choices; a
+        // user-chosen custom decoration is never stomped.
+        QMap<QString, QString> haveDeco;
+        section.clear();
+        for (const QString& raw : lines) {
+            const QString line = raw.trimmed();
+            if (line.startsWith(QLatin1Char('['))
+                && line.endsWith(QLatin1Char(']'))) {
+                section = line.mid(1, line.size() - 2);
+                continue;
+            }
+            if (section != QLatin1String("org.kde.kdecoration2"))
+                continue;
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq > 0)
+                haveDeco[line.left(eq).trimmed()] =
+                    line.mid(eq + 1).trimmed();
+        }
+        const QString decoLibrary = haveDeco.value(
+            QStringLiteral("library"));
+        const bool migrateDeco = decoLibrary.isEmpty()
+            || decoLibrary == QLatin1String("org.glassos.visionglass")
+            || (decoLibrary.startsWith(
+                    QLatin1String("org.kde.kwin.aurorae"))
+                && haveDeco.value(QStringLiteral("theme"))
+                       .contains(QLatin1String("VisionGlass")));
+        const QMap<QString, QString> wantDeco = migrateDeco
+            ? QMap<QString, QString>{
+                  {QStringLiteral("library"),
+                   QStringLiteral("org.glassos.visionglass")},
+                  {QStringLiteral("theme"),
+                   QStringLiteral("VisionGlass")},
+                  {QStringLiteral("ButtonsOnLeft"),
+                   QStringLiteral("XIA")},
+                  {QStringLiteral("ButtonsOnRight"), QString()}}
+            : QMap<QString, QString>{};
         bool same = true;
         for (auto it = want.cbegin(); it != want.cend(); ++it)
             if (have.value(it.key()) != it.value()) same = false;
+        for (auto it = wantDeco.cbegin(); it != wantDeco.cend(); ++it)
+            if (haveDeco.value(it.key()) != it.value()) same = false;
         if (same) {
             m_lastGlassAlpha = a;
             m_lastGlassRt = reduceTransparency;
@@ -482,15 +525,20 @@ public:
             const QString line = raw.trimmed();
             if (line.startsWith(QLatin1Char('['))
                 && line.endsWith(QLatin1Char(']'))) {
-                if (section == QLatin1String("Effect-glass")) {
+                const QMap<QString, QString>& endingWant =
+                    section == QLatin1String("Effect-glass") ? want
+                    : wantDeco;
+                if (section == QLatin1String("Effect-glass")
+                    || section
+                           == QLatin1String("org.kde.kdecoration2")) {
                     // Accumulate: assigning raw per missing key
                     // kept only the LAST one, so a kwinrc whose
                     // [Effect-glass] lacked 2+ keys (followed by
                     // another section) silently lost the rest on
                     // every sync and never converged.
                     QString insert;
-                    for (auto it = want.cbegin(); it != want.cend();
-                         ++it)
+                    for (auto it = endingWant.cbegin();
+                         it != endingWant.cend(); ++it)
                         if (!done.value(it.key())) {
                             insert += it.key() + QLatin1Char('=')
                                 + it.value() + QLatin1Char('\n');
@@ -504,12 +552,19 @@ public:
                 section = line.mid(1, line.size() - 2);
                 continue;
             }
-            if (section != QLatin1String("Effect-glass")) continue;
+            const QMap<QString, QString>& sectionWant =
+                section == QLatin1String("Effect-glass") ? want
+                : wantDeco;
+            if (section != QLatin1String("Effect-glass")
+                && section
+                       != QLatin1String("org.kde.kdecoration2"))
+                continue;
             const int eq = line.indexOf(QLatin1Char('='));
             if (eq <= 0) continue;
             const QString key = line.left(eq).trimmed();
-            if (want.contains(key) && !done.value(key)) {
-                raw = key + QLatin1Char('=') + want.value(key);
+            if (sectionWant.contains(key) && !done.value(key)) {
+                raw = key + QLatin1Char('=')
+                    + sectionWant.value(key);
                 done[key] = true;
             }
         }
@@ -517,11 +572,33 @@ public:
         for (const QString& raw : lines)
             if (raw.trimmed() == QLatin1String("[Effect-glass]"))
                 sectionSeen = true;
+        bool decoSeen = false;
+        for (const QString& raw : lines)
+            if (raw.trimmed()
+                == QLatin1String("[org.kde.kdecoration2]"))
+                decoSeen = true;
+        // Missing deco keys first while a trailing deco section
+        // is still the open one; appending [Effect-glass] first
+        // would land them in the wrong section.
+        if (decoSeen)
+            for (auto it = wantDeco.cbegin();
+                 it != wantDeco.cend(); ++it)
+                if (!done.value(it.key()))
+                    lines << it.key() + QLatin1Char('=')
+                        + it.value();
         if (!sectionSeen)
             lines << QStringLiteral("[Effect-glass]");
         for (auto it = want.cbegin(); it != want.cend(); ++it)
             if (!done.value(it.key()))
                 lines << it.key() + QLatin1Char('=') + it.value();
+        if (!wantDeco.isEmpty() && !decoSeen) {
+            lines << QStringLiteral("[org.kde.kdecoration2]");
+            for (auto it = wantDeco.cbegin();
+                 it != wantDeco.cend(); ++it)
+                if (!done.value(it.key()))
+                    lines << it.key() + QLatin1Char('=')
+                        + it.value();
+        }
         QDir().mkpath(QFileInfo(path).absolutePath());
         QSaveFile out(path);
         if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) return;

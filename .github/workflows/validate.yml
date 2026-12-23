@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'scripts/check-compat-perf.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'scripts/check-compat-perf.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**', 'shell/decoration/**', 'scripts/check-compat-chrome.sh']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'scripts/check-compat-perf.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'scripts/check-srcinfo.py', 'scripts/check-srcinfo-test.py', 'scripts/check-compat-perf.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'apps/glass-archive/src/**', 'shell/src/**', 'shell/qml/**', 'shell/decoration/**', 'scripts/check-compat-chrome.sh']
   workflow_dispatch:
 
 permissions:
@@ -276,6 +276,9 @@ jobs:
           print(f'packaging/profile ok: {len(pkgs)} profile packages, '
                 f'{len(shipped)} shipped, {len(desktops)} desktop entries')
           PYEOF
+      - name: Compat chrome regression guard
+        shell: bash
+        run: bash scripts/check-compat-chrome.sh
       - name: Security regression guards
         shell: bash
         run: python3 scripts/security-guards-test.py

@@ -38,31 +38,23 @@ scaleEnabled=true
 fadeEnabled=true
 
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
-# server-side decoration at all (frameless GlassWindow + the force rule
-# in /etc/xdg/kwinrulesrc); their own toolbar is the titlebar. This
-# section only governs everything else (foreign / third-party apps):
-# the first-party VisionGlass Aurorae theme (translucent glass
-# titlebar, exactly three traffic-light discs on the LEFT in
-# close/minimise/maximise order X/I/A, nothing on the right -- never
-# the Windows/KDE min/max/close top-right arrangement). Theme files
-# ship in glass-shell (/usr/share/aurorae/themes/VisionGlass); the
-# engine is the Arch `aurorae` package. Aurorae SVG themes are
-# addressed as __aurorae__svg__<FolderName> in this key -- the bare
-# folder name does not resolve.
-# FALLBACK if Aurorae ever fails to load on a KWin build: revert to
-# library=org.kde.breeze / theme=Breeze (same XIA buttons; Breeze
-# stays in the ISO package list for exactly this).
-# Keys/group per archroot kwindecorationsettings.kcfg (KWin 6.8.4);
-# defaults there are ButtonsOnLeft=MSE, ButtonsOnRight=HIAX.
-# Plugin id is org.kde.kwin.aurorae.v2 on KWin 6.8 (the old
-# org.kde.kwin.aurorae id is migrated to .v2 by KWin itself --
-# DecorationBridge::migrateAuroraeTheme, kwin 6.8.2 source -- but
-# that writes a user-config override; name the real id directly).
-# If the Aurorae plugin ever fails to load, KWin falls back to
-# Breeze with these same XIA buttons, never to no chrome.
+# server-side decoration at all (frameless GlassWindow + the force
+# rule in /etc/xdg/kwinrulesrc); their own toolbar is the titlebar.
+# Foreign apps get the native VisionGlass KDecoration3 plugin
+# (shell/decoration, shipped by glass-shell): exactly three
+# traffic-light discs on the LEFT (X/I/A), nothing on the right,
+# glass titlebar following Dark/Light + Clear/Tinted, 14px corners
+# clipped on all sides, soft shadow, resize-only edges. Its
+# shadow-only style serves CSD browsers (tabs+buttons in one row,
+# no separate strip -- Pratik Dec 23 2026 photo). The Aurorae
+# VisionGlass theme stays installed as manual fallback; if the
+# native plugin ever fails to load KWin falls back to Breeze with
+# these same XIA buttons, never to no chrome. An installed user's
+# stale Aurorae selection is migrated by the shell
+# (ShellPrefs.syncGlassEffect); a custom decoration is untouched.
 [org.kde.kdecoration2]
-library=org.kde.kwin.aurorae.v2
-theme=__aurorae__svg__VisionGlass
+library=org.glassos.visionglass
+theme=VisionGlass
 ButtonsOnLeft=XIA
 ButtonsOnRight=
 

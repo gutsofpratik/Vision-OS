@@ -1,0 +1,1 @@
+{"KPlugin":{"Authors":[{"Name":"Vision OS by Open Horizon Lab"}],"Category":"KWin Decoration","Description":"Vision OS foreign-window chrome: three traffic lights, glass titlebar, rounded clipping, soft shadow","Id":"org.glassos.visionglass","License":"GPL-3.0-or-later","Name":"VisionGlass"},"org.kde.kdecoration3":{"recommendedBorderSize":"None","styles":["titled","shadow"]}}

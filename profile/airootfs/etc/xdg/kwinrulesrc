@@ -58,7 +58,7 @@
 # decorate (browser context menus are app-rendered; see
 # gtk-{3,4}.0/gtk.css for the glass menu tokens).
 [General]
-Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d,vision-foreign-server-decoration
+Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d,vision-csd-browser-shadow,vision-foreign-server-decoration
 
 [de649d4a-8e17-43d8-a8a2-18bf60bf892d]
 Description=Vision OS first-party apps: no server-side titlebar (own toolbar is the titlebar)
@@ -72,8 +72,17 @@ decorationpolicyrule=2
 [vision-foreign-server-decoration]
 Description=Vision OS compat layer: foreign windows and dialogs get VisionGlass titlebar (3 traffic lights + shadow)
 types=289
-wmclass=^(?!org\\.glassos\\.).+
+wmclass=^(?!org\\.glassos\\.|firefox$|org\\.mozilla\\.firefox$|chromium|google-chrome|brave|org\\.gnome\\.).+
 wmclasscomplete=false
 wmclassmatch=3
 decorationpolicy=server
+decorationpolicyrule=2
+
+[vision-csd-browser-shadow]
+Description=Vision OS compat layer: CSD browsers/GNOME keep tabs+buttons in one row, KWin adds shadow/rounded clipping only (no separate titlebar strip, no double frame -- Pratik Dec 23 2026 photo)
+types=33
+wmclass=^(firefox|org\\.mozilla\\.firefox|chromium.*|google-chrome.*|brave.*|org\\.gnome\\..*)$
+wmclasscomplete=false
+wmclassmatch=3
+decorationpolicy=client-preference
 decorationpolicyrule=2

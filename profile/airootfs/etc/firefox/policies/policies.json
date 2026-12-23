@@ -2,7 +2,11 @@
   "policies": {
     "Preferences": {
       "browser.tabs.inTitlebar": {
-        "Value": 0,
+        "Value": 1,
+        "Status": "locked"
+      },
+      "widget.gtk.non-native-titlebar-buttons.enabled": {
+        "Value": false,
         "Status": "default"
       },
       "font.name.sans-serif.x-western": {
