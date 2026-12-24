@@ -72,11 +72,18 @@ Window {
     readonly property bool tooltipShown: win.hoverLabel !== ""
         && (win.tipReady || win.hoverLarge)
         && win.contextName === ""
-    // While dragging, grow the surface inward so the
+    // While dragging OUT, grow the surface inward so the
     // drag-out icon (and poof) stay on-surface past the
-    // plate edge; plate stays glued to its edge. Snaps
-    // once at drag start, plate screen position unchanged.
+    // plate edge; plate stays glued to its edge. A plain
+    // reorder drag must NOT resize the layer surface (or
+    // churn the input mask via onHeightChanged) at drag
+    // start: that resize lands mid-implicit-grab, and a
+    // compositor grab cancel there kills the drag before
+    // the first reorder move (gen727.1 QEMU: reorder and
+    // drag-out both dead, tooltip/magnify alive). The
+    // idle band already fits the icon until dragOut.
     readonly property real dockThickness: win.dragging
+            && win.dragOut
             ? Math.max(112 * win.uiScale
                        + win.iconSize * 2.6,
                        win.contextShown || win.stackShown
@@ -1030,7 +1037,15 @@ Window {
     }
     Timer { id: contextDismissTimer
             interval: Theme.popOutMs + 50
-            onTriggered: { if (win.contextName === "") {
+            // Never collapse the surface / flip keyboard
+            // mid-drag (hold-then-drag closed the menu at
+            // drag start): the resize + keyboard change
+            // would land inside the implicit grab. The
+            // timer re-fires after release (resetDrag
+            // clears dragging; this restart chain ends
+            // then), same pattern as hideTimer.
+            onTriggered: { if (win.dragging) { restart(); return }
+                           if (win.contextName === "") {
                                win.contextShown = false
                                win.keyboardHold = ""
                                win.trackRects() } } }
@@ -1760,6 +1775,10 @@ Window {
                                    font.bold: true } }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
+                            // A drag owns the pointer until
+                            // release: no ancestor area may
+                            // steal the grab mid-drag.
+                            preventStealing: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             pressAndHoldInterval: win.forceClick
                                 ? Math.round(950 - 650
@@ -1861,6 +1880,28 @@ Window {
                                 if (!win.dragging
                                         && (Math.abs(delta) > 10
                                             || outDist > 10)) {
+                                    // Hold-then-drag: the
+                                    // press-and-hold (force
+                                    // click, ~625 ms at the
+                                    // default pressure) may
+                                    // already have opened the
+                                    // context menu before the
+                                    // first move -- a slow
+                                    // human, a laggy VM timer,
+                                    // or a scripted drag that
+                                    // holds before moving.
+                                    // Dragging wins: close
+                                    // the menu (its grown
+                                    // surface / input mask /
+                                    // keyboard flip must not
+                                    // fight the grab) and
+                                    // clear the force-click
+                                    // flag so the release
+                                    // click is judged as a
+                                    // drag, not a menu hold.
+                                    if (win.contextName !== "")
+                                        win.closeContext()
+                                    win.forceClicked = false
                                     win.dragging = true
                                     win.dragIndex = cell.index
                                     win.dragTarget = cell.index
@@ -1927,12 +1968,33 @@ Window {
                                         hideTimer.restart() } }
                             onCanceled: {
                                 // Grab lost (window mapped over
-                                // the pointer, surface hid):
-                                // never strand drag/hover state.
+                                // the pointer, surface hid, or
+                                // the drag-out surface grow
+                                // itself): never strand
+                                // drag/hover state. Past the
+                                // drag-out threshold the icon
+                                // was already leaving the
+                                // Dock; a cancel there is a
+                                // release-out with no release
+                                // event, so unpin instead of
+                                // silently snapping back
+                                // (gen727.1 drag-out FAIL).
+                                // Inside the plate a cancel
+                                // stays a plain abort.
                                 if (win.dragging
                                         && win.dragIndex
-                                           === cell.index)
+                                           === cell.index) {
+                                    if (win.dragOut
+                                            && win.isPinnedCell(
+                                                cell.modelData))
+                                        Apps.setDockPinned(
+                                            cell.modelData.exec,
+                                            false)
                                     win.resetDrag()
+                                    win.dragJustEnded = true
+                                    win.dragEndedAt = Date.now()
+                                    dragJustEndedTimer.restart()
+                                }
                                 if (!plateHover.hovered) {
                                     win.clearHover()
                                     if (win.autoHide)

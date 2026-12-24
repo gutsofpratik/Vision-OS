@@ -153,8 +153,10 @@ check("gx < 24" in dock and "Screen.height - 24" in dock,
 check("if (win.dragging) { restart(); return }" in dock,
       "auto-hide never slides plate away mid-drag")
 
-check("win.dragging\n            ? Math.max(112 * win.uiScale" in dock,
-      "surface grows while dragging (drag-out icon visible)")
+check("win.dragging\n            && win.dragOut\n"
+      "            ? Math.max(112 * win.uiScale" in dock,
+      "surface grows on drag-out only (reorder resize "
+      "mid-grab killed gen727.1 drags)")
 check("&& !win.vertical" in dock and "&& win.vertical" in dock,
       "shift spring axis-gated (bounce axis unsprung)")
 check("Math.max(cross, -44 * win.uiScale)" in dock,

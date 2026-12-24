@@ -41,6 +41,7 @@ Item {
     // deactivation (toggle/Esc/click-away own that).
     property var _panelWasActive: ({})
     property var _panelOpenMs: ({})
+    property var _panelRemapped: ({})
     function panelActiveChanged(id, win) {
         if (win.active) { _panelWasActive[id] = true; return }
         if (ShellState.isOpen(id) && _panelWasActive[id]) {
@@ -55,6 +56,7 @@ Item {
         if (win.visible) {
             _panelWasActive[id] = false
             _panelOpenMs[id] = Date.now()
+            panelWatchTimer.restart()
             win.requestActivate()
         }
     }
@@ -66,6 +68,50 @@ Item {
             _panelOpenMs[id] = 0
         }
     }
+    // Panel present watchdog (gen727.1 QEMU: Spotlight
+    // clicks x3, no pill/card, desktop alive; CC and
+    // Launcher presented in the same session). A panel
+    // can be logically open + visible yet never present
+    // a frame -- the same present-failure class the
+    // core-surface watch in main.cpp remaps for
+    // wallpaper/menubar/dock, which panels were not
+    // covered by. If an open panel has swapped no frame
+    // 8 s after becoming visible, remap it once
+    // (hide/show + activate; Search re-prepares on the
+    // re-show). Once per open: _panelRemapped clears
+    // when the panel closes in _syncPanelsNow, so a
+    // genuinely wedged panel cannot remap-loop, and a
+    // slow-but-presenting TCG panel that swaps inside
+    // 8 s is untouched. Every step logs to
+    // ~/.local/state/glass-shell.log (logShellEvent).
+    Timer { id: panelWatchTimer; interval: 1000
+            repeat: true
+        onTriggered: {
+            var pending = false
+            var wins = { "search": searchPanel,
+                "launcher": launcherPanel,
+                "controlcentre": controlCentrePanel,
+                "notifications": notificationsPanel,
+                "widgets": widgetsPanel,
+                "accessibility": accessibilityPanel }
+            for (var id in wins) {
+                if (!root._panelOpenMs[id]
+                        || !ShellState.isOpen(id))
+                    continue
+                pending = true
+                if (!root._panelRemapped[id]
+                        && Date.now()
+                           - root._panelOpenMs[id] > 8000) {
+                    root._panelRemapped[id] = true
+                    System.logShellEvent("panel " + id
+                        + " no first frame in 8s, remapping")
+                    wins[id].hide()
+                    wins[id].show()
+                    wins[id].requestActivate()
+                }
+            }
+            if (!pending) stop()
+        } }
     Connections { target: searchPanel
         function onActiveChanged() {
             root.panelActiveChanged("search", searchPanel) }
@@ -172,6 +218,8 @@ Item {
                 } else if (win.visible && id !== "search") {
                     win.hide()
                 }
+                if (ShellState.openPanel !== id)
+                    root._panelRemapped[id] = false
                 // Search hides itself after its reverse
                 // close animation (SearchOverlay closeTimer);
                 // hiding here cut it in one frame -- the
