@@ -1828,10 +1828,24 @@ static QString tombstonesFile() {
                QStandardPaths::AppConfigLocation)
         + QStringLiteral("/deleted-photos.json");
 }
+// Security batch451: both stores load in the constructor, so a
+// planted FIFO/device symlink at either path hung Photos on
+// open and a huge store streamed whole via readAll(). Regular
+// files only, bounded read (8 MiB is far above 10k real
+// entries); anything else loads as empty, never a hang.
+static QByteArray readBoundedStoreFile(const QString& path) {
+    constexpr qint64 kMaxStoreBytes = 8 * 1024 * 1024;
+    const QFileInfo info(path);
+    if (!info.isFile() || info.size() > kMaxStoreBytes)
+        return {};
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray data = f.read(kMaxStoreBytes + 1);
+    return data.size() > kMaxStoreBytes ? QByteArray() : data;
+}
 void PhotosBackend::loadTombstones() {
-    QFile f(tombstonesFile());
-    if (f.open(QIODevice::ReadOnly))
-        m_tombstones = GlassAutoLibrary::parseTombstones(f.readAll());
+    m_tombstones = GlassAutoLibrary::parseTombstones(
+        readBoundedStoreFile(tombstonesFile()));
 }
 bool PhotosBackend::saveTombstones() {
     QDir().mkpath(QFileInfo(tombstonesFile()).absolutePath());
@@ -1847,9 +1861,11 @@ void PhotosBackend::recordDeleted(const QString& path, bool withHash) {
     stone.path = path;
     if (withHash && info.isFile())
         stone.hash = GlassDuplicates::sha256OfFile(path, info.size());
-    if (!GlassAutoLibrary::isTombstoned(m_tombstones, stone.path,
+    if (m_tombstones.size()
+            < GlassAutoLibrary::kMaxTombstones
+        && (!GlassAutoLibrary::isTombstoned(m_tombstones, stone.path,
                                         stone.hash)
-        || !stone.hash.isEmpty()) {
+        || !stone.hash.isEmpty())) {
         m_tombstones << stone;
         saveTombstones();
     }
@@ -1860,10 +1876,8 @@ static QString userLocationsFile() {
         + QStringLiteral("/photo-locations.json");
 }
 void PhotosBackend::loadUserLocations() {
-    QFile f(userLocationsFile());
-    if (f.open(QIODevice::ReadOnly))
-        m_userLocations =
-            GlassAutoLibrary::parseUserLocations(f.readAll());
+    m_userLocations = GlassAutoLibrary::parseUserLocations(
+        readBoundedStoreFile(userLocationsFile()));
 }
 bool PhotosBackend::saveUserLocations() {
     QDir().mkpath(QFileInfo(userLocationsFile()).absolutePath());
@@ -1909,8 +1923,18 @@ bool PhotosBackend::setPhotoLocation(const QString& path, double lat,
         emit changed();
         return false;
     }
+    if (!m_userLocations.contains(path)
+        && m_userLocations.size()
+               >= GlassAutoLibrary::kMaxUserLocations) {
+        m_status = QStringLiteral(
+            "Too many added locations to save another one.");
+        emit changed();
+        return false;
+    }
     const auto before = m_userLocations;
-    m_userLocations.insert(path, {lat, lon, label.trimmed()});
+    m_userLocations.insert(
+        path, {lat, lon,
+               GlassAutoLibrary::cleanLocationLabel(label)});
     if (!saveUserLocations()) {
         m_userLocations = before;
         m_status = QStringLiteral(
@@ -2047,6 +2071,17 @@ void PhotosBackend::refreshMapTiles() {
                         "tile client)"));
                 req.setTransferTimeout(15000);
                 QNetworkReply* reply = m_net->get(req);
+                // Security batch406: abort as soon as the tile
+                // passes the 2 MiB store cap instead of buffering
+                // an unbounded remote body and only then checking
+                // body.size() (up to 6 tiles fetch concurrently).
+                connect(reply, &QNetworkReply::downloadProgress,
+                        reply, [reply](qint64 received, qint64) {
+                    if (received > 2 * 1024 * 1024) {
+                        reply->setProperty("glassTileTooLarge", true);
+                        reply->abort();
+                    }
+                });
                 connect(reply, &QNetworkReply::finished, this,
                         [this, reply, key] {
                     reply->deleteLater();
@@ -2056,6 +2091,8 @@ void PhotosBackend::refreshMapTiles() {
                         .toInt();
                     const QByteArray body =
                         reply->error() == QNetworkReply::NoError
+                            && !reply->property("glassTileTooLarge")
+                                   .toBool()
                             ? reply->readAll() : QByteArray();
                     bool stored = false;
                     if (reply->error() == QNetworkReply::NoError
@@ -2127,6 +2164,16 @@ void PhotosBackend::searchPlaces(const QString& query) {
         "VisionOS-Photos/0.1 (org.glassos.Photos; place search)"));
     req.setTransferTimeout(15000);
     QNetworkReply* reply = m_net->get(req);
+    // Security batch406: abort an oversize place-search body
+    // while it streams (1 MiB cap, matching parsePlaceSearch)
+    // instead of readAll()ing it unbounded on finish.
+    connect(reply, &QNetworkReply::downloadProgress, reply,
+            [reply](qint64 received, qint64) {
+        if (received > 1024 * 1024) {
+            reply->setProperty("glassPlaceTooLarge", true);
+            reply->abort();
+        }
+    });
     connect(reply, &QNetworkReply::finished, this,
             [this, reply, generation] {
         reply->deleteLater();
@@ -2134,6 +2181,7 @@ void PhotosBackend::searchPlaces(const QString& query) {
         const int status = reply->attribute(
             QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (reply->error() != QNetworkReply::NoError
+            || reply->property("glassPlaceTooLarge").toBool()
             || status != 200) {
             m_placeResults.clear();
             m_placeSearchState = QStringLiteral("error");

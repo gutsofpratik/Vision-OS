@@ -34,7 +34,13 @@ inline constexpr qint64 kCoalesceMs = 10000;
 inline constexpr qint64 kScanCoalesceMs = 30000;
 
 inline bool isStale(qint64 updatedAtMs, qint64 nowMs) {
-    return updatedAtMs <= 0 || nowMs - updatedAtMs >= kStaleMs;
+    // A timestamp in the future means the wall clock stepped
+    // backwards (NTP/RTC correction) after the slice landed:
+    // the cache cannot be aged, so treat it as stale and let
+    // one refresh re-stamp it on the new clock. Without this
+    // the slice stayed "fresh" for the whole skew.
+    return updatedAtMs <= 0 || nowMs < updatedAtMs
+        || nowMs - updatedAtMs >= kStaleMs;
 }
 inline qint64 ageMs(qint64 updatedAtMs, qint64 nowMs) {
     return updatedAtMs <= 0 ? -1 : qMax<qint64>(0, nowMs - updatedAtMs);
@@ -55,13 +61,17 @@ inline qint64 backoffMs(int failures) {
 inline bool backgroundDue(qint64 updatedAtMs, qint64 lastTryMs,
                           int failures, qint64 nowMs) {
     if (!isStale(updatedAtMs, nowMs)) return false;
-    if (failures > 0 && lastTryMs > 0
+    if (failures > 0 && lastTryMs > 0 && lastTryMs <= nowMs
             && nowMs - lastTryMs < backoffMs(failures))
         return false;
     return true;
 }
 inline bool onDemandDue(qint64 lastTryMs, qint64 nowMs) {
-    return lastTryMs <= 0 || nowMs - lastTryMs >= kCoalesceMs;
+    // Same clock-step guard as isStale: a future last-try
+    // must not coalesce panel-open refreshes away until the
+    // clock catches up with it.
+    return lastTryMs <= 0 || nowMs < lastTryMs
+        || nowMs - lastTryMs >= kCoalesceMs;
 }
 
 // --- nmcli terse parsing --------------------------------------

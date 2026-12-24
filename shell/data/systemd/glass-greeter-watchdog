@@ -26,10 +26,40 @@
 # alive >=120s (brief greeter/kwin sightings reset v2's
 # stage machine and looped restart/X11/tty forever).
 set -u
+# GLASS_WD_* overrides are test-harness only (security
+# batch571). This unit runs as root (no User=), and the
+# overrides were honoured unconditionally: leaked/manager
+# environment (DefaultEnvironment, systemctl
+# set-environment) could point root's stage-1 SDDM conf
+# write (+ sibling rm), journal log append, stage-2 tty
+# write and state rm -f/mkdir at arbitrary paths, and
+# GLASS_WD_NOW/_SDDM_AGE_SEC could spoof the stage timing
+# past the 25s startup floor. Production always uses the
+# real paths/clock below; even under the harness opt-in a
+# path override must sit under a temp root, else it falls
+# back to the production default.
+if [ "${GLASS_WD_TEST_HARNESS:-}" != "1" ]; then
+    unset GLASS_WD_STATE GLASS_WD_CONF GLASS_WD_TTY \
+        GLASS_WD_LOG GLASS_WD_NOW GLASS_WD_SDDM_AGE_SEC
+fi
+wd_tmp_path() {
+    case "$1" in
+        /tmp/*|/var/tmp/*|/dev/shm/*)
+            case "$1" in */../*|*/..) return 1 ;; esac
+            return 0 ;;
+        *) return 1 ;;
+    esac
+}
 state=${GLASS_WD_STATE:-/run/glass-greeter-watchdog}
+wd_tmp_path "$state" || state=/run/glass-greeter-watchdog
 conf=${GLASS_WD_CONF:-/etc/sddm.conf.d/zzzz-vision-fallback.conf}
+wd_tmp_path "$conf" || \
+    conf=/etc/sddm.conf.d/zzzz-vision-fallback.conf
 tty=${GLASS_WD_TTY:-/dev/tty1}
+wd_tmp_path "$tty" || tty=/dev/tty1
 logfile=${GLASS_WD_LOG:-/var/log/glass-greeter-watchdog.log}
+wd_tmp_path "$logfile" || \
+    logfile=/var/log/glass-greeter-watchdog.log
 now=${GLASS_WD_NOW:-$(date +%s)}
 case "$now" in ''|*[!0-9]*) now=$(date +%s) ;; esac
 mkdir -p "$state" 2>/dev/null || exit 0

@@ -127,6 +127,39 @@ int main(int argc, char** argv) {
     expectTrue("deterministic tie",
                suggestedKeeper({bTwo, bOne}, {}) == bOne);
 
+    // Same file, different spelling: a symlink to a photo, a
+    // ./ ../ alias, and the same file through a symlinked folder
+    // are ONE photo -- grouping them would offer to trash the
+    // only real copy. A real second copy still groups, once.
+    const QString aLink = root + "/a-link.jpg";
+    expectTrue("setup symlink", QFile::link(aRoot, aLink));
+    const ScanResult alias = findExactDuplicates({aRoot, aLink});
+    expectInt("symlink alias no group", alias.groups.size(), 0);
+    expectInt("symlink alias scanned once", alias.scanned, 1);
+    expectInt("symlink alias nothing reclaimable",
+              alias.reclaimableBytes, 0);
+    QDir().mkpath(root + "/Sub");
+    const ScanResult dotted = findExactDuplicates(
+        {aRoot, root + "/./a.jpg", root + "/Sub/../a.jpg"});
+    expectInt("dot aliases no group", dotted.groups.size(), 0);
+    expectInt("dot aliases scanned once", dotted.scanned, 1);
+    const QString albumLink = root + "/AlbumLink";
+    expectTrue("setup folder symlink",
+               QFile::link(root + "/Album", albumLink));
+    const ScanResult viaLink =
+        findExactDuplicates({aAlbum, albumLink + "/a-copy.jpg"});
+    expectInt("folder-symlink alias no group",
+              viaLink.groups.size(), 0);
+    const ScanResult aliasCopy =
+        findExactDuplicates({aRoot, aLink, aAlbum});
+    expectInt("alias plus real copy one group",
+              aliasCopy.groups.size(), 1);
+    expectInt("alias plus real copy scanned two",
+              aliasCopy.scanned, 2);
+    if (aliasCopy.groups.size() == 1)
+        expectInt("alias plus real copy two paths",
+                  aliasCopy.groups.first().paths.size(), 2);
+
     // Cancellation: flagged, and no group is claimed from a scan
     // that stopped before proving anything.
     const ScanResult cancelled =

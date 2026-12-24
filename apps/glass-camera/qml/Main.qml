@@ -626,6 +626,18 @@ GlassWindow {
                 onClicked: win.panelOpen = !win.panelOpen } }
     }
 
+    // Honest truncation note when Pictures outgrows the
+    // bounded recent-photos scan (recentphotos.h).
+    Text { visible: (Camera.recentPhotosNote || "").length > 0
+           anchors.horizontalCenter: parent.horizontalCenter
+           anchors.bottom: recentFlick.top; anchors.bottomMargin: 6
+           width: Math.min(parent.width - 40, 560)
+           horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+           text: Camera.recentPhotosNote; color: Qt.rgba(1, 1, 1, 0.82)
+           font.family: Theme.font; font.pixelSize: Theme.footnote
+           Accessible.role: Accessible.Alert
+           Accessible.name: Camera.recentPhotosNote; z: 5 }
+
     // ---- recent filmstrip, floating over the stage --------------------
     Flickable { id: recentFlick; visible: Camera.recentPhotos.length > 0
                 anchors.left: parent.left; anchors.leftMargin: 20

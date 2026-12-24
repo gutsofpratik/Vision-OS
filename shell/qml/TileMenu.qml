@@ -43,7 +43,9 @@ Window {
                      id: "tile-pair" })
         items.push({ label: qsTr("Restore previous size"),
                      id: "tile-restore",
-                     enabled: FocusedApp.tileHasPrev })
+                     enabled: FocusedApp.tileHasPrev,
+                     description: FocusedApp.tileHasPrev ? ""
+                         : qsTr("No previous position") })
         return items
     }
     function menuModel() {
@@ -61,19 +63,69 @@ Window {
             { separator: true },
             { label: qsTr("Return to Previous Position"),
               id: "tile-restore",
-              enabled: FocusedApp.tileHasPrev },
+              enabled: FocusedApp.tileHasPrev,
+              description: FocusedApp.tileHasPrev ? ""
+                  : qsTr("No previous position") },
             { separator: true },
             { label: qsTr("Close Window"), id: "close",
               danger: true } ]
     }
+    // Snapshot of the state the open menu was built from
+    // (batch377 F1): FocusedApp NOTIFYs every property through
+    // the single changed() signal, so compare, don't assume.
+    property int _lastX: 0
+    property int _lastY: 0
+    property string _lastZone: ""
+    property bool _lastHasPrev: false
+    property bool _lastFullScreen: false
+    function _remember() {
+        win._lastX = FocusedApp.tileMenuX
+        win._lastY = FocusedApp.tileMenuY
+        win._lastZone = FocusedApp.tileZone
+        win._lastHasPrev = FocusedApp.tileHasPrev
+        win._lastFullScreen = FocusedApp.windowFullScreen
+    }
     onVisibleChanged: {
         if (!win.visible) return
+        win._remember()
         menu.model = win.menuModel()
         menu.openAt(FocusedApp.tileMenuX, FocusedApp.tileMenuY)
         win.requestActivate()
     }
-    onActiveChanged: if (!win.active && win.visible)
-                         FocusedApp.closeTileMenu()
+    // While open, a second Columns3 click on another window
+    // (new anchor) or a state flip (zone/hasPrev/fullScreen)
+    // must rebuild + re-anchor: visible never toggles, so
+    // onVisibleChanged alone showed the old window's menu at
+    // the old place while invokeAction acted on the new one.
+    // A pure state flip keeps the highlight; a new anchor
+    // resets it, like a fresh open.
+    Connections {
+        target: FocusedApp
+        function onChanged() {
+            if (!win.visible || !FocusedApp.tileMenuOpen) return
+            const anchorMoved = FocusedApp.tileMenuX !== win._lastX
+                             || FocusedApp.tileMenuY !== win._lastY
+            if (!anchorMoved
+                    && FocusedApp.tileZone === win._lastZone
+                    && FocusedApp.tileHasPrev === win._lastHasPrev
+                    && FocusedApp.windowFullScreen
+                       === win._lastFullScreen)
+                return
+            const keep = anchorMoved ? -1 : menu.currentIndex
+            win._remember()
+            menu.model = win.menuModel()
+            menu.openAt(FocusedApp.tileMenuX, FocusedApp.tileMenuY)
+            if (keep >= 0 && menu.entryEnabled(keep))
+                menu.currentIndex = keep
+            win.requestActivate()
+        }
+    }
+    // Deactivation dismisses through the menu so _shown resets
+    // and dismissed fires (closeTileMenu alone left both stale).
+    onActiveChanged: if (!win.active && win.visible) {
+        if (menu.shown) menu.close()
+        else FocusedApp.closeTileMenu()
+    }
     GlassUI.GlassContextMenu {
         id: menu
         model: win.menuModel()

@@ -4,7 +4,7 @@
 # itself (only Noto), so a bare installer install rendered stock.
 pkgname=glass-installer
 pkgver=0.1.0
-pkgrel=48
+pkgrel=49
 pkgdesc="Vision OS custom macOS-style GUI installer (not Calamares)"
 arch=('x86_64')
 url="https://openhorizonlab.org"

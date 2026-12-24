@@ -95,12 +95,20 @@ Sniffed sniff(const QByteArray& head) {
     if (at(head, 257, "ustar"))
         return hit("application/x-tar", "Archive");
     // Audio.
+    // Frame sync alone is not enough: require the whole 4-byte
+    // header and reject its forbidden/reserved values (version
+    // 01, layer 00, bitrate 1111, sampling 11, emphasis 11), or
+    // any binary starting FF FB is invented as Audio. Bitrate
+    // 0000 (free format) stays valid.
     if (startsWith(head, "ID3")
-        || (head.size() >= 2
+        || (head.size() >= 4
             && uchar(head.at(0)) == 0xff
             && (uchar(head.at(1)) & 0xe0) == 0xe0
             && ((uchar(head.at(1)) >> 3) & 0x3) != 0x1
-            && ((uchar(head.at(1)) >> 1) & 0x3) != 0x0))
+            && ((uchar(head.at(1)) >> 1) & 0x3) != 0x0
+            && (uchar(head.at(2)) >> 4) != 0xf
+            && ((uchar(head.at(2)) >> 2) & 0x3) != 0x3
+            && (uchar(head.at(3)) & 0x3) != 0x3))
         return hit("audio/mpeg", "Audio");
     if (startsWith(head, "fLaC"))
         return hit("audio/flac", "Audio");

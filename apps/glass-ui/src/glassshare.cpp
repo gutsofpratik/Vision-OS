@@ -12,6 +12,9 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <algorithm>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 
@@ -28,14 +31,42 @@ QStringList splitList(const QString& v) {
     return out;
 }
 
+// Security batch361: .desktop / mimeapps.list entries are
+// scanned fresh on every share-sheet open, and the user data
+// root is writable by anything running as the user. A planted
+// entry symlinked to a FIFO blocked QFile::open/readLine (and
+// the whole sheet, in Files/Photos/Browser) forever; a huge
+// regular entry streamed unbounded into memory. Open
+// non-blocking, judge the opened fd (never the pathname, so a
+// symlink swap cannot race the check): regular file only,
+// 1 MiB cap -- real desktop entries are a few KiB.
 QHash<QString, QString> readSection(const QString& path,
                                     const QString& section) {
     QHash<QString, QString> kv;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return kv;
+    const int fd = ::open(path.toLocal8Bit().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return kv;
+    struct stat st {};
+    constexpr qint64 kMaxEntryBytes = 1024 * 1024;
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
+            || st.st_size > kMaxEntryBytes) {
+        ::close(fd);
+        return kv;
+    }
+    QByteArray raw;
+    raw.reserve(int(st.st_size) + 1);
+    char buf[16384];
+    for (;;) {
+        const ssize_t got = ::read(fd, buf, sizeof(buf));
+        if (got < 0) { ::close(fd); return kv; }
+        if (got == 0) break;
+        raw.append(buf, int(got));
+        if (raw.size() > kMaxEntryBytes) { ::close(fd); return kv; }
+    }
+    ::close(fd);
     bool in = false;
-    while (!f.atEnd()) {
-        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+    for (const QByteArray& rawLine : raw.split('\n')) {
+        const QString line = QString::fromUtf8(rawLine).trimmed();
         if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
         if (line.startsWith(QLatin1Char('['))) {
             in = line == QLatin1Char('[') + section + QLatin1Char(']');
@@ -613,9 +644,42 @@ QVariantMap GlassShare::shareTo(const QString& appId, const QString& kind,
         proc.setArguments(argv);
         if (!app.workingDir.isEmpty() && QFileInfo(app.workingDir).isDir())
             proc.setWorkingDirectory(app.workingDir);
+        // Security batch361: only LD_PRELOAD/LD_AUDIT were
+        // stripped, so BASH_ENV/QT_PLUGIN_PATH/PYTHONPATH and a
+        // shadow-first PATH rode into the launched share
+        // target (often a first-party glass-* app). Same scrub
+        // list + pinned trusted PATH as the Files trusted
+        // launches (batch74); session env otherwise kept.
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        env.remove(QStringLiteral("LD_PRELOAD"));
-        env.remove(QStringLiteral("LD_AUDIT"));
+        for (const QString& key : env.keys())
+            if (key.startsWith(QStringLiteral("LD_"))
+                || key.startsWith(QStringLiteral("DYLD_")))
+                env.remove(key);
+        for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                                "BASHOPTS", "IFS", "CDPATH",
+                                "PYTHONPATH", "PYTHONHOME",
+                                "PYTHONSTARTUP", "PERL5LIB",
+                                "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                                "NODE_OPTIONS", "GIT_SSH",
+                                "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                                "SSH_ASKPASS", "GLIBC_TUNABLES",
+                                "OPENSSL_CONF", "OPENSSL_MODULES",
+                                "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                                "GTK_MODULES", "GTK_PATH",
+                                "GST_PLUGIN_PATH",
+                                "GST_PLUGIN_SYSTEM_PATH",
+                                "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                                "GCONV_PATH", "LOCPATH",
+                                "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                                "VK_LAYER_PATH", "FONTCONFIG_FILE",
+                                "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                                "SSL_CERT_DIR", "QT_PLUGIN_PATH",
+                                "QML_IMPORT_PATH", "QML2_IMPORT_PATH",
+                                "QT_QPA_PLATFORM_PLUGIN_PATH"})
+            env.remove(QLatin1String(key));
+        env.insert(QStringLiteral("PATH"), QStringLiteral(
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+            "/sbin:/bin"));
         proc.setProcessEnvironment(env);
         if (!proc.startDetached())
             return {{QStringLiteral("ok"), false},

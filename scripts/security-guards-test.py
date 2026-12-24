@@ -3631,8 +3631,8 @@ check("D169 restart-needed marker, shell banners, no force-kill",
 check("D170 retention complete-only, gaps documented",
       "need not be CONTIGUOUS" in pkgs_yml
       and "never published complete" in pkgs_yml
-      and "set(pkgs) >= shipped" in pkgs_yml
-      and "ns >= set(SHIPPED_NAMES)" in pkgs_yml)
+      and "set(pkgs) >= required(v)" in pkgs_yml
+      and "ns >= required(v)" in pkgs_yml)
 
 # --- D171 auto-update self-heal (Lane A Dec 22): install timer
 # in preset + force-enabled by scriptlet (masked respected),
@@ -4022,6 +4022,1380 @@ check("D320 refraction lens + no glass shadows + Dock clearHover",
       and "shadowOpacities: []" in read("shell/qml/Theme.qml")
       and "function clearHover()" in _dock320
       and "win.pointerX = -9999" in _dock320)
+
+
+# --- READY pile landing (Dec 25): 82 batch patches on
+# caee7dd9 (D320), guards renumbered fresh in landing
+# order (batch400 retention first, then ascending;
+# batch403 carries no guard; 463 block is the merged
+# 463+466 check). Claimed D259-D314 labels in patch
+# prose are historical only. Harness proof, not VM.
+# --- D321 retention completeness is per-generation (packaging
+# Dec 24): judging old generations against TODAY's shipped set
+# mass-pruned every retained generation when glass-mirror was
+# added (gen725: release left with only 725+726, gen<=682 files
+# 404 on Pages). Retain and prune must both require only names
+# whose first appearance is at/before that generation.
+check("D321 retention completeness per-generation first_seen",
+      pkgs_yml.count("first_seen.get(n, current) <= v") == 2
+      and "set(pkgs) >= shipped" not in pkgs_yml
+      and "ns >= set(SHIPPED_NAMES)" not in pkgs_yml
+      and "glass-mirror" in pkgs_yml)
+
+# --- D322 GlassSidebarToggle/GlassIconButton press+AT grammar
+# (frontend batch357, testing354 F1-F8): Calendar Hide hides
+# from invitations too; toggle AT name is the action (not
+# checkable) and follows a toolTip override; hidden/disabled
+# ancestor inert; Space/Return arm on down, fire once on up,
+# auto-repeat never, Esc cancels/releases, arrows walk focus;
+# drag-off un-highlights; help tag dismisses on activation;
+# glyph clamped to its box. Renumber by landing order vs
+# READY D194-D258 pile, never force.
+_ib357 = read("apps/glass-ui/qml/GlassIconButton.qml")
+_st357 = read("apps/glass-ui/qml/GlassSidebarToggle.qml")
+_cal357 = read("apps/glass-calendar/qml/Main.qml")
+check("D322 sidebar toggle action/AT/press grammar, inert when hidden",
+      'win.sidebarMode === "hidden" ? "calendars" : "hidden"' in _cal357
+      and "Accessible.checkable: false" in _st357
+      and "Accessible.checked" not in _st357
+      and "root.toolTip.length > 0 ? root.toolTip" in _st357
+      and "function _computeLive()" in _ib357
+      and "activeFocusOnTab: root._live" in _ib357
+      and "Accessible.focusable: root._live" in _ib357
+      and "area.pressed && area.containsMouse" in _ib357
+      and "event.isAutoRepeat" in _ib357
+      and "Keys.onReleased" in _ib357
+      and "nextItemInFocusChain" in _ib357
+      and "_tipSuppressed" in _ib357
+      and "Math.min(root.glyphSize" in _ib357)
+
+# --- D323 contacts stored load normalization (backend batch358):
+# contacts.json was loaded raw -- missing/empty ids rendered but
+# could never be selected for edit/delete, duplicate ids
+# shadowed later copies, blank/non-string names and wrong-typed
+# fields reached QML, next persist wrote the junk back; the
+# unbounded readAll() blocked on a FIFO and streamed huge
+# stores whole. Bounded regular-file load + canonical rows now.
+# Renumber by landing order vs READY pile, never force.
+_contacts358 = read("apps/glass-contacts/src/backend.cpp")
+check("D323 contacts stored load heals ids, drops junk, bounded",
+      "normalizeStoredContacts" in _contacts358
+      and "kMaxContactsBytes" in _contacts358
+      and "info.isFile()" in _contacts358
+      and "f.read(kMaxContactsBytes + 1)" in _contacts358
+      and "fromJson(f.readAll()" not in _contacts358
+      and "batch358" in read(
+          "apps/glass-contacts/tests/storedcontacts-test.cpp"))
+
+# --- D324 GlassShare scan bounded + child env scrubbed
+# (security batch361): readSection readLine()d any .desktop /
+# mimeapps.list path -- a planted FIFO symlink hung every
+# share sheet, a huge entry streamed unbounded; shareTo
+# stripped only LD_PRELOAD/LD_AUDIT, so hook env + shadow
+# PATH rode into the launched target. fd-judged regular-file
+# 1 MiB cap + batch74 scrub list + pinned PATH now.
+# Renumber by landing order vs READY pile, never force.
+_share361 = read("apps/glass-ui/src/glassshare.cpp")
+check("D324 GlassShare bounded scan, scrubbed child env",
+      "O_RDONLY | O_NONBLOCK | O_CLOEXEC" in _share361
+      and "S_ISREG(st.st_mode)" in _share361
+      and "kMaxEntryBytes = 1024 * 1024" in _share361
+      and "f.readLine()" not in _share361
+      and '"QT_PLUGIN_PATH"' in _share361
+      and '"BASH_ENV"' in _share361
+      and '"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"' in _share361
+      and "batch361" in read(
+          "apps/glass-ui/tests/share-targets-test.cpp"))
+
+# --- D325 dictionary stored user-words load normalization
+# (backend batch363): dictionary.json was loaded raw -- search()
+# QVariant-coerced a stored numeric word 123 into a searchable
+# "123", blank/non-object rows inflated the count, wrong-typed
+# definitions reached QML, duplicate/missing ids shadowed
+# removeWord, user-word search had no 60 cap, next persist wrote
+# the junk back; the unbounded readAll() blocked on a FIFO and
+# streamed huge stores whole. Bounded regular-file load +
+# canonical rows now. Renumber by landing order vs READY pile,
+# never force.
+_dict363 = read("apps/glass-dictionary/src/backend.cpp")
+check("D325 dictionary stored load heals ids, drops junk, bounded",
+      "normalizeStoredUserWords" in _dict363
+      and "kMaxUserWordsBytes" in _dict363
+      and "info.isFile()" in _dict363
+      and "kMaxSearchRows" in _dict363
+      and "storeduserwords" in read(
+          "apps/glass-dictionary/tests/run-storeduserwords-test.sh"))
+
+# --- D326 notification code never auto-copies (batch366):
+# Notify senders are unauthenticated; arrival offers Copy code,
+# only the user's tap copies (Keep/delete-after-use then applies).
+_notif326 = read("shell/src/notificationserver.cpp")
+_auto326 = _notif326.split("void NotificationServer::autofillCode", 1)[1].split("\n}", 1)[0]
+check("D326 code notification offers Copy code, never auto-copies",
+      "vision-copy-code" in _auto326
+      and "copyCode(" not in _auto326
+      and 'policy != QLatin1String("Keep")' in _notif326)
+
+# --- D327 weather astro evening crossings after midnight
+# (backend batch368): sun rise/set + golden/blue ranges pair to
+# solar noon (12 h window), not the calendar day, so Helsinki
+# blue evening / Anchorage golden evening ending after local
+# midnight are reported instead of dropped. Renumber by landing
+# order vs READY D194-D260 pile, never force.
+_astro368 = read("apps/glass-weather/src/astro.cpp")
+check("D327 astro sun crossings pair to solar noon, not calendar day",
+      "noonMinute - 720.0" in _astro368
+      and "noonMinute + 720.0" in _astro368
+      and "riseSetSun" in _astro368
+      and "batch368" in read(
+          "apps/glass-weather/tests/astro-test.cpp"))
+
+# --- D328 tray reserved glyphs cover current MenuBar cluster
+# (security batch371): Widgets/Display/Now Playing/Accessibility/
+# Stage Manager/Screen Mirroring/Backup/fast-user/clock-item
+# glyphs, identical-glyph aliases (collections/stage=widgets,
+# display=mirror, alarm=clock) and freedesktop target names were
+# impersonable by any StatusNotifierItem. Renumber by landing
+# order vs READY pile, never force.
+_tray371 = read("shell/src/trayhost.cpp")
+check("D328 tray reserved glyphs cover MenuBar right cluster",
+      all(f'"{n}"' in _tray371 for n in (
+          "widgets", "collections", "stage", "display", "mirror",
+          "music", "accessibility", "backup", "user", "clock",
+          "alarm", "hourglass", "view-grid", "video-display",
+          "audio-x-generic", "preferences-desktop-accessibility",
+          "document-save", "avatar-default"))
+      and '"widgets"' in read("shell/tests/compat-dbus-test.cpp")
+      and "batch371" in _tray371.lower().replace(" ", ""))
+
+# --- D329 SystemDialog lock-first/modifier/Space/AT grammar
+# (frontend372, testing369 F1-F11): lock-or-nothing confirm,
+# unmodified Return only, Space arm/release, wash keeps Cancel
+# focus, re-request while open refused, stable AT names + body
+# description, mac pill (no hover, arrow, drag-off un-highlight),
+# keyboardNavigation-gated Tab/ring, RT-solid wash/panel,
+# unknown action never shows, no fake shadow/narrow overflow.
+# Renumber by landing order vs READY pile, never force.
+_sd372 = read("shell/qml/SystemDialog.qml")
+_ss372 = read("shell/qml/ShellState.qml")
+check("D329 SystemDialog F1-F11 grammar",
+      "if (!ShellState.requestLock()) return" in _sd372
+      and "event.modifiers === Qt.NoModifier" in _sd372
+      and "property bool spaceHeld" in _sd372
+      and "Keys.onReleased" in _sd372
+      and "!primaryBtn.activeFocus" in _sd372
+      and 'if (systemDialogAction !== "") return false' in _ss372
+      and "Accessible.description: win.body" in _sd372
+      and "accessibleName: win.primaryLabel" in _sd372
+      and "cursorShape: Qt.ArrowCursor" in _sd372
+      and "PointingHandCursor" not in _sd372
+      and "pillArea.pressed && pillArea.containsMouse" in _sd372
+      and "activeFocusOnTab: Theme.keyboardNavigation" in _sd372
+      and "Theme._solid ? 1" in _sd372
+      and 'action === "restart"' in _sd372
+      and "Math.min(380, Math.max(0, win.width - 40))" in _sd372
+      and "radius: 22" not in _sd372)
+
+# --- D330 reminders duplicate subtask ids re-id'd on load
+# (backend373): subtaskIndex returns the first match, so stored
+# duplicates within one reminder shadowed later copies --
+# toggle/rename/remove hit the first. First keeps its id, ids
+# scoped per parent. Renumber by landing order vs READY pile
+# (tip D193, claims through D261), never force.
+_rem373 = read("apps/glass-reminders/src/backend.cpp")
+check("D330 reminders duplicate subtask ids re-id'd on load",
+      "QSet<QString> seenSubIds" in _rem373
+      and "seenSubIds.contains(subId)" in _rem373
+      and "seenSubIds.insert(subId)" in _rem373
+      and "subtask-dupid-test.cpp" in read(
+          "apps/glass-reminders/tests/run-subtask-dupid-test.sh"))
+
+# --- D331 Monitor desktop scan bounded regular-file read
+# (security batch376): AppMap::scan readAll()ed every *.desktop
+# unbounded -- planted FIFO hung Monitor, /dev/zero symlink
+# streamed unbounded, huge entry read whole. Renumber by
+# landing order vs READY pile, never force.
+_appmap376 = read("apps/glass-monitor/src/appmap.cpp")
+check("D331 monitor desktop scan bounded regular-file read",
+      "readBoundedDesktop" in _appmap376
+      and "O_NONBLOCK" in _appmap376
+      and "S_ISREG" in _appmap376
+      and "kMaxDesktopBytes" in _appmap376
+      and "parseDesktopEntry(f.readAll()" not in _appmap376
+      and "batch376" in _appmap376.lower().replace(" ", "")
+      and "hugescan" in read("apps/glass-monitor/tests/appmap-test.cpp"))
+
+# --- D332 TileMenu/GlassContextMenu grammar (frontend377,
+# testing374 F1-F4 + batch158): rebuild/re-anchor while open
+# on FocusedApp changed() snapshot diff, Ctrl/Alt/Meta chords
+# inert (Shift type-select only), AT checked/checkable +
+# description + Separator non-focusable, Space arm-on-press
+# fire-on-release Esc cancels, submenu glyph gutter only when
+# a glyph exists, wheel never dismisses, right/middle dismiss.
+# Renumber by landing order vs READY pile, never force.
+_tile377 = read("shell/qml/TileMenu.qml")
+_menu377 = read("apps/glass-ui/qml/GlassContextMenu.qml")
+check("D332 TileMenu F1-F4 + batch158 grammar",
+      "function onChanged()" in _tile377
+      and "anchorMoved" in _tile377
+      and "menu.entryEnabled(keep)" in _tile377
+      and "if (menu.shown) menu.close()" in _tile377
+      and "Qt.ControlModifier | Qt.AltModifier" in _menu377
+      and "property bool _spaceArmed" in _menu377
+      and "Keys.onReleased" in _menu377
+      and "Accessible.Separator" in _menu377
+      and "Accessible.checkable" in _menu377
+      and "_atDescription" in _menu377
+      and "root._subMetrics.hasGlyph ? 28 : 0" in _menu377
+      and "onWheel: root.close()" not in _menu377
+      and "mouse.button === Qt.LeftButton" in _menu377)
+
+# --- D333 Music radio identity never enters Previous history
+# (backend378): playRadio records the local track it replaces,
+# startPlayback records history on the currentPath change (not
+# only on playback success), noteHistory drops "radio:<id>", and
+# previous() discards any radio identity instead of reopening it
+# as a file. Renumber by landing order vs READY pile, never force.
+_music378 = read("apps/glass-music/src/backend.cpp")
+check("D333 music radio identity never enters Previous history",
+      "RadioStations::isRadioPath(path)" in _music378
+      and "noteHistory(m_currentPath)" in _music378
+      and "isRadioPath(m_history.last())" in _music378
+      and "radio-history" in read(
+          "apps/glass-music/tests/run-radio-history-test.sh"))
+
+# --- D334 Podcasts subscriptions store bounded load
+# (security381 Dec 24): load() must judge the opened fd
+# (O_NONBLOCK + fstat regular-file + 1 MiB cap), never
+# readAll() whatever sits at subscriptions.json — a planted
+# FIFO or /dev/zero symlink hung the constructor forever.
+# Renumber by landing order vs READY pile, never force.
+_pod381 = read("apps/glass-podcasts/src/backend.cpp")
+check("D334 podcasts store load bounded regular-file only",
+      "readBoundedStore" in _pod381
+      and "O_RDONLY | O_NONBLOCK | O_CLOEXEC" in _pod381
+      and "S_ISREG(st.st_mode)" in _pod381
+      and "kMaxStoreBytes" in _pod381
+      and "batch381" in read(
+          "apps/glass-podcasts/tests/loadbound-test.cpp"))
+
+# --- D335 Photos map cluster centroid across antimeridian
+# (backend383 Dec 24): clusterPins unwraps longitude relative
+# to the existing centroid, so 179.9/-179.9 neighbours average
+# near 180, not Greenwich 0. Renumber by landing order vs
+# READY D263 pile, never force.
+_auto383 = read("apps/glass-photos/src/autolibrary.cpp")
+check("D335 photos cluster centroid unwraps antimeridian",
+      "normalizeLongitude(lon - oldLon)" in _auto383
+      and "antimeridian" in read(
+          "apps/glass-photos/tests/autolibrary-test.cpp"))
+
+# --- D336 lock-screen password hint bounded no-follow read
+# (security batch386): passwordHint() QFile-opened
+# ~/.vision-hint for the unauthenticated lock screen; a
+# planted FIFO froze the lock surface and a planted symlink
+# showed any readable file's first 200 chars as the hint.
+# Installer writes a regular 0600 file, never a link:
+# O_NOFOLLOW|O_NONBLOCK + fstat regular-only now.
+# Renumber by landing order vs READY pile, never force.
+_sys386 = read("shell/src/systemcontroller.cpp")
+check("D336 password hint no-follow regular-only bounded read",
+      "batch386" in _sys386
+      and "O_NOFOLLOW" in _sys386
+      and "S_ISREG(st.st_mode)" in _sys386
+      and "batch386" in read("shell/tests/passwordhint-test.cpp"))
+
+# --- D337 Weather unit formatters qRound int wrap
+# (backend388 Dec 24): formatWind/formatPressure/formatSnow/
+# formatElevation route integer display through formatRounded,
+# so a finite reading past INT_MAX never shows -2147483648.
+# Renumber by landing order vs READY D264 pile, never force.
+_units388 = read("apps/glass-weather/src/units.cpp")
+check("D337 weather unit formatters never qRound-wrap",
+      "formatRounded(v)" in _units388
+      and "formatRounded(cm)" in _units388
+      and "formatRounded(convertElevation" in _units388
+      and "2147483647" in _units388
+      and "huge wind does not wrap negative" in read(
+          "apps/glass-weather/tests/units-test.cpp"))
+
+# --- D338 Writer recent.json bounded regular-only load
+# (security batch391): constructor readAll()ed the store raw --
+# planted FIFO//dev/zero symlink hung Writer on open, huge store
+# streamed whole, drifted entries invented blank Recent rows.
+# Bounded fd read now (O_NONBLOCK + fstat S_ISREG + 64 KiB cap),
+# entries string/non-blank/deduped/capped at 12. Renumber by
+# landing order vs READY pile (D264 claims), never force.
+_writer391 = read("apps/glass-writer/src/backend.cpp")
+check("D338 Writer recent load bounded regular-only, entries sane",
+      "readBoundedRecent" in _writer391
+      and "kMaxRecentBytes = 64 * 1024" in _writer391
+      and "O_NONBLOCK" in _writer391
+      and "S_ISREG(st.st_mode)" in _writer391
+      and "batch391" in read(
+          "apps/glass-writer/tests/recentload-test.cpp"))
+
+# --- D339 Files content sniff MP3 header validation
+# (backend393 Dec 24): contentsniff requires the whole 4-byte
+# MPEG audio header and rejects forbidden/reserved bitrate,
+# sampling and emphasis values. Renumber by landing order vs
+# READY D265 pile, never force.
+_sniff393 = read("apps/glass-files/src/contentsniff.cpp")
+check("D339 contentsniff validates full MP3 frame header",
+      "head.size() >= 4" in _sniff393
+      and "(uchar(head.at(2)) >> 4) != 0xf" in _sniff393
+      and "mp3 forbidden bitrate index" in read(
+          "apps/glass-files/tests/contentsniff-test.cpp"))
+
+# --- D340 Clock store load bounded regular-only (security
+# batch396): loadList() QFile+readAll()ed alarms/zones/settings
+# with no type/size bound -- planted FIFO hung Clock on open,
+# /dev/zero symlink streamed forever, huge store read whole,
+# drifted zone ids loaded as rows. readBoundedList refuses
+# non-regular/oversize promptly (regular oversize moved aside
+# .corrupt-*, FIFO/symlink left in place), zone ids must be a
+# valid QTimeZone like addZone(). Renumber by landing order vs
+# READY D264/D265 pile, never force.
+_clock396 = read("apps/glass-clock/src/backend.cpp")
+check("D340 clock store load bounded regular-only, valid zones",
+      "kMaxClockStoreBytes" in _clock396
+      and "readBoundedList" in _clock396
+      and "O_RDONLY | O_NONBLOCK | O_CLOEXEC" in _clock396
+      and "S_ISREG(st.st_mode)" in _clock396
+      and "QTimeZone(id.toUtf8()).isValid()" in _clock396
+      and "batch396" in read(
+          "apps/glass-clock/tests/loadbound-clock-test.cpp"))
+
+# --- D341 DeskMenuRow menu grammar (frontend397 Dec 24,
+# testing394 F1-F8): Clean Up By is its own one-off arrange
+# list (no None/Snap/checkmarks, never persists Sort By),
+# keyboard highlight/Esc/type-ahead, right-click inside the
+# menu swallowed, separator AT press inert, checkable +
+# submenu AT names, submenu click toggles, checked row check
+# takes the glyph slot, press-drag activates release row.
+# Renumber by landing order vs READY D266 pile, never force.
+_wall397 = read("shell/qml/Wallpaper.qml")
+check("D341 DeskMenuRow cleanup/keyboard/press-drag grammar",
+      "deskCleanUpItems" in _wall397
+      and 'action: "cleanup:Name"' in _wall397
+      and "model: win.deskSubItems()" in _wall397
+      and 'typeof action !== "string"' in _wall397
+      and 'sequence: "Escape"' in _wall397
+      and "win.deskMove(1)" in _wall397
+      and "win.deskTypeAhead" in _wall397
+      and "Qt.RightButton" in _wall397
+      and "Accessible.checkable:" in _wall397
+      and '", submenu"' in _wall397
+      and "win.deskSubMenu === it.submenu" in _wall397
+      and "deskIndexAtY" in _wall397
+      and "model: win.deskSortItems" not in _wall397)
+
+# --- D342 Weather map tile PNG header (backend batch398):
+# isPng accepted signature + "IHDR" alone, so a body with IHDR
+# length 0 / 0x0 dimensions (the old test fixture itself) was
+# cached and counted usable for 30 days -- blank tile, never
+# refetched. IHDR length must be 13 and width/height each
+# 1..2^31-1, all within the 24-byte prefix the cache reads.
+# Renumber by landing order vs READY D266 pile, never force.
+_map398 = read("apps/glass-weather/src/maptiles.cpp")
+check("D342 map tile isPng validates IHDR length and dimensions",
+      "be32(8) == 13" in _map398
+      and "width <= 0x7fffffffu" in _map398
+      and "height <= 0x7fffffffu" in _map398
+      and "batch398" in read(
+          "apps/glass-weather/tests/maptiles-test.cpp"))
+
+# --- D343 security batch401: Reminders store bounded load ---
+_rem401 = read("apps/glass-reminders/src/backend.cpp")
+_remd401 = read("apps/glass-reminders/daemon/main.cpp")
+check("D343 Reminders stores bounded regular-only load (app+daemon)",
+      "kMaxRemindersStoreBytes" in _rem401
+      and "O_NONBLOCK" in _rem401 and "S_ISREG" in _rem401
+      and "f.readAll()" not in _rem401
+      and "kMaxRemindersStoreBytes" in _remd401
+      and "readBoundedStore" in _remd401
+      and "f.readAll()" not in _remd401)
+
+# --- D344 Photos remote bodies capped while streaming
+# (security batch406): map-tile and Nominatim place-search
+# replies were readAll()ed unbounded (tile 2 MiB check ran only
+# after buffering, 6 concurrent; place parse capped only its
+# 8-result output). downloadProgress aborts past the caps now,
+# parsePlaceSearch caps input/scan/label. Renumber by landing
+# order vs READY pile, never force.
+_ph406 = read("apps/glass-photos/src/backend.cpp")
+_al406 = read("apps/glass-photos/src/autolibrary.cpp")
+check("D344 photos tile/place downloads abort past cap, parse bounded",
+      _ph406.count("QNetworkReply::downloadProgress") >= 2
+      and "glassTileTooLarge" in _ph406
+      and "glassPlaceTooLarge" in _ph406
+      and "json.size() > 1024 * 1024" in _al406
+      and "++scanned > 64" in _al406
+      and ".left(512)" in _al406
+      and "batch406" in read(
+          "apps/glass-photos/tests/autolibrary-test.cpp"))
+
+# --- D345 Text math-eval parser recursion bound (backend
+# batch408): parsePower/parseUnary/parseAtom recursed per
+# '^'/sign/paren/function with no limit, so a pasted deeply
+# nested selection overflowed the stack and crashed the
+# editor. DepthGuard caps counted frames; deep input errors.
+# Renumber by landing order vs READY pile, never force.
+_depth408 = read("apps/glass-text/src/depth2.h")
+check("D345 text math parser recursion bounded, deep input errors",
+      "kMaxDepth = 1000" in _depth408
+      and _depth408.count("DepthGuard guard(*this);") == 3
+      and "expression nested too deeply" in _depth408
+      and "batch408" in read(
+          "apps/glass-text/tests/depth2-test.cpp"))
+
+# --- D346 Mail mailto intake bounded + header-safe
+# (security batch411): the x-scheme-handler/mailto argument is
+# untrusted (any app/web page picks recipient/subject/body) and
+# was persisted verbatim as the user's draft -- oversize links
+# bloated drafts.json, CR/LF in recipient/subject stored a
+# header-injection payload, bidi spoofed the draft list, ?to=
+# was ignored and ?cc=/?bcc= silently dropped. Cap + validate
+# + strip + surface now. Renumber by landing order vs READY
+# pile (tip tail D193, claims through D269), never force.
+_mail411 = read("apps/glass-mail/src/backend.cpp")
+check("D346 mail mailto intake bounded, header-safe, cc/bcc surfaced",
+      "security batch411" in _mail411
+      and "arg.size() > 65536" in _mail411
+      and "validRecipientList(recipient)" in _mail411
+      and "stripHeaderUnsafe(" in _mail411
+      and "cleanMailtoBody(" in _mail411
+      and "Cc/Bcc were not added" in _mail411
+      and "saveDraft(QString(), url.path()," not in _mail411
+      and "batch411" in read(
+          "apps/glass-mail/tests/mailto-test.cpp"))
+
+# --- D347 Spreadsheet non-finite formula result (backend413):
+# overflow / inf-inf displayed raw "inf"/"nan" as numeric and
+# propagated to dependents; plain "inf"/"nan"/"-inf" cells
+# parsed as doubles and counted numeric. Non-finite result is
+# #ERR, plain non-finite is a text label (#VALUE on reference).
+# D194-D270 claimed by READY pile, renumber by landing order.
+_sheet413 = read("apps/glass-spreadsheet/src/backend.cpp")
+check("D347 spreadsheet non-finite result #ERR, label not numeric",
+      "if (e.isEmpty() && !std::isfinite(v)) e = QStringLiteral(\"#ERR\")" in _sheet413
+      and "numeric[idx] = ok && std::isfinite(v)" in _sheet413
+      and "if (!std::isfinite(v)) return QStringLiteral(\"#ERR\")" in _sheet413
+      and "formulanonfinite" in read(
+          "apps/glass-spreadsheet/tests/formulanonfinite-test.cpp"))
+
+# --- D348 Fonts fc-list output bounded + family sanitised
+# (security batch416): family names are font-file-controlled,
+# so fc-list stdout/stderr is untrusted; drain incrementally
+# with 4 MiB / 64 KiB caps, refuse over-cap honestly, strip
+# control/bidi from family names. Renumber by landing order
+# vs READY pile, never force.
+_fonts416 = read("apps/glass-fonts/src/backend.cpp")
+check("D348 fonts fc-list output capped, family names sanitised",
+      "kMaxStdout = 4 * 1024 * 1024" in _fonts416
+      and "kMaxStderr = 64 * 1024" in _fonts416
+      and "returned too much data" in _fonts416
+      and "0x202a" in _fonts416
+      and "readAllStandardOutput())" not in _fonts416.split("drain =")[0].split("waitForFinished(timeoutMs)")[-1]
+      and "batch416" in read("apps/glass-fonts/tests/fclist-test.cpp"))
+
+# --- D349 Files Kind word echoes only extension-like unknown
+# suffixes (batch418): filename/archive-controlled suffixes
+# with spaces/newlines/bidi or archive-scale length must not
+# reach the Kind column verbatim/unbounded; plain "File".
+_fk349 = read("apps/glass-files/src/filekind.cpp")
+check("D349 kind word echoes only extension-like suffixes",
+      "kMaxEchoedSuffix" in _fk349
+      and "isEchoableSuffix" in _fk349
+      and "isEchoableSuffix(e)" in _fk349)
+
+# --- D350 Translate TSV export injection (security batch421):
+# exportList(tsv)/exportFlashcards/exportGlossary wrote stored
+# source/target/glossary text verbatim -- tab/CR/LF forged extra
+# cells/rows and a leading = + - @ | % cell became a spreadsheet
+# formula when the export was opened. Every text cell now goes
+# through tsvCell(). Renumber by landing order vs READY pile.
+_tr421 = read("apps/glass-translate/src/backend.cpp")
+check("D350 translate TSV exports tsvCell every text cell",
+      "QString tsvCell(QString text)" in _tr421
+      and _tr421.count("tsvCell(") >= 14
+      and "batch421" in read(
+          "apps/glass-translate/tests/tsvexport-test.cpp"))
+
+# --- D351 DwellArea grammar (frontend422 Dec 24, testing419
+# F1-F7): HoverHandler flipped both DwellAreas to AllButtons so
+# right/middle fired the primary action; disabled/opacity-0
+# still dwell-fired; arming under a resting pointer never
+# started; wheel never cancelled; AT noise; cursor mismatch;
+# RT/narrow bar invisible. Renumber by landing order vs READY
+# pile (D273 last claimed), never force.
+_dwell422 = [read("shell/qml/MenuBar.qml"),
+             read("shell/qml/StageStrip.qml")]
+check("D351 DwellArea left-only, gated, wheel/right supersede, AT-ignored",
+      all("acceptedButtons: Qt.LeftButton" in _d
+          and "cursorShape: Qt.ArrowCursor" in _d
+          and _d.count("Accessible.ignored: true") >= 2
+          and "dwellEffectiveOpacity" in _d
+          and "onEnabledChanged" in _d
+          and "dwellStartIfHovered" in _d
+          and "Qt.RightButton | Qt.MiddleButton" in _d
+          and "WheelHandler" in _d
+          and "Theme.reduceTransparency || Theme.increaseContrast" in _d
+          for _d in _dwell422)
+      and "acceptedButtons: Qt.LeftButton | Qt.RightButton"
+          in _dwell422[0])
+
+# --- D352 Calculator convertValue intermediate overflow
+# (backend batch423): v * factor in double overflowed to inf
+# (1e308 km -> mi, even km -> km) or underflowed to 0
+# (1e-320 mg -> mg), the affine temperature step likewise
+# (9.9e307 C -> F), and a tiny manual currency rate made its
+# reciprocal factor inf -- representable results were refused
+# as out of range or silently zeroed. Factors and the whole
+# conversion compute in long double now; only a result past
+# DBL_MAX or a non-finite input is refused. Renumber by
+# landing order vs READY pile (D273 last claimed), never force.
+_calc423 = read("apps/glass-calculator/src/backend.cpp")
+check("D352 calculator conversion computes in long double",
+      "long double factor" in _calc423
+      and "static_cast<long double>(v) * from.factor() / to.factor()"
+          in _calc423
+      and "1.0L / rate" in _calc423
+      and "v * from.factor() / to.factor()" not in _calc423
+      and "batch423" in read(
+          "apps/glass-calculator/tests/unit-test.cpp"))
+
+# --- D353 Music lyrics intake opens regular files only
+# (security batch426): a FIFO / symlink-to-FIFO / /dev/zero
+# planted as the .lrc sidecar or the track itself must not
+# block or feed loadForTrack on the GUI thread. Renumber by
+# landing order vs READY pile, never force.
+_lyr426 = read("apps/glass-music/src/lyrics.cpp")
+check("D353 lyrics sidecar/track regular-file-only open",
+      "openRegularFile" in _lyr426
+      and "O_NONBLOCK" in _lyr426
+      and "S_ISREG" in _lyr426
+      and "openRegularFile(file, candidate)" in _lyr426
+      and "openRegularFile(file, trackPath)" in _lyr426
+      and "batch426" in read("apps/glass-music/tests/lyrics-test.cpp"))
+
+# --- D354 Weather comfort metrics non-finite/sub-absolute-zero
+# (backend batch428): unbounded API/stored temp made heatIndexC/
+# dewPointC/absoluteHumidityGm3 return inf/NaN optionals (1e308 C,
+# Magnus poles -237.7/-243.5 C, -273.15 C) and below-absolute-zero
+# inputs a negative absolute humidity / fake wind chill; backend
+# setOpt stored them instead of omitting. physicalTemp floor +
+# finiteResult + Magnus-pole guards now. Renumber by landing
+# order vs READY pile (D274 claimed in parallel), never force.
+_der428 = read("apps/glass-weather/src/derived.cpp")
+check("D354 weather comfort metrics omit non-finite/sub-absolute-zero",
+      "bool physicalTemp(double tempC)" in _der428
+      and "tempC > -273.15" in _der428
+      and _der428.count("finiteResult(") >= 5
+      and "if (b + tempC == 0.0) return std::nullopt" in _der428
+      and "if (tempC + 243.5 == 0.0) return std::nullopt" in _der428
+      and "batch428" in read(
+          "apps/glass-weather/tests/derived-test.cpp"))
+
+# --- D355 file-chooser portal app-supplied names (security
+# batch431): SaveFiles ".." / "." survived QFileInfo().fileName()
+# and joined onto the picked folder, granting the parent/the
+# folder itself; SaveFile current_name "../../x.desktop" was
+# prefilled verbatim. Names reduce to one plain file name or
+# are refused, re-validated at the accept join; caller-named
+# handle paths cannot collide with the portal object or an
+# in-flight request, only registered handles unregister, and
+# the request queue / name / filter / label sizes are bounded.
+# Renumber by landing order vs READY pile, never force.
+_portal431 = read("apps/glass-files/src/portalmain.cpp")
+_pnames431 = read("apps/glass-files/src/portalnames.h")
+check("D355 portal names plain-file only, handle/queue bounded",
+      "portalnames::plainFileName" in _portal431
+      and "portalnames::saveFileUris" in _portal431
+      and "handleRegistered" in _portal431
+      and "kMaxQueuedRequests" in _portal431
+      and 'name == QStringLiteral("..")' in _pnames431
+      and "QFileInfo(pathFromBytes(f)).fileName()" not in _portal431
+      and "batch431" in read(
+          "apps/glass-files/tests/portalnames-test.cpp"))
+
+# --- D356 Files mime icon provider bounds (backend batch433):
+# requested side was unbounded (scalable SVG theme icon at 4096
+# -> 64 MiB pixmap, side^2 toward OOM; caller asks 192) and
+# ".." passed the name charset, serving a planted "...png".
+# Side clamped to 512; dot/dotdot/overlong (>255) names refused
+# before any theme probe. Renumber by landing order vs READY
+# pile (D276 claimed in parallel), never force.
+_mip433 = read("apps/glass-files/src/mimeiconprovider.cpp")
+check("D356 mime icon provider clamps side, refuses dot names",
+      "qMin(requestedSize.width(), 512)" in _mip433
+      and 'name == QLatin1String("..")' in _mip433
+      and "name.size() > 255" in _mip433
+      and "batch433" in read(
+          "apps/glass-files/tests/mimeicon-test.cpp"))
+
+# --- D357 CalDAV multistatus hrefs same-origin only
+# (security436 Dec 24): server-supplied principal/calendar-home/
+# calendar/event hrefs become authenticated request targets and
+# are stored across syncs; a foreign-origin href would be
+# offered the account password and receive PUT/DELETE traffic.
+# parseMultistatus keeps only same-origin hrefs (scheme/host/
+# effective port), strips userinfo/fragment, and discovery
+# drops empty-href calendars. Renumber by landing order vs
+# READY pile (D276 last claimed), never force.
+_caldav436 = read("apps/glass-calendar/src/caldav.cpp")
+check("D357 CalDAV hrefs same-origin, no foreign auth target",
+      "QString sameOriginHref(const QUrl& base" in _caldav436
+      and "sameOriginHref(base, value)" in _caldav436
+      and "url.setUserInfo(QString())" in _caldav436
+      and "holdsEvents(res) && !res.href.isEmpty()" in _caldav436
+      and "base.resolved(QUrl(value)).toString()" not in _caldav436
+      and "batch436" in read(
+          "apps/glass-calendar/tests/hreforigin-test.cpp"))
+
+# --- D358 lock-surface configure latch (backend batch438):
+# _glassConfigured was set before the LayerShellQt handle /
+# screen checks, so a failed configure latched the lock window
+# as configured: main.cpp skipped its SurfaceHost fallback and
+# retries returned early, leaving a plain toplevel instead of a
+# full-output Overlay lock surface. Latch only after full
+# success (handle + screen pin); non-lock windows refused.
+# Renumber by landing order vs READY pile, never force.
+_ls438 = read("shell/src/locksurfaces.cpp")
+check("D358 lock surface latches only after full configure",
+      'w->objectName() != QLatin1String("lock")' in _ls438
+      and _ls438.index("if (!ls)")
+          < _ls438.index('setProperty("_glassConfigured", true)')
+      and _ls438.index("if (!w->screen())")
+          < _ls438.index('setProperty("_glassConfigured", true)')
+      and "batch438" in read("shell/tests/locklatch-test.cpp"))
+
+# --- D359 MPRIS metadata/artUrl intake (security batch441):
+# any session-bus client (or a browser republishing web media
+# metadata) controls title/artist/album/identity/status/artUrl.
+# artUrl must never make the shell fetch loopback/LAN/link-local
+# or decode an arbitrary/oversize/FIFO local file; text is
+# bounded + bidi/control-stripped; status snaps to the MPRIS
+# vocabulary; the player map is capped. Renumber by landing
+# order vs READY pile, never force.
+_mpris441 = read("shell/src/mpris.cpp")
+check("D359 MPRIS artUrl/text intake sanitised, player map capped",
+      "safeArtUrl(" in _mpris441
+      and "cleanMetaText(" in _mpris441
+      and "snapStatus(" in _mpris441
+      and "hostIsPrivate(" in _mpris441
+      and "numericIpv4(" in _mpris441
+      and "kMaxPlayers = 32" in _mpris441
+      and "batch441" in read("shell/tests/mpris-metadata-test.cpp"))
+
+# --- D360 music library-watch clock/walk (backend batch443):
+# the debounce was fed wall-clock epoch ms and its delay cast
+# to int for QTimer, so a clock step backwards armed the
+# auto-rescan for the size of the step (negative past 24.8 d)
+# and the library went stale; the subdir walk also collected
+# every directory in the tree on the GUI thread though only
+# 1024 can be watched. Monotonic clock + bounded delay/walk.
+# Renumber by landing order vs READY pile, never force.
+_lw443 = read("apps/glass-music/src/librarywatch.h")
+_mb443 = read("apps/glass-music/src/backend.cpp")
+check("D360 music watch monotonic clock, bounded delay/walk",
+      "QElapsedTimer" in read("apps/glass-music/src/backend.h")
+      and "m_watchClock.elapsed()" in _mb443
+      and "currentMSecsSinceEpoch" not in _mb443
+      and "kMaxScannedSubdirs" in _lw443
+      and "kMaxScannedSubdirs" in _mb443
+      and "nowMs < lastChangeAt" in _lw443
+      and "batch443" in read(
+          "apps/glass-music/tests/librarywatch-test.cpp"))
+
+# --- D361 browser scheme-handler URL intake (security batch446):
+# argv URL was persisted verbatim to history.json (credentials,
+# bidi/control spoofing, oversize bloat, no 200 trim on intake);
+# bookmarks stored any scheme with credentials/spoofed titles.
+# Cleaned http/https/file only now. Renumber by landing order
+# vs READY pile, never force.
+_browser446 = read("apps/glass-browser/src/backend.cpp")
+check("D361 browser URL intake cleaned, no credential/spoof persist",
+      "cleanIntakeUrl" in _browser446
+      and "url.setUserInfo(QString())" in _browser446
+      and "kMaxUrlChars = 8192" in _browser446
+      and "kMaxHistory = 200" in _browser446
+      and "m_initialUrl = arg" not in _browser446
+      and "batch446" in read(
+          "apps/glass-browser/tests/urlintake-test.cpp"))
+
+# --- D362 weather units finite-but-impossible values (backend
+# batch448): formatters rejected only non-finite/negative, so a
+# corrupt snapshot/API field of 1e30 reached qRound (out-of-range
+# double->int, "-2147483648 km/h") or printed a 30-digit fake
+# number. Generous physical ceilings per quantity, dash beyond.
+# Renumber by landing order vs READY pile, never force.
+_units362 = read("apps/glass-weather/src/units.cpp")
+check("D362 weather unit formatters reject impossible values",
+      "kmh > 2000.0" in _units362
+      and "hpa < 100.0 || hpa > 2000.0" in _units362
+      and "mm > 10000.0" in _units362
+      and "cm > 10000.0" in _units362
+      and "km > 1000.0" in _units362
+      and "metres < -20000.0" in _units362
+      and "metres > 20000.0" in _units362)
+
+# --- D363 Photos deleted-photos/photo-locations store intake
+# (security451): constructor loads are regular-file bounded
+# reads (planted FIFO/device cannot hang Photos, oversize store
+# cannot stream whole), parse caps count/path, hash must be
+# sha256 hex, coordinates must be stored numbers, location
+# labels are spoof-stripped/capped on load and on save.
+# Renumber by landing order vs READY pile, never force.
+_photo451 = read("apps/glass-photos/src/backend.cpp")
+_auto451 = read("apps/glass-photos/src/autolibrary.cpp")
+check("D363 photos store intake bounded and cleaned",
+      "readBoundedStoreFile(tombstonesFile())" in _photo451
+      and "readBoundedStoreFile(userLocationsFile())" in _photo451
+      and "parseTombstones(f.readAll())" not in _photo451
+      and "parseUserLocations(f.readAll())" not in _photo451
+      and "kMaxTombstones" in _auto451
+      and "kMaxUserLocations" in _auto451
+      and "validTombstoneHash" in _auto451
+      and "cleanLocationLabel" in _auto451
+      and "cleanLocationLabel(label)" in _photo451
+      and "batch451" in read(
+          "apps/glass-photos/tests/photostore-test.cpp"))
+
+# --- D364 notes smart-folder/tag-colour stores bounded
+# (backend batch453): loadList readAll()ed smartfolders.json /
+# tagcolors.json with no regular-file or size check (planted
+# FIFO hung Notes in its constructor), counts were unbounded
+# (O(n^2) load dedupe + per-folder count scans), and drifted
+# entries coerced string numbers/bools, huge ids/stamps and
+# bidi/control display text into trusted rules. Bounded
+# regular-file reads (4 MiB rule stores), 1024/4096 caps on
+# load/sync/create, strict field types + id/stamp shape,
+# spoofing chars rejected. Renumber by landing order vs
+# READY pile, never force.
+_notes453 = read("apps/glass-notes/src/backend.cpp")
+check("D364 notes smart/tag stores bounded, strict, capped",
+      "kMaxRuleStoreBytes" in _notes453
+      and "kMaxSmartFolders = 1024" in _notes453
+      and "kMaxTagColors = 4096" in _notes453
+      and "readBoundedStoreFile" in _notes453
+      and "hasSpoofingChars" in _notes453
+      and "batch453" in _notes453
+      and "batch453" in read(
+          "apps/glass-notes/tests/smart-test.cpp")
+      and "batch453" in read(
+          "apps/glass-notes/tests/tag-test.cpp"))
+
+# --- D365 screenshot capture name blind to planted dangling
+# symlink (security batch456): uniqueCapturePath used
+# QFileInfo::exists(), which follows links, so a dangling
+# "Glass Screenshot <stamp>.png" in the save folder read as
+# free and spectacle -o wrote the PNG through it, creating /
+# overwriting the target outside the folder. Name taken =
+# exists() || isSymLink(), bounded scan, empty = honest
+# refusal in capture(). Renumber by landing order vs READY
+# D194-D281 pile, never force.
+_shot456 = read("apps/glass-screenshot/src/captureoptions.cpp")
+_shot456b = read("apps/glass-screenshot/src/backend.cpp")
+check("D365 screenshot capture name skips dangling links, bounded",
+      "!info.exists() && !info.isSymLink()" in _shot456
+      and "QFileInfo::exists(file)" not in _shot456
+      and "n < 10000" in _shot456
+      and "file.isEmpty()" in _shot456b
+      and "batch456" in read(
+          "apps/glass-screenshot/tests/captureoptions-test.cpp"))
+
+# --- D366 Prefs stored-value load validation (backend
+# batch458): GlassPreferences loaded glass-ui.conf raw --
+# glassAlpha 999/nan/inf reached Theme's Qt.rgba() alpha,
+# an invalid/huge accent reached QML colour bindings, and
+# QVariant::toBool() invented a11y settings
+# (reduceMotion=banana loaded as true). Load now obeys the
+# setter rules: exact bool/"true"/"false"/"1"/"0" forms,
+# bounded printable QColor-valid accent, finite clamped
+# alpha, drift falls back to shipped defaults.
+_prefs458 = read("apps/glass-ui/src/glasspreferences.cpp")
+check("D366 prefs stored values validated on load",
+      "storedBool" in _prefs458
+      and "cleanAccent" in _prefs458
+      and "storedAlpha" in _prefs458
+      and "std::isfinite" in _prefs458
+      and ".toBool()" not in _prefs458.split("storedBool")[0]
+      and "s.value(kGlassAlpha, m_glassAlpha).toDouble()" not in _prefs458)
+
+# --- D367 Text recovery/session snapshot load bounded
+# (security batch461): readRecovery/readSession readAll()ed
+# recovery.json/session.json on launch -- planted FIFO or
+# /dev/zero symlink hung Text, huge snapshot streamed whole,
+# drifted entries coerced (numeric text invented an empty
+# recovered doc, bidi/control/oversize paths kept). Bounded
+# regular-file reads (64 MiB recovery / 1 MiB session),
+# strict field types + path/format shape. Renumber by
+# landing order vs READY pile, never force.
+_text461 = read("apps/glass-text/src/backend.cpp")
+_rec461 = read("apps/glass-text/src/recovery.h")
+_depth461 = read("apps/glass-text/src/depth.h")
+check("D367 text snapshot load bounded, strict, capped",
+      "readBoundedSnapshot" in _text461
+      and "kMaxRecoveryBytes" in _text461
+      and "kMaxSessionBytes" in _text461
+      and "S_ISREG" in _text461
+      and "decode(f.readAll())" not in _text461
+      and "decodeSession(f.readAll())" not in _text461
+      and "validSnapshotPath" in _rec461
+      and "sessionPathSpoofing" in _depth461
+      and "batch461" in read(
+          "apps/glass-text/tests/snapshotload-test.cpp"))
+
+# --- D368 Passwords vault load (batch463+466 merged
+# landing): fd-judged O_NONBLOCK regular-file bounded reads
+# (466 readBoundedFile) + strict drift cleaning, corrupt
+# preserve-aside, no symlink write-through (463), and a
+# planted non-regular passphrase counts as SET via lstat
+# (466 fail-closed, never offer set-a-new over a live vault).
+_pw463 = read("apps/glass-passwords/src/backend.cpp")
+check("D368 passwords vault load bounded, drift cleaned, FIFO-safe, no fail-open",
+      "kMaxVaultBytes" in _pw463
+      and "cleanVaultEntry" in _pw463
+      and "readBoundedFile" in _pw463
+      and "O_RDONLY | O_NONBLOCK | O_CLOEXEC" in _pw463
+      and "S_ISREG(st.st_mode)" in _pw463
+      and "::lstat" in _pw463
+      and "preserveAside(path)" in _pw463
+      and "kMaxVaultEntries = 4096" in _pw463
+      and _pw463.count("unlinkSymlink(") == 3
+      and "f.readAll()" not in _pw463
+      and "vaultload" in read(
+          "apps/glass-passwords/tests/vaultload-test.cpp"))
+
+# --- D369 Books library scan bounded + regular-file reader
+# (backend468 Dec 24): refresh() capped scanned entries/books,
+# only regular files listed, sizeKb qint64, bidi/control title
+# stripped, readBook refuses FIFO/device before opening.
+# Renumber by landing order vs READY pile, never force.
+_books468 = read("apps/glass-books/src/backend.cpp")
+check("D369 Books scan bounded, regular-file only, clean titles",
+      "kMaxBooks = 10000" in _books468
+      and "kMaxScannedEntries = 50000" in _books468
+      and "S_ISREG" in _books468
+      and "cleanTitle" in _books468
+      and "qint64(fi.size() / 1024)" in _books468
+      and "int(fi.size() / 1024)" not in _books468
+      and "bookslibrary" in read(
+          "apps/glass-books/tests/run-bookslibrary-test.sh"))
+
+# --- D370 lock marker load never blocks / fails closed
+# (security471 Dec 24): runtime-dir marker files are same-uid
+# writable; a planted FIFO blocked QFile::open in the guard
+# poll / shell re-assert / startup recovery (fail-open), and
+# a dangling/garbage marker read as absent. Bounded fd-judged
+# regular-file reads; existing-but-untrusted marker reads
+# locked-not-ready; writes never go through a planted link.
+_lock370 = read("shell/src/lockstate.h")
+check("D370 lock marker load bounded, FIFO-proof, fail-closed",
+      "readBoundedMarkerFile" in _lock370
+      and "O_NONBLOCK" in _lock370
+      and "S_ISREG" in _lock370
+      and "removeNonRegularMarkerEntry" in _lock370
+      and "readBoundedMarkerFile(markerPath(), 4096)" in _lock370
+      and "readBoundedMarkerFile(crashLoopPath(), 512)" in _lock370
+      and "readBoundedMarkerFile(shellPidPath(), 64)" in _lock370)
+
+# --- D371 Recorder recordings list bounded + regular-file only
+# (backend473 Dec 24): refresh() capped scanned entries/memos,
+# only regular files listed (symlink-to-FIFO excluded), sizeKb
+# qint64, bidi/control name stripped, path byte-exact.
+# Renumber by landing order vs READY pile, never force.
+_rec473 = read("apps/glass-recorder/src/backend.cpp")
+check("D371 Recorder list bounded, regular-file only, clean names",
+      "kMaxRecordings = 10000" in _rec473
+      and "kMaxScannedEntries = 50000" in _rec473
+      and "S_ISREG" in _rec473
+      and "cleanName" in _rec473
+      and "qint64(fi.size() / 1024)" in _rec473
+      and "int(fi.size() / 1024)" not in _rec473)
+
+# --- D372 first-run app-profile load/write (security batch476):
+# writeFirstRunProfile QFile-opened app-profiles/<id>.json on
+# focus publish -- planted FIFO hung the shell, /dev/zero link
+# streamed unbounded, victim link was truncated/overwritten,
+# dangling link blocked the profile, symlinked app-profiles dir
+# redirected writes. Bounded fd-judged read + rename-over write
+# now; renumber D288 by landing order vs READY pile, never force.
+_fa476 = read("shell/src/focusedapp.cpp")
+check("D372 app-profile load bounded, no link write-through",
+      "readBoundedProfile" in _fa476
+      and "writeProfileAtomic" in _fa476
+      and "O_NONBLOCK | O_NOFOLLOW" in _fa476
+      and "kMaxProfileBytes" in _fa476
+      and "QSaveFile" in _fa476
+      and "f.readAll()" not in _fa476.split("writeFirstRunProfile")[1].split("withAuthenticatedSender")[0]
+      and "batch476" in read("shell/tests/appprofileload-test.cpp"))
+
+# --- D373 Screenshot recents bounded + regular-file only
+# (backend478 Dec 24): refreshRecents() capped scanned
+# entries/candidates, only regular files listed
+# (symlink-to-FIFO excluded), bidi/control name stripped,
+# path byte-exact, truncation honestly reported.
+# Renumber by landing order vs READY pile, never force.
+_shot478 = read("apps/glass-screenshot/src/backend.cpp")
+check("D373 Screenshot recents bounded, regular-file only, clean names",
+      "kMaxRecentCandidates = 10000" in _shot478
+      and "kMaxScannedEntries = 50000" in _shot478
+      and "S_ISREG" in _shot478
+      and "cleanRecentName" in _shot478
+      and "kRecentsScanNote" in _shot478)
+
+# --- D374 backend batch483: Camera recent-photos scan bounded
+# + regular-file-only (symlink-to-FIFO never listed/opened),
+# clean display name, honest truncation note. Renumber by
+# landing order vs READY pile (D289 claimed by batch481),
+# never force.
+_cam483 = read("apps/glass-camera/src/backend.cpp")
+_recent483 = read("apps/glass-camera/src/recentphotos.h")
+check("D374 camera recent-photos scan bounded regular-only",
+      "RecentPhotos::scan(picturesDir())" in _cam483
+      and "RecentPhotos::cleanName(fi)" in _cam483
+      and "recentPhotosNote" in read("apps/glass-camera/src/backend.h")
+      and "Camera.recentPhotosNote" in read("apps/glass-camera/qml/Main.qml")
+      and "kMaxCandidates = 10000" in _recent483
+      and "kMaxScannedEntries = 50000" in _recent483
+      and "S_ISREG" in _recent483
+      and "may be missing" in _recent483)
+
+# --- D375 Messages sms/share intake capped + stripped
+# (security batch486): x-scheme-handler/sms argv is untrusted;
+# intake was persisted verbatim (near-ARG_MAX bloat, bidi/control
+# bubble spoofing, recipient-only sms: stored the number as a
+# message, smsto: stored whole). Cap + strip + body required.
+# Renumber by landing order vs READY D194-D289 pile, never force.
+_msg486 = read("apps/glass-messages/src/backend.cpp")
+check("D375 Messages sms intake capped, stripped, body required",
+      "sanitizeIntakeText(" in _msg486
+      and "32768" in _msg486
+      and "isBidiControl" in _msg486
+      and 'QStringLiteral("smsto:")' in _msg486
+      and "text = arg.mid(4)" not in _msg486
+      and "batch486" in read(
+          "apps/glass-messages/tests/smsintake-test.cpp"))
+
+# --- D376 GlassAppMenu publish bounds (backend488): payload
+# bounded/sanitised publisher-side to shell caps, oversized
+# menus degrade to generic instead of silent whole-drop,
+# verify budget not reset per typing flip, owner-change
+# generation invalidates in-flight verification.
+_appmenu376 = read("apps/glass-ui/src/glassappmenu.cpp")
+check("D376 appmenu publish bounded, verify rate/generation",
+      "cleanDisplay(appName, 128)" in _appmenu376
+      and "cleanDisplay(title, 512)" in _appmenu376
+      and "kMaxMenusJson = 262144" in _appmenu376
+      and "id.size() > 96" in _appmenu376
+      and "0x202a" in _appmenu376
+      and "if (!wasPending)" in _appmenu376
+      and "m_retryTimer->isActive()" in _appmenu376
+      and "++m_verifyGeneration" in _appmenu376
+      and _appmenu376.count("generation != m_verifyGeneration") >= 2)
+
+# --- D377 Go to Line bounds (backend493): pasted input bounded
+# before any copy/scan, line counting in place (no whole-prefix
+# copy on the GUI thread), CRLF CR belongs to the line ending.
+_goto377 = read("apps/glass-text/src/goto.h")
+check("D377 goto input bounded, no prefix copy, CRLF line end",
+      "kMaxInputChars = 128" in _goto377
+      and "input.size() > kMaxInputChars" in _goto377
+      and "text.left(offset)" not in _goto377
+      and "QLatin1Char('\\r')" in _goto377)
+
+# --- D378 Sample Process parsers validate /proc fields
+# (backend498 Dec 24): parseStat refuses oversize/no-") "/
+# unknown-state/non-numeric/negative/overflowing fields without
+# touching outputs (never silent CPU 0 / 0:00), wchan is one
+# bounded kernel symbol or a dash, syscall numbers are canonical
+# unsigned, unknown thread states never reach the summary
+# verbatim. Renumber by landing order vs READY pile, never force.
+_sample498 = read("apps/glass-monitor/src/sample.cpp")
+check("D378 sample parsers validate proc fields",
+      "raw.size() > 8192" in _sample498
+      and "isStateChar" in _sample498
+      and "numeric_limits<qint64>::max() - stime" in _sample498
+      and "w.size() > 128" in _sample498
+      and "n > 100000" in _sample498
+      and "singleLetter" in _sample498
+      and "batch498" in read(
+          "apps/glass-monitor/tests/sample-test.cpp"))
+
+# --- D379 Calendar grid helpers never fabricate a calendar fact
+# (backend503 Dec 24): daysInMonth invalid year/month is 0 not an
+# invented 30, weekDates invalid/oversize date is a blank 7-entry
+# week not the current week, dateLabel invalid/oversize date or
+# format is empty (input never echoed verbatim, format never
+# expanded unbounded), bounded ISO parse shared with daysBetween.
+# Renumber by landing order vs READY pile, never force.
+_cal503 = read("apps/glass-calendar/src/backend.cpp")
+check("D379 calendar grid helpers validate invalid input",
+      "parseGridDate" in _cal503
+      and "date.size() > 32" in _cal503
+      and "first.isValid() ? first.daysInMonth() : 0" in _cal503
+      and "if (!d.isValid()) d = QDate::currentDate()" not in _cal503
+      and "format.size() > 64" in _cal503
+      and "gridhelpers-test.cpp" in read(
+          "apps/glass-calendar/tests/run-gridhelpers-test.sh"))
+
+# --- D380 Text samePath alias completeness (backend508):
+# hard links, a symlinked parent folder over an uncreated
+# file, and a dangling final symlink must all read as the
+# same file, or one file opens in two tabs / Save As clobbers
+# another tab. Renumber by landing order vs READY pile
+# (D294 claimed by batch502/503/506), never force.
+_fd508 = read("apps/glass-text/src/filedialog.h")
+check("D380 text samePath hardlink/symlink-parent/dangling aliases",
+      "resolvedForCompare" in _fd508
+      and "st_dev" in _fd508 and "st_ino" in _fd508
+      and "batch508" in read(
+          "apps/glass-text/tests/file-dialog-test.cpp"))
+
+# --- D381 reminders quick-add Feb 29 (backend batch513): a
+# no-year month-name date is the next occurrence, so Feb 29
+# scans to the next leap year -- never dropped as invalid in
+# a non-leap year, never clamped to Feb 28 by addYears(1).
+_rem513 = read("apps/glass-reminders/src/backend.cpp")
+_nl513 = read("apps/glass-reminders/tests/nl-test.cpp")
+check("D381 quick-add Feb 29 next leap day, no clamp/drop",
+      "monthDayDate" in _rem513
+      and "today.year() + 8" in _rem513
+      and "d = d.addYears(1)" not in _rem513
+      and '"2028-02-29"' in _nl513
+      and '"Party Feb 29 2026"' in _nl513)
+
+# --- D382 Weather move-by extreme delta cannot overflow
+# (backend518 Dec 24): canMove widened to long long before
+# index+delta; Q_INVOKABLE movePlaceBy bounds-checks via
+# canMove before forming index+delta. Renumber by landing
+# order vs READY pile, never force.
+_po518 = read("apps/glass-weather/src/placeorder.cpp")
+_be518 = read("apps/glass-weather/src/backend.cpp")
+check("D382 weather move-by extreme delta overflow-safe",
+      "static_cast<long long>(index) + delta" in _po518
+      and "weatherplaces::canMove(int(m_places.size()), index, delta)" in _be518
+      and "INT_MAX delta cannot move" in read("apps/glass-weather/tests/placeorder-test.cpp"))
+
+# --- D383 Files group-by label integrity (backend batch523):
+# grouping labelFor/rankFor had 0 findings mentions. Custom-tag
+# case ties made the group depend on stored order and the
+# case-insensitive group sort interleaved case-variant tag
+# groups (headers repeated); a real "No Tags" tag merged into
+# the untagged group; bidi/control/format xattr text spoofed or
+# blanked the header; invalid now fabricated Today, negative
+# size fabricated Zero Bytes, astral first letters filed "#".
+# Renumber by landing order vs READY pile (D297 triple-claimed).
+_grp523 = read("apps/glass-files/src/grouping.cpp")
+_fm523 = read("apps/glass-files/src/filesmodel.cpp")
+check("D383 files grouping labels cannot fabricate/merge/spoof",
+      "cleanTag" in _grp523
+      and "Other_Format" in _grp523
+      and '" (tag)"' in _grp523
+      and "Unknown Size" in _grp523
+      and "!now.isValid()" in _grp523
+      and "surrogateToUcs4" in _grp523
+      and _fm523.count("la.compare(lb) < 0") >= 1
+      and "la.compare(lb)" in _fm523
+      and "batch523" in read(
+          "apps/glass-files/tests/grouping-test.cpp")
+      and "batch523" in read(
+          "apps/glass-files/tests/grouping-model-test.cpp"))
+
+# --- D384 Photos selection union/batch-favourites linear
+# (backend batch528): GlassSelection unite/setFavourites had 0
+# findings mentions; QStringList::contains/removeAll per path
+# made both quadratic -- 40k-path selection/favourites froze
+# Photos ~8.5 s per call on the GUI thread (Cmd+A then
+# Cmd+Shift range, or batch favourite/unfavourite). Membership
+# and removal go through QSet + one filter pass now, order and
+# changed/unchanged counts unchanged. Renumber by landing
+# order vs READY pile (D298 claimed), never force.
+_sel528 = read("apps/glass-photos/src/selection.cpp")
+check("D384 photos selection union/favourites not quadratic",
+      _sel528.count("Batch528") >= 2
+      and "QSet<QString> seen(out.begin(), out.end())" in _sel528
+      and "QSet<QString> removing" in _sel528
+      and "out.contains(p)" not in _sel528
+      and "result.favourites.contains(p)" not in _sel528
+      and "result.favourites.removeAll(p)" not in _sel528
+      and "batch528" in read(
+          "apps/glass-photos/tests/selection-test.cpp"))
+
+# --- D385 stale Team8Controls deleted, no register/swap trap
+# (frontend532 Dec 24, testing529 F1): all four Team8 controls
+# shipped as canonical glass-ui GlassToggle/GlassSlider/
+# GlassSegmented/GlassChevron (formerly Team8*, polish8) with
+# every fix since; the docs copy had 0 call sites yet
+# DESIGN_ALIGNMENT_ALL still told the coordinator to register
+# and swap to it, reverting those fixes. Renumber by landing
+# order vs READY D298/D299 pile, never force.
+_design532 = read("docs/DESIGN_ALIGNMENT_ALL.md")
+_cmake532 = read("apps/glass-ui/CMakeLists.txt")
+_settings532 = read("docs/SETTINGS_ALIGNMENT.md")
+check("D385 Team8Controls deleted, Glass controls canonical",
+      not (ROOT / "docs/team8/Team8Controls.qml").exists()
+      and "GlassSlider\u2192Team8Controls" not in _design532
+      and "GlassToggle\u2192Team8Controls" not in _design532
+      and "GlassSegmented\u2192Team8Controls" not in _design532
+      and "`Team8Controls.qml` \u2192 `apps/glass-ui/qml/`" not in _design532
+      and "deleted frontend532" in _design532
+      and "Swap 68 toggles" not in _settings532
+      and "Register Team8Motion/Team8Controls" not in _settings532
+      and all(f"qml/{n}.qml" in _cmake532 for n in
+              ("GlassToggle", "GlassSlider", "GlassSegmented",
+               "GlassChevron"))
+      and "formerly Team8Slider" in read("apps/glass-ui/qml/GlassSlider.qml"))
+
+# --- D386 Music playlist resolution linear (backend533
+# Dec 24): playlistTracks resolves through the path->rows
+# index in playlisttracks.h, never the paths x tracks nested
+# scan that froze the GUI thread at library/playlist caps.
+# Renumber by landing order vs READY pile (D299 claimed by
+# frontend527/backend528/security531), never force.
+_pl533 = read("apps/glass-music/src/playlisttracks.h")
+_be533 = read("apps/glass-music/src/backend.cpp")
+check("D386 playlist resolution linear, semantics pinned",
+      "QHash<QString, QVariantList> byPath" in _pl533
+      and "out += byPath.value(path)" in _pl533
+      and "PlaylistTracks::resolve(m_playlists, m_tracks, name)"
+          in _be533
+      and "tests/playlisttracks-test.cpp" in _pl533)
+
+# --- D387 Podcasts feed parsing (backend538 Dec 24): Atom link
+# rel honoured (alternate=page, enclosure=audio, self ignored),
+# relative episode URLs resolved against the feed URL and
+# non-http(s) dropped, channel/feed title only, published over
+# updated. Renumber by landing order vs READY pile (D300 claimed
+# frontend532/backend533, D301 security536), never force.
+_fp538 = read("apps/glass-podcasts/src/feedparse.h")
+_be538 = read("apps/glass-podcasts/src/backend.cpp")
+check("D387 podcasts feedparse rel/resolve/title/date pinned",
+      'rel == QStringLiteral("alternate")' in _fp538
+      and 'rel == QStringLiteral("enclosure")' in _fp538
+      and "base.resolved(QUrl(trimmed))" in _fp538
+      and 'parent == QStringLiteral("channel")' in _fp538
+      and "FeedParse::parse(" in _be538
+      and "tests/feedparse-test.cpp" in _fp538)
+
+# --- D388 WelcomeHello keyboard/RM/entered/small/AT/material
+# (frontend batch542, testing539 F1-F9): Tab was swallowed by
+# the full-screen key handler (appearance unreachable by
+# keyboard), RM mid-fade stranded hello half-invisible, cycle/
+# reveal ran before entered, fixed column pushed Get Started
+# off small screens, selected appearance + hello word missing
+# from AT, content clicks permanently skipped, veil ignored
+# Tinted/RT/IC, markup/empty hellos unguarded, Light broken-
+# wallpaper bg near-black. Renumber by landing order vs READY
+# D300-D302 pile, never force.
+_wel542 = read("shell/qml/WelcomeHello.qml")
+check("D388 WelcomeHello Tab/RM/entered/fit/AT/veil guards",
+      "batch542" in _wel542
+      and "lightPill.forceActiveFocus()" in _wel542
+      and _wel542.count("activeFocusOnTab: true") >= 3
+      and "event.accepted = true\n        }" not in _wel542
+      and "onReduceMotionChanged" in _wel542
+      and _wel542.count("!win.entered || !win.visible") >= 2
+      and "fitScale" in _wel542
+      and _wel542.count("Accessible.checkable: true") >= 2
+      and "Accessible.name: helloText.text" in _wel542
+      and "insideContent" in _wel542
+      and "Theme.tintT" in _wel542
+      and "Text.PlainText" in _wel542
+      and "win.hellos.length === 0" in _wel542
+      and 'Theme.light ? "#f5f5f7"' in _wel542)
+
+# --- D389 About os-release quoting (backend batch543): the inline
+# parser only stripped double quotes, so spec-legal ID='glassos'
+# never matched and About claimed a dev host on Vision OS itself;
+# double-quote backslash escapes showed literally. Parser extracted
+# to osrelease.h (parseOsRelease). Renumber by landing order vs
+# READY pile (D300-D302 claimed), never force.
+_osr543 = read("apps/glass-about/src/osrelease.h")
+_about543 = read("apps/glass-about/src/backend.cpp")
+check("D389 os-release single/double quoting parsed, ID match honest",
+      "parseOsRelease" in _osr543
+      and "parseOsRelease(readFile" in _about543
+      and "batch543" in read(
+          "apps/glass-about/tests/osrelease-test.cpp"))
+
+# --- D390 Store home toggle never reads OFF while host grants it
+# (backend548 Dec 24): effectiveState tracks home/host separately,
+# home = home||host, unknown keys read OFF. Renumber by landing
+# order vs READY pile D194-D303 claims, never force.
+_perm548 = read("apps/glass-store/src/permedit.h")
+check("D390 store permedit home/host tracked separately",
+      "bool homeState = false, hostState = false" in _perm548
+      and "return homeState || hostState" in _perm548
+      and "if (!isToggleKey(key)) return false" in _perm548
+      and "batch548" in read("apps/glass-store/tests/permedit_test.cpp"))
+
+# --- D391 Translate online-response segments (backend batch553):
+# parseOnlineResponse silently skipped null/empty/non-array
+# segments and non-string segment text, joining the survivors
+# into a partial translation presented as complete. Every
+# segment must carry string text now; a malformed segment (or a
+# non-string, non-null detected language) refuses the reply.
+# Renumber by landing order vs READY D194-D304 pile, never force.
+_lang553 = read("apps/glass-translate/src/languages.cpp")
+check("D391 translate malformed segment refused, no partial result",
+      "!seg.toArray().at(0).isString()" in _lang553
+      and "return unreadable();" in _lang553
+      and "batch553" in _lang553
+      and "batch553" in read(
+          "apps/glass-translate/tests/translate-test.cpp"))
+
+# --- D392 installer-root env overrides harness-gated
+# (security batch556): GLASS_INSTALLER_BIN/_RUNTIME/
+# _LAUNCH_GRACE (and _CMDLINE) were honoured unconditionally
+# by the root polkit wrapper -- leaked/manager env could
+# bypass the live-only guard with a planted cmdline file and
+# point root at a user-writable binary, despite comments
+# claiming the overrides are harness-only. Unset unless
+# GLASS_INSTALLER_TEST_HARNESS=1, grace bounded, harness vars
+# never forwarded to the root Qt child. Renumber by landing
+# order vs READY pile, never force.
+_inst556 = read("profile/airootfs/usr/local/bin/glass-installer-root")
+check("D392 installer-root GLASS_INSTALLER_* harness-gated",
+      'if [[ "${GLASS_INSTALLER_TEST_HARNESS:-}" != "1" ]]' in _inst556
+      and "unset GLASS_INSTALLER_CMDLINE GLASS_INSTALLER_RUNTIME" in _inst556
+      and "GLASS_INSTALLER_BIN GLASS_INSTALLER_LAUNCH_GRACE" in _inst556
+      and "batch556" in _inst556
+      and 'sleep "$launch_grace"' in _inst556
+      and "GLASS_INSTALLER_MANIFEST_URL" in _inst556
+      and "leaked GLASS_INSTALLER_* ignored without harness" in read(
+          "apps/glass-installer/tests/launch-test.sh"))
+
+# --- D393 Mirroring battery D-Bus read (backend batch558):
+# fetchBattery called charge() as a method on service
+# org.kde.kdeconnect.daemon; the daemon's bus name is
+# org.kde.kdeconnect and charge/isCharging are properties of
+# org.kde.kdeconnect.device.battery, so battery stayed -1 and
+# charging false forever. One async Properties.GetAll now
+# reads both. Renumber by landing order vs READY D194-D306
+# pile, never force.
+_mir558 = read("apps/glass-mirror/src/backend.cpp")
+check("D393 mirror battery via Properties.GetAll on real service",
+      'QStringLiteral("org.kde.kdeconnect"),' in _mir558
+      and '"org.kde.kdeconnect.daemon"),' not in _mir558
+      and "org.freedesktop.DBus.Properties" in _mir558
+      and 'QStringLiteral("isCharging")' in _mir558
+      and "batch558" in _mir558
+      and "batch558" in read(
+          "apps/glass-mirror/tests/mirror-test.py"))
+
+# --- D394 Weather alert pending mark never persisted
+# (backend563 Dec 24): notifyNewAlerts kept in-flight ids in the
+# persisted m_notifiedAlerts, so a save() during delivery (e.g.
+# a sibling alert succeeding) wrote a tentative mark to
+# places.json; delivery failure unmarked memory only, and the
+# severe alert was suppressed for 14 days after restart.
+# In-flight ids now live in m_pendingAlerts, recorded into
+# m_notifiedAlerts only on delivery success.
+# Renumber by landing order vs READY pile through D307, never force.
+_weather563 = read("apps/glass-weather/src/backend.cpp")
+_weather563h = read("apps/glass-weather/src/backend.h")
+check("D394 weather pending alert mark not persisted",
+      "QSet<QString> m_pendingAlerts;" in _weather563h
+      and "m_pendingAlerts.insert(id);" in _weather563
+      and "m_pendingAlerts.contains(id)" in _weather563
+      and "m_notifiedAlerts[id] = QDateTime::currentSecsSinceEpoch();"
+          in _weather563
+      and _weather563.count("m_pendingAlerts.remove(id);") == 3)
+
+# --- D395 Text tableConvert escaped-pipe round trip
+# (backend568 Dec 24): the Markdown branch split rows on every
+# '|', so a cell pipe the converter itself had escaped tore
+# the cell in two on the way back to TSV. Rows now split on
+# unescaped pipes only (markdownCells) and generation escapes
+# backslash before pipe.
+# Renumber by landing order vs READY pile through D309, never force.
+_depth2_568 = read("apps/glass-text/src/depth2.h")
+check("D395 tableConvert escaped pipe round-trips",
+      "markdownCells" in _depth2_568
+      and "backslashes % 2 == 0" in _depth2_568)
+
+# --- D396 greeter-watchdog env overrides harness-only
+# (security batch571): root glass-greeter-watchdog honours
+# GLASS_WD_STATE/_CONF/_TTY/_LOG/_NOW/_SDDM_AGE_SEC only
+# under GLASS_WD_TEST_HARNESS=1 and only under a temp root;
+# production always uses the real paths/clock.
+_wd396 = read("shell/data/systemd/glass-greeter-watchdog")
+check("D396 greeter watchdog env harness-gated temp-only",
+      'GLASS_WD_TEST_HARNESS' in _wd396
+      and "unset GLASS_WD_STATE GLASS_WD_CONF GLASS_WD_TTY" in _wd396
+      and "GLASS_WD_LOG GLASS_WD_NOW GLASS_WD_SDDM_AGE_SEC" in _wd396
+      and "wd_tmp_path" in _wd396
+      and "/tmp/*|/var/tmp/*|/dev/shm/*" in _wd396)
+
+# --- D397 panel clock-step refresh (backend573 Dec 24):
+# slice timestamps are wall-clock epoch ms; a backwards clock
+# step (NTP/RTC) left them in the future, so isStale read
+# fresh, onDemandDue coalesced panel-open refresh away, and
+# failure backoff armed into the future -- panels showed stale
+# Wi-Fi/Bluetooth/volume for the whole skew. Future stamps now
+# count as stale/due and re-stamp on the new clock.
+# Renumber by landing order vs READY pile, never force.
+_panel573 = read("shell/src/paneldata.h")
+check("D397 panel future timestamps refresh after clock step",
+      "nowMs < updatedAtMs" in _panel573
+      and "nowMs < lastTryMs" in _panel573
+      and "lastTryMs <= nowMs" in _panel573)
+
+# --- D398 Photos places dateline wrap (backend578 Dec 24):
+# groupPlaces grid cells touching +180/-180 split one place
+# (Fiji/Tonga/Chukotka neighbours metres apart) into two,
+# and +180 vs -180 spellings of the same meridian split too.
+# Easternmost cell folds into westernmost, centroid unwraps
+# across the seam. Renumber by landing order vs READY pile,
+# never force.
+_places578 = read("apps/glass-photos/src/places.cpp")
+check("D398 Photos places wrap at the dateline",
+      "eastCell" in _places578
+      and "lonCell = westCell" in _places578
+      and "unwrapped" in _places578)
+
+# --- D399 duplicates scan alias identity (backend583): the
+# same file via symlink / symlinked folder / ./ ../ spelling
+# is one photo, never a duplicate group whose merge would
+# trash the only real copy; canonical path is the identity.
+_dup583 = read("apps/glass-photos/src/duplicates.cpp")
+check("D399 duplicates scan canonical-alias dedupe",
+      "canonicalFilePath()" in _dup583
+      and "seenKeys" in _dup583
+      and "Hardlinks keep distinct canonical paths" in _dup583)
+
+# --- D400 ACL parser structural validity (backend588): a
+# structurally broken posix_acl xattr (duplicate/missing base
+# entries, mask without named or named without mask, duplicate
+# named ids) parses invalid, never as editable Get Info rows
+# whose every edit then fails; same structureValid as
+# serialize/edit.
+_perm588 = read("apps/glass-files/src/permissions.cpp")
+check("D400 ACL parser rejects structurally broken xattr",
+      "bool structureValid(const Acl& acl);" in _perm588
+      and "if (!structureValid(acl)) return Acl();" in _perm588
+      and "shown as editable rows" in _perm588)
+
+# --- D401 resident socket read never wedges GUI thread
+# (security batch591): common/glassresident.h accept handler
+# ran a blocking read-to-EOF on the GUI thread bounded only
+# by byte count -- one silent/slow-drip client froze any of
+# the 38 resident apps forever. Non-blocking per-client
+# notifier + 1 s deadline now; only EOF payload shows
+# windows, timed-out partial discarded. Renumber by landing
+# order vs READY pile (D194-D313 claimed), never force.
+_res591 = read("common/glassresident.h")
+check("D401 resident socket read non-blocking with deadline",
+      "O_NONBLOCK" in _res591
+      and "state->timer->start(1000)" in _res591
+      and "finish(false)" in _res591
+      and "batch591" in _res591
+      and "while (data.size() < 65536" not in _res591
+      and "batch591" in read(
+          "common/tests/resident-read-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

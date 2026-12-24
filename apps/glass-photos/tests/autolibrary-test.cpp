@@ -36,14 +36,15 @@ int main() {
     check(deduped.contains("/home/moo/Pictures/link.jpg"), "canonical winner priority");
     check(dedupeCandidates({}).isEmpty(), "dedupe empty");
     // Tombstones
-    QVector<Tombstone> stones{{"/p/a.jpg", "ha"}, {"/p/b.jpg", ""}};
+    const QString hex64(64, QLatin1Char('a'));
+    QVector<Tombstone> stones{{"/p/a.jpg", hex64}, {"/p/b.jpg", ""}};
     auto round = parseTombstones(serializeTombstones(stones));
     check(round.size() == 2, "tombstone roundtrip");
     check(isTombstoned(round, "/p/a.jpg", ""), "tombstone by path");
-    check(isTombstoned(round, "/other/a.jpg", "ha"), "tombstone by hash");
+    check(isTombstoned(round, "/other/a.jpg", hex64), "tombstone by hash");
     check(!isTombstoned(round, "/p/c.jpg", "hc"), "not tombstoned");
     check(parseTombstones("junk").isEmpty(), "junk tombstones empty");
-    check(parseTombstones("[{\"path\":\"\"},{\"hash\":\"x\"}]").size() == 1,
+    check(parseTombstones("[{\"path\":\"\"},{\"hash\":\"" + QByteArray(64, 'b') + "\"}]").size() == 1,
           "empty tombstone dropped");
     // User locations
     QHash<QString, UserLocation> locs;
@@ -105,6 +106,47 @@ int main() {
     auto pinsZoom = clusterPins(places, 19.076, 72.8777, 18, 1200, 800);
     check(pinsZoom.size() == 2, "zoom in splits cluster");
     check(clusterPins({}, 19, 72, 10, 800, 600).isEmpty(), "no places no pins");
+    // Antimeridian: Fiji-side places either side of +/-180 are
+    // neighbours on the map; their centroid must stay near 180,
+    // not average to ~0 (Greenwich) and jump off the viewport.
+    QVariantList fiji;
+    fiji << QVariantMap{{"key", "w"}, {"label", "W"},
+        {"latitude", -17.0}, {"longitude", 179.9},
+        {"count", 2}, {"cover", "/p/w.jpg"},
+        {"paths", QStringList{"/p/w.jpg", "/p/w2.jpg"}}};
+    fiji << QVariantMap{{"key", "e"}, {"label", "E"},
+        {"latitude", -17.0}, {"longitude", -179.9},
+        {"count", 2}, {"cover", "/p/e.jpg"},
+        {"paths", QStringList{"/p/e.jpg", "/p/e2.jpg"}}};
+    auto fijiPins = clusterPins(fiji, -17.0, 179.9, 8, 1200, 800);
+    check(fijiPins.size() == 1, "antimeridian places cluster");
+    check(fijiPins.first().toMap().value("count").toInt() == 4,
+          "antimeridian count summed");
+    check(std::abs(std::abs(fijiPins.first().toMap()
+                       .value("longitude").toDouble()) - 180.0) < 0.01,
+          "antimeridian centroid stays near 180");
+    check(std::abs(fijiPins.first().toMap().value("x").toDouble()
+                   - 600.0) < 56.0,
+          "antimeridian pin stays in viewport");
+    check(!fijiPins.first().toMap().value("label").toString()
+               .contains(", 0.00000"),
+          "antimeridian label not Greenwich");
+    // Weighted, reversed order: 3 at -179.8 + 1 at 179.9 -> -179.875.
+    QVariantList fijiRev;
+    fijiRev << QVariantMap{{"key", "e"}, {"label", "E"},
+        {"latitude", -17.0}, {"longitude", -179.8},
+        {"count", 3}, {"cover", "/p/e.jpg"},
+        {"paths", QStringList{"/p/e.jpg"}}};
+    fijiRev << QVariantMap{{"key", "w"}, {"label", "W"},
+        {"latitude", -17.0}, {"longitude", 179.9},
+        {"count", 1}, {"cover", "/p/w.jpg"},
+        {"paths", QStringList{"/p/w.jpg"}}};
+    auto revPins = clusterPins(fijiRev, -17.0, -179.8, 8, 1200, 800);
+    check(revPins.size() == 1
+          && std::abs(revPins.first().toMap()
+                          .value("longitude").toDouble()
+                      + 179.875) < 0.01,
+          "antimeridian weighted centroid reversed");
     // Place search parse
     auto results = parsePlaceSearch(
         "[{\"display_name\":\"Pune, Maharashtra, India\","
@@ -118,6 +160,23 @@ int main() {
                        .value("latitude").toDouble() - 18.5204) < 1e-9,
           "search lat");
     check(parsePlaceSearch("junk").isEmpty(), "search junk empty");
+    // Security batch406: remote place-search body is capped before
+    // parse, labels capped, entry scan capped (limit=8 requested).
+    {
+        QByteArray huge = "[{\"display_name\":\"" + QByteArray(2*1024*1024, 'A')
+            + "\",\"lat\":\"1\",\"lon\":\"2\"}]";
+        check(parsePlaceSearch(huge).isEmpty(), "search oversize body rejected");
+        QByteArray label = "[{\"display_name\":\"" + QByteArray(5000, 'B')
+            + "\",\"lat\":\"1\",\"lon\":\"2\"}]";
+        auto capped = parsePlaceSearch(label);
+        check(capped.size() == 1
+              && capped.first().toMap().value("label").toString().size() <= 512,
+              "search label capped");
+        QByteArray many = "[";
+        for (int i = 0; i < 200; ++i) many += "{\"display_name\":\"\",\"lat\":\"x\",\"lon\":\"y\"},";
+        many += "{\"display_name\":\"Late\",\"lat\":\"1\",\"lon\":\"2\"}]";
+        check(parsePlaceSearch(many).isEmpty(), "search scan capped");
+    }
     std::printf("%d checks, %s\n", checks,
                 failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;

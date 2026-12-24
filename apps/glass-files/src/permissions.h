@@ -52,7 +52,10 @@ struct Acl {
     QVector<AclEntry> entries;
 };
 // Malformed input (bad version, truncated, unknown tag, perms
-// outside 0–7) is valid=false with no entries — never guessed.
+// outside 0–7, or structurally broken: missing/duplicated
+// owner/group/everyone, mask without a named entry or a named
+// entry without a mask, duplicate named ids) is valid=false
+// with no entries — never guessed, never shown as editable.
 Acl parsePosixAcl(const QByteArray& xattr);
 // "rwx" / "r-x" / "---" for one entry's 0–7 perms.
 QString aclPerms(int perms);

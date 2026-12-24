@@ -242,6 +242,9 @@ int main(int argc, char* argv[]) {
             QImage img(48, 48, QImage::Format_ARGB32);
             img.fill(colour);
             img.save(dir + QStringLiteral("/myapp.png"));
+            // batch433: planted so a ".." request would serve
+            // it if the provider let path segments through.
+            img.save(dir + QStringLiteral("/...png"));
             img.save(dir
                      + QStringLiteral("/org.glassos.Files.png"));
         };
@@ -272,6 +275,27 @@ int main(int argc, char* argv[]) {
         check(!b.isNull()
                   && b.toImage().pixelColor(24, 24) == Qt::blue,
               "theme switch: same name renders new theme");
+        // batch433: requested side is clamped (a scalable theme
+        // icon otherwise renders side^2 toward OOM; the caller
+        // asks 192), and path-segment / overlong names are not
+        // icon names FilesModel issued -- serve nothing.
+        const QPixmap huge = provider.requestPixmap(
+            QStringLiteral("GlassTestB/myapp"), &size,
+            QSize(4096, 4096));
+        check(!huge.isNull() && huge.width() <= 512
+                  && huge.height() <= 512,
+              "provider clamps huge requested side");
+        check(provider.requestPixmap(
+                  QStringLiteral("GlassTestB/.."), &size,
+                  QSize(48, 48)).isNull()
+                  && provider.requestPixmap(
+                         QStringLiteral("GlassTestB/."), &size,
+                         QSize(48, 48)).isNull()
+                  && provider.requestPixmap(
+                         QStringLiteral("GlassTestB/")
+                             + QString(300, QLatin1Char('a')),
+                         &size, QSize(48, 48)).isNull(),
+              "provider refuses dot/overlong names");
     }
 
     std::printf("%s (%d failure(s))\n",

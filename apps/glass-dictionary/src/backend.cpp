@@ -4,9 +4,11 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -15,12 +17,62 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
+QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// Backend batch363: the stored list was loaded raw. Drifted rows
+// reached QML/search unchecked -- search() QVariant-coerced a
+// stored numeric word 123 into a searchable "123", blank and
+// non-object rows inflated the "Your words" count, wrong-typed
+// definitions went to QML raw, duplicate/missing ids shadowed
+// removeWord, the user-word search loop had no cap (the system
+// loop caps at 60, so 200 matches built 200 QML rows), and the
+// next persist wrote it all back canonically. The unbounded
+// readAll() also blocked the constructor on a FIFO/device and
+// streamed a huge store whole. Load only a regular file within
+// a generous bound, and keep only canonical rows: distinct
+// non-empty ids (healed when missing/duplicate/non-string), a
+// real word (addWord has always required one), string fields
+// trimmed like addWord.
+constexpr qint64 kMaxUserWordsBytes = 8 * 1024 * 1024;
+constexpr int kMaxUserWords = 10000;
+constexpr int kMaxSearchRows = 60;
+QString storedString(const QVariantMap& row, const QString& key) {
+    const QVariant v = row.value(key);
+    return v.typeId() == QMetaType::QString ? v.toString().trimmed()
+                                             : QString();
+}
+QVariantList normalizeStoredUserWords(const QVariantList& stored) {
+    QVariantList out;
+    QSet<QString> seenIds;
+    for (const QVariant& v : stored) {
+        if (out.size() >= kMaxUserWords) break;
+        if (v.typeId() != QMetaType::QVariantMap) continue;
+        const QVariantMap row = v.toMap();
+        const QString word = storedString(row, QStringLiteral("word"));
+        if (word.isEmpty()) continue;
+        QString id = storedString(row, QStringLiteral("id"));
+        if (id.isEmpty() || seenIds.contains(id)) {
+            do { id = newId(); } while (seenIds.contains(id));
+        }
+        seenIds.insert(id);
+        out << QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("word"), word},
+            {QStringLiteral("definition"),
+             storedString(row, QStringLiteral("definition"))}};
+    }
+    return out;
+}
 QVariantList loadList(const QString& name) {
-    QFile f(dataFile(name));
+    const QString path = dataFile(name);
+    const QFileInfo info(path);
+    if (!info.isFile() || info.size() > kMaxUserWordsBytes) return {};
+    QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
-    QJsonParseError e; auto doc = QJsonDocument::fromJson(f.readAll(), &e);
+    const QByteArray raw = f.read(kMaxUserWordsBytes + 1);
+    if (raw.size() > kMaxUserWordsBytes) return {};
+    QJsonParseError e; auto doc = QJsonDocument::fromJson(raw, &e);
     if (e.error != QJsonParseError::NoError || !doc.isArray()) return {};
-    return doc.array().toVariantList();
+    return normalizeStoredUserWords(doc.array().toVariantList());
 }
 bool saveList(const QString& name, const QVariantList& list) {
     QFile f(dataFile(name));
@@ -28,7 +80,6 @@ bool saveList(const QString& name, const QVariantList& list) {
     f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
     return true;
 }
-QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 } // namespace
 
 DictionaryBackend::DictionaryBackend(QObject* parent) : QObject(parent) {
@@ -56,6 +107,7 @@ QVariantList DictionaryBackend::search(const QString& query) const {
     QVariantList out;
     if (q.isEmpty()) return out;
     for (const QVariant& v : m_userWords) {
+        if (out.size() >= kMaxSearchRows) break;
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("word")).toString().toLower().startsWith(q))
             out << QVariantMap{{QStringLiteral("word"), m.value(QStringLiteral("word"))},
@@ -63,7 +115,7 @@ QVariantList DictionaryBackend::search(const QString& query) const {
                 {QStringLiteral("source"), QStringLiteral("Your word")}};
     }
     for (const QString& w : m_words) {
-        if (out.size() >= 60) break;
+        if (out.size() >= kMaxSearchRows) break;
         if (w.toLower().startsWith(q))
             out << QVariantMap{{QStringLiteral("word"), w},
                 {QStringLiteral("definition"), QString()},
@@ -78,14 +130,22 @@ void DictionaryBackend::persist() {
 }
 void DictionaryBackend::addWord(const QString& word, const QString& definition) {
     if (word.trimmed().isEmpty()) return;
+    if (m_userWords.size() >= kMaxUserWords) {
+        m_error = QStringLiteral("Your word list is full.");
+        emit changed(); return;
+    }
     m_userWords.prepend(QVariantMap{{QStringLiteral("id"), newId()},
         {QStringLiteral("word"), word.trimmed()},
         {QStringLiteral("definition"), definition.trimmed()}});
     persist();
 }
 void DictionaryBackend::removeWord(const QString& id) {
+    // Empty/unknown id removes nothing; do not rewrite the store
+    // (batch363: it used to persist -- and could delete a
+    // blank-id row the user never selected).
+    const QString useId = id.trimmed();
+    if (useId.isEmpty()) return;
     for (int i = 0; i < m_userWords.size(); ++i)
-        if (m_userWords[i].toMap().value(QStringLiteral("id")).toString() == id) {
-            m_userWords.removeAt(i); break; }
-    persist();
+        if (m_userWords[i].toMap().value(QStringLiteral("id")).toString() == useId) {
+            m_userWords.removeAt(i); persist(); return; }
 }

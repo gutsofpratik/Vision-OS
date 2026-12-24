@@ -97,6 +97,7 @@ class CameraBackend : public QObject {
     Q_PROPERTY(QVariantList deviceDetails READ deviceDetails NOTIFY changed)
     Q_PROPERTY(QString devicesText READ devicesText NOTIFY changed)
     Q_PROPERTY(QVariantList recentPhotos READ recentPhotos NOTIFY changed)
+    Q_PROPERTY(QString recentPhotosNote READ recentPhotosNote NOTIFY changed)
     Q_PROPERTY(QString picturesDir READ picturesDir CONSTANT)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString lastCapture READ lastCapture NOTIFY changed)
@@ -156,6 +157,7 @@ public:
     QVariantList deviceDetails() const { return m_details; }
     QString devicesText() const { return m_devices.join(QStringLiteral(", ")); }
     QVariantList recentPhotos() const { return m_photos; }
+    QString recentPhotosNote() const { return m_photosNote; }
     QString picturesDir() const;
     QString status() const { return m_status; }
     QString lastCapture() const { return m_lastCapture; }
@@ -372,6 +374,7 @@ private:
     void prunePosterCache(const QSet<QString>& keepNames);
     QStringList m_devices;
     QVariantList m_details, m_photos;
+    QString m_photosNote;
     QString m_status, m_lastCapture;
     bool m_capturing = false;
     QMediaDevices* m_mediaDevices = nullptr;

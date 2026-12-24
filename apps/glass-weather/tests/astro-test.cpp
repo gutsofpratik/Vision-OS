@@ -106,6 +106,36 @@ int main(int argc, char** argv) {
           "reykjavik civil twilight all night");
     check(reyk.daylightMinutes > 21 * 60, "reykjavik >21h daylight");
 
+    // batch368: evening crossings after local midnight belong
+    // to this solar day. Helsinki solstice: civil dusk falls
+    // ~00:42 the NEXT calendar day, so the evening blue hour
+    // (golden ends ~23:44, sun reaches -6 deg after midnight)
+    // exists even though no -6 deg setting crossing falls
+    // inside the calendar day. Anchorage: golden evening ends
+    // at -4 deg after midnight; -6 deg is never reached, so
+    // blue evening stays honestly empty.
+    SunDay helsinki = sunDay(QDate(2026, 6, 21), 60.1699, 24.9384,
+                             3 * 3600);
+    checkClockNear(helsinki.civilDawn, "02:02", 4,
+                   "batch368 helsinki civil dawn");
+    checkClockNear(helsinki.civilDusk, "00:42", 4,
+                   "batch368 helsinki civil dusk after midnight");
+    check(helsinki.blueEvening.startsWith(QStringLiteral("23:"))
+              && helsinki.blueEvening.mid(6).startsWith(
+                     QStringLiteral("00:")),
+          qPrintable(QStringLiteral("batch368 helsinki blue evening crosses midnight (") + helsinki.blueEvening + QStringLiteral(")")));
+    check(!helsinki.goldenEvening.isEmpty()
+              && !helsinki.blueMorning.isEmpty(),
+          "batch368 helsinki golden/blue morning+evening present");
+    SunDay anchorage = sunDay(QDate(2026, 6, 21), 61.2181,
+                              -149.9003, -8 * 3600);
+    check(!anchorage.goldenEvening.isEmpty()
+              && anchorage.goldenEvening.mid(6).startsWith(
+                     QStringLiteral("00:")),
+          qPrintable(QStringLiteral("batch368 anchorage golden evening crosses midnight (") + anchorage.goldenEvening + QStringLiteral(")")));
+    check(anchorage.blueEvening.isEmpty(),
+          "batch368 anchorage blue evening honestly absent");
+
     // Invalid input is invalid, never guessed.
     check(!sunDay(QDate(), 0, 0, 0).valid, "invalid date rejected");
     check(!sunDay(QDate(2026, 1, 1), 91, 0, 0).valid,

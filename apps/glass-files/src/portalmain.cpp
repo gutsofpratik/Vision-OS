@@ -44,7 +44,9 @@
 #include <QDBusArgument>
 #include <QVariantMap>
 #include <QQueue>
+#include <algorithm>
 #include "glassscreenshot.h"
+#include "portalnames.h"
 #include <glasspreferences.h>
 
 namespace {
@@ -62,6 +64,7 @@ struct Request {
     bool multiple = false;
     bool directory = false;
     bool modal = true;
+    bool handleRegistered = false; // we own handle.path() on the bus
 };
 
 // ay / aay options arrive as QByteArray with a trailing NUL.
@@ -86,7 +89,9 @@ QStringList globsFromFilters(const QVariant& v) {
             uint type = 0; QString pattern;
             arg >> type >> pattern;
             arg.endStructure();
-            if (type == 0 && !pattern.isEmpty()) {
+            if (globs.size() >= portalnames::kMaxFilters) continue;
+            if (type == 0 && !pattern.isEmpty()
+                && pattern.size() <= portalnames::kMaxNameBytes) {
                 globs << pattern;
             } else if (type == 1) {
                 // Common families only; unknown MIME stays
@@ -191,9 +196,12 @@ public:
         if (!m_current || paths.isEmpty()) { cancel(); return; }
         QStringList uris;
         if (m_current->mode == QLatin1String("savefiles")) {
-            const QDir dir(paths.first());
-            for (const QString& name : m_current->saveNames)
-                uris << QUrl::fromLocalFile(dir.filePath(name)).toString();
+            // Names are app-supplied: re-validate at the join so
+            // ".." / "." can never turn the picked folder into a
+            // grant on its parent or itself (batch431).
+            uris = portalnames::saveFileUris(paths.first(),
+                                             m_current->saveNames);
+            if (uris.isEmpty()) { finish(2, {}); return; }
         } else {
             for (const QString& p : paths)
                 uris << QUrl::fromLocalFile(p).toString();
@@ -261,14 +269,39 @@ private:
         r.message = message();
         r.handle = handle;
         r.mode = mode;
+        // The handle path is caller-named. Refuse the portal's
+        // own object path and duplicates of in-flight handles:
+        // registering over them fails silently, and the later
+        // unregister would tear down the real portal object
+        // (or another request's Close) while the service name
+        // stays owned, so no fallback ever engages. A bounded
+        // queue likewise keeps one caller from stacking
+        // unbounded pickers (batch431).
+        const bool duplicateHandle =
+            handle.path() == QStringLiteral("/org/freedesktop/portal/desktop")
+            || (m_current && m_current->handle.path() == handle.path())
+            || std::any_of(m_queue.begin(), m_queue.end(),
+                           [&handle](const Request& q) {
+                               return q.handle.path() == handle.path();
+                           });
+        if (duplicateHandle
+            || m_queue.size() >= portalnames::kMaxQueuedRequests) {
+            reply(r, 2, {});
+            return;
+        }
         r.title = title.isEmpty()
             ? (mode == QLatin1String("open") ? tr("Open") : tr("Save"))
-            : title;
-        r.acceptLabel = options.value(QStringLiteral("accept_label")).toString();
+            : portalnames::boundedLabel(title);
+        r.acceptLabel = portalnames::boundedLabel(
+            options.value(QStringLiteral("accept_label")).toString());
         r.multiple = options.value(QStringLiteral("multiple")).toBool();
         r.directory = options.value(QStringLiteral("directory")).toBool();
         r.modal = options.value(QStringLiteral("modal"), true).toBool();
-        r.initialName = options.value(QStringLiteral("current_name")).toString();
+        // current_name is a name, not a path: "../../x.desktop"
+        // must prefill as "x.desktop", never join out of the
+        // folder the user picks (batch431).
+        r.initialName = portalnames::plainFileName(
+            options.value(QStringLiteral("current_name")).toString());
         if (options.contains(QStringLiteral("current_folder")))
             r.initialFolder = pathFromBytes(
                 options.value(QStringLiteral("current_folder")));
@@ -276,14 +309,19 @@ private:
             const QFileInfo fi(pathFromBytes(
                 options.value(QStringLiteral("current_file"))));
             if (r.initialFolder.isEmpty()) r.initialFolder = fi.absolutePath();
-            if (r.initialName.isEmpty()) r.initialName = fi.fileName();
+            if (r.initialName.isEmpty())
+                r.initialName = portalnames::plainFileName(fi.fileName());
         }
         if (options.contains(QStringLiteral("files"))) {
             const QVariantList files =
                 options.value(QStringLiteral("files")).toList();
             for (const QVariant& f : files) {
-                const QString name = QFileInfo(pathFromBytes(f)).fileName();
-                if (!name.isEmpty()) r.saveNames << name;
+                const QString name =
+                    portalnames::plainFileName(pathFromBytes(f));
+                if (!name.isEmpty() && !r.saveNames.contains(name))
+                    r.saveNames << name;
+                if (r.saveNames.size() >= portalnames::kMaxSaveNames)
+                    break;
             }
         }
         if (options.contains(QStringLiteral("current_filter")))
@@ -294,10 +332,11 @@ private:
             r.nameFilters = globsFromFilters(
                 options.value(QStringLiteral("filters")));
         // Export the Request object so the portal can Close us.
-        QDBusConnection::sessionBus().registerObject(
-            handle.path(), this,
-            QDBusConnection::ExportAllSlots
-                | QDBusConnection::ExportAllSignals);
+        r.handleRegistered =
+            QDBusConnection::sessionBus().registerObject(
+                handle.path(), this,
+                QDBusConnection::ExportAllSlots
+                    | QDBusConnection::ExportAllSignals);
         if (m_current) {
             m_queue.enqueue(r);
         } else {
@@ -307,7 +346,12 @@ private:
     }
 
     void unregisterRequest(const Request& r) {
-        QDBusConnection::sessionBus().unregisterObject(r.handle.path());
+        // Only ever unregister a path we actually registered:
+        // a failed registration must not tear down an object
+        // someone else owns (batch431).
+        if (r.handleRegistered)
+            QDBusConnection::sessionBus().unregisterObject(
+                r.handle.path());
     }
 
     void reply(const Request& r, uint response, const QStringList& uris) {

@@ -843,6 +843,9 @@ bool WeatherBackend::movePlace(int from, int to) {
 }
 
 bool WeatherBackend::movePlaceBy(int index, int delta) {
+    // Bounds-check (overflow-safe) before index + delta is formed.
+    if (!weatherplaces::canMove(int(m_places.size()), index, delta))
+        return false;
     return movePlace(index, index + delta);
 }
 bool WeatherBackend::renamePlace(int index, const QString& nickname) {
@@ -2612,7 +2615,8 @@ void WeatherBackend::notifyNewAlerts(int index) {
     for (const QVariant& v : p.value(QStringLiteral("alerts")).toList()) {
         QVariantMap alert = v.toMap();
         QString id = alert.value(QStringLiteral("id")).toString();
-        if (id.isEmpty() || m_notifiedAlerts.contains(id)) continue;
+        if (id.isEmpty() || m_notifiedAlerts.contains(id)
+                || m_pendingAlerts.contains(id)) continue;
         int rank = severityRank(
             alert.value(QStringLiteral("severity")).toString());
         bool officialWarning =
@@ -2620,9 +2624,9 @@ void WeatherBackend::notifyNewAlerts(int index) {
             && alert.value(QStringLiteral("title")).toString()
                    .contains(QStringLiteral("Warning"));
         if (rank < 3 && !officialWarning) continue;
-        // Tentative mark prevents duplicates while the call is in
-        // flight; sendNotification unmarks on delivery failure.
-        m_notifiedAlerts[id] = QDateTime::currentSecsSinceEpoch();
+        // Pending mark prevents duplicates while the call is in
+        // flight; it is never persisted (see backend.h).
+        m_pendingAlerts.insert(id);
         sendNotification(alert, weatherplaces::displayName(p));
     }
 }
@@ -2634,7 +2638,7 @@ void WeatherBackend::sendNotification(const QVariantMap& alert,
     if (!bus.isConnected()) {
         qWarning() << "Weather: notification not delivered (no session "
                       "bus) for alert" << id;
-        m_notifiedAlerts.remove(id);
+        m_pendingAlerts.remove(id);
         return;
     }
     QString body = placeName + QStringLiteral(" — ")
@@ -2666,8 +2670,10 @@ void WeatherBackend::sendNotification(const QVariantMap& alert,
         if (reply.isError()) {
             qWarning() << "Weather: notification not delivered:"
                        << reply.error().name() << reply.error().message();
-            m_notifiedAlerts.remove(id); // retry on a later refresh
+            m_pendingAlerts.remove(id); // retry on a later refresh
         } else {
+            m_pendingAlerts.remove(id);
+            m_notifiedAlerts[id] = QDateTime::currentSecsSinceEpoch();
             save(); // persist the notified id
         }
     });

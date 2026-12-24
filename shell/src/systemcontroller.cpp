@@ -39,6 +39,7 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 #ifdef __linux__
@@ -3457,9 +3458,41 @@ bool SystemController::playEarcon(const QString& kind){
     return QProcess::startDetached(QStringLiteral("aplay"),{file});
 }
 QString SystemController::passwordHint() const {
-    QFile f(QDir::homePath() + QStringLiteral("/.vision-hint"));
+    // Security batch386: this text is shown on the
+    // unauthenticated lock screen, so only the exact file the
+    // installer writes (regular, 0600, never a link) may be
+    // read. QFile-opening whatever sat at ~/.vision-hint
+    // blocked forever on a planted FIFO, freezing the lock
+    // surface, and followed a planted symlink to any readable
+    // file, showing its first 200 chars as the "hint".
+    // O_NOFOLLOW + O_NONBLOCK + fstat on the opened fd
+    // (swap-proof): link/non-regular/missing = no hint.
+    const QString path =
+        QDir::homePath() + QStringLiteral("/.vision-hint");
+#ifdef __linux__
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_NOFOLLOW
+                              | O_CLOEXEC);
+    if(fd < 0) return {};
+    struct stat st {};
+    QByteArray data;
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode);
+    while(ok && data.size() < 512){
+        char buf[512];
+        const ssize_t n =
+            ::read(fd, buf, sizeof buf - size_t(data.size()));
+        if(n > 0) data.append(buf, int(n));
+        else if(n == 0) break;
+        else if(errno != EINTR) ok = false;
+    }
+    ::close(fd);
+    if(!ok) return {};
+    return QString::fromUtf8(data).trimmed().left(200);
+#else
+    QFile f(path);
     if(!f.open(QIODevice::ReadOnly)) return {};
     return QString::fromUtf8(f.read(512)).trimmed().left(200);
+#endif
 }
 bool SystemController::authAvailable() const {
 #ifdef GLASS_HAVE_PAM

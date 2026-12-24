@@ -51,6 +51,7 @@ cp "$(command -v sleep)" "$work/bin/glass-installer"
 
 run_wrapper() { # cmdline-file
   env -i PATH=/usr/bin:/bin HOME="$work" \
+    GLASS_INSTALLER_TEST_HARNESS=1 \
     GLASS_INSTALLER_CMDLINE="$1" \
     GLASS_INSTALLER_RUNTIME="$runtime" \
     GLASS_INSTALLER_BIN="$work/bin/fake-installer" \
@@ -102,7 +103,8 @@ sleep 0.3
 mkdir -p "$work/fakebin" "$work/home"
 cat > "$work/fakebin/pkexec" <<EOF
 #!/usr/bin/env bash
-exec env GLASS_INSTALLER_CMDLINE="$work/cmdline-live" \\
+exec env GLASS_INSTALLER_TEST_HARNESS=1 \\
+  GLASS_INSTALLER_CMDLINE="$work/cmdline-live" \\
   GLASS_INSTALLER_RUNTIME="$runtime" \\
   GLASS_INSTALLER_BIN="$work/bin/fake-installer" \\
   GLASS_INSTALLER_LAUNCH_GRACE=0.3 \\
@@ -121,6 +123,28 @@ if kill -0 $stale2_pid 2>/dev/null; then stale2_alive=1; else stale2_alive=0; fi
 [ $stale2_alive = 0 ] && grep -q wayland-1 "$work/launched.log"
 check "click after update: flock-held stale replaced, new opens" $?
 kill $auto_pid $flock_pid 2>/dev/null; pkill -f fake-installer 2>/dev/null; sleep 0.3
+
+# 5b. Leaked env (batch556): no harness opt-in, a planted
+# cmdline + planted binary must be ignored -- the root wrapper
+# re-checks the real /proc/cmdline. Skipped on a live ISO,
+# where the real cmdline passes and the real installer would
+# launch instead of the fake.
+if grep -q archisolabel /proc/cmdline 2>/dev/null; then
+  echo "ok   leaked GLASS_INSTALLER_* ignored (skipped: live ISO)"
+  pass=$((pass+1))
+else
+  : > "$work/launched.log"
+  env -i PATH=/usr/bin:/bin HOME="$work" \
+    GLASS_INSTALLER_CMDLINE="$work/cmdline-live" \
+    GLASS_INSTALLER_RUNTIME="$runtime" \
+    GLASS_INSTALLER_BIN="$work/bin/fake-installer" \
+    GLASS_INSTALLER_LAUNCH_GRACE=0.3 \
+    timeout 10 bash "$root_wrapper" >"$work/wrapper.log" 2>&1
+  rc=$?
+  [ $rc = 0 ] && [ ! -s "$work/launched.log" ] \
+    && grep -q "not a live session" "$work/wrapper.log"
+  check "leaked GLASS_INSTALLER_* ignored without harness" $?
+fi
 
 # 6. Package scriptlet stages launch chain atomically + modes.
 base="$work/defaults"; dest="$work/destroot"

@@ -87,6 +87,16 @@ check("battery via D-Bus",
 check("battery unknown -1", '"battery")] = -1' in cpp
       or '["battery"] = -1' in cpp
       or 'QStringLiteral("battery")] = -1' in cpp)
+# batch558: daemon bus name is org.kde.kdeconnect (daemon is an
+# interface, not a service) and charge/isCharging are
+# properties, not methods -- the old call could never answer.
+check("battery service + properties (batch558)",
+      'QStringLiteral("org.kde.kdeconnect"),' in cpp
+      and '"org.kde.kdeconnect.daemon"),' not in cpp
+      and "org.freedesktop.DBus.Properties" in cpp
+      and 'QStringLiteral("GetAll")' in cpp
+      and 'QStringLiteral("isCharging")' in cpp
+      and 'm[QStringLiteral("charging")] = charging' in cpp)
 check("plugin config keys",
       "kdeconnect_notificationsEnabled" in cpp
       and "kdeconnect_clipboardEnabled" in cpp

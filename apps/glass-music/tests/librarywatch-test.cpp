@@ -1,4 +1,5 @@
-// Harness for the filesystem-watch rules (src/librarywatch.h):
+// Harness for the filesystem-watch rules (src/librarywatch.h),
+// incl. batch443 clock-step / bounded-walk regressions:
 // audio-extension agreement with the scan, directory watch-set
 // construction (root first, sorted, capped honestly), per-file
 // watch set for in-place retags (audio only, sorted, capped
@@ -123,6 +124,54 @@ int main(int argc, char** argv) {
     skew.noteChange(4000);
     expect(skew.delayMs(5000) == 2000,
            "debouncer ignores backwards clock steps");
+
+    // batch443: a wall-clock step backwards after a change must
+    // not stall the rescan for the size of the step (the backend
+    // fed epoch ms and cast the delay to int for QTimer: a 1 h
+    // step armed a 1 h timer, a >24.8 d step overflowed int).
+    // Timestamps that go backwards are untrustworthy: due now,
+    // delay 0, never a delay past the quiet/max-wait bounds.
+    Debouncer stepped;
+    stepped.noteChange(100000000);
+    expect(stepped.due(100000000 - 3600000)
+               && stepped.delayMs(100000000 - 3600000) == 0,
+           "debouncer clock step back is due, not stalled");
+    Debouncer steppedStorm;
+    steppedStorm.noteChange(0);
+    steppedStorm.noteChange(10000);
+    expect(steppedStorm.due(5000)
+               && steppedStorm.delayMs(5000) == 0,
+           "debouncer now before last change is due");
+    // Negative timestamps (monotonic epoch before the sentinel)
+    // are real changes, not "nothing pending".
+    Debouncer negative;
+    negative.noteChange(-5000);
+    expect(negative.pending() && !negative.due(-5000)
+               && negative.delayMs(-5000) == 2000
+               && negative.due(-3000),
+           "debouncer negative timestamp still pending");
+    // Extreme timestamps must not overflow the deadline maths.
+    Debouncer extreme;
+    extreme.noteChange(qint64(9223372036854775807LL) - 1000);
+    expect(!extreme.due(qint64(9223372036854775807LL) - 1000)
+               && extreme.delayMs(
+                      qint64(9223372036854775807LL) - 1000)
+                      == 2000,
+           "debouncer extreme timestamp delay bounded");
+    // The subdir walk feeding watchSet is bounded: the backend
+    // stops collecting at kMaxScannedSubdirs instead of
+    // materialising every directory in a huge tree on the GUI
+    // thread, and a full collection still reports truncated.
+    expect(kMaxScannedSubdirs > kMaxWatchedDirs,
+           "subdir scan bound above watch cap");
+    QStringList scanned;
+    for (int i = 0; i < kMaxScannedSubdirs; ++i)
+        scanned << QStringLiteral("/Music/s%1").arg(i);
+    const WatchSet bounded = watchSet(QStringLiteral("/Music"),
+                                      scanned);
+    expect(bounded.dirs.size() == kMaxWatchedDirs
+               && bounded.truncated,
+           "bounded subdir scan still truncates honestly");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

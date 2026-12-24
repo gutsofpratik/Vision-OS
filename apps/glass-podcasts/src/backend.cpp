@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "feedparse.h"
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -9,11 +10,13 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QVariantMap>
-#include <QXmlStreamReader>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 // Security batch113: feed bodies are server-controlled. Cap the
@@ -23,12 +26,37 @@ namespace {
 // leave the fetch busy forever. Weather/CalDAV already set a
 // transfer timeout; Podcasts set neither.
 constexpr qint64 kMaxFeedBytes = 16 * 1024 * 1024;
-QString stripHtml(const QString& in) {
-    QString s = in;
-    s.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
-    s = s.simplified();
-    if (s.size() > 280) s = s.left(280) + QStringLiteral("…");
-    return s;
+// Security batch381: the stored subscriptions list is just
+// url+title pairs (1 MiB holds thousands). load() readAll()ed
+// whatever sat at subscriptions.json in the constructor, so a
+// planted FIFO (or symlink to one / to /dev/zero) hung Podcasts
+// on open forever and a huge store streamed whole into memory.
+// Judge the opened fd itself (symlink-swap-proof): regular file
+// only, bounded read; anything else reads as no subscriptions.
+constexpr qint64 kMaxStoreBytes = 1024 * 1024;
+bool readBoundedStore(const QString& path, QByteArray* out) {
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+              && st.st_size <= kMaxStoreBytes;
+    QByteArray data;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (ok) *out = data;
+    return ok;
 }
 // Handler opens (security batch66): QDesktopServices openUrl
 // handed the episode link to the user's chosen handler with the full
@@ -113,9 +141,11 @@ QString PodcastsBackend::storePath() const {
 }
 
 void PodcastsBackend::load() {
-    QFile f(storePath());
-    if (!f.open(QIODevice::ReadOnly)) return; // first run: no subscriptions
-    QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    QByteArray raw;
+    // First run (missing), non-regular or oversize store: no
+    // subscriptions, and the app still opens (batch381).
+    if (!readBoundedStore(storePath(), &raw)) return;
+    QJsonArray arr = QJsonDocument::fromJson(raw).array();
     for (const QJsonValue& v : arr) {
         QJsonObject o = v.toObject();
         if (o.value(QStringLiteral("url")).toString().isEmpty()) continue;
@@ -198,6 +228,7 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
             reply->property("glassFeedTooLarge").toBool();
         const QByteArray body = tooLarge ? QByteArray()
                                          : reply->readAll();
+        const QUrl replyUrl = reply->url();
         const QNetworkReply::NetworkError netError = reply->error();
         const QString netErrorText = reply->errorString();
         reply->deleteLater();
@@ -218,55 +249,18 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
             emit changed();
             return;
         }
-        // Parse RSS 2.0 (channel/item) and, minimally, Atom (feed/entry).
-        QXmlStreamReader xml(body);
-        QString feedTitle;
-        QVariantList episodes;
-        bool inItem = false;
-        QVariantMap ep;
-        while (!xml.atEnd()) {
-            xml.readNext();
-            if (xml.isStartElement()) {
-                QString name = xml.name().toString();
-                if (name == QStringLiteral("item") || name == QStringLiteral("entry")) {
-                    inItem = true;
-                    ep.clear();
-                } else if (name == QStringLiteral("enclosure") && inItem) {
-                    ep[QStringLiteral("audio")] =
-                        xml.attributes().value(QStringLiteral("url")).toString();
-                } else if (name == QStringLiteral("link") && inItem) {
-                    QString href = xml.attributes().value(QStringLiteral("href")).toString();
-                    QString text = xml.readElementText().trimmed();
-                    ep[QStringLiteral("link")] = href.isEmpty() ? text : href;
-                } else if (name == QStringLiteral("title")) {
-                    QString text = xml.readElementText().trimmed();
-                    if (inItem) ep[QStringLiteral("title")] = text;
-                    else if (feedTitle.isEmpty()) feedTitle = text;
-                } else if ((name == QStringLiteral("pubDate")
-                            || name == QStringLiteral("published")
-                            || name == QStringLiteral("updated")) && inItem) {
-                    if (!ep.contains(QStringLiteral("date")))
-                        ep[QStringLiteral("date")] = xml.readElementText().trimmed();
-                } else if ((name == QStringLiteral("description")
-                            || name == QStringLiteral("summary")) && inItem) {
-                    if (!ep.contains(QStringLiteral("summary")))
-                        ep[QStringLiteral("summary")] =
-                            stripHtml(xml.readElementText());
-                }
-            } else if (xml.isEndElement()) {
-                QString name = xml.name().toString();
-                if ((name == QStringLiteral("item") || name == QStringLiteral("entry"))
-                    && inItem) {
-                    inItem = false;
-                    if (!ep.value(QStringLiteral("title")).toString().isEmpty())
-                        episodes << ep;
-                    if (episodes.size() >= 100) break;
-                }
-            }
-        }
-        if (xml.hasError() && episodes.isEmpty()) {
+        // Parse RSS 2.0 (channel/item) and, minimally, Atom
+        // (feed/entry) in feedparse.h (backend538: Atom link rel,
+        // relative-URL resolution, channel/feed title, published
+        // over updated). Relative links resolve against the final
+        // reply URL so redirects keep working.
+        const FeedParse::Result parsed = FeedParse::parse(
+            body, replyUrl.isValid() ? replyUrl : QUrl(url));
+        const QString feedTitle = parsed.feedTitle;
+        const QVariantList episodes = parsed.episodes;
+        if (parsed.hasError && episodes.isEmpty()) {
             m_error = QStringLiteral("That URL did not return a readable RSS "
-                                     "feed (") + xml.errorString()
+                                     "feed (") + parsed.errorString
                 + QStringLiteral("). Nothing was added.");
             emit changed();
             return;

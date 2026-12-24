@@ -26,11 +26,23 @@
 #    ISO profile, so a launch fix reaches the live system via
 #    package update. It used to be airootfs-only: ISO-frozen.
 set -u
+# Test-only overrides (security batch556): GLASS_INSTALLER_CMDLINE
+# /_RUNTIME/_BIN/_LAUNCH_GRACE are honoured ONLY under explicit
+# GLASS_INSTALLER_TEST_HARNESS=1. They were honoured
+# unconditionally, so any leaked/manager environment reaching
+# this root wrapper could bypass the live-only guard below with
+# a planted cmdline file and point root at a user-writable
+# installer binary -- the autostart/guards comments already
+# claimed the root side re-checks the real /proc/cmdline and
+# that the overrides are harness-only; now the code enforces it
+# instead of relying on pkexec stripping the environment.
+if [[ "${GLASS_INSTALLER_TEST_HARNESS:-}" != "1" ]]; then
+  unset GLASS_INSTALLER_CMDLINE GLASS_INSTALLER_RUNTIME \
+    GLASS_INSTALLER_BIN GLASS_INSTALLER_LAUNCH_GRACE
+fi
 # Live-only guard: the polkit rule that lets the live user launch
 # this passwordlessly also ships in the package, so on an
-# installed system this wrapper must grant nothing. pkexec strips
-# the environment, so the cmdline override below is reachable
-# only by the direct-run test harness, never via pkexec.
+# installed system this wrapper must grant nothing.
 if ! grep -q archisolabel "${GLASS_INSTALLER_CMDLINE:-/proc/cmdline}" 2>/dev/null; then
   echo "glass-installer-root: not a live session; refusing" >&2
   exit 0
@@ -40,6 +52,18 @@ fi
 live_uid=$(id -u glass 2>/dev/null || echo 1000)
 runtime="${GLASS_INSTALLER_RUNTIME:-/run/user/$live_uid}"
 installer_bin="${GLASS_INSTALLER_BIN:-/usr/bin/glass-installer}"
+# Bounded launch grace (harness-only above): a non-numeric or
+# huge value must not stall the root wrapper in sleep.
+launch_grace="${GLASS_INSTALLER_LAUNCH_GRACE:-2}"
+[[ "$launch_grace" =~ ^(10|[0-9])(\.[0-9]+)?$ ]] \
+  || launch_grace=2
+# Never forward the harness opt-in/overrides to the root Qt
+# child: its backend honours GLASS_INSTALLER_MANIFEST_URL /
+# _INSTALL_REPO under the same harness flag.
+unset GLASS_INSTALLER_TEST_HARNESS GLASS_INSTALLER_CMDLINE \
+  GLASS_INSTALLER_RUNTIME GLASS_INSTALLER_BIN \
+  GLASS_INSTALLER_LAUNCH_GRACE GLASS_INSTALLER_MANIFEST_URL \
+  GLASS_INSTALLER_INSTALL_REPO
 export XDG_RUNTIME_DIR="$runtime"
 export QT_QPA_PLATFORM=wayland
 export XDG_CURRENT_DESKTOP=Glass:KDE
@@ -109,7 +133,7 @@ for sock in $candidates; do
   child=$!
   # A dead socket makes Qt exit within moments; a real window
   # stays up. Only fall through on an immediate death.
-  sleep "${GLASS_INSTALLER_LAUNCH_GRACE:-2}"
+  sleep "$launch_grace"
   if kill -0 "$child" 2>/dev/null; then
     wait "$child"
     exit $?

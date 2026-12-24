@@ -4,6 +4,9 @@
 #include <QFileInfo>
 #include <QStringDecoder>
 #include <algorithm>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 // Caps: lyrics are text; anything past these is a corrupt tag, not a
@@ -11,6 +14,34 @@ namespace {
 constexpr qint64 kMaxTextBytes = 1024 * 1024;  // one lyrics value
 constexpr qint64 kMaxTagBytes = 16 * 1024 * 1024; // ID3 tag / MP4 walk
 constexpr int kMaxLines = 5000;
+
+// Security batch426: open only a regular file, never blocking.
+// The track and its .lrc sidecar come from a downloaded/shared
+// music folder: a planted FIFO (or symlink to one) at either
+// path made QFile::open() block until a writer appears, on the
+// GUI thread at track change, and a /dev/zero symlink fed the
+// bounded read junk. O_NONBLOCK makes the open itself return
+// at once for a FIFO, fstat then proves regular-file-ness on
+// the opened descriptor (no check-then-open swap window), and
+// anything else is refused so embedded/sidecar fallback applies.
+bool openRegularFile(QFile& file, const QString& path) {
+    const QByteArray encoded = QFile::encodeName(path);
+    const int fd = ::open(encoded.constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return false;
+    }
+    file.setFileName(path);
+    if (!file.open(fd, QIODevice::ReadOnly,
+                   QFileDevice::AutoCloseHandle)) {
+        ::close(fd);
+        return false;
+    }
+    return true;
+}
 
 bool allDigits(const QString& s) {
     if (s.isEmpty()) return false;
@@ -706,8 +737,8 @@ Document fromSidecar(const QString& trackPath, QString* foundPath) {
                                  base + QStringLiteral(".LRC"),
                                  trackPath + QStringLiteral(".lrc")};
     for (const QString& candidate : candidates) {
-        QFile file(candidate);
-        if (!file.open(QIODevice::ReadOnly)) continue;
+        QFile file;
+        if (!openRegularFile(file, candidate)) continue;
         const QByteArray bytes = file.read(kMaxTextBytes);
         Document doc = parseText(decodeTextBytes(bytes));
         if (!doc.isEmpty()) {
@@ -719,8 +750,8 @@ Document fromSidecar(const QString& trackPath, QString* foundPath) {
 }
 
 Document fromEmbedded(const QString& trackPath) {
-    QFile file(trackPath);
-    if (!file.open(QIODevice::ReadOnly)) return {};
+    QFile file;
+    if (!openRegularFile(file, trackPath)) return {};
     const QByteArray magic = file.read(12);
     if (magic.startsWith("ID3")) return fromId3(file);
     if (magic.startsWith("fLaC")) return fromFlac(file);

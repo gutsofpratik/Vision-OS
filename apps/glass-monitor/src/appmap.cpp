@@ -4,6 +4,10 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace monitorapp {
 namespace {
@@ -112,6 +116,50 @@ QString canonicalUnder(const QString& path, const QStringList& dirs) {
             return canon;
     }
     return QString();
+}
+
+// Security batch376: scan() QFile-opened and readAll()ed every
+// *.desktop under the XDG application dirs with no type or size
+// bound, so a planted FIFO hung Activity Monitor on open, a
+// /dev/zero symlink streamed unbounded into memory, and a huge
+// entry was read whole just to name a process row. Judge the
+// opened fd (symlink-swap-proof): regular file only, 1 MiB cap
+// (real desktop entries are a few KiB), bounded read; anything
+// else is skipped and the real entries beside it still map.
+bool readBoundedDesktop(const QString& path, QByteArray* out) {
+    constexpr qint64 kMaxDesktopBytes = 1024 * 1024;
+    const int fd = ::open(QFile::encodeName(path).constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
+        || st.st_size > kMaxDesktopBytes) {
+        ::close(fd);
+        return false;
+    }
+    QByteArray data;
+    data.reserve(int(st.st_size));
+    char buf[16384];
+    while (data.size() <= kMaxDesktopBytes) {
+        const ssize_t n = ::read(
+            fd, buf,
+            size_t(qMin<qint64>(qint64(sizeof(buf)),
+                                kMaxDesktopBytes + 1 - data.size())));
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            return false;
+        }
+        if (n == 0) break;
+        data.append(buf, int(n));
+        if (data.size() > kMaxDesktopBytes) {
+            ::close(fd);
+            return false;
+        }
+    }
+    ::close(fd);
+    *out = data;
+    return true;
 }
 
 } // namespace
@@ -322,11 +370,12 @@ void AppMap::scan(const QStringList& applicationDirs,
         const QStringList files = dir.entryList(
             {QStringLiteral("*.desktop")}, QDir::Files);
         for (const QString& file : files) {
-            QFile f(dir.filePath(file));
-            if (!f.open(QIODevice::ReadOnly)) continue;
+            QByteArray bytes;
+            if (!readBoundedDesktop(dir.filePath(file), &bytes))
+                continue;
             QString base;
             AppInfo info;
-            if (!parseDesktopEntry(f.readAll(), &base, &info))
+            if (!parseDesktopEntry(bytes, &base, &info))
                 continue;
             info.systemEntry = dirIndex < systemDirCount;
             // Earlier dirs win (callers pass system dirs before

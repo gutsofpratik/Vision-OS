@@ -6,8 +6,9 @@
 // sort-comparator path; content identification for names that
 // say nothing lives in src/contentsniff.*): well-known filenames
 // (Makefile, Dockerfile, LICENSE…) and a broad suffix table
-// cover the kinds people actually keep; anything else is
-// "<EXT> File", or "File" with no suffix. This is the Kind
+// cover the kinds people actually keep; an unknown suffix is
+// "<EXT> File" when it looks like an extension (short,
+// letters/digits/+/-/_), else plain "File". This is the Kind
 // word + drawn-icon category; icon-theme mimetype artwork
 // (src/mimeicon.*) is preferred where the theme has it, with
 // this drawn category as the fallback.

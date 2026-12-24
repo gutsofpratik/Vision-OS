@@ -818,13 +818,16 @@ GlassWindow {
                     onMinimiseClicked: win.showMinimized()
                     onZoomClicked: win.toggleMaximised() }
             GlassGroup {
+                // "Hide Sidebar" hides from calendars AND
+                // invitations; only hidden shows calendars
+                // (batch357 F1 - the named action happens).
                 GlassSidebarToggle {
                     sidebarOpen: win.sidebarMode !== "hidden"
                     toolTip: win.sidebarMode === "hidden"
                              ? qsTr("Show Calendars Sidebar")
                              : qsTr("Hide Sidebar")
                     onToggled: win.sidebarMode =
-                        win.sidebarMode === "calendars" ? "hidden" : "calendars" }
+                        win.sidebarMode === "hidden" ? "calendars" : "hidden" }
                 Rectangle { id: swBtn_invitations
                     visible: win.newInviteCount > 0
                     width: Theme.iconButtonW

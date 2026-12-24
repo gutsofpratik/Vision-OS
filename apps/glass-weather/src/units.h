@@ -65,12 +65,14 @@ double convertElevation(double metres, DistanceUnit unit);
 
 // "14 km/h" / "9 mph" / "3.9 m/s" / "8 kn" — m/s keeps one decimal
 // (integer m/s would hide most day-to-day variation), the rest
-// round like the old QML wind() helper did. A non-finite or
-// negative speed is not a measurement: "—", never a fake number.
+// round like the old QML wind() helper did. A non-finite,
+// negative or physically impossible speed is not a measurement:
+// "—", never a fake number (same ceiling rule in every
+// formatter below; see units.cpp).
 QString formatWind(double kmh, WindUnit unit);
 // "1013 hPa" / "29.92 inHg" / "760 mmHg" — inHg keeps two decimals
 // (its whole weather range spans ~1.5), the rest round. A
-// non-finite or non-positive pressure is "—".
+// non-finite or physically impossible pressure is "—".
 QString formatPressure(double hpa, PressureUnit unit);
 // "2.5 mm" / "0.10 in" — inches keep two decimals (one decimal
 // would round most hourly rain to 0.0), mm one, like the old UI.

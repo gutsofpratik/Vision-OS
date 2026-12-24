@@ -42,6 +42,14 @@ inline bool isAudioFile(const QString& path) {
 // so the choice is stable) and says so via `truncated` instead of
 // silently pretending the whole tree is covered.
 inline constexpr int kMaxWatchedDirs = 1024;
+// Bound on the backend's subdir walk feeding watchSet: collecting
+// every directory in a huge tree (then deduping/sorting it) on
+// the GUI thread hung Music on refresh, though only
+// kMaxWatchedDirs can ever be watched. Collecting this many
+// preserves the exact sorted watch set for trees up to the
+// bound; past it the collection is already far over the watch
+// cap, so `truncated` stays honest and the walk stops.
+inline constexpr int kMaxScannedSubdirs = 8192;
 
 struct WatchSet {
     QStringList dirs;      // root first, then sorted subdirectories
@@ -103,32 +111,58 @@ inline FileWatchSet fileWatchSet(QStringList paths,
 // One rescan runs after `quietMs` with no further change, but never
 // later than `maxWaitMs` after the first change, so a long copy
 // still refreshes the library while it runs. Times are injected
-// (milliseconds, any epoch) so the harness drives the clock.
+// (milliseconds, any epoch -- the backend feeds a monotonic
+// clock, never wall time) so the harness drives the clock.
 struct Debouncer {
     qint64 quietMs = 2000;
     qint64 maxWaitMs = 15000;
     qint64 firstChangeAt = -1;
     qint64 lastChangeAt = -1;
+    bool active = false; // not a -1 sentinel: negative times count
 
-    bool pending() const { return firstChangeAt >= 0; }
+    bool pending() const { return active; }
     void noteChange(qint64 nowMs) {
-        if (!pending()) firstChangeAt = nowMs;
+        if (!active) {
+            active = true;
+            firstChangeAt = nowMs;
+            lastChangeAt = nowMs;
+            return;
+        }
         lastChangeAt = qMax(lastChangeAt, nowMs);
     }
     bool due(qint64 nowMs) const {
-        if (!pending()) return false;
-        return nowMs - lastChangeAt >= quietMs
-            || nowMs - firstChangeAt >= maxWaitMs;
+        if (!active) return false;
+        // A clock that stepped backwards past a recorded change
+        // (batch443: the backend fed wall-clock epoch ms, so an
+        // NTP/user/VM-resume step armed the rescan timer for
+        // the size of the step -- hours, or a negative int past
+        // 24.8 days) makes the timestamps untrustworthy. Rescan
+        // now rather than stall the library until the wall
+        // clock catches up. The backend now feeds a monotonic
+        // clock; this stays as the header-level guard.
+        if (nowMs < lastChangeAt) return true;
+        // nowMs >= lastChangeAt >= firstChangeAt here, so both
+        // subtractions are non-negative and cannot overflow.
+        return nowMs - lastChangeAt >= qMax<qint64>(quietMs, 0)
+            || nowMs - firstChangeAt >= qMax<qint64>(maxWaitMs, 0);
     }
     // Milliseconds until due() turns true; -1 when nothing pending,
     // 0 when already due. The backend arms its timer with this.
+    // Bounded by quietMs/maxWaitMs by construction (remaining
+    // time, never an absolute deadline minus now), so the
+    // caller's int cast for QTimer can never overflow.
     qint64 delayMs(qint64 nowMs) const {
-        if (!pending()) return -1;
+        if (!active) return -1;
         if (due(nowMs)) return 0;
-        return qMin(lastChangeAt + quietMs,
-                    firstChangeAt + maxWaitMs) - nowMs;
+        return qMin(qMax<qint64>(quietMs, 0)
+                        - (nowMs - lastChangeAt),
+                    qMax<qint64>(maxWaitMs, 0)
+                        - (nowMs - firstChangeAt));
     }
-    void reset() { firstChangeAt = lastChangeAt = -1; }
+    void reset() {
+        active = false;
+        firstChangeAt = lastChangeAt = -1;
+    }
 };
 
 } // namespace LibraryWatch

@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QFileInfo>
 #include <cstdio>
 
 static int failures = 0, checks = 0;
@@ -214,6 +215,28 @@ int main(int argc, char** argv) {
     check(uniqueCapturePath(dir, stamp)
               == dir + "/Glass Screenshot " + stamp + " 3.png",
           "second collision appends 3");
+
+    // Security batch456: a planted DANGLING symlink at the next
+    // capture name must count as taken. QFileInfo::exists()
+    // follows the link, so the old check handed the name to
+    // spectacle -o, which wrote the PNG through the link and
+    // created/overwrote the target outside the save folder.
+    const QString stamp2 = "2026-12-24 09.45.00";
+    const QString victim = dir + "/victim-outside.png";
+    const QString planted = dir + "/Glass Screenshot " + stamp2 + ".png";
+    check(QFile::link(victim, planted), "plant dangling capture-name link");
+    check(QFileInfo(planted).isSymLink() && !QFileInfo::exists(planted),
+          "planted link is dangling");
+    const QString afterPlant = uniqueCapturePath(dir, stamp2);
+    check(afterPlant == dir + "/Glass Screenshot " + stamp2 + " 2.png",
+          "dangling symlink capture name is skipped");
+    check(!QFileInfo::exists(victim),
+          "choosing a capture name creates no link target");
+    const QString planted2 = dir + "/Glass Screenshot " + stamp2 + " 2.png";
+    check(QFile::link(victim, planted2), "plant second dangling link");
+    check(uniqueCapturePath(dir, stamp2)
+              == dir + "/Glass Screenshot " + stamp2 + " 3.png",
+          "second dangling symlink capture name is skipped");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -45,6 +45,33 @@ bool trustedShellPid(int pid) {
 // publish or an owner change re-arms verification.
 constexpr int kMaxVerifyAttempts = 20;
 constexpr int kVerifyRetryMs = 500;
+// Publisher-side payload bounds, mirroring the shell caps
+// (focusedapp.cpp: appId 96, appName 128, title 512,
+// menusJson 262144 dropped whole). Bounding here means an
+// oversized menus tree degrades to the shell generic menus
+// instead of the whole publish being silently dropped
+// shell-side while m_published latches and identical
+// republishes no-op; name/title are menu-bar display text,
+// so bidi/control spoofing is stripped before store/send.
+// Scan is bounded: only cap*4 chars are ever walked.
+QString cleanDisplay(const QString& in, int cap) {
+    const QString head = in.left(cap * 4);
+    QString out;
+    out.reserve(qMin(head.size(), cap));
+    for (const QChar c : head) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || (u >= 0x7f && u <= 0x9f)
+                || (u >= 0x202a && u <= 0x202e)
+                || (u >= 0x2066 && u <= 0x2069)
+                || u == 0x200e || u == 0x200f || u == 0xfeff)
+            continue;
+        out.append(c);
+        if (out.size() >= cap)
+            break;
+    }
+    return out;
+}
+constexpr int kMaxMenusJson = 262144;
 } // namespace
 
 void GlassAppMenu::flushPendingToVerifiedShell() {
@@ -87,6 +114,7 @@ void GlassAppMenu::verifyAndFlush() {
     m_verifiedShellPid = 0;
     m_verifyInFlight = true;
     ++m_verifyAttempts;
+    const int generation = m_verifyGeneration;
     QDBusMessage query = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.DBus"),
         QStringLiteral("/org/freedesktop/DBus"),
@@ -96,8 +124,16 @@ void GlassAppMenu::verifyAndFlush() {
     auto* watcher = new QDBusPendingCallWatcher(
         QDBusConnection::sessionBus().asyncCall(query, 2000), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher] {
+            [this, watcher, generation] {
         watcher->deleteLater();
+        if (generation != m_verifyGeneration) {
+            // Owner changed mid-verify: this result names the
+            // OLD owner (dead or squatter). Never flush to it;
+            // re-verify the current owner, payload still held.
+            m_verifyInFlight = false;
+            verifyAndFlush();
+            return;
+        }
         const QString unique =
             !watcher->isError()
                     && !watcher->reply().arguments().isEmpty()
@@ -118,9 +154,13 @@ void GlassAppMenu::verifyAndFlush() {
             QDBusConnection::sessionBus().asyncCall(pidQuery, 2000),
             this);
         connect(pidWatcher, &QDBusPendingCallWatcher::finished,
-                this, [this, pidWatcher, unique] {
+                this, [this, pidWatcher, unique, generation] {
             pidWatcher->deleteLater();
             m_verifyInFlight = false;
+            if (generation != m_verifyGeneration) {
+                verifyAndFlush(); // owner changed mid-verify
+                return;
+            }
             const int pid =
                 !pidWatcher->isError()
                         && !pidWatcher->reply().arguments().isEmpty()
@@ -145,6 +185,7 @@ void GlassAppMenu::onShellNameOwnerChanged(const QString& name,
                                            const QString&) {
     if (name != kService)
         return;
+    ++m_verifyGeneration; // invalidate in-flight verification
     m_verifiedShell.clear();
     m_verifiedShellPid = 0;
     if (!m_hasPending && m_published
@@ -164,12 +205,21 @@ void GlassAppMenu::onShellNameOwnerChanged(const QString& name,
 
 void GlassAppMenu::sendToShell(const QString& method,
                                const QVariantList& args) {
+    const bool wasPending = m_hasPending;
     m_lastMethod = method;
     m_lastArgs = args;
     m_pendingMethod = method;
     m_pendingArgs = args;
     m_hasPending = true;
-    m_verifyAttempts = 0;
+    // Only a fresh held payload re-arms the bounded verify
+    // budget: resetting on every canUndo flip while typing
+    // made the 20-attempt bound unreachable and issued a
+    // GetNameOwner query per keystroke while the shell was
+    // absent/squatted. While a retry is scheduled (or the
+    // budget is spent) the latest payload simply stays held;
+    // the timer / next owner change drives verification.
+    if (!wasPending)
+        m_verifyAttempts = 0;
     if (!m_ownerWatch) {
         m_ownerWatch = QDBusConnection::sessionBus().connect(
             QStringLiteral("org.freedesktop.DBus"),
@@ -178,6 +228,10 @@ void GlassAppMenu::sendToShell(const QString& method,
             QStringLiteral("NameOwnerChanged"), this,
             SLOT(onShellNameOwnerChanged(QString,QString,QString)));
     }
+    if (m_retryTimer && m_retryTimer->isActive())
+        return;
+    if (wasPending && m_verifyAttempts >= kMaxVerifyAttempts)
+        return; // held until owner change re-arms
     verifyAndFlush();
 }
 
@@ -204,8 +258,13 @@ void GlassAppMenu::publishImpl(QObject* publisher,
                                const QString& menusJson,
                                bool canBack, bool canUndo, bool canRedo) {
     const QString id = appId.trimmed();
-    if (id.isEmpty())
-        return; // empty id can never be resigned or routed to
+    if (id.isEmpty() || id.size() > 96)
+        return; // empty/oversized id: shell rejects >96 whole,
+                // so never latch it as published identity
+    const QString name = cleanDisplay(appName, 128);
+    const QString cleanTitle = cleanDisplay(title, 512);
+    const QString menus = menusJson.size() > kMaxMenusJson
+        ? QString() : menusJson; // generic menus, publish lands
     // Publisher identity updates even on an identical payload:
     // the identical-check below must not leave the OLD window
     // as the resign owner after a same-app window switch. A
@@ -217,9 +276,9 @@ void GlassAppMenu::publishImpl(QObject* publisher,
     // check and identityChanged each re-compared both strings on
     // every canUndo flip while typing.
     const bool sameId = id == m_appId;
-    const bool sameName = appName == m_appName;
+    const bool sameName = name == m_appName;
     if (m_published && sameId && sameName
-            && title == m_lastTitle && menusJson == m_lastMenus
+            && cleanTitle == m_lastTitle && menus == m_lastMenus
             && canBack == m_lastBack && canUndo == m_lastUndo
             && canRedo == m_lastRedo)
         return; // identical payload: no D-Bus, no signal storm
@@ -243,17 +302,19 @@ void GlassAppMenu::publishImpl(QObject* publisher,
     }
     const bool identityChanged = !sameId || !sameName;
     if (!sameId) m_appId = id;
-    if (!sameName) m_appName = appName;
-    if (title != m_lastTitle) m_lastTitle = title;
-    if (menusJson != m_lastMenus) m_lastMenus = menusJson;
+    if (!sameName) m_appName = name;
+    if (cleanTitle != m_lastTitle) m_lastTitle = cleanTitle;
+    if (menus != m_lastMenus) m_lastMenus = menus;
     m_lastBack = canBack; m_lastUndo = canUndo; m_lastRedo = canRedo;
     m_published = true;
     if (identityChanged) emit changed();
-    sendToShell(kSetFocused, {id, appName, title, menusJson,
+    sendToShell(kSetFocused, {id, name, cleanTitle, menus,
                             canBack, canUndo, canRedo});
 }
 
 void GlassAppMenu::invokeTile(const QString& zone) {
+    if (zone.isEmpty() || zone.size() > 32)
+        return; // zone ids are short prototype names
     // Direct to the verified shell owner when known (a tile
     // click must not replace a held publish in sendToShell's
     // latest-wins slot); otherwise the verified-send path.

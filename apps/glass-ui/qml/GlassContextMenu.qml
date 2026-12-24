@@ -100,6 +100,15 @@ Item {
         // 268px Calculator window (reference menu is ~60% of it).
         let glyph = false, labelled = false, checked = false
         let w = 0, h = 12
+        // Glyph/checked first (batch377): measuring with the
+        // flags-so-far under-sized rows before the first
+        // checked/glyph entry, eliding submenu labels.
+        for (let i = 0; i < model.length; ++i) {
+            const e = model[i]
+            if (!e) continue
+            if (e.glyph || e.icon) glyph = true
+            if (e.checked) checked = true
+        }
         // Type-select first letters cached in the same walk: the
         // key handler used to charAt+toLowerCase every label on
         // every keystroke.
@@ -158,15 +167,31 @@ Item {
             ? (right ? Item.BottomRight : Item.BottomLeft)
             : (right ? Item.TopRight : Item.TopLeft)
         root.currentIndex = -1
+        root._spaceArmed = false
         root.closeSubmenu()
         root._shown = true
         root.forceActiveFocus()
     }
     function close() {
+        root._spaceArmed = false
         if (root._shown) {
             root.closeSubmenu()
             root._shown = false; root.dismissed()
         }
+    }
+    // AT description (batch377 F3): explicit description,
+    // shortcut, why-disabled, destructive, submenu -- the
+    // visible tail/danger paint alone told AT nothing.
+    function _atDescription(e, hasSub) {
+        if (!e || e.separator) return ""
+        const parts = []
+        if (e.description) parts.push(String(e.description))
+        if (hasSub) parts.push(qsTr("Has submenu"))
+        if (e.shortcut) parts.push(String(e.shortcut))
+        if (e.enabled === false)
+            parts.push(e.why ? String(e.why) : qsTr("Disabled"))
+        if (e.danger) parts.push(qsTr("Destructive"))
+        return parts.join(", ")
     }
     function entryEnabled(i) {
         const e = root.model[i]
@@ -208,7 +233,8 @@ Item {
     property var _subModel: []
     property var _subMetrics: root._computeMetrics([], 0)
     readonly property int _subLabelX:
-        (root._subMetrics.hasChecked ? 26 : 12) + 28
+        (root._subMetrics.hasChecked ? 26 : 12)
+        + (root._subMetrics.hasGlyph ? 28 : 0)
     property real _subX: 0
     property real _subY: 0
     property int _subOrigin: Item.TopLeft
@@ -340,17 +366,38 @@ Item {
     // the type-select branch below sees its " " text. With a submenu
     // open and focus inside it (_inSub), navigation/type-select act
     // on the submenu; Esc/Left close the submenu before the parent.
+    // Space arms on press, fires on release (batch377 F4, mac
+    // button grammar); Esc or navigation cancels the arm.
+    property bool _spaceArmed: false
+    property int _spaceIndex: -1
+    property bool _spaceInSub: false
+    onCurrentIndexChanged: if (root._spaceArmed && !root._spaceInSub
+                               && root.currentIndex !== root._spaceIndex)
+                               root._spaceArmed = false
+    on_SubIndexChanged: if (root._spaceArmed && root._spaceInSub
+                            && root._subIndex !== root._spaceIndex)
+                            root._spaceArmed = false
     Keys.onPressed: event => {
         const inSub = root._inSub && root._subParent >= 0
+        // Ctrl/Alt/Meta chords are inert (batch377 F2): only
+        // Shift may ride along, for type-select capitals.
+        const modified = (event.modifiers
+            & (Qt.ControlModifier | Qt.AltModifier
+               | Qt.MetaModifier)) !== 0
         if (event.key === Qt.Key_Escape) {
-            if (root._subParent >= 0) root.closeSubmenu()
+            if (root._spaceArmed) root._spaceArmed = false
+            else if (root._subParent >= 0) root.closeSubmenu()
             else root.close()
             event.accepted = true
+        } else if (modified) {
+            event.accepted = true
         } else if (event.key === Qt.Key_Left) {
+            root._spaceArmed = false
             if (root._subParent >= 0) {
                 root.closeSubmenu(); event.accepted = true
             }
         } else if (event.key === Qt.Key_Right) {
+            root._spaceArmed = false
             if (!inSub && root.entryEnabled(root.currentIndex)
                     && root.hasSubmenu(root.currentIndex)) {
                 root.openSubmenu(root.currentIndex, true)
@@ -358,20 +405,31 @@ Item {
                 event.accepted = true
             }
         } else if (event.key === Qt.Key_Up) {
+            root._spaceArmed = false
             if (inSub) root.moveSub(-1)
             else { root.move(-1); root.syncSubAfterParentNav() }
             event.accepted = true
         } else if (event.key === Qt.Key_Down) {
+            root._spaceArmed = false
             if (inSub) root.moveSub(1)
             else { root.move(1); root.syncSubAfterParentNav() }
             event.accepted = true
         } else if (event.key === Qt.Key_Return
-                   || event.key === Qt.Key_Enter
-                   || event.key === Qt.Key_Space) {
+                   || event.key === Qt.Key_Enter) {
+            root._spaceArmed = false
             if (inSub) root.activateSub(root._subIndex)
             else root.activate(root.currentIndex)
             event.accepted = true
+        } else if (event.key === Qt.Key_Space) {
+            if (!event.isAutoRepeat && root._shown) {
+                root._spaceArmed = true
+                root._spaceInSub = inSub
+                root._spaceIndex = inSub ? root._subIndex
+                                         : root.currentIndex
+            }
+            event.accepted = true
         } else if (event.key === Qt.Key_Home) {
+            root._spaceArmed = false
             if (inSub) { root._subIndex = -1; root.moveSub(1) }
             else {
                 root.currentIndex = -1; root.move(1)
@@ -379,6 +437,7 @@ Item {
             }
             event.accepted = true
         } else if (event.key === Qt.Key_End) {
+            root._spaceArmed = false
             if (inSub) { root._subIndex = 0; root.moveSub(-1) }
             else {
                 root.currentIndex = 0; root.move(-1)
@@ -386,6 +445,7 @@ Item {
             }
             event.accepted = true
         } else if (event.text.length === 1) { // type-select
+            root._spaceArmed = false
             const ch = event.text.toLowerCase()
             const firsts = inSub ? root._subMetrics.firsts
                                  : root._metrics.firsts
@@ -408,6 +468,20 @@ Item {
             event.accepted = true
         }
     }
+    Keys.onReleased: event => {
+        if (event.key !== Qt.Key_Space || event.isAutoRepeat) return
+        event.accepted = true
+        if (!root._spaceArmed) return
+        root._spaceArmed = false
+        if (!root._shown) return
+        if (root._spaceInSub) {
+            if (root._subParent >= 0
+                    && root._subIndex === root._spaceIndex)
+                root.activateSub(root._spaceIndex)
+        } else if (root.currentIndex === root._spaceIndex) {
+            root.activate(root._spaceIndex)
+        }
+    }
 
     // Whole surface (click-away catcher, shadow pair, panel, rows)
     // is Loader-built on first open and destroyed after the exit
@@ -428,9 +502,12 @@ Item {
                 surface._entered = true
             })
             // Click-away dismiss (transparent catcher, no dim).
+            // Wheel never dismisses (batch377/batch158): a long
+            // menu scrolls in its Flickable, elsewhere inert.
             MouseArea { anchors.fill: parent; enabled: root._shown
-                        onClicked: root.close()
-                        onWheel: root.close() }
+                        acceptedButtons: Qt.LeftButton
+                            | Qt.RightButton | Qt.MiddleButton
+                        onClicked: root.close() }
             // No menu shadow (Pratik Dec 24): rim/hairline
             // only, mac glass menu sits shadowless.
             GlassPanel {
@@ -652,14 +729,23 @@ Item {
                         // onEntered only ever selects enabled rows.
                         hoverEnabled: row.enabledRow
                         enabled: !row._sep
+                        acceptedButtons: Qt.LeftButton
+                            | Qt.RightButton | Qt.MiddleButton
                         cursorShape: Qt.ArrowCursor
                         onEntered: if (row.enabledRow) root.hoverParent(row.index)
-                        onClicked: root.clickParent(row.index)
+                        // Right/middle dismiss, never invoke (mac).
+                        onClicked: mouse => mouse.button === Qt.LeftButton
+                            ? root.clickParent(row.index) : root.close()
                     }
-                    Accessible.role: Accessible.MenuItem
-                    Accessible.name: row._label
-                    Accessible.description: row._hasSub
-                        ? qsTr("Has submenu") : ""
+                    Accessible.role: row._sep ? Accessible.Separator
+                                              : Accessible.MenuItem
+                    Accessible.name: row._sep ? "" : row._label
+                    Accessible.description:
+                        root._atDescription(row.modelData, row._hasSub)
+                    Accessible.checkable:
+                        row.modelData.checked !== undefined
+                    Accessible.checked: row._checked
+                    Accessible.focusable: !row._sep
                     Accessible.onPressAction: root.activate(row.index)
                 }
             }
@@ -887,14 +973,22 @@ Item {
                         // onEntered only ever selects enabled rows.
                         hoverEnabled: subRow.enabledRow
                         enabled: !subRow._sep
+                        acceptedButtons: Qt.LeftButton
+                            | Qt.RightButton | Qt.MiddleButton
                         cursorShape: Qt.ArrowCursor
                         onEntered: if (subRow.enabledRow) root.hoverSub(subRow.index)
-                        onClicked: root.activateSub(subRow.index)
+                        onClicked: mouse => mouse.button === Qt.LeftButton
+                            ? root.activateSub(subRow.index) : root.close()
                     }
-                    Accessible.role: Accessible.MenuItem
-                    Accessible.name: subRow._label
-                    Accessible.description: subRow._hasSub
-                        ? qsTr("Has submenu") : ""
+                    Accessible.role: subRow._sep
+                        ? Accessible.Separator : Accessible.MenuItem
+                    Accessible.name: subRow._sep ? "" : subRow._label
+                    Accessible.description: root._atDescription(
+                        subRow.modelData, subRow._hasSub)
+                    Accessible.checkable:
+                        subRow.modelData.checked !== undefined
+                    Accessible.checked: subRow._checked
+                    Accessible.focusable: !subRow._sep
                     Accessible.onPressAction: root.activateSub(subRow.index)
                 }
             }

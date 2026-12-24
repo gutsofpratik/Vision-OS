@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-recorder && makepkg -f   (glass-ui first)
 pkgname=glass-recorder
 pkgver=0.1.0
-pkgrel=12
+pkgrel=13
 pkgdesc="Vision OS Voice Memos: Record voice memos with PipeWire or ALSA"
 arch=('x86_64')
 url="https://openhorizonlab.org"

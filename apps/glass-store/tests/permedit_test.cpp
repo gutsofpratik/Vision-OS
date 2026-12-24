@@ -87,6 +87,46 @@ int main() {
         QStringLiteral("[Context]\nshared=!network;network;\n"),
         QStringLiteral("network")));
 
+    // batch548: host implies home, tracked separately -- revoking
+    // only one of home/host never reads the home door OFF while
+    // the other still grants it.
+    auto fs = [](const char* entries) {
+        return QStringLiteral("[Context]\nfilesystems=")
+            + QString::fromLatin1(entries) + QStringLiteral(";\n");
+    };
+    CHECK(effectiveState(fs("host;!home"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("host;!home"), QStringLiteral("host")));
+    CHECK(effectiveState(fs("home;host;!host"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("home;host;!host"), QStringLiteral("host")));
+    CHECK(!effectiveState(fs("host;!host;!home"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("host;!host;!home"), QStringLiteral("host")));
+    CHECK(effectiveState(fs("!home;host"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("host;!home;home"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("home;!home"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("!host;home"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("!host;home"), QStringLiteral("host")));
+    CHECK(effectiveState(fs("host:ro;!home"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("home:rw;!host"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("xdg-documents;!home"),
+                          QStringLiteral("home")));
+    CHECK(effectiveState(fs("host"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("home"), QStringLiteral("host")));
+    // Split across repeated filesystems lines, later line wins
+    // per entry, implication still applies.
+    CHECK(effectiveState(
+        QStringLiteral("[Context]\nfilesystems=host;\n"
+                       "filesystems=!home;\n"),
+        QStringLiteral("home")));
+    CHECK(!effectiveState(
+        QStringLiteral("[Context]\nfilesystems=host;home;\n"
+                       "filesystems=!host;!home;\n"),
+        QStringLiteral("home")));
+    // Unknown keys never read a same-named socket entry.
+    CHECK(!effectiveState(QStringLiteral("[Context]\nsockets=banana;\n"),
+                          QStringLiteral("banana")));
+    CHECK(!effectiveState(declared, QString()));
+    CHECK(!effectiveState(declared, QStringLiteral("ipc")));
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

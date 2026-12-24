@@ -2,6 +2,7 @@
 #include <QColor>
 #include <QSettings>
 #include <QTimer>
+#include <cmath>
 namespace {
 // Settings keys as statics: QStringLiteral in the ctor + every
 // coalesced flush re-allocated the same six key strings.
@@ -15,14 +16,57 @@ const QString kReduceTransparency =
 const QString kReduceMotion = QStringLiteral("a11y/reduceMotion");
 const QString kIncreaseContrast =
     QStringLiteral("a11y/a11y-display-increase-contrast");
+
+// batch458: stored values obey the same rules the setters
+// enforce. The ctor loaded glass-ui.conf raw: glassAlpha
+// 999/nan/inf reached Theme's Qt.rgba() alpha (setGlassAlpha
+// clamps, load did not), an invalid or huge accent reached
+// QML colour bindings (setAccent validates, load did not),
+// and QVariant::toBool() invented a11y settings the user
+// never set (reduceMotion=banana loaded as true). QSettings
+// INI values arrive as strings, and Settings writes toggles
+// as bool or "true"/"false" depending on the row kind, so
+// those exact forms stay valid; anything else is drift and
+// falls back to the shipped default, never a coerced guess.
+bool storedBool(const QVariant& v, bool fallback) {
+    if (v.typeId() == QMetaType::Bool) return v.toBool();
+    if (v.typeId() == QMetaType::QString) {
+        const QString t = v.toString().trimmed().toLower();
+        if (t == QLatin1String("true") || t == QLatin1String("1"))
+            return true;
+        if (t == QLatin1String("false") || t == QLatin1String("0"))
+            return false;
+    }
+    return fallback;
+}
+QString cleanAccent(const QString& v) {
+    // A colour name/hex/rgb() spelling is short and printable;
+    // a huge or bidi/control-carrying string is not an accent.
+    if (v.size() > 64) return QStringLiteral("#0a84ff");
+    for (const QChar c : v) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || u == 0x7f || (u >= 0x202a && u <= 0x202e)
+            || (u >= 0x2066 && u <= 0x2069) || u == 0x200e
+            || u == 0x200f || u == 0x061c)
+            return QStringLiteral("#0a84ff");
+    }
+    return QColor(v).isValid() ? v : QStringLiteral("#0a84ff");
+}
+double storedAlpha(const QVariant& v, double fallback) {
+    bool ok = false;
+    const double d = v.toDouble(&ok);
+    if (!ok || !std::isfinite(d)) return fallback;
+    return qBound(0.0, d, 1.0);
+}
 }
 GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
     m_settings(std::make_unique<QSettings>(QStringLiteral("GlassOS"),
                                            QStringLiteral("glass-ui"))) {
     QSettings& s = *m_settings;
-    m_dark = s.value(kDark, true).toBool();
-    m_accent = s.value(kAccent, m_accent).toString();
-    m_glassAlpha = s.value(kGlassAlpha, m_glassAlpha).toDouble();
+    m_dark = storedBool(s.value(kDark, true), true);
+    m_accent = cleanAccent(s.value(kAccent, m_accent).toString());
+    m_glassAlpha = storedAlpha(s.value(kGlassAlpha, m_glassAlpha),
+                               m_glassAlpha);
     // One-time Clear migration: 0.55 was the old shipped default and
     // reads as Tinted in Settings; Clear is the default material now.
     // A user who deliberately re-picks 0.55 afterwards keeps it (the
@@ -33,20 +77,15 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
         s.setValue(kGlassAlphaVersion, 2);
         s.sync(); // member outlives ctor: persist migration now
     }
-    m_reduceTransparency = s.value(kReduceTransparency, false).toBool();
-    m_reduceMotion = s.value(kReduceMotion, false).toBool();
+    m_reduceTransparency =
+        storedBool(s.value(kReduceTransparency, false), false);
+    m_reduceMotion =
+        storedBool(s.value(kReduceMotion, false), false);
     // Settings writes this toggle to the shared store as a
-    // bool or "true"/"false" string depending on the row kind.
-    const QVariant ic = s.value(
-        kIncreaseContrast, false);
-    // String form only when the bool read is false (the common
-    // bool-stored case allocated a QString for nothing).
-    m_increaseContrast = ic.toBool();
-    if (!m_increaseContrast) {
-        const QString icText = ic.toString();
-        m_increaseContrast = icText == QLatin1String("true")
-            || icText == QLatin1String("1");
-    }
+    // bool or "true"/"false" string depending on the row kind;
+    // storedBool accepts exactly those forms (batch458).
+    m_increaseContrast =
+        storedBool(s.value(kIncreaseContrast, false), false);
 }
 GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // Slider drags (glassAlpha) fire setters per tick; writing QSettings
@@ -93,11 +132,13 @@ void GlassPreferences::writeNow() {
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) {
-    const QString valid = QColor(v).isValid() ? v
-                                              : QStringLiteral("#0a84ff");
+    const QString valid = cleanAccent(v);
     if (m_accent != valid) { m_accent = valid; save(2); }
 }
 void GlassPreferences::setGlassAlpha(double v) {
+    // A non-finite tick (broken QML binding) must not poison
+    // the material alpha for every surface (batch458).
+    if (!std::isfinite(v)) return;
     // Slider ticks can repeat the same value at double precision;
     // a fuzzy-equal write must not emit + reschedule a disk flush.
     const double clamped = qBound(0.0, v, 1.0);

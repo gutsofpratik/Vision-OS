@@ -76,7 +76,7 @@ private slots:
         // m_published + non-empty: after resign m_appId is empty
         // and an empty-id action matched it forever.
         if (m_published && !appId.isEmpty() && appId == m_appId
-                && !actionId.isEmpty())
+                && !actionId.isEmpty() && actionId.size() <= 128)
             emit actionInvoked(actionId);
     }
 private:
@@ -130,6 +130,8 @@ private:
     QVariantList m_pendingArgs, m_lastArgs;
     bool m_hasPending = false;
     bool m_verifyInFlight = false;
+    int m_verifyGeneration = 0; // bumped on owner change;
+                                // stale verify results dropped
     int m_verifyAttempts = 0;
     QTimer* m_retryTimer = nullptr;
 };

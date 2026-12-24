@@ -626,6 +626,49 @@ int main(int argc, char* argv[]) {
         }
     }
 
+
+    // batch453: drifted tagcolors.json -- unbounded count
+    // freezing the O(n^2) load dedupe, huge/coerced updated
+    // stamps winning merges, FIFO store hanging the ctor.
+    {
+        QJsonArray arr;
+        arr << QJsonObject{{"tag", "legit453"}, {"color", "red"},
+                           {"updated", "2026-12-24T09:45:00.000"}};
+        arr << QJsonObject{{"tag", "hugestamp453"}, {"color", "blue"},
+                           {"updated", QString(5000, '9')}};
+        arr << QJsonObject{{"tag", "numstamp453"}, {"color", "green"},
+                           {"updated", 999999999}};
+        for (int i = 0; i < 9000; ++i)
+            arr << QJsonObject{
+                {"tag", QStringLiteral("bulk453-%1").arg(i)},
+                {"color", "gray"},
+                {"updated", "2026-12-24T09:45:00.000"}};
+        QFile wf(dir + "/tagcolors.json");
+        if (wf.open(QIODevice::WriteOnly))
+            wf.write(QJsonDocument(arr).toJson());
+        wf.close();
+        NotesBackend b;
+        check(b.tagColor("legit453") == "#ff3b30",
+              "batch453 legit tag colour still loads");
+        check(b.tagColor("hugestamp453").isEmpty()
+                  && b.tagColor("numstamp453").isEmpty(),
+              "batch453 huge/coerced tag-colour stamps dropped");
+        // Cap proof: a bulk tag past the cap must not be stored.
+        check(b.tagColor("bulk453-8999").isEmpty(),
+              "batch453 tag colour count capped");
+    }
+    {
+        QFile::remove(dir + "/tagcolors.json");
+        check(::mkfifo(QFile::encodeName(
+                           dir + "/tagcolors.json").constData(),
+                       0600) == 0,
+              "batch453 tag FIFO planted");
+        NotesBackend b;
+        check(b.tagColor("legit453").isEmpty(),
+              "batch453 FIFO tag store loads empty, no hang");
+        QFile::remove(dir + "/tagcolors.json");
+    }
+
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;
 }

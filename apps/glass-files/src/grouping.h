@@ -31,7 +31,13 @@ QString normalisedKey(const QString& key);
 // item appears once, under its earliest tag in Finder order
 // (preset colours Red…Grey first, then custom tags A–Z), so the
 // group is deterministic whatever order the tags were stored in;
-// untagged items form "No Tags".
+// untagged items form "No Tags". Stored tags are hand-writable
+// xattr text: bidi/control/format characters never reach the
+// header, an invisible-only tag groups as untagged, and a real
+// tag named "No Tags" is labelled "No Tags (tag)" so it never
+// merges into the untagged group. A negative `sizeBytes` groups
+// as "Unknown Size" and an invalid `now` as "Unknown Date" —
+// invalid input never fabricates a bucket.
 QString labelFor(const QString& key, const QString& name,
                  const QString& kind, bool isDir, qint64 sizeBytes,
                  const QDateTime& date, const QDateTime& now,

@@ -121,6 +121,49 @@ int main(int argc, char** argv) {
     check(percent(0, 100, 0) == -1, "no elapsed time unknown");
     check(near(percent(100, 100, 1.0), 0.0), "idle client is 0%");
 
+    // Overflow / non-finite: sums past INT64_MAX and inf/nan/huge
+    // values read unknown, never wrap to a plausible figure.
+    const Client engWrap = parseFdinfo(
+        "drm-driver:\tx\n"
+        "drm-engine-a:\t7000000000000000000 ns\n"
+        "drm-engine-b:\t7000000000000000000 ns\n"
+        "drm-engine-c:\t7000000000000000000 ns\n");
+    check(engWrap.isDrm && engWrap.engineNs == -1,
+          "engine sum overflow is unknown, not wrapped");
+    const Client resWrap = parseFdinfo(
+        "drm-driver:\tx\n"
+        "drm-resident-a:\t7000000000000000 KiB\n"
+        "drm-resident-b:\t7000000000000000 KiB\n"
+        "drm-resident-c:\t7000000000000000 KiB\n"
+        "drm-memory-vram:\t1024 KiB\n");
+    check(resWrap.memoryBytes == -1,
+          "resident sum overflow unknown, no memory-* fallback");
+    check(parseFdinfo("drm-driver:\tx\ndrm-engine-a:\tinf ns\n")
+                  .engineNs == -1
+              && parseFdinfo("drm-driver:\tx\n"
+                             "drm-engine-a:\tnan ns\n")
+                         .engineNs == -1
+              && parseFdinfo("drm-driver:\tx\n"
+                             "drm-engine-a:\t1e30 ns\n")
+                         .engineNs == -1
+              && parseFdinfo("drm-driver:\tx\n"
+                             "drm-engine-a:\t5 ns junk\n")
+                         .engineNs == -1,
+          "inf/nan/huge/trailing-junk values skipped");
+    Client big1; big1.isDrm = true; big1.clientId = "1";
+    big1.engineNs = 7000000000000000000LL;
+    big1.memoryBytes = 7000000000000000000LL;
+    Client big2 = big1; big2.clientId = "2";
+    Client big3 = big1; big3.clientId = "3";
+    const Totals bigT = aggregate({big1, big2, big3});
+    check(bigT.clients == 3 && bigT.engineNs == -1
+              && bigT.memoryBytes == -1,
+          "aggregate overflow unknown, sentinel never restarts");
+    check(percent(0, 1000000000LL, NAN) == -1
+              && percent(0, 1000000000LL, INFINITY) == -1
+              && percent(0, 9000000000000000000LL, 1e-300) == -1,
+          "non-finite elapsed/result percent unknown");
+
     std::printf("gpu-test: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

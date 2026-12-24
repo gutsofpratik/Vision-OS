@@ -224,7 +224,8 @@ jobs:
         # publish (641: shell compile fail) never becomes a
         # generation at all -- no DB/manifest ever pointed at
         # it, so its files 404ing is harmless. Only COMPLETE
-        # generations (every shipped package present) are
+        # generations (every package shipped at that generation
+        # present; see first_seen below) are
         # retained/prune-kept below; a partial generation from
         # a died-midway attach is likewise never what a live
         # DB references. Do not "fix" a gap by retaining
@@ -281,10 +282,31 @@ jobs:
           by_ver = {}
           for a in assets:
               parsed = parse(a["name"])
-              if parsed and parsed[0] in shipped and parsed[1] < current:
+              if parsed and parsed[1] < current:
                   by_ver.setdefault(parsed[1], {})[parsed[0]] = a
+          # Completeness is judged against the shipped set OF
+          # THAT generation, not today's: a package added later
+          # (glass-mirror, Dec 23) made every previous complete
+          # generation "incomplete" under the old current-set test,
+          # so retain copied none and prune deleted all of them
+          # -- clients on a gen<=682 DB 404'd, the exact Dec 21
+          # failure retention exists to prevent. A shipped name
+          # is only required of generations at/after its first
+          # appearance in the release; a partial died-midway
+          # attach still lacks long-standing names and stays
+          # excluded. Removed names ride along in by_ver so a
+          # retained generation's files all reach Pages.
+          first_seen = {}
+          for v, pkgs in by_ver.items():
+              for n in pkgs:
+                  if n not in first_seen or v < first_seen[n]:
+                      first_seen[n] = v
+          def required(v):
+              return {n for n in shipped
+                      if first_seen.get(n, current) <= v}
           complete = sorted((v for v, pkgs in by_ver.items()
-                             if set(pkgs) >= shipped), reverse=True)
+                             if set(pkgs) >= required(v)),
+                            reverse=True)
           keep = complete[:retain]
           print(f"current={current} retained generations={keep}")
           # Gaps are expected (failed runs never publish; see
@@ -548,12 +570,20 @@ jobs:
               print(f"::error::release already has version {max(existing)} > this run {current}; stale re-run, refusing to publish")
               sys.exit(1)
           # Keep the N most recent COMPLETE previous generations
-          # (every shipped name present at that version): the sign
+          # (every name shipped AT that version present): the sign
           # job copies them into the Pages repo so DBs synced up to
           # N generations ago still download instead of 404ing
           # (Dec 21 2026 installer failure). A partial generation
           # from a died-midway attach is never kept: it is not what
-          # any live DB points to.
+          # any live DB points to. Completeness must not use
+          # today's SHIPPED_NAMES verbatim: adding glass-mirror
+          # (Dec 23) made every 27-package generation "incomplete"
+          # and prune deleted all retained generations at gen725.
+          # A shipped name is only required of generations at/after
+          # its first appearance in the release (a brand-new name
+          # has no previous-generation assets, so it is required
+          # of none of them); partials still lack long-standing
+          # names and stay excluded.
           keep_prev = int(os.environ.get("PRUNE_KEEP_PREV", "0"))
           by_ver = {}
           for a in assets:
@@ -566,8 +596,16 @@ jobs:
                        if re.match(re.escape(n) + r"-\d", a["name"])]
               if names:
                   by_ver.setdefault(v, set()).add(names[0])
+          first_seen = {}
+          for v, ns in by_ver.items():
+              for n in ns:
+                  if n not in first_seen or v < first_seen[n]:
+                      first_seen[n] = v
+          def required(v):
+              return {n for n in SHIPPED_NAMES
+                      if first_seen.get(n, current) <= v}
           complete = sorted((v for v, ns in by_ver.items()
-                             if ns >= set(SHIPPED_NAMES)), reverse=True)
+                             if ns >= required(v)), reverse=True)
           prev = set(complete[:keep_prev])
           stale = [a for a in assets if ours(a["name"]) and a["name"] not in keep
                    and version(a["name"]) not in prev]

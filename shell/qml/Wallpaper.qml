@@ -72,7 +72,8 @@ Window {
     onDeskMenuPathChanged: win._syncDesktopOverlay()
     function closeDesktopMenus() {
         win.deskCtxOpen = false; win.deskMenuPath = ""
-        win.deskSubMenu = "" }
+        win.deskSubMenu = ""; win.deskHi = -1
+        win.deskSubHi = -1; win.deskTypeBuffer = "" }
     Connections { target: ShellState
                   function onCloseOverlayRequested(owner) {
                       if (owner === "desktop")
@@ -99,6 +100,17 @@ Window {
     readonly property color deskMenuHalo: Theme.light
         ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
     property string deskSubMenu: ""
+    // Keyboard/press-drag highlight (testing394 F2/F8):
+    // index into deskCtxItems / the open submenu's items,
+    // -1 = none. Hover sets the same model, so mouse and
+    // keyboard share one accent pill.
+    property int deskHi: -1
+    property int deskSubHi: -1
+    property string deskTypeBuffer: ""
+    // Clean Up By arranges once (testing394 F1): a transient
+    // arrange key driving the icon order without persisting
+    // Sort By; choosing Sort By (or relaunch) clears it.
+    property string deskArrangeBy: ""
     property bool viewOptionsOpen: false
     property int deskIconSize: 48
     property int deskGridSpacing: 10
@@ -138,7 +150,8 @@ Window {
         win.deskSnap = !(win.deskPref("snap", true) === false
             || win.deskPref("snap", true) === "false") }
     function setDeskSort(name) {
-        win.deskSort = name; win.saveDeskPref("sort", name) }
+        win.deskSort = name; win.deskArrangeBy = ""
+        win.saveDeskPref("sort", name) }
     function newDesktopFolder() {
         var taken = {}
         for (var i = 0; i < desktopModel.count; ++i)
@@ -154,6 +167,9 @@ Window {
         win.saveDeskPref("text-size", win.deskTextSize) }
     function deskAction(action) {
         if (ShellState.locked) return
+        // Separator AT press handed undefined here and threw
+        // on indexOf (testing394 F4); non-strings are inert.
+        if (typeof action !== "string") return
         if (action === "new-folder") win.newDesktopFolder()
         else if (action === "get-info") Apps.openPath(win.desktopDir)
         else if (action === "wallpaper")
@@ -163,14 +179,18 @@ Window {
             win.deskStacks = !win.deskStacks
             win.saveDeskPref("stacks", win.deskStacks) }
         else if (action === "clean-up") {
-            win.setDeskSort("Name"); win.selectedDesktopItem = "" }
+            win.deskArrangeBy = "Name"
+            win.selectedDesktopItem = "" }
+        else if (action.indexOf("cleanup:") === 0)
+            win.deskArrangeBy = action.substring(8)
         else if (action === "view-options") win.viewOptionsOpen = true
         else if (action.indexOf("sort:") === 0)
             win.setDeskSort(action.substring(5))
         else if (action === "snap") {
             win.deskSnap = !win.deskSnap
             win.saveDeskPref("snap", win.deskSnap) }
-        win.deskCtxOpen = false; win.deskSubMenu = "" }
+        win.deskCtxOpen = false; win.deskSubMenu = ""
+        win.deskHi = -1; win.deskSubHi = -1 }
     readonly property var deskCtxItems: [
         { label: "New Folder", glyph: "folder", action: "new-folder" },
         { sep: true },
@@ -205,6 +225,99 @@ Window {
           checked: win.deskSort === "Date Added" },
         { label: "Size", glyph: "sort", action: "sort:Size",
           checked: win.deskSort === "Size" } ]
+    // Clean Up By is NOT Sort By (testing394 F1): the same
+    // five arrange keys macOS offers, no None, no Snap
+    // toggle, no checkmarks -- a one-off arrange that never
+    // rewrites the persisted Sort By / Snap choices.
+    readonly property var deskCleanUpItems: [
+        { label: "Name", glyph: "sort", action: "cleanup:Name" },
+        { label: "Kind", glyph: "file", action: "cleanup:Kind" },
+        { label: "Date Modified", glyph: "clock",
+          action: "cleanup:Date Modified" },
+        { label: "Date Added", glyph: "clock",
+          action: "cleanup:Date Added" },
+        { label: "Size", glyph: "sort", action: "cleanup:Size" } ]
+    function deskSubItems() {
+        return win.deskSubMenu === "cleanupby"
+            ? win.deskCleanUpItems : win.deskSortItems }
+    function deskFirstIndex(items) {
+        for (var i = 0; i < items.length; ++i)
+            if (!items[i].sep) return i
+        return -1 }
+    // Arrows move the active list (submenu once entered,
+    // else main), skipping separators, wrapping like macOS.
+    function deskMove(dir) {
+        var inSub = win.deskSubMenu !== "" && win.deskSubHi >= 0
+        var items = inSub ? win.deskSubItems() : win.deskCtxItems
+        var i = inSub ? win.deskSubHi : win.deskHi
+        for (var n = 0; n < items.length; ++n) {
+            i = (i + dir + items.length) % items.length
+            if (!items[i].sep) break }
+        if (inSub) win.deskSubHi = i
+        else { win.deskHi = i
+               win.deskSubMenu = items[i].submenu || ""
+               win.deskSubHi = -1 } }
+    function deskJump(last) {
+        var inSub = win.deskSubMenu !== "" && win.deskSubHi >= 0
+        var items = inSub ? win.deskSubItems() : win.deskCtxItems
+        var i = last ? items.length - 1 : 0
+        while (i >= 0 && i < items.length && items[i].sep)
+            i += last ? -1 : 1
+        if (i < 0 || i >= items.length) return
+        if (inSub) win.deskSubHi = i
+        else { win.deskHi = i
+               win.deskSubMenu = items[i].submenu || ""
+               win.deskSubHi = -1 } }
+    function deskActivateAt(inSub, index) {
+        var items = inSub ? win.deskSubItems() : win.deskCtxItems
+        var it = items[index]
+        if (!it || it.sep) return
+        if (it.submenu) {
+            // Second click toggles closed (testing394 F6).
+            win.deskSubMenu = win.deskSubMenu === it.submenu
+                ? "" : it.submenu
+            win.deskSubHi = -1; return }
+        win.deskAction(it.action) }
+    function deskActivateHi() {
+        if (win.deskSubMenu !== "" && win.deskSubHi >= 0)
+            win.deskActivateAt(true, win.deskSubHi)
+        else if (win.deskHi >= 0) {
+            var it = win.deskCtxItems[win.deskHi]
+            if (it && it.submenu) {
+                win.deskSubMenu = it.submenu
+                win.deskSubHi = win.deskFirstIndex(
+                    win.deskSubItems()) }
+            else win.deskActivateAt(false, win.deskHi) } }
+    function deskTypeAhead(ch) {
+        win.deskTypeBuffer += ch
+        deskTypeTimer.restart()
+        var inSub = win.deskSubMenu !== "" && win.deskSubHi >= 0
+        var items = inSub ? win.deskSubItems() : win.deskCtxItems
+        var cur = inSub ? win.deskSubHi : win.deskHi
+        for (var n = 1; n <= items.length; ++n) {
+            var i = (cur + n) % items.length
+            var it = items[i]
+            if (!it.sep && it.label
+                    && it.label.toLowerCase().indexOf(
+                        win.deskTypeBuffer) === 0) {
+                if (inSub) win.deskSubHi = i
+                else { win.deskHi = i
+                       win.deskSubMenu = it.submenu || ""
+                       win.deskSubHi = -1 }
+                return } } }
+    // Row index under a column-space y (press-drag, F8);
+    // row heights are the component's own 28 / sep 9.
+    function deskIndexAtY(inSub, y) {
+        var items = inSub ? win.deskSubItems() : win.deskCtxItems
+        var top = 0
+        for (var i = 0; i < items.length; ++i) {
+            var h = items[i].sep ? 9 : 28
+            if (y >= top && y < top + h)
+                return items[i].sep ? -1 : i
+            top += h }
+        return -1 }
+    Timer { id: deskTypeTimer; interval: 800
+            onTriggered: win.deskTypeBuffer = "" }
 
     function prefBool(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
@@ -648,13 +761,18 @@ Window {
         folder: StandardPaths.writableLocation(
                     StandardPaths.DesktopLocation)
         showDirs: true; showFiles: true; showHidden: false
-        // Stacks groups by kind; otherwise the Sort By choice.
+        // Stacks groups by kind; a Clean Up By arrange wins
+        // over the persisted Sort By until Sort By is chosen
+        // again; otherwise the Sort By choice.
+        readonly property string effectiveSort:
+            win.deskArrangeBy !== "" ? win.deskArrangeBy
+                                     : win.deskSort
         sortField: win.deskStacks ? FolderListModel.Type
-            : win.deskSort === "Kind" ? FolderListModel.Type
-            : win.deskSort === "Date Modified"
-              || win.deskSort === "Date Added" ? FolderListModel.Time
-            : win.deskSort === "Size" ? FolderListModel.Size
-            : win.deskSort === "None" ? FolderListModel.Unsorted
+            : effectiveSort === "Kind" ? FolderListModel.Type
+            : effectiveSort === "Date Modified"
+              || effectiveSort === "Date Added" ? FolderListModel.Time
+            : effectiveSort === "Size" ? FolderListModel.Size
+            : effectiveSort === "None" ? FolderListModel.Unsorted
             : FolderListModel.Name }
     Grid { id: desktopIcons
         visible: win.showDesktopItems && !ShellState.locked
@@ -922,15 +1040,27 @@ Window {
     component DeskMenuRow: Item {
         id: deskMenuRow
         required property var modelData
+        required property int index
         // Submenus (Sort By) are checkmark + label only, mac
         // grammar: a glyph AND a check crowding the gutter
         // read stock (Pratik Dec 23 premium menu).
         property bool showGlyph: true
+        property bool inSubmenu: false
+        // One lit state for hover + keyboard + press-drag
+        // highlight (testing394 F2/F8), same accent recipe.
+        readonly property bool lit: !deskMenuRow.modelData.sep
+            && (rowHover.hovered
+                || (deskMenuRow.inSubmenu
+                    ? win.deskSubHi === deskMenuRow.index
+                    : win.deskHi === deskMenuRow.index))
         width: parent ? parent.width : 228
         height: deskMenuRow.modelData.sep ? 9 : 28
         Accessible.role: deskMenuRow.modelData.sep ? Accessible.NoRole
                                        : Accessible.MenuItem
-        Accessible.name: deskMenuRow.modelData.label || ""
+        Accessible.name: (deskMenuRow.modelData.label || "")
+            + (deskMenuRow.modelData.submenu ? ", submenu" : "")
+        Accessible.checkable:
+            deskMenuRow.modelData.checked !== undefined
         Accessible.checked: deskMenuRow.modelData.checked === true
         Accessible.onPressAction: rowArea.activate()
         Rectangle { anchors.left: parent.left
@@ -940,35 +1070,44 @@ Window {
             height: 1
             color: Theme.hairline; visible: deskMenuRow.modelData.sep === true }
         Rectangle { anchors.fill: parent; radius: Theme.radiusMenuItem
-            color: rowHover.hovered && !deskMenuRow.modelData.sep
-                   ? Theme.accent : "transparent" }
+            color: deskMenuRow.lit ? Theme.accent : "transparent" }
         HoverHandler { id: rowHover
-            onHoveredChanged: if (hovered && !deskMenuRow.modelData.sep)
-                win.deskSubMenu = deskMenuRow.modelData.submenu || "" }
+            onHoveredChanged: {
+                if (!hovered || deskMenuRow.modelData.sep) return
+                if (deskMenuRow.inSubmenu)
+                    win.deskSubHi = deskMenuRow.index
+                else { win.deskHi = deskMenuRow.index
+                       win.deskSubMenu =
+                           deskMenuRow.modelData.submenu || ""
+                       win.deskSubHi = -1 } } }
+        // Checked main-menu row: the check takes the glyph
+        // slot instead of crowding beside it (testing394 F7).
         GlassUI.GlassIcon { visible: !deskMenuRow.modelData.sep
                                      && deskMenuRow.showGlyph
+                                     && deskMenuRow.modelData.checked
+                                        !== true
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: deskMenuRow.modelData.glyph || "more"; width: 16; height: 16
-            haloColor: rowHover.hovered
+            haloColor: deskMenuRow.lit
                        ? "transparent" : win.deskMenuHalo
-            color: rowHover.hovered ? "white" : Theme.text }
+            color: deskMenuRow.lit ? "white" : Theme.text }
         GlassUI.GlassIcon { visible: deskMenuRow.modelData.checked === true
             anchors.left: parent.left
-            anchors.leftMargin: deskMenuRow.showGlyph ? 24 : 7
+            anchors.leftMargin: deskMenuRow.showGlyph ? 8 : 7
             anchors.verticalCenter: parent.verticalCenter
             name: "check"; width: 13; height: 13
-            haloColor: rowHover.hovered
+            haloColor: deskMenuRow.lit
                        ? "transparent" : win.deskMenuHalo
-            color: rowHover.hovered ? "white" : Theme.accent }
+            color: deskMenuRow.lit ? "white" : Theme.accent }
         Text { visible: !deskMenuRow.modelData.sep
             anchors.left: parent.left
             anchors.leftMargin: deskMenuRow.showGlyph ? 42 : 28
             anchors.right: parent.right; anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight; text: deskMenuRow.modelData.label || ""
-            color: rowHover.hovered ? "white" : Theme.text
-            style: rowHover.hovered
+            color: deskMenuRow.lit ? "white" : Theme.text
+            style: deskMenuRow.lit
                    ? Text.Normal : win.deskMenuTextStyle
             styleColor: win.deskMenuHalo
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -976,16 +1115,59 @@ Window {
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron-right"; width: 13; height: 13
-            haloColor: rowHover.hovered
+            haloColor: deskMenuRow.lit
                        ? "transparent" : win.deskMenuHalo
-            color: rowHover.hovered ? "white" : win.deskMenuMuted }
+            color: deskMenuRow.lit ? "white" : win.deskMenuMuted }
         MouseArea { id: rowArea; anchors.fill: parent
-            enabled: !deskMenuRow.modelData.sep
+            // Right/middle inside an open menu are inert and
+            // swallowed here, never a fresh desktop click
+            // teleporting the menu (testing394 F3).
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                             | Qt.MiddleButton
+            property int pressIndex: -1
+            property bool dragActivated: false
             function activate() {
-                if (deskMenuRow.modelData.submenu) {
-                    win.deskSubMenu = deskMenuRow.modelData.submenu; return }
-                win.deskAction(deskMenuRow.modelData.action) }
-            onClicked: activate() } }
+                if (deskMenuRow.modelData.sep) return
+                win.deskActivateAt(deskMenuRow.inSubmenu,
+                                   deskMenuRow.index) }
+            onPressed: mouse => {
+                rowArea.dragActivated = false
+                rowArea.pressIndex = mouse.button === Qt.LeftButton
+                    ? deskMenuRow.index : -1 }
+            // Press-drag tracking (testing394 F8): highlight
+            // follows the row under the held cursor.
+            onPositionChanged: mouse => {
+                if (!rowArea.pressed
+                        || rowArea.pressIndex < 0) return
+                var pt = rowArea.mapToItem(deskMenuRow.parent,
+                                           mouse.x, mouse.y)
+                var i = win.deskIndexAtY(deskMenuRow.inSubmenu,
+                                         pt.y)
+                if (i < 0) return
+                if (deskMenuRow.inSubmenu) win.deskSubHi = i
+                else { win.deskHi = i
+                       var it = win.deskCtxItems[i]
+                       win.deskSubMenu = it.submenu || ""
+                       win.deskSubHi = -1 } }
+            onReleased: mouse => {
+                if (mouse.button !== Qt.LeftButton
+                        || rowArea.pressIndex < 0) return
+                var pt = rowArea.mapToItem(deskMenuRow.parent,
+                                           mouse.x, mouse.y)
+                var i = win.deskIndexAtY(deskMenuRow.inSubmenu,
+                                         pt.y)
+                rowArea.pressIndex = -1
+                // Released on a different row than pressed:
+                // activate that row; same row falls through
+                // to onClicked, off-menu activates nothing.
+                if (i >= 0 && i !== deskMenuRow.index) {
+                    rowArea.dragActivated = true
+                    win.deskActivateAt(deskMenuRow.inSubmenu, i) } }
+            onClicked: mouse => {
+                if (mouse.button !== Qt.LeftButton) return
+                if (rowArea.dragActivated) {
+                    rowArea.dragActivated = false; return }
+                rowArea.activate() } } }
     MouseArea { anchors.fill: parent; z: 42
         visible: win.deskCtxOpen
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1053,8 +1235,92 @@ Window {
             win.height - height - 14))
         Column { id: deskSubCol; anchors.fill: parent
                  anchors.margins: 6; spacing: 0
-            Repeater { model: win.deskSortItems
-                DeskMenuRow { showGlyph: false } } } }
+            Repeater { model: win.deskSubItems()
+                DeskMenuRow { showGlyph: false; inSubmenu: true } } } }
+
+    // Desktop-menu keyboard grammar (testing394 F2), Dock
+    // context-menu pattern: Esc is the basic exit, arrows
+    // skip separators, Right enters / Left leaves a submenu,
+    // Return/Space activates, letters type-ahead.
+    Shortcut { sequence: "Escape"
+               enabled: win.deskCtxOpen || win.deskMenuPath !== ""
+               onActivated: win.closeDesktopMenus() }
+    Shortcut { sequence: "Down"; enabled: win.deskCtxOpen
+               onActivated: win.deskMove(1) }
+    Shortcut { sequence: "Up"; enabled: win.deskCtxOpen
+               onActivated: win.deskMove(-1) }
+    Shortcut { sequence: "Home"; enabled: win.deskCtxOpen
+               onActivated: win.deskJump(false) }
+    Shortcut { sequence: "End"; enabled: win.deskCtxOpen
+               onActivated: win.deskJump(true) }
+    Shortcut { sequence: "Right"; enabled: win.deskCtxOpen
+               onActivated: {
+                   var it = win.deskCtxItems[win.deskHi]
+                   if (win.deskSubHi < 0 && it && it.submenu) {
+                       win.deskSubMenu = it.submenu
+                       win.deskSubHi = win.deskFirstIndex(
+                           win.deskSubItems()) } } }
+    Shortcut { sequence: "Left"; enabled: win.deskCtxOpen
+               onActivated: if (win.deskSubHi >= 0) {
+                   win.deskSubMenu = ""; win.deskSubHi = -1 } }
+    Shortcut { sequence: "Return"; enabled: win.deskCtxOpen
+               onActivated: win.deskActivateHi() }
+    Shortcut { sequence: "Enter"; enabled: win.deskCtxOpen
+               onActivated: win.deskActivateHi() }
+    Shortcut { sequence: "Space"; enabled: win.deskCtxOpen
+               onActivated: win.deskActivateHi() }
+    Shortcut { sequence: "a"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("a") }
+    Shortcut { sequence: "b"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("b") }
+    Shortcut { sequence: "c"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("c") }
+    Shortcut { sequence: "d"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("d") }
+    Shortcut { sequence: "e"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("e") }
+    Shortcut { sequence: "f"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("f") }
+    Shortcut { sequence: "g"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("g") }
+    Shortcut { sequence: "h"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("h") }
+    Shortcut { sequence: "i"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("i") }
+    Shortcut { sequence: "j"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("j") }
+    Shortcut { sequence: "k"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("k") }
+    Shortcut { sequence: "l"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("l") }
+    Shortcut { sequence: "m"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("m") }
+    Shortcut { sequence: "n"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("n") }
+    Shortcut { sequence: "o"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("o") }
+    Shortcut { sequence: "p"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("p") }
+    Shortcut { sequence: "q"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("q") }
+    Shortcut { sequence: "r"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("r") }
+    Shortcut { sequence: "s"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("s") }
+    Shortcut { sequence: "t"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("t") }
+    Shortcut { sequence: "u"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("u") }
+    Shortcut { sequence: "v"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("v") }
+    Shortcut { sequence: "w"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("w") }
+    Shortcut { sequence: "x"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("x") }
+    Shortcut { sequence: "y"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("y") }
+    Shortcut { sequence: "z"; enabled: win.deskCtxOpen
+               onActivated: win.deskTypeAhead("z") }
 
     // ---- View Options inspector (round 2 B A2) ----
     // Free-floating non-modal panel, title + close dot, popup

@@ -63,7 +63,10 @@ public:
         QString calendarData;        // REPORT calendar-data payload
         int status = 0;              // per-resource propstat status
     };
-    // Parses a 207 multistatus body; hrefs resolved against `base`.
+    // Parses a 207 multistatus body; hrefs resolved against `base`
+    // and kept only when same-origin with it (security batch436:
+    // server-named foreign hrefs must never become authenticated
+    // request targets), userinfo/fragment stripped.
     // When `ok` is given it reports whether the body really was a
     // well-formed DAV multistatus — callers must not treat an
     // unparseable 207 (proxy error page, truncated body) as an

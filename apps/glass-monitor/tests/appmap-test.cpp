@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <cstdio>
+#include <sys/stat.h>
 
 static int checks = 0, failures = 0;
 static void expect(bool cond, const char* what) {
@@ -416,6 +417,41 @@ int main(int argc, char** argv) {
            "absolute icon inside icon dir honoured");
     expect(icons.lookup(QStringLiteral("badext")).iconPath.isEmpty(),
            "disallowed icon extension refused");
+
+    // Security batch376: scan() must not readAll() whatever a
+    // *.desktop name points at. An oversize entry, a /dev/zero
+    // symlink and a FIFO are skipped promptly; the real entry
+    // beside them still maps.
+    root.mkpath(QStringLiteral("scan-applications"));
+    writeDesk(QStringLiteral("scan-applications/real.desktop"),
+              "[Desktop Entry]\nType=Application\nName=RealScan\n"
+              "Exec=realscan\nIcon=realscan\n");
+    {
+        QByteArray huge = "[Desktop Entry]\nType=Application\n"
+                          "Name=HugeScan\nExec=hugescan\n#";
+        huge += QByteArray(2 * 1024 * 1024, 'x');
+        huge += '\n';
+        writeDesk(QStringLiteral("scan-applications/huge.desktop"),
+                  huge);
+    }
+    expect(QFile::link(QStringLiteral("/dev/zero"),
+                       root.filePath(QStringLiteral(
+                           "scan-applications/zero.desktop"))),
+           "link zero desktop");
+    expect(::mkfifo(qPrintable(root.filePath(QStringLiteral(
+                        "scan-applications/fifo.desktop"))),
+                    0600) == 0,
+           "mkfifo desktop");
+    {
+        AppMap scanned(
+            {root.filePath(QStringLiteral("scan-applications"))},
+            {root.filePath(QStringLiteral("icons"))});
+        expectStr(scanned.lookup(QStringLiteral("realscan")).appName,
+                  QStringLiteral("RealScan"),
+                  "real entry beside planted ones maps");
+        expect(!scanned.lookup(QStringLiteral("hugescan")).isApp,
+               "oversize desktop skipped");
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

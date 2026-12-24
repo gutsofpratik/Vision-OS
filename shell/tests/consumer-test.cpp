@@ -1306,10 +1306,28 @@ int main(int argc, char** argv) {
     sharedSet("customize/autofill-codes",
               QString("Delete after use"));
     clip->setText("sentinel");
-    server.notify("Messages", 0, "", "Bank",
-                  "Your verification code is 424242", {}, {}, -1);
+    const uint codeId = server.notify(
+        "Messages", 0, "", "Bank",
+        "Your verification code is 424242", {}, {}, -1);
+    // Security batch366: Notify is unauthenticated on the session
+    // bus -- any local sender can claim to be a bank. Arrival must
+    // never seize the clipboard; only the user's Copy code tap may.
+    expect(clip->text() == "sentinel",
+           "delete-after-use arrival copies nothing");
+    bool copyOffered = false;
+    for (const QVariant& v : server.items()) {
+        const QVariantMap row = v.toMap();
+        if (row.value("id").toUInt() != codeId) continue;
+        for (const QVariant& a :
+             row.value("actions").toList())
+            copyOffered = copyOffered
+                || a.toMap().value("key").toString()
+                       == "vision-copy-code";
+    }
+    expect(copyOffered, "Copy code action offered on arrival");
+    server.invokeAction(codeId, "vision-copy-code");
     expect(clip->text() == "424242",
-           "delete-after-use copies the code");
+           "delete-after-use Copy code tap copies");
     sharedSet("customize/autofill-codes", QString("Ask"));
     clip->setText("sentinel");
     const uint askId = server.notify(

@@ -6,6 +6,25 @@ namespace {
 bool in(const QSet<QString>& set, const QString& e) {
     return set.contains(e);
 }
+
+// An unknown suffix is echoed into the Kind word ("XYZ File")
+// only when it looks like an extension. The suffix is
+// filename-controlled — spaces/newlines/bidi overrides in a
+// name would otherwise reach the Kind column verbatim and
+// could spoof a known kind ("a. pdf document"), and archive
+// entry names are not bounded by the 255-byte on-disk limit,
+// so the echoed word must stay bounded too. Anything else is
+// the plain generic "File" (still generic for contentsniff).
+constexpr int kMaxEchoedSuffix = 16;
+bool isEchoableSuffix(const QString& e) {
+    if (e.isEmpty() || e.size() > kMaxEchoedSuffix) return false;
+    for (const QChar c : e) {
+        if (!c.isLetterOrNumber() && c != QLatin1Char('+')
+            && c != QLatin1Char('-') && c != QLatin1Char('_'))
+            return false;
+    }
+    return true;
+}
 } // namespace
 
 QString kindFor(const QString& name, const QString& suffix,
@@ -89,8 +108,9 @@ QString kindFor(const QString& name, const QString& suffix,
         "apk", "exe", "msi", "appimage", "deb", "rpm",
         "flatpak", "snap", "desktop"};
     if (in(kApp, e)) return QStringLiteral("Application");
-    return e.isEmpty() ? QStringLiteral("File")
-                       : e.toUpper() + QStringLiteral(" File");
+    return isEchoableSuffix(e)
+        ? e.toUpper() + QStringLiteral(" File")
+        : QStringLiteral("File");
 }
 
 } // namespace FileKind

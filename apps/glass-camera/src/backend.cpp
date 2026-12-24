@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "burst.h"
 #include "poster.h"
+#include "recentphotos.h"
 #include "trim.h"
 #include "videoeffect.h"
 #include "effects.h"
@@ -624,17 +625,16 @@ void CameraBackend::refresh() {
         }
     }
     m_photos.clear();
-    QDir pics(picturesDir());
-    auto infos = pics.entryInfoList(
-        {QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
-         QStringLiteral("*.png"), QStringLiteral("*.webp"),
-         QStringLiteral("*.mp4"), QStringLiteral("*.mov"),
-         QStringLiteral("*.mkv"), QStringLiteral("*.webm"),
-         QStringLiteral("*.m4v")},
-        QDir::Files, QDir::Time);
+    // Bounded, regular-file-only scan (recentphotos.h): a
+    // flooded Pictures must not freeze refresh() on the GUI
+    // thread, and a symlink-to-FIFO must never be listed
+    // (QImageReader/thumbnail/open would open the FIFO).
+    const RecentPhotos::Scan recentScan =
+        RecentPhotos::scan(picturesDir());
+    m_photosNote = recentScan.truncated
+        ? RecentPhotos::kScanNote : QString();
     QSet<QString> posterKeep;
-    for (const QFileInfo& fi : infos) {
-        if (m_photos.size() >= 24) break;
+    for (const QFileInfo& fi : recentScan.files) {
         // Videos list beside stills (kind says which) with a
         // real decoded poster frame when one is cached
         // (poster.h); until extraction lands -- or if it
@@ -662,7 +662,7 @@ void CameraBackend::refresh() {
                                 fi.size(), mtimeMs));
         }
         m_photos << QVariantMap{
-            {QStringLiteral("name"), fi.fileName()},
+            {QStringLiteral("name"), RecentPhotos::cleanName(fi)},
             {QStringLiteral("path"), fi.absoluteFilePath()},
             {QStringLiteral("kind"),
              video ? QStringLiteral("video") : QStringLiteral("photo")},

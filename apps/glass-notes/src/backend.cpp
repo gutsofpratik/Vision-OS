@@ -49,11 +49,45 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
-QVariantList loadList(const QString& name) {
-    const QString path = dataFile(name);
+// batch453: smart-folder / tag-colour stores are small named
+// rule sets, not documents. Their load readAll()ed any path
+// with no regular-file or size check: a planted FIFO (or a
+// symlink to /dev/zero) hung Notes in its constructor, a huge
+// store streamed whole into memory, and unbounded entry counts
+// froze the O(n^2) load dedupe (and, for smart folders, the
+// per-folder count scan on every sidebar refresh). Generous
+// physical bounds: 4 MiB / 1024 smart folders / 4096 tag
+// colours are far past any hand-made set. The shared loader
+// gains the regular-file check for every store (a store is a
+// regular file or it is not a store) with a 1 GiB ceiling so
+// notes.json keeps its document-sized headroom.
+constexpr qint64 kMaxRuleStoreBytes = 4LL * 1024 * 1024;
+constexpr int kMaxSmartFolders = 1024;
+constexpr int kMaxTagColors = 4096;
+bool readBoundedStoreFile(const QString& path, qint64 maxBytes,
+                          QByteArray& out) {
+    const QFileInfo info(path);
+    if (!info.isFile() || info.size() > maxBytes) return false;
     QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    const QByteArray raw = f.readAll();
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    out = f.read(maxBytes + 1);
+    return out.size() <= maxBytes;
+}
+QVariantList loadList(const QString& name,
+                      qint64 maxBytes = 1024LL * 1024 * 1024) {
+    const QString path = dataFile(name);
+    if (!QFileInfo::exists(path)) return {};
+    QByteArray raw;
+    if (!readBoundedStoreFile(path, maxBytes, raw)) {
+        // Oversize regular file: preserve it aside like a
+        // corrupt store, never silently destroy it. A FIFO /
+        // device / directory is left in place (the next save's
+        // atomic rename replaces it) and loads empty promptly.
+        if (QFileInfo(path).isFile())
+            QFile::rename(path, path + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+        return {};
+    }
     QJsonParseError e;
     auto doc = QJsonDocument::fromJson(raw, &e);
     if (e.error != QJsonParseError::NoError || !doc.isArray()) {
@@ -469,6 +503,17 @@ QString tagColorHex(const QString& colorName) {
 // Empty map = drop the entry. A cleared colour ("") is a real
 // entry -- it is how a clear propagates through folder sync.
 QVariantMap cleanTagColorEntry(const QVariantMap& in) {
+    // batch453: strict field types -- a numeric/bool stamp or
+    // colour coerced through toString() invented merge-winning
+    // data; an unbounded stamp string did the same by size.
+    for (const char* key : {"tag", "color", "updated"})
+        if (in.contains(QLatin1String(key))
+            && in.value(QLatin1String(key)).typeId()
+                   != QMetaType::QString)
+            return {};
+    const QString stamp =
+        in.value(QStringLiteral("updated")).toString();
+    if (!stamp.isEmpty() && !validSyncTime(stamp)) return {};
     const QString tag = cleanTag(in.value(QStringLiteral("tag")).toString());
     if (tag.isEmpty()) return {};
     const QString rawColor =
@@ -480,8 +525,7 @@ QVariantMap cleanTagColorEntry(const QVariantMap& in) {
         return {}; // unknown colour name: drop, never guess
     return {{QStringLiteral("tag"), tag},
             {QStringLiteral("color"), color},
-            {QStringLiteral("updated"),
-             in.value(QStringLiteral("updated")).toString()}};
+            {QStringLiteral("updated"), stamp}};
 }
 // ---- smart folders ------------------------------------------------------
 // "smart:<id>" pseudo-folder -> smart-folder id, empty otherwise.
@@ -760,7 +804,9 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
     // Hand-edited smart folders are normalised like tags: invalid
     // entries, duplicate ids and duplicate names are dropped, a
     // criterion pointing at a vanished folder is cleared.
-    for (const QVariant& v : loadList(QStringLiteral("smartfolders.json"))) {
+    for (const QVariant& v : loadList(QStringLiteral("smartfolders.json"),
+                                      kMaxRuleStoreBytes)) {
+        if (m_smartFolders.size() >= kMaxSmartFolders) break;
         QString error;
         const QVariantMap sf = cleanSmartFolder(v.toMap(), &error, true);
         if (sf.isEmpty()) continue;
@@ -779,7 +825,8 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
     // Tag colours, normalised like tags/smart folders: invalid
     // entries dropped, duplicates (case-insensitive) keep the
     // newest `updated` so a hand-merged file cannot flip-flop.
-    for (const QVariant& v : loadList(QStringLiteral("tagcolors.json"))) {
+    for (const QVariant& v : loadList(QStringLiteral("tagcolors.json"),
+                                      kMaxRuleStoreBytes)) {
         const QVariantMap entry = cleanTagColorEntry(v.toMap());
         if (entry.isEmpty()) continue;
         const QString key =
@@ -796,7 +843,8 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
             replaced = true;
             break;
         }
-        if (!replaced) m_tagColors << entry;
+        if (!replaced && m_tagColors.size() < kMaxTagColors)
+            m_tagColors << entry;
     }
     // A deletion records its tombstone before persisting the
     // removal, so a crash in between leaves the smart folder in
@@ -1001,6 +1049,7 @@ void NotesBackend::storeTagColor(const QString& tag,
             return;
         }
     }
+    if (m_tagColors.size() >= kMaxTagColors) return;
     m_tagColors << entry;
     persistTagColors();
 }
@@ -1417,6 +1466,10 @@ QVariantMap NotesBackend::setTagColor(const QString& name,
         return errResult(
             QStringLiteral("No note has the tag #%1.").arg(clean));
     storeTagColor(clean, colorName);
+    if (!colorName.isEmpty() && tagColorName(clean) != colorName)
+        return errResult(QStringLiteral(
+            "There are already %1 tag colours; clear one first.")
+                             .arg(kMaxTagColors));
     QVariantMap r = okResult();
     r[QStringLiteral("color")] = tagColorHex(colorName);
     r[QStringLiteral("colorName")] = colorName;
@@ -1556,6 +1609,22 @@ QVariantMap NotesBackend::deleteTag(const QString& name) {
     return r;
 }
 // ---- smart folders --------------------------------------------------------
+// batch453: a smart-folder name/query is sidebar display text;
+// bidi overrides/isolates and C0/C1 controls in a drifted or
+// synced entry spoof what the rule appears to match. Reject
+// the entry, never strip-and-keep a rewritten rule.
+static bool hasSpoofingChars(const QString& s) {
+    for (const QChar c : s) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || (u >= 0x7F && u <= 0x9F)
+            || (u >= 0x202A && u <= 0x202E)
+            || (u >= 0x2066 && u <= 0x2069)
+            || u == 0x200E || u == 0x200F || u == 0x061C
+            || u == 0xFEFF)
+            return true;
+    }
+    return false;
+}
 QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
                                            QString* error,
                                            bool lenient) const {
@@ -1563,7 +1632,59 @@ QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
         if (error) *error = e;
         return QVariantMap{};
     };
+    // batch453: strict field types -- string "7" / "false" or
+    // a numeric name coerced through toInt()/toBool()/
+    // toString() invented criteria the file never stated.
+    for (const char* key : {"id", "name", "query", "tag",
+                            "folder", "tagColor", "created",
+                            "updated"})
+        if (in.contains(QLatin1String(key))
+            && in.value(QLatin1String(key)).typeId()
+                   != QMetaType::QString)
+            return fail(QStringLiteral(
+                "That smart folder entry is not readable."));
+    for (const char* key : {"pinnedOnly", "hasAttachments"})
+        if (in.contains(QLatin1String(key))
+            && in.value(QLatin1String(key)).typeId()
+                   != QMetaType::Bool)
+            return fail(QStringLiteral(
+                "That smart folder entry is not readable."));
+    if (in.contains(QStringLiteral("modifiedWithinDays"))) {
+        const QVariant daysVar =
+            in.value(QStringLiteral("modifiedWithinDays"));
+        const int daysType = daysVar.typeId();
+        bool integral = daysType == QMetaType::Int
+            || daysType == QMetaType::UInt
+            || daysType == QMetaType::LongLong
+            || daysType == QMetaType::ULongLong
+            || daysType == QMetaType::Double
+            || daysType == QMetaType::Float;
+        const double daysNum =
+            integral ? daysVar.toDouble() : 0.0;
+        if (!integral || daysNum != int(daysNum))
+            return fail(QStringLiteral(
+                "Modified-within must be any time, 1, 7, 30, 90 or 365 days."));
+    }
+    const QString id =
+        in.value(QStringLiteral("id")).toString().trimmed();
+    static const QRegularExpression idRe(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9-]{0,63}$"));
+    if (!idRe.match(id).hasMatch())
+        return fail(QStringLiteral(
+            "That smart folder entry is not readable."));
+    for (const char* key : {"created", "updated"}) {
+        const QString stamp =
+            in.value(QLatin1String(key)).toString();
+        if (!stamp.isEmpty() && !validSyncTime(stamp))
+            return fail(QStringLiteral(
+                "That smart folder entry is not readable."));
+    }
     const QString name = in.value(QStringLiteral("name")).toString().trimmed();
+    if (hasSpoofingChars(name)
+        || hasSpoofingChars(
+               in.value(QStringLiteral("query")).toString()))
+        return fail(QStringLiteral(
+            "That smart folder name cannot be used."));
     if (name.isEmpty() || name.size() > 60)
         return fail(QStringLiteral(
             "A smart folder name is 1 to 60 characters."));
@@ -1619,8 +1740,7 @@ QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
         return fail(QStringLiteral(
             "Modified-within must be any time, 1, 7, 30, 90 or 365 days."));
     QVariantMap sf{
-        {QStringLiteral("id"),
-         in.value(QStringLiteral("id")).toString().trimmed()},
+        {QStringLiteral("id"), id},
         {QStringLiteral("name"), name},
         {QStringLiteral("query"), query},
         {QStringLiteral("tag"), tag},
@@ -1777,6 +1897,10 @@ QVariantMap NotesBackend::createSmartFolder(const QString& name,
                 Qt::CaseInsensitive) == 0)
             return errResult(QStringLiteral(
                 "A smart folder with that name already exists."));
+    if (m_smartFolders.size() >= kMaxSmartFolders)
+        return errResult(QStringLiteral(
+            "There are already %1 smart folders; delete one first.")
+                             .arg(kMaxSmartFolders));
     m_smartFolders << sf;
     persistSmartFolders();
     if (!m_error.isEmpty()) return errResult(m_error);
@@ -3602,9 +3726,10 @@ QVariantMap NotesBackend::syncNow() {
         QVariantList remoteSmart;
         bool remoteOk = true;
         if (QFileInfo::exists(path)) {
-            QFile f(path);
-            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
-                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            QByteArray raw;
+            const QJsonDocument doc =
+                readBoundedStoreFile(path, kMaxRuleStoreBytes, raw)
+                    ? QJsonDocument::fromJson(raw) : QJsonDocument();
             if (!doc.isArray()) {
                 remoteOk = false;
                 problems << QStringLiteral(
@@ -3696,7 +3821,8 @@ QVariantMap NotesBackend::syncNow() {
                                        sf.value(QStringLiteral("name"))
                                            .toString(),
                                        Qt::CaseInsensitive) == 0;
-                    if (!nameTaken) {
+                    if (!nameTaken
+                        && m_smartFolders.size() < kMaxSmartFolders) {
                         m_smartFolders << sf;
                         localChanged = true;
                         // Edited after the deletion elsewhere: the
@@ -3726,9 +3852,8 @@ QVariantMap NotesBackend::syncNow() {
                 QJsonArray::fromVariantList(mergedList);
             const QByteArray merged =
                 QJsonDocument(mergedArray).toJson();
-            QFile rf(path);
-            const QByteArray current = rf.open(QIODevice::ReadOnly)
-                ? rf.readAll() : QByteArray();
+            QByteArray current;
+            readBoundedStoreFile(path, kMaxRuleStoreBytes, current);
             const QJsonDocument currentDoc =
                 QJsonDocument::fromJson(current);
             if (!currentDoc.isArray()
@@ -3748,9 +3873,10 @@ QVariantMap NotesBackend::syncNow() {
         QVariantList remoteColors;
         bool remoteOk = true;
         if (QFileInfo::exists(path)) {
-            QFile f(path);
-            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
-                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            QByteArray raw;
+            const QJsonDocument doc =
+                readBoundedStoreFile(path, kMaxRuleStoreBytes, raw)
+                    ? QJsonDocument::fromJson(raw) : QJsonDocument();
             if (!doc.isArray()) {
                 remoteOk = false;
                 problems << QStringLiteral(
@@ -3781,7 +3907,7 @@ QVariantMap NotesBackend::syncNow() {
                     }
                     break;
                 }
-                if (!found) {
+                if (!found && m_tagColors.size() < kMaxTagColors) {
                     m_tagColors << entry;
                     localChanged = true;
                 }
@@ -3789,9 +3915,8 @@ QVariantMap NotesBackend::syncNow() {
             if (localChanged) persistTagColors();
             const QByteArray merged = QJsonDocument(
                 QJsonArray::fromVariantList(m_tagColors)).toJson();
-            QFile rf(path);
-            const QByteArray current = rf.open(QIODevice::ReadOnly)
-                ? rf.readAll() : QByteArray();
+            QByteArray current;
+            readBoundedStoreFile(path, kMaxRuleStoreBytes, current);
             const QJsonDocument currentDoc =
                 QJsonDocument::fromJson(current);
             if (!currentDoc.isArray()

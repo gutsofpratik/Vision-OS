@@ -18,7 +18,10 @@
 //    and an empty file is usually a failed import, not a copy);
 //  - a file that cannot be read, or whose size changes while it
 //    is being hashed, is counted unreadable and never grouped;
-//  - the same path handed in twice is one photo, not a duplicate.
+//  - the same file handed in twice -- same path, a symlink to
+//    it, a symlinked folder, or a ./ ../ spelling -- is one
+//    photo, not a duplicate (merging it would trash the only
+//    real copy); hardlinks are distinct entries and still group.
 namespace GlassDuplicates {
 
 struct Group {

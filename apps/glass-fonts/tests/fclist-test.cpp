@@ -93,6 +93,52 @@ int main(int argc, char* argv[]) {
     check(b.error().isEmpty() && b.families().size() == 2,
           "good fc-list: families delivered, no error");
 
+    // 5. Security batch416: hostile installed-font metadata can
+    // make fc-list print unbounded family text. The old refresh
+    // waitForFinished()ed with QProcess buffering everything,
+    // then readAll()ed it whole -- 8 MiB here, gigabytes from a
+    // crafted font set within the 10 s window, on the GUI
+    // thread. Over-cap output must be refused honestly, with
+    // no partial list presented as complete.
+    check(writeExe(fake,
+        "#!/bin/sh\ndd if=/dev/zero bs=1024 count=8192 2>/dev/null"
+        " | tr '\\0' 'A'\nprintf '\\n'\n"),
+        "oversize-stdout fake fc-list written");
+    b.refresh();
+    check(b.families().isEmpty(),
+          "oversize fc-list stdout: no partial list presented");
+    check(b.error().contains(QStringLiteral("too much")),
+          "oversize fc-list stdout: honest refusal: "
+              + b.error().left(120));
+
+    // 6. Oversize stderr on failure must not become a megabyte
+    // error string either.
+    check(writeExe(fake,
+        "#!/bin/sh\ndd if=/dev/zero bs=1024 count=1024 2>/dev/null"
+        " | tr '\\0' 'E' >&2\nexit 3\n"),
+        "oversize-stderr fake fc-list written");
+    b.refresh();
+    check(b.families().isEmpty()
+              && b.error().contains(QStringLiteral("failed"))
+              && b.error().size() < 1000,
+          "oversize fc-list stderr: bounded honest failure, error "
+              + QString::number(b.error().size()) + " chars");
+
+    // 7. A family name is font-file-controlled text: bidi
+    // override / ESC control must not reach the UI verbatim
+    // (spoofed family identity), while the name survives.
+    check(writeExe(fake,
+        "#!/bin/sh\nprintf 'Evil\\342\\200\\256fdp\\033[31m\\n'\n"),
+        "bidi/control fake fc-list written");
+    b.refresh();
+    const QString fam = b.families().isEmpty() ? QString()
+        : b.families().first().toMap()
+              .value(QStringLiteral("family")).toString();
+    check(b.families().size() == 1 && fam.contains(QStringLiteral("Evil"))
+              && !fam.contains(QChar(0x202e))
+              && !fam.contains(QChar(0x1b)),
+          "bidi/control stripped from family name: " + fam);
+
     std::printf(failures ? "%d FAIL\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;
 }

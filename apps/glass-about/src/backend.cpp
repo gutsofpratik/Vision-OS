@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "osrelease.h"
 #include <QClipboard>
 #include <QDateTime>
 #include <QDir>
@@ -40,20 +41,10 @@ QString formatBytes(qint64 bytes) {
 QString orUnknown(const QString& s) {
     return s.isEmpty() ? QStringLiteral("(unknown)") : s;
 }
-// /etc/os-release KEY="value" pairs.
+// /etc/os-release KEY=value pairs (quoting rules in osrelease.h;
+// backend batch543: single-quoted ID='glassos' used to miss).
 QMap<QString, QString> osRelease() {
-    QMap<QString, QString> out;
-    const QString text = readFile(QStringLiteral("/etc/os-release"));
-    for (const QString& line : text.split(QLatin1Char('\n'))) {
-        int eq = line.indexOf(QLatin1Char('='));
-        if (eq <= 0) continue;
-        QString v = line.mid(eq + 1).trimmed();
-        if (v.size() >= 2 && v.startsWith(QLatin1Char('"'))
-            && v.endsWith(QLatin1Char('"')))
-            v = v.mid(1, v.size() - 2);
-        out.insert(line.left(eq).trimmed(), v);
-    }
-    return out;
+    return parseOsRelease(readFile(QStringLiteral("/etc/os-release")));
 }
 // GPU(s) from DRM sysfs: vendor/device PCI ids, named where the vendor
 // is well known; the raw ids stay visible when the model is unknown

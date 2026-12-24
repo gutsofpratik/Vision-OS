@@ -16,10 +16,14 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QTimer>
 #include <functional>
 #include <QStandardPaths>
 #include <unistd.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 static QVariantMap item(const QString& label, const QString& action,
                         bool enabled = true, const QString& detail = QString(),
@@ -631,6 +635,82 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     return menus;
 }
 
+
+namespace {
+// Security batch476: the first-run profile lives in a same-uid
+// writable config dir, but writeFirstRunProfile() runs on the
+// shell's focus-publish path. A planted FIFO hung the shell on
+// QFile open, a symlink to /dev/zero streamed unbounded into
+// readAll(), a symlink to a victim file was truncated and
+// overwritten with profile JSON, a dangling link blocked the
+// profile forever, and a symlinked app-profiles dir redirected
+// every profile into its target. Judge the opened fd, read
+// bounded, and write by rename over the entry itself -- never
+// through a planted link.
+constexpr qint64 kMaxProfileBytes = 1024 * 1024;
+
+bool lstatPath(const QString& path, struct stat* st) {
+    return ::lstat(path.toUtf8().constData(), st) == 0;
+}
+
+// True when a bounded regular-file read landed in *out. Sets
+// *exists for any entry at all (link/FIFO/device included) and
+// *oversize for a regular file past the cap, so the caller can
+// tell "absent, create" from "present but untrusted/oversize".
+bool readBoundedProfile(const QString& path, QByteArray* out,
+                        bool* exists, bool* oversize, bool* regular) {
+    *exists = false;
+    *oversize = false;
+    *regular = false;
+    struct stat st {};
+    if (!lstatPath(path, &st)) {
+        *exists = errno != ENOENT; // other errors: present, retry
+        *regular = *exists;
+        return false;
+    }
+    *exists = true;
+    if (!S_ISREG(st.st_mode)) return false;
+    *regular = true;
+    if (st.st_size > kMaxProfileBytes) { *oversize = true; return false; }
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat fst {};
+    bool ok = ::fstat(fd, &fst) == 0 && S_ISREG(fst.st_mode)
+              && fst.st_size <= kMaxProfileBytes;
+    QByteArray bytes;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof(buf));
+        if (n < 0) { if (errno == EINTR) continue; ok = false; break; }
+        if (n == 0) break;
+        bytes.append(buf, int(n));
+        if (bytes.size() > kMaxProfileBytes) { *oversize = true; ok = false; }
+    }
+    ::close(fd);
+    if (ok) *out = bytes;
+    return ok;
+}
+
+// Rename-over write: a planted non-regular entry is unlinked
+// itself (never its target) first; QSaveFile's rename then
+// replaces the entry, so even a link planted mid-write is
+// replaced, not followed. Short writes never commit.
+bool writeProfileAtomic(const QString& path, const QByteArray& bytes) {
+    struct stat st {};
+    if (lstatPath(path, &st) && !S_ISREG(st.st_mode)
+        && ::unlink(path.toUtf8().constData()) != 0)
+        return false;
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    return f.commit();
+}
+} // namespace
+
 void FocusedApp::writeFirstRunProfile(const QString& appId,
                                       const QString& name,
                                       const QString& source,
@@ -640,15 +720,30 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
     if (m_profileKnown.contains(appId)) return;
     // The id becomes a file name; a window class carrying a path
     // separator (or ..) must never write outside app-profiles.
-    if (appId.isEmpty() || appId.contains(QLatin1Char('/'))
-        || appId.contains(QStringLiteral(".."))) {
+    bool badId = appId.isEmpty() || appId.contains(QLatin1Char('/'))
+        || appId.contains(QStringLiteral(".."));
+    for (const QChar c : appId)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f) badId = true;
+    if (badId) {
         m_profileKnown.insert(appId);
         return;
     }
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
                         + QStringLiteral("/glassos/app-profiles");
+    // A symlinked app-profiles dir would redirect every profile
+    // write into its target: drop the link entry itself (never
+    // the target) and recreate a real directory. Any other
+    // non-directory entry fails closed for this publish.
+    struct stat dirSt {};
+    if (lstatPath(dir, &dirSt) && !S_ISDIR(dirSt.st_mode)) {
+        if (!S_ISLNK(dirSt.st_mode)
+            || ::unlink(dir.toUtf8().constData()) != 0)
+            return; // retry next publish
+    }
     QDir().mkpath(dir);
-    QFile f(dir + QLatin1Char('/') + appId + QStringLiteral(".json"));
+    if (!lstatPath(dir, &dirSt) || !S_ISDIR(dirSt.st_mode)) return;
+    const QString path = dir + QLatin1Char('/') + appId
+                         + QStringLiteral(".json");
     // Compat policy per origin (Pratik: every app in the layer --
     // top bar, 3 traffic lights, shadow -- glass NOT forced).
     // Glass apps own their chrome; foreign windows get the KWin
@@ -689,22 +784,30 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
         {"dragDrop", QStringLiteral("wayland-data-device")},
         {"hidpi", QStringLiteral("compositor-scale")},
         {"fileAssociations", QStringLiteral("mimeapps-defaults")}};
-    if (f.exists()) {
+    QByteArray raw;
+    bool exists = false, oversize = false, regular = false;
+    const bool readOk = readBoundedProfile(path, &raw, &exists,
+                                           &oversize, &regular);
+    if (exists && regular && !readOk && !oversize)
+        return; // unreadable regular profile: retry, never overwrite
+    if (exists && oversize) {
+        // A huge regular profile is left byte-exact (user data,
+        // never streamed or truncated); do not retry every publish.
+        m_profileKnown.insert(appId);
+        return;
+    }
+    if (exists && readOk) {
         // Migrate a pre-origin profile (machine-written, no
         // "origin" key -- its decoration:"glass" was the old
         // forced-glass default, not a user choice) to the policy
         // above. A profile that already carries origin is left
         // exactly as-is, user edits included.
-        if (!f.open(QIODevice::ReadOnly)) return; // retry next publish
-        QJsonObject existing =
-            QJsonDocument::fromJson(f.readAll()).object();
-        f.close();
+        QJsonObject existing = QJsonDocument::fromJson(raw).object();
+        bool dirty = false;
         if (!existing.contains(QStringLiteral("origin"))) {
             for (auto it = policy.begin(); it != policy.end(); ++it)
                 existing[it.key()] = it.value();
-            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-                return; // retry next publish
-            f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
+            dirty = true;
         } else if (existing.contains(QStringLiteral("category"))
                    || existing.value(QStringLiteral("menuGrammar"))
                           == QLatin1String("category-profile")) {
@@ -718,30 +821,33 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
             if (!existing.contains(QStringLiteral("runtime")))
                 existing[QStringLiteral("runtime")] = runtimeForOrigin(
                     existing.value(QStringLiteral("origin")).toString());
-            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-                return; // retry next publish
-            f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
+            dirty = true;
         } else if (!existing.contains(QStringLiteral("runtime"))) {
             // Origin-carrying profile from before the runtime
             // alias: add only that key (derived from the profile's
             // own origin), user edits stay untouched.
             existing[QStringLiteral("runtime")] = runtimeForOrigin(
                 existing.value(QStringLiteral("origin")).toString());
-            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-                return; // retry next publish
-            f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
+            dirty = true;
         }
+        if (dirty && !writeProfileAtomic(
+                path, QJsonDocument(existing).toJson(QJsonDocument::Indented)))
+            return; // retry next publish, never mark a short write known
         m_profileKnown.insert(appId);
         return;
     }
-    if (!f.open(QIODevice::WriteOnly)) return; // retry next publish
+    // Absent, or present-but-untrusted (FIFO/link/device: the
+    // atomic write unlinks that entry itself, never its target,
+    // and lands a fresh regular profile).
     QJsonObject profile{{"appId", appId}, {"name", name},
                         {"menuSource", source},
                         {"created", QDateTime::currentDateTimeUtc()
                                         .toString(Qt::ISODate)}};
     for (auto it = policy.begin(); it != policy.end(); ++it)
         profile[it.key()] = it.value();
-    f.write(QJsonDocument(profile).toJson(QJsonDocument::Indented));
+    if (!writeProfileAtomic(
+            path, QJsonDocument(profile).toJson(QJsonDocument::Indented)))
+        return; // retry next publish
     m_profileKnown.insert(appId);
 }
 

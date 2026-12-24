@@ -101,7 +101,7 @@ check("radius: Theme.radiusMenuItem" in wall,
       "desktop pill concentric radius")
 check("property bool showGlyph: true" in wall,
       "submenu glyph column optional")
-check("DeskMenuRow { showGlyph: false }" in wall,
+check("DeskMenuRow { showGlyph: false; inSubmenu: true }" in wall,
       "Sort submenu checkmark-only, no glyph crowding")
 check("deskMenuRow.showGlyph ? 42 : 28" in wall,
       "desktop label column aligned both modes")

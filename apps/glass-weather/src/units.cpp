@@ -13,6 +13,15 @@ QString squash(const QString& text) {
     return out;
 }
 
+// Integer display without qRound's int wrap: a finite reading
+// past INT_MAX (drifted API/stored value) showed as -2147483648,
+// an invented negative. Normal values keep qRound exactly.
+QString formatRounded(double v) {
+    if (std::abs(v) < 2147483647.0)
+        return QString::number(qRound(v));
+    return QString::number(v, 'f', 0);
+}
+
 } // namespace
 
 QString windUnitToString(WindUnit unit) {
@@ -146,25 +155,35 @@ double convertElevation(double metres, DistanceUnit unit) {
     return unit == DistanceUnit::Mi ? metres / 0.3048 : metres;
 }
 
+// A finite value can still not be a measurement: a corrupt
+// snapshot/API field of 1e30 used to reach qRound (out-of-range
+// double->int, "-2147483648 km/h") or print a 30-digit number,
+// breaking the "never a fake number" contract below. Each
+// formatter therefore also rejects values past a generous
+// physical ceiling (far beyond any recorded extreme), in the
+// stored metric unit, before conversion.
 QString formatWind(double kmh, WindUnit unit) {
-    if (!std::isfinite(kmh) || kmh < 0) return QStringLiteral("—");
+    if (!std::isfinite(kmh) || kmh < 0 || kmh > 2000.0)
+        return QStringLiteral("—");
     const double v = convertWind(kmh, unit);
     const QString num = unit == WindUnit::Ms
         ? QString::number(v, 'f', 1)
-        : QString::number(qRound(v));
+        : formatRounded(v);
     return num + QLatin1Char(' ') + windUnitLabel(unit);
 }
 QString formatPressure(double hpa, PressureUnit unit) {
-    if (!std::isfinite(hpa) || hpa <= 0) return QStringLiteral("—");
+    if (!std::isfinite(hpa) || hpa < 100.0 || hpa > 2000.0)
+        return QStringLiteral("—");
     const double v = convertPressure(hpa, unit);
     const QString num = unit == PressureUnit::InHg
         ? QString::number(v, 'f', 2)
-        : QString::number(qRound(v));
+        : formatRounded(v);
     return num + QLatin1Char(' ') + pressureUnitLabel(unit);
 }
 
 QString formatPrecip(double mm, PrecipUnit unit) {
-    if (!std::isfinite(mm) || mm < 0) return QStringLiteral("—");
+    if (!std::isfinite(mm) || mm < 0 || mm > 10000.0)
+        return QStringLiteral("—");
     const double v = convertPrecip(mm, unit);
     const QString num = unit == PrecipUnit::Inch
         ? QString::number(v, 'f', 2)
@@ -172,20 +191,24 @@ QString formatPrecip(double mm, PrecipUnit unit) {
     return num + QLatin1Char(' ') + precipUnitLabel(unit);
 }
 QString formatSnow(double cm, PrecipUnit unit) {
-    if (!std::isfinite(cm) || cm < 0) return QStringLiteral("—");
+    if (!std::isfinite(cm) || cm < 0 || cm > 10000.0)
+        return QStringLiteral("—");
     if (unit == PrecipUnit::Inch)
         return QString::number(cm / 2.54, 'f', 1)
             + QStringLiteral(" in");
-    return QString::number(qRound(cm)) + QStringLiteral(" cm");
+    return formatRounded(cm) + QStringLiteral(" cm");
 }
 QString formatVisibility(double km, DistanceUnit unit) {
-    if (!std::isfinite(km) || km < 0) return QStringLiteral("—");
+    if (!std::isfinite(km) || km < 0 || km > 1000.0)
+        return QStringLiteral("—");
     return QString::number(convertDistance(km, unit), 'f', 1)
         + QLatin1Char(' ') + distanceUnitLabel(unit);
 }
 QString formatElevation(double metres, DistanceUnit unit) {
-    if (!std::isfinite(metres)) return QStringLiteral("—");
-    return QString::number(qRound(convertElevation(metres, unit)))
+    if (!std::isfinite(metres) || metres < -20000.0
+        || metres > 20000.0)
+        return QStringLiteral("—");
+    return formatRounded(convertElevation(metres, unit))
         + QLatin1Char(' ') + elevationUnitLabel(unit);
 }
 

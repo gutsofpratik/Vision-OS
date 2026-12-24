@@ -21,6 +21,10 @@
 #include <QUuid>
 #include <QSet>
 #include <algorithm>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 namespace {
 QString dataFile(const QString& name) {
     // Shared with glass-alarmd (alarmstore.h): same directory the daemon
@@ -30,11 +34,68 @@ QString dataFile(const QString& name) {
     return dir + QLatin1Char('/') + name;
 }
 QString nowIso() { return QDateTime::currentDateTime().toString(Qt::ISODate); }
+// Alarms/zones/settings never need more than this (batch396).
+constexpr qint64 kMaxClockStoreBytes = 4 * 1024 * 1024;
+// Bounded regular-file-only read of a Clock store: a planted FIFO
+// must not block the constructor's open, a symlink to /dev/zero
+// must not stream forever, and a huge store must not be read
+// whole into memory. O_NONBLOCK makes the FIFO open return so
+// fstat can refuse it; the size cap is checked on the fd and
+// again while reading (swap/growth-proof). *moveAside is set
+// only for a regular file that is oversize/unreadable, so the
+// caller can preserve it as .corrupt-*; a FIFO/device/symlink to
+// one is left exactly in place, never renamed or followed.
+bool readBoundedList(const QString& path, QByteArray* out,
+                     bool* moveAside) {
+    *moveAside = false;
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return false;
+    }
+    if (st.st_size > kMaxClockStoreBytes) {
+        ::close(fd);
+        *moveAside = true;
+        return false;
+    }
+    QByteArray data;
+    bool ok = true;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxClockStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (!ok) {
+        *moveAside = true;
+        return false;
+    }
+    *out = data;
+    return true;
+}
 QVariantList loadList(const QString& name) {
     const QString path = dataFile(name);
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    const QByteArray raw = f.readAll();
+    QByteArray raw;
+    bool moveAside = false;
+    // First run (missing) or non-regular store: no rows, and the
+    // app still opens (batch396). A regular oversize/unreadable
+    // store is moved aside below, never destroyed by a later save.
+    if (!readBoundedList(path, &raw, &moveAside)) {
+        if (moveAside)
+            QFile::rename(path, path + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+        return {};
+    }
     QJsonParseError e;
     auto doc = QJsonDocument::fromJson(raw, &e);
     if (e.error != QJsonParseError::NoError || !doc.isArray()) {
@@ -72,7 +133,9 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
     m_alarms = loadList(QStringLiteral("alarms.json"));
     for (const QVariant& v : loadList(QStringLiteral("zones.json"))) {
         const QString id = v.toMap().value(QStringLiteral("id")).toString();
-        if (!id.isEmpty() && !m_zones.contains(id)) m_zones << id;
+        // Drifted ids addZone() would refuse never become rows.
+        if (!id.isEmpty() && QTimeZone(id.toUtf8()).isValid()
+                && !m_zones.contains(id)) m_zones << id;
     }
     const QVariantList settings = loadList(QStringLiteral("settings.json"));
     if (!settings.isEmpty()) {

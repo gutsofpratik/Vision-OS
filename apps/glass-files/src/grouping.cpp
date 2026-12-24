@@ -18,13 +18,26 @@ static QString nameLabel(const QString& name) {
     // groups with the other non-letter names, not under "C".
     if (name.isEmpty()) return QStringLiteral("#");
     const QChar c = name.at(0);
+    // Astral-plane letters arrive as a surrogate pair: the high
+    // surrogate alone is not a letter, so decode the code point
+    // instead of filing every such name under "#".
+    if (c.isHighSurrogate() && name.size() > 1
+        && name.at(1).isLowSurrogate()) {
+        const char32_t cp = QChar::surrogateToUcs4(c, name.at(1));
+        if (!QChar::isLetter(cp)) return QStringLiteral("#");
+        const char32_t up = QChar::toUpper(cp);
+        return QString::fromUcs4(&up, 1);
+    }
     if (!c.isLetter()) return QStringLiteral("#");
     return QString(c.toUpper());
 }
 
 static QString dateLabel(const QDateTime& date,
                              const QDateTime& now) {
-    if (!date.isValid()) return QStringLiteral("Unknown Date");
+    // No valid "now" means no bucket can be claimed: daysTo() on
+    // an invalid date returns 0, which fabricated "Today".
+    if (!date.isValid() || !now.isValid())
+        return QStringLiteral("Unknown Date");
     // Calendar-day distance, not 24-hour distance: a file touched
     // at 23:59 yesterday is "Yesterday" at 00:01 today (Finder
     // buckets by day, and a 24h window would call it "Today").
@@ -42,7 +55,10 @@ static QString dateLabel(const QDateTime& date,
 
 static QString sizeLabel(bool isDir, qint64 sizeBytes) {
     if (isDir) return QStringLiteral("Folders");
-    if (sizeBytes <= 0) return QStringLiteral("Zero Bytes");
+    // A negative size is unknown (crafted archive listing, failed
+    // stat), never a claim that the file is empty.
+    if (sizeBytes < 0) return QStringLiteral("Unknown Size");
+    if (sizeBytes == 0) return QStringLiteral("Zero Bytes");
     if (sizeBytes < 100 * 1024) return QStringLiteral("Small (< 100 KB)");
     if (sizeBytes < 10 * 1024 * 1024)
         return QStringLiteral("Medium (< 10 MB)");
@@ -61,26 +77,79 @@ static const QStringList& presetTags() {
         QStringLiteral("Grey")};
     return presets;
 }
+// One stored tag as a group header may show it. Tags come from a
+// hand-writable xattr, so bidi/format characters (which reorder
+// or blank the header text) are stripped and control/line-break
+// characters become a space; ZWJ/ZWNJ stay, they carry real
+// script and emoji joining. A tag with nothing visible left is
+// no tag at all for grouping.
+static QString cleanTag(const QString& raw) {
+    QString out;
+    out.reserve(raw.size());
+    bool visible = false;
+    for (const QChar c : raw) {
+        if (c == QChar(0x200C) || c == QChar(0x200D)) {
+            out += c;
+            continue;
+        }
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Other_Format) continue;
+        if (cat == QChar::Other_Control
+            || cat == QChar::Separator_Line
+            || cat == QChar::Separator_Paragraph) {
+            out += QLatin1Char(' ');
+            continue;
+        }
+        out += c;
+        if (!c.isSpace()) visible = true;
+    }
+    return visible ? out.simplified() : QString();
+}
+
 static QString tagsLabel(const QStringList& tags) {
     // Earliest tag in Finder order wins: preset colours first
     // (canonical spelling, so "red" and "Red" share one group),
     // then the alphabetically first custom tag as stored.
     // Blank/duplicate entries in a hand-written xattr are ignored.
-    // Presets first, scanned in Finder order so the order tags
-    // happen to be stored in never decides the group.
-    for (const QString& preset : presetTags())
-        for (const QString& raw : tags)
-            if (raw.trimmed().compare(preset, Qt::CaseInsensitive) == 0)
-                return preset;
+    // One pass, so the order tags happen to be stored in never
+    // decides the group — including custom tags that differ only
+    // by case, where the case-sensitive order breaks the tie.
+    int bestPreset = -1;
     QString custom;
     for (const QString& raw : tags) {
-        const QString tag = raw.trimmed();
+        const QString tag = cleanTag(raw);
         if (tag.isEmpty()) continue;
-        if (custom.isEmpty()
-            || tag.compare(custom, Qt::CaseInsensitive) < 0)
+        int preset = -1;
+        for (int i = 0; i < presetTags().size(); ++i)
+            if (tag.compare(presetTags().at(i),
+                            Qt::CaseInsensitive) == 0) {
+                preset = i;
+                break;
+            }
+        if (preset >= 0) {
+            if (bestPreset < 0 || preset < bestPreset)
+                bestPreset = preset;
+            continue;
+        }
+        const int ci = custom.isEmpty()
+            ? -1 : tag.compare(custom, Qt::CaseInsensitive);
+        if (custom.isEmpty() || ci < 0
+            || (ci == 0 && tag.compare(custom) < 0))
             custom = tag;
     }
-    return custom.isEmpty() ? QStringLiteral("No Tags") : custom;
+    if (bestPreset >= 0) return presetTags().at(bestPreset);
+    if (custom.isEmpty()) return QStringLiteral("No Tags");
+    // A real tag literally named "No Tags" (any case, with any
+    // number of the disambiguating suffixes already on it) is a
+    // tagged group, never the untagged one it would merge into.
+    QString probe = custom.toLower();
+    if (probe.startsWith(QStringLiteral("no tags"))) {
+        probe = probe.mid(7);
+        while (probe.startsWith(QStringLiteral(" (tag)")))
+            probe = probe.mid(6);
+        if (probe.isEmpty()) custom += QStringLiteral(" (tag)");
+    }
+    return custom;
 }
 
 QString labelFor(const QString& key, const QString& name,
@@ -129,7 +198,8 @@ int rankFor(const QString& key, const QString& label) {
         if (label.startsWith(QStringLiteral("Small"))) return 2;
         if (label.startsWith(QStringLiteral("Medium"))) return 3;
         if (label.startsWith(QStringLiteral("Large"))) return 4;
-        return 5; // Huge
+        if (label.startsWith(QStringLiteral("Huge"))) return 5;
+        return 6; // Unknown Size, last like Unknown Date
     }
     return 0;
 }

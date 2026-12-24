@@ -36,12 +36,15 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 #ifdef __linux__
 #include <csignal>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -84,9 +87,11 @@ inline QString sessionEndPath() {
     return dir.isEmpty() ? QString()
                          : dir + QStringLiteral("/glass-session-end");
 }
+inline void removeNonRegularMarkerEntry(const QString& path);
 inline bool markSessionEnd() {
     const QString path = sessionEndPath();
     if (path.isEmpty()) return false;
+    removeNonRegularMarkerEntry(path);
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray body = "logout\n";
@@ -102,6 +107,76 @@ inline QString crashLoopPath() {
     const QString dir = runtimeDir();
     return dir.isEmpty() ? QString()
                          : dir + QStringLiteral("/glass-crash-loop");
+}
+// Security batch471: every marker file lives in the per-user
+// runtime dir, so any same-uid process can plant a FIFO (or a
+// link to a device) at its path. A plain QFile::open blocks
+// forever on a FIFO: the guard's 200 ms poll, the shell's 1 s
+// re-assert and lockRecoveryNeeded at startup all hang, the
+// cover never maps -- fail-open. Judge the opened fd instead:
+// O_NONBLOCK open, fstat must say regular file, bounded read.
+// `exists` is lstat-based, so a dangling link or FIFO still
+// counts as a marker being there (fail closed, below).
+struct BoundedMarkerRead {
+    bool exists = false; // lstat saw an entry at the path
+    bool ok = false;     // regular file, body read (bounded)
+    QByteArray body;
+};
+inline BoundedMarkerRead readBoundedMarkerFile(const QString& path,
+                                               qint64 cap) {
+    BoundedMarkerRead out;
+    if (path.isEmpty()) return out;
+#ifdef __linux__
+    struct stat lst {};
+    if (::lstat(path.toLocal8Bit().constData(), &lst) != 0)
+        return out;
+    out.exists = true;
+    const int fd = ::open(path.toLocal8Bit().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return out;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return out;
+    }
+    while (out.body.size() < cap) {
+        char buf[1024];
+        const qint64 want = qMin<qint64>(sizeof(buf),
+                                         cap - out.body.size());
+        const ssize_t n = ::read(fd, buf, size_t(want));
+        if (n < 0) { ::close(fd); return out; }
+        if (n == 0) break;
+        out.body.append(buf, int(n));
+    }
+    ::close(fd);
+    out.ok = true;
+    return out;
+#else
+    QFileInfo fi(path);
+    out.exists = fi.exists() || fi.isSymLink();
+    if (!fi.isFile()) return out;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    out.body = f.read(cap);
+    out.ok = true;
+    return out;
+#endif
+}
+// A planted link/FIFO at a marker path must never be written
+// through: QSaveFile's fallback writes through a dangling
+// link, truncating its target. Remove any non-regular entry
+// first (the entry itself, never its target); the atomic
+// rename then lands a fresh regular marker.
+inline void removeNonRegularMarkerEntry(const QString& path) {
+#ifdef __linux__
+    struct stat lst {};
+    if (::lstat(path.toLocal8Bit().constData(), &lst) == 0
+            && !S_ISREG(lst.st_mode))
+        ::unlink(path.toLocal8Bit().constData());
+#else
+    const QFileInfo fi(path);
+    if (fi.isSymLink()) QFile::remove(path);
+#endif
 }
 // Security batch31 P2: the marker lives in the per-user
 // runtime dir, so ANY same-uid process can write it (or plant
@@ -204,11 +279,9 @@ inline QString parseCrashLoop(const QByteArray& body) {
         + (locked ? lockedNote : QString()) + suffix;
 }
 inline QString readCrashLoop() {
-    const QString path = crashLoopPath();
-    if (path.isEmpty()) return QString();
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return QString();
-    return parseCrashLoop(f.read(512));
+    const BoundedMarkerRead r =
+        readBoundedMarkerFile(crashLoopPath(), 512);
+    return r.ok ? parseCrashLoop(r.body) : QString();
 }
 
 inline QString currentSession() {
@@ -240,11 +313,28 @@ inline Marker parseMarker(const QByteArray& body) {
 }
 
 inline Marker readMarker() {
-    const QString path = markerPath();
-    if (path.isEmpty()) return {};
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    return parseMarker(f.read(4096));
+    const BoundedMarkerRead r =
+        readBoundedMarkerFile(markerPath(), 4096);
+    if (!r.exists) return {};
+    // Security batch471: an entry exists but is not a readable
+    // regular marker (FIFO, dangling/device link, garbage) --
+    // that is tampering or corruption of the lock record, so
+    // fail closed: locked, not ready, no invented pid/session.
+    // The shell's re-assert self-heals it (clear when unlocked,
+    // rewrite when locked); a valid marker is unaffected.
+    if (!r.ok) {
+        Marker m;
+        m.present = true;
+        return m;
+    }
+    Marker m = parseMarker(r.body);
+    if (!m.present) {
+        // No valid state line: keep nothing it claimed.
+        Marker closed;
+        closed.present = true;
+        return closed;
+    }
+    return m;
 }
 
 // A marker from another logind session must not lock this one
@@ -261,6 +351,7 @@ inline bool writeMarker(bool ready, qint64 pid,
                         const QStringList& outputs = {}) {
     const QString path = markerPath();
     if (path.isEmpty()) return false;
+    removeNonRegularMarkerEntry(path);
     QSaveFile f(path); // atomic replace: guard never reads a torn state
     if (!f.open(QIODevice::WriteOnly)) return false;
     // Connector names carry no comma/newline; strip both so a
@@ -474,11 +565,9 @@ inline bool shellProcessAlive(qint64 pid) {
         && !cmd.contains("glass-lockguard");
 }
 inline qint64 readShellPid() {
-    const QString path = shellPidPath();
-    if (path.isEmpty()) return 0;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return 0;
-    return f.read(64).trimmed().toLongLong();
+    const BoundedMarkerRead r =
+        readBoundedMarkerFile(shellPidPath(), 64);
+    return r.ok ? r.body.trimmed().toLongLong() : 0;
 }
 #endif
 

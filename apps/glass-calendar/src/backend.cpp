@@ -63,6 +63,14 @@ bool saveList(const QString& name, const QVariantList& list) {
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// Grid-helper date input is an ISO calendar date ("2026-12-24", at
+// most a signed/extended year): anything longer is not a date the
+// views can mean, and parsing/echoing it whole on the GUI thread
+// only burns time. Refuse it as invalid instead.
+QDate parseGridDate(const QString& date) {
+    if (date.size() > 32) return QDate();
+    return QDate::fromString(date, Qt::ISODate);
+}
 const QStringList& colors() {
     static const QStringList c{QStringLiteral("blue"), QStringLiteral("violet"),
         QStringLiteral("green"), QStringLiteral("orange"),
@@ -681,7 +689,9 @@ QString CalendarBackend::monthLabel(int year, int month) const {
 }
 int CalendarBackend::daysInMonth(int year, int month) const {
     const QDate first(year, month, 1);
-    return first.isValid() ? first.daysInMonth() : 30;
+    // 0 for an invalid year/month: inventing 30 let callers clamp a
+    // day-of-month into a date that does not exist (Feb 30).
+    return first.isValid() ? first.daysInMonth() : 0;
 }
 QVariantList CalendarBackend::monthGrid(int year, int month) const {
     QDate first(year, month, 1);
@@ -700,9 +710,11 @@ QVariantList CalendarBackend::monthGrid(int year, int month) const {
     return out;
 }
 QVariantList CalendarBackend::weekDates(const QString& date) const {
-    QDate d = QDate::fromString(date, Qt::ISODate);
-    if (!d.isValid()) d = QDate::currentDate();
-    const QDate monday = d.addDays(-(d.dayOfWeek() - 1));
+    const QDate d = parseGridDate(date);
+    // Invalid input is a blank week (same 7-entry shape the views
+    // index into), never the current week silently substituted.
+    const QDate monday = d.isValid()
+        ? d.addDays(-(d.dayOfWeek() - 1)) : QDate();
     const QDate todayDate = QDate::currentDate();
     QVariantList out;
     for (int i = 0; i < 7; ++i) {
@@ -719,8 +731,14 @@ QString CalendarBackend::addDays(const QString& date, int days) const {
     return d.isValid() ? d.addDays(days).toString(Qt::ISODate) : date;
 }
 QString CalendarBackend::dateLabel(const QString& date, const QString& format) const {
-    const QDate d = QDate::fromString(date, Qt::ISODate);
-    return d.isValid() ? d.toString(format) : date;
+    const QDate d = parseGridDate(date);
+    // Invalid date: empty, never the input echoed verbatim into a
+    // label/accessible name. The format is a short view literal
+    // ("dddd, d MMMM yyyy"); refuse an unbounded one instead of
+    // expanding it whole on the GUI thread.
+    if (!d.isValid() || format.isEmpty() || format.size() > 64)
+        return QString();
+    return d.toString(format);
 }
 QVariantList CalendarBackend::eventsInRange(const QString& from,
                                             const QString& to) const {
@@ -829,8 +847,8 @@ QVariantList CalendarBackend::eventsOn(const QString& date) const {
 }
 int CalendarBackend::daysBetween(const QString& from,
                                  const QString& to) const {
-    const QDate a = QDate::fromString(from, Qt::ISODate);
-    const QDate b = QDate::fromString(to, Qt::ISODate);
+    const QDate a = parseGridDate(from);
+    const QDate b = parseGridDate(to);
     return (a.isValid() && b.isValid()) ? int(a.daysTo(b)) : 0;
 }
 QVariantList CalendarBackend::upcoming(const QString& fromDate, int limit) const {

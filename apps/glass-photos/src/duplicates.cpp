@@ -64,11 +64,25 @@ ScanResult findExactDuplicates(
     const QStringList& paths,
     const std::function<bool()>& cancelled) {
     ScanResult result;
-    // Distinct, non-empty paths only: the same photo listed twice
-    // (album + library views overlap) is not its own duplicate.
+    // Distinct, non-empty files only: the same photo listed twice
+    // (album + library views overlap) is not its own duplicate,
+    // and neither is the same file reached through a symlink, a
+    // symlinked folder, or a ./ ../ spelling -- grouping those
+    // would offer to trash the only real copy. Canonical path is
+    // the identity when the file exists; a missing path has none,
+    // so it keeps its own spelling (and its unreadable count).
+    // Hardlinks keep distinct canonical paths and still group.
     QStringList distinct;
-    for (const QString& p : paths)
-        if (!p.isEmpty() && !distinct.contains(p)) distinct.append(p);
+    QStringList seenKeys;
+    for (const QString& p : paths) {
+        if (p.isEmpty()) continue;
+        const QString canonical = QFileInfo(p).canonicalFilePath();
+        const QString key = canonical.isEmpty()
+            ? QStringLiteral("missing:") + p : canonical;
+        if (seenKeys.contains(key)) continue;
+        seenKeys.append(key);
+        distinct.append(p);
+    }
     result.scanned = distinct.size();
 
     // Pass 1: group by size. Only collisions can be duplicates,

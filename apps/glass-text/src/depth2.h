@@ -555,12 +555,47 @@ inline EditResult tableConvert(const QString& text, int selStart,
         && lines[1].contains(QLatin1Char('-'));
     QStringList out;
     if (isMarkdown) {
+        // Split on unescaped pipes only: a cell pipe is
+        // written backslash-pipe (by the TSV/CSV branch below,
+        // and in hand-written Markdown), so splitting on every
+        // '|' tore such a cell in two and left a stray
+        // backslash -- the converter's own output did not
+        // round-trip. A doubled backslash reads back as one
+        // backslash; any other backslash is kept verbatim.
+        auto markdownCells = [](QString line) {
+            line = line.trimmed();
+            if (line.startsWith(QLatin1Char('|')))
+                line = line.mid(1);
+            if (line.endsWith(QLatin1Char('|'))) {
+                int backslashes = 0;
+                for (int j = int(line.size()) - 2;
+                     j >= 0 && line[j] == QLatin1Char('\\'); j--)
+                    backslashes++;
+                if (backslashes % 2 == 0) line.chop(1);
+            }
+            QStringList cells;
+            QString cell;
+            for (int j = 0; j < line.size(); j++) {
+                const QChar c = line[j];
+                if (c == QLatin1Char('\\') && j + 1 < line.size()
+                        && (line[j + 1] == QLatin1Char('|')
+                            || line[j + 1]
+                                   == QLatin1Char('\\'))) {
+                    cell += line[j + 1];
+                    j++;
+                } else if (c == QLatin1Char('|')) {
+                    cells.append(cell.trimmed());
+                    cell.clear();
+                } else {
+                    cell += c;
+                }
+            }
+            cells.append(cell.trimmed());
+            return cells;
+        };
         for (int i = 0; i < lines.size(); i++) {
             if (i == 1) continue; // separator row
-            QString line = lines[i].trimmed();
-            if (line.startsWith(QLatin1Char('|'))) line = line.mid(1);
-            if (line.endsWith(QLatin1Char('|'))) line.chop(1);
-            out.append(cellsOf(line, QLatin1Char('|'))
+            out.append(markdownCells(lines[i])
                            .join(QLatin1Char('\t')));
         }
     } else {
@@ -582,8 +617,16 @@ inline EditResult tableConvert(const QString& text, int selStart,
         for (int i = 0; i < rows.size(); i++) {
             QStringList cells = rows[i];
             while (cells.size() < cols) cells.append(QString());
-            for (QString& c : cells)
-                c.replace(QLatin1Char('|'), QStringLiteral("\\|"));
+            for (QString& c : cells) {
+                // Backslash first, so a literal backslash-pipe
+                // in a cell
+                // stays distinct from an escaped pipe on the
+                // way back (see markdownCells above).
+                c.replace(QLatin1Char('\\'),
+                          QStringLiteral("\\\\"));
+                c.replace(QLatin1Char('|'),
+                          QStringLiteral("\\|"));
+            }
             out.append(QStringLiteral("| ")
                        + cells.join(QStringLiteral(" | "))
                        + QStringLiteral(" |"));
@@ -736,6 +779,26 @@ struct MathParser {
     QString s;
     int pos = 0;
     QString error;
+    // Recursion bound (batch408): parsePower/parseUnary/
+    // parseAtom recurse per '^', unary sign, parenthesis and
+    // function nesting, so a pasted "-----...1" or
+    // "(((...1...)))" selection overflowed the stack and
+    // crashed the editor instead of reporting an error.
+    // 1000 counted frames still allows ~330 nested
+    // parentheses/functions (3 counted frames per level).
+    int depth = 0;
+    static constexpr int kMaxDepth = 1000;
+    struct DepthGuard {
+        MathParser& p;
+        bool ok;
+        explicit DepthGuard(MathParser& parser)
+            : p(parser), ok(++p.depth <= kMaxDepth) {
+            if (!ok && p.error.isEmpty())
+                p.error = QStringLiteral(
+                    "expression nested too deeply");
+        }
+        ~DepthGuard() { --p.depth; }
+    };
     void skip() {
         while (pos < s.size() && s[pos].isSpace()) pos++;
     }
@@ -770,21 +833,27 @@ struct MathParser {
         return v;
     }
     double parsePower() { // ^, right-associative
+        DepthGuard guard(*this);
+        if (!guard.ok) return 0;
         const double base = parseUnary();
         if (error.isEmpty() && eat(QLatin1Char('^')))
             return std::pow(base, parsePower());
         return base;
     }
     double parseUnary() {
+        DepthGuard guard(*this);
+        if (!guard.ok) return 0;
         if (eat(QLatin1Char('-'))) return -parseUnary();
         if (eat(QLatin1Char('+'))) return parseUnary();
         return parseAtom();
     }
     double parseAtom() {
+        DepthGuard guard(*this);
+        if (!guard.ok) return 0;
         skip();
         if (eat(QLatin1Char('('))) {
             const double v = parseExpr();
-            if (!eat(QLatin1Char(')')))
+            if (!eat(QLatin1Char(')')) && error.isEmpty())
                 error = QStringLiteral("missing closing parenthesis");
             return v;
         }
@@ -819,7 +888,9 @@ struct MathParser {
             args.append(parseExpr());
             while (eat(QLatin1Char(','))) args.append(parseExpr());
             if (!eat(QLatin1Char(')'))) {
-                error = QStringLiteral("missing closing parenthesis");
+                if (error.isEmpty())
+                    error = QStringLiteral(
+                        "missing closing parenthesis");
                 return 0;
             }
             auto one = [&](double (*fn)(double)) {

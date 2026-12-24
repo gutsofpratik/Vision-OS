@@ -49,3 +49,9 @@ overwritten, and a failed write removes its partial file). The
 toolbar status names the real path written, or the real error.
 Verified: tests/run-save-test.sh 6/6 PASS (plain name, same body
 as Copy, second save suffixed, first untouched).
+
+os-release parsing (backend batch543): value quoting follows
+os-release(5) — single-quoted values (ID='glassos') and backslash
+escapes inside double quotes parse correctly instead of missing
+the Vision OS identity / showing literal backslashes
+(src/osrelease.h, tests/run-osrelease-test.sh 16 checks).

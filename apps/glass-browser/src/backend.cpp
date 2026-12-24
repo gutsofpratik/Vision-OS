@@ -33,6 +33,57 @@ bool saveList(const QString& name, const QVariantList& list) {
     return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// URL intake (security batch446): a scheme-handler launch hands
+// this app an attacker-chosen URL argument, which was shown in
+// the address field and persisted verbatim to history.json --
+// embedded credentials (https://user:pass@host) stored in plain
+// text, bidi-override/control chars spoofing the history list,
+// a near-ARG_MAX URL bloating the store, and no 200-entry trim
+// on this path so repeated launches grew history without bound.
+// Bookmarks likewise stored any scheme (javascript:/data:) with
+// credentials and spoofed titles. Only cleaned http/https/file
+// addresses are kept now: no userinfo, no control/format chars,
+// bounded length, real host for http(s), local file only.
+constexpr int kMaxUrlChars = 8192;
+constexpr int kMaxHistory = 200;
+QString stripSpoof(const QString& s) {
+    QString out;
+    out.reserve(s.size());
+    for (QChar c : s)
+        if (c.category() != QChar::Other_Control
+            && c.category() != QChar::Other_Format)
+            out += c;
+    return out;
+}
+QString cleanIntakeUrl(const QString& raw) {
+    const QString text = stripSpoof(raw.trimmed());
+    if (text.isEmpty() || text.size() > kMaxUrlChars
+        || text.contains(QLatin1Char(' ')))
+        return QString();
+    QUrl url(text, QUrl::StrictMode);
+    const QString scheme = url.scheme().toLower();
+    if (!url.isValid()
+        || (scheme != QStringLiteral("http")
+            && scheme != QStringLiteral("https")
+            && scheme != QStringLiteral("file")))
+        return QString();
+    if (scheme == QStringLiteral("file")) {
+        const QString host = url.host().toLower();
+        if (!host.isEmpty() && host != QStringLiteral("localhost"))
+            return QString();
+        if (url.path().isEmpty()) return QString();
+    } else if (url.host().isEmpty()) {
+        return QString();
+    }
+    url.setUserInfo(QString());
+    const QString cleaned = url.toString(QUrl::FullyEncoded);
+    return cleaned.size() <= kMaxUrlChars ? cleaned : QString();
+}
+QString cleanTitle(const QString& raw, const QString& fallback) {
+    QString title = stripSpoof(raw).simplified();
+    if (title.isEmpty()) title = fallback;
+    return title.left(256);
+}
 // Handler opens (security batch66): QDesktopServices openUrl
 // handed the address to the user's chosen handler with the full
 // inherited env, so LD_PRELOAD/BASH_ENV and a shadow-first PATH
@@ -110,25 +161,28 @@ bool openUrlTrustedHandler(const QUrl& url) {
 BrowserBackend::BrowserBackend(QObject* parent) : QObject(parent) {
     m_bookmarks = loadList(QStringLiteral("bookmarks.json"));
     m_history = loadList(QStringLiteral("history.json"));
+    const bool historyTrimmed = m_history.size() > kMaxHistory;
+    while (m_history.size() > kMaxHistory) m_history.removeLast();
     // Share-sheet / x-scheme-handler intake: a URL argument is
     // shown in the address field and recorded in history. It is
     // NOT re-opened externally (that would loop back here when
     // this app is the default handler).
     for (const QString& arg : QCoreApplication::arguments().mid(1)) {
-        if (arg.startsWith(QStringLiteral("http://"))
-            || arg.startsWith(QStringLiteral("https://"))
-            || arg.startsWith(QStringLiteral("file://"))) {
-            m_initialUrl = arg;
+        const QString cleaned = cleanIntakeUrl(arg);
+        if (!cleaned.isEmpty()) {
+            m_initialUrl = cleaned;
             m_history.prepend(QVariantMap{
                 {QStringLiteral("id"), newId()},
-                {QStringLiteral("input"), arg},
-                {QStringLiteral("url"), arg},
+                {QStringLiteral("input"), cleaned},
+                {QStringLiteral("url"), cleaned},
                 {QStringLiteral("when"),
                  QDateTime::currentDateTime().toString(Qt::ISODate)}});
+            while (m_history.size() > kMaxHistory) m_history.removeLast();
             persist();
             break;
         }
     }
+    if (m_initialUrl.isEmpty() && historyTrimmed) persist();
 }
 void BrowserBackend::persist() {
     bool ok = saveList(QStringLiteral("bookmarks.json"), m_bookmarks)
@@ -137,24 +191,37 @@ void BrowserBackend::persist() {
     emit changed();
 }
 QString BrowserBackend::openInput(const QString& input) {
-    QString text = input.trimmed();
+    QString text = stripSpoof(input.trimmed());
     if (text.isEmpty()) {
         m_error = QStringLiteral("Type an address or a search first."); emit changed();
         return QString();
     }
     QString url;
+    const QString lower = text.toLower();
     bool looksLikeHost = !text.contains(QLatin1Char(' '))
-        && (text.contains(QLatin1Char('.')) || text.startsWith(QStringLiteral("localhost")));
-    if (text.startsWith(QStringLiteral("http://"))
-        || text.startsWith(QStringLiteral("https://"))) url = text;
-    else if (looksLikeHost) url = QStringLiteral("https://") + text;
-    else url = QStringLiteral("https://duckduckgo.com/?q=")
-             + QString::fromUtf8(QUrl::toPercentEncoding(text));
+        && (text.contains(QLatin1Char('.')) || lower.startsWith(QStringLiteral("localhost")));
+    if (lower.startsWith(QStringLiteral("http://"))
+        || lower.startsWith(QStringLiteral("https://"))
+        || lower.startsWith(QStringLiteral("file://")))
+        url = cleanIntakeUrl(text);
+    else if (looksLikeHost)
+        url = cleanIntakeUrl(QStringLiteral("https://") + text);
+    else
+        url = cleanIntakeUrl(QStringLiteral("https://duckduckgo.com/?q=")
+             + QString::fromUtf8(QUrl::toPercentEncoding(text.left(kMaxUrlChars))));
+    if (url.isEmpty()) {
+        m_error = QStringLiteral("That address could not be opened."); emit changed();
+        return QString();
+    }
+    // History label: the cleaned address, or the (spoof-stripped,
+    // capped) search text -- never raw input with credentials.
+    const bool isSearch = url.startsWith(QStringLiteral("https://duckduckgo.com/?q="));
     m_history.prepend(QVariantMap{{QStringLiteral("id"), newId()},
-        {QStringLiteral("input"), text}, {QStringLiteral("url"), url},
+        {QStringLiteral("input"), isSearch ? text.left(256) : url},
+        {QStringLiteral("url"), url},
         {QStringLiteral("when"),
          QDateTime::currentDateTime().toString(Qt::ISODate)}});
-    while (m_history.size() > 200) m_history.removeLast();
+    while (m_history.size() > kMaxHistory) m_history.removeLast();
     persist();
     if (!openUrlTrustedHandler(QUrl(url))) {
         m_error = QStringLiteral("No default browser could be opened for that address.");
@@ -163,13 +230,23 @@ QString BrowserBackend::openInput(const QString& input) {
     return url;
 }
 void BrowserBackend::addBookmark(const QString& title, const QString& url) {
-    if (url.trimmed().isEmpty()) {
-        m_error = QStringLiteral("A bookmark needs an address."); emit changed(); return;
+    QString cleaned = cleanIntakeUrl(url);
+    if (cleaned.isEmpty()) {
+        // The Bookmark button passes the address field verbatim,
+        // so a bare host bookmarks as https, like openInput.
+        const QString bare = stripSpoof(url.trimmed());
+        if (!bare.contains(QLatin1Char(' '))
+            && (bare.contains(QLatin1Char('.'))
+                || bare.toLower().startsWith(QStringLiteral("localhost"))))
+            cleaned = cleanIntakeUrl(QStringLiteral("https://") + bare);
+    }
+    if (cleaned.isEmpty()) {
+        m_error = QStringLiteral("A bookmark needs an http, https or file address.");
+        emit changed(); return;
     }
     m_bookmarks << QVariantMap{{QStringLiteral("id"), newId()},
-        {QStringLiteral("title"),
-         title.trimmed().isEmpty() ? url.trimmed() : title.trimmed()},
-        {QStringLiteral("url"), url.trimmed()}};
+        {QStringLiteral("title"), cleanTitle(title, cleaned)},
+        {QStringLiteral("url"), cleaned}};
     persist();
 }
 void BrowserBackend::removeBookmark(const QString& id) {

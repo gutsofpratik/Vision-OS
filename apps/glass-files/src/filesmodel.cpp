@@ -1898,7 +1898,12 @@ void FilesModel::sortByGroupOnly() {
             const int ra = grouping::rankFor(key, la);
             const int rb = grouping::rankFor(key, lb);
             if (ra != rb) return ra < rb;
-            return la.compare(lb, Qt::CaseInsensitive) < 0;
+            const int gc = la.compare(lb, Qt::CaseInsensitive);
+            if (gc != 0) return gc < 0;
+            // Labels differing only by case (distinct custom
+            // tags) must stay contiguous, or their headers
+            // repeat whenever the within-group order crosses.
+            return la.compare(lb) < 0;
         });
 }
 void FilesModel::resortInPlace() {
@@ -1930,6 +1935,11 @@ void FilesModel::sortEntries() {
                 if (ra != rb) return ra < rb;
                 const int gc = la.compare(lb, Qt::CaseInsensitive);
                 if (gc != 0) return gc < 0;
+                // Labels differing only by case (distinct custom
+                // tags) must stay contiguous, or their headers
+                // repeat whenever the within-group sort crosses.
+                const int gs = la.compare(lb);
+                if (gs != 0) return gs < 0;
             }
             const ArchiveBrowse::Entry* va = virtualFor(a);
             const ArchiveBrowse::Entry* vb = virtualFor(b);

@@ -216,6 +216,34 @@ int main(int argc, char** argv) {
               && names(model).last() == "banana.png",
           "untagged banana last in No Tags");
 
+    // batch523: custom tags differing only by case are distinct
+    // tags (the sidebar/filter treat them so), so their groups
+    // must stay contiguous — a case-insensitive group compare
+    // with no tie-break interleaved them by filename and the
+    // headers repeated (banana / Banana / banana).
+    root.mkpath("scope2");
+    touch(root.filePath("scope2/a.txt"));
+    touch(root.filePath("scope2/b.txt"));
+    touch(root.filePath("scope2/c.txt"));
+    check(model.setTagsForPath(root.filePath("scope2/a.txt"),
+                               {"banana"}), "batch523 tag a banana");
+    check(model.setTagsForPath(root.filePath("scope2/b.txt"),
+                               {"Banana"}), "batch523 tag b Banana");
+    check(model.setTagsForPath(root.filePath("scope2/c.txt"),
+                               {"banana"}), "batch523 tag c banana");
+    model.setSortKey("name");
+    model.setSortAscending(true);
+    model.setGroupBy("tags");
+    model.navigate(root.filePath("scope2"));
+    check(labels(model)
+              == QStringList({"Banana", "banana", "banana"}),
+          "batch523 case-variant tag groups contiguous");
+    check(names(model) == QStringList({"b.txt", "a.txt", "c.txt"}),
+          "batch523 case-variant tag order");
+    check(sections(model)
+              == QStringList({"Banana@0+1", "banana@1+2"}),
+          "batch523 case-variant sections not repeated");
+
     // Persistence: a fresh instance reads the stored grouping.
     model.setGroupBy("kind");
     QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))

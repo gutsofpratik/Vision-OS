@@ -192,6 +192,10 @@ QtObject {
     property string systemDialogAction: ""
     function requestSystemDialog(action) {
         if (locked) return false
+        // Already open: refuse (batch372 F5) -- switching
+        // action kept the old countdown and Cancel focus,
+        // so Return cancelled the action just asked for.
+        if (systemDialogAction !== "") return false
         if (action !== "restart" && action !== "shutdown"
                 && action !== "logout") return false
         closeOverlays()

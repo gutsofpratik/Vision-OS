@@ -1,0 +1,118 @@
+// Backend batch538: episode link/date/title parsing. Atom entries
+// carry several <link> elements (alternate/self/enclosure); the old
+// parser let the last one win, so "Open page" opened the feed itself
+// (rel=self) and the enclosure never became audio. Relative link /
+// enclosure URLs were stored raw, so openLink() saw no http(s)
+// scheme and the visible button silently did nothing; non-http
+// absolute URLs likewise showed a dead button. An RSS <image><title>
+// before the channel <title> hijacked the feed title, and an Atom
+// <updated> before <published> won the date. Harness NOT VM.
+#include "backend.h"
+#include <QCoreApplication>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <cstdio>
+
+static int failures = 0;
+static void check(bool ok, const char* label) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", label);
+    if (!ok) ++failures;
+}
+static bool waitUntil(const std::function<bool()>& pred, int ms) {
+    QTimer t; t.setSingleShot(true); t.start(ms);
+    while (!pred() && t.isActive())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    return pred();
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("GlassOS"));
+    QCoreApplication::setApplicationName(QStringLiteral("glass-podcasts-test538"));
+
+    const QByteArray atom = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?>"
+        "<feed xmlns=\"http://www.w3.org/2005/Atom\">"
+        "<title>Atom Show</title>"
+        "<entry><title>Ep One</title>"
+        "<link rel=\"alternate\" href=\"/ep1\"/>"
+        "<link rel=\"self\" href=\"https://example.com/feeds/show.xml\"/>"
+        "<link rel=\"enclosure\" href=\"ep1.mp3\"/>"
+        "<updated>2026-01-03T00:00:00Z</updated>"
+        "<published>2026-01-02T00:00:00Z</published>"
+        "<summary>First &lt;b&gt;ep&lt;/b&gt;</summary></entry>"
+        "<entry><title>Ep Two</title>"
+        "<link rel=\"alternate\" href=\"javascript:alert(1)\"/>"
+        "<enclosure url=\"file:///etc/passwd\"/></entry>"
+        "</feed>");
+    const QByteArray rss = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel>"
+        "<image><title>Logo Alt</title><url>/logo.png</url></image>"
+        "<title>RSS Show</title>"
+        "<item><title>RSS Ep</title><link>ep9</link>"
+        "<enclosure url=\"../audio/ep9.mp3\"/>"
+        "<pubDate>Fri, 02 Jan 2026 00:00:00 GMT</pubDate>"
+        "<description>Hello</description></item>"
+        "</channel></rss>");
+
+    QTcpServer server;
+    if (!server.listen(QHostAddress::LocalHost, 0)) return 2;
+    QObject::connect(&server, &QTcpServer::newConnection, [&] {
+        QTcpSocket* s = server.nextPendingConnection();
+        QObject::connect(s, &QTcpSocket::readyRead, [s, atom, rss] {
+            const QByteArray req = s->readAll();
+            if (!req.contains("\r\n\r\n")) return;
+            const QByteArray& body = req.contains("/rss") ? rss : atom;
+            s->write("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\n"
+                     "Content-Length: " + QByteArray::number(body.size())
+                     + "\r\nConnection: close\r\n\r\n" + body);
+            s->disconnectFromHost();
+        });
+    });
+    const QString base = QStringLiteral("http://127.0.0.1:%1")
+                             .arg(server.serverPort());
+
+    PodcastsBackend b;
+    b.openFeed(base + QStringLiteral("/feeds/show.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000), "atom fetch finishes");
+    check(b.feedTitle() == QStringLiteral("Atom Show"), "atom feed title");
+    check(b.episodes().size() == 2, "atom two episodes");
+    if (b.episodes().size() == 2) {
+        const QVariantMap e1 = b.episodes().at(0).toMap();
+        const QVariantMap e2 = b.episodes().at(1).toMap();
+        check(e1.value(QStringLiteral("link")).toString()
+                  == base + QStringLiteral("/ep1"),
+              "atom alternate link wins over self, resolved absolute");
+        check(e1.value(QStringLiteral("audio")).toString()
+                  == base + QStringLiteral("/feeds/ep1.mp3"),
+              "atom enclosure link becomes audio, resolved relative");
+        check(e1.value(QStringLiteral("date")).toString()
+                  == QStringLiteral("2026-01-02T00:00:00Z"),
+              "atom published wins over earlier updated");
+        check(!e2.contains(QStringLiteral("link"))
+                  && !e2.contains(QStringLiteral("audio")),
+              "non-http link/enclosure dropped, no dead button");
+    }
+
+    b.openFeed(base + QStringLiteral("/rss/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000), "rss fetch finishes");
+    check(b.feedTitle() == QStringLiteral("RSS Show"),
+          "rss channel title wins over image title");
+    check(b.episodes().size() == 1, "rss one episode");
+    if (b.episodes().size() == 1) {
+        const QVariantMap e = b.episodes().at(0).toMap();
+        check(e.value(QStringLiteral("link")).toString()
+                  == base + QStringLiteral("/rss/ep9"),
+              "rss relative link resolved against feed url");
+        check(e.value(QStringLiteral("audio")).toString()
+                  == base + QStringLiteral("/audio/ep9.mp3"),
+              "rss relative enclosure resolved against feed url");
+        check(e.value(QStringLiteral("date")).toString()
+                  .startsWith(QStringLiteral("Fri, 02 Jan 2026")),
+              "rss pubDate kept");
+    }
+
+    std::printf("%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

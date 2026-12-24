@@ -74,6 +74,15 @@ int main(int argc, char** argv) {
           "background respects backoff");
     check(!backgroundDue(100000, 0, 0, 100000 + 59999),
           "background skips fresh slice");
+    // Clock stepped backwards after a slice landed/tried:
+    // future timestamps must refresh once on the new clock,
+    // not stay fresh/coalesced/backed-off for the whole skew
+    // (batch573).
+    check(isStale(100000 + 3600000, 100000)
+              && onDemandDue(100000 + 3600000, 100000)
+              && backgroundDue(100000 + 3600000,
+                               100000 + 3600000, 2, 100000),
+          "future timestamps refresh after clock step back");
 
     // Present watch: remap first, restart only after repeats.
     check(presentWatchStep(0) == PresentAction::None

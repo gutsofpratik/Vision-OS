@@ -3732,6 +3732,26 @@ void TranslateBackend::clearGlossary() {
     if (m_glossary.isEmpty()) return;
     m_glossary.clear(); save(); emit changed();
 }
+namespace {
+// Security batch421: one TSV cell from stored text. Stored
+// source/target/glossary text is untrusted (pasted, imported,
+// OCR/clipboard, online results), so tab/CR/LF/control chars
+// fold to spaces -- they must not forge extra cells or rows --
+// and a cell whose first non-space character would start a
+// spreadsheet formula/DDE payload (= + - @ | %) is quoted with
+// a leading apostrophe, the standard text-marker. Normal words
+// pass through unchanged.
+QString tsvCell(QString text) {
+    for (QChar& c : text)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+            c = QLatin1Char(' ');
+    const QString trimmed = text.trimmed();
+    if (!trimmed.isEmpty()
+        && QStringLiteral("=+-@|%").contains(trimmed.at(0)))
+        text.prepend(QLatin1Char('\''));
+    return text;
+}
+} // namespace
 QString TranslateBackend::exportGlossary() const {
     QStringList lines;
     lines << QStringLiteral("# Vision Translate glossary: "
@@ -3739,11 +3759,11 @@ QString TranslateBackend::exportGlossary() const {
                             "marathi-roman");
     for (const QVariant& v : m_glossary) {
         const QVariantMap g = v.toMap();
-        lines << QStringList{g.value("en").toString(),
-                             g.value("hi").toString(),
-                             g.value("roman").toString(),
-                             g.value("mr").toString(),
-                             g.value("mrRoman").toString()}
+        lines << QStringList{tsvCell(g.value("en").toString()),
+                             tsvCell(g.value("hi").toString()),
+                             tsvCell(g.value("roman").toString()),
+                             tsvCell(g.value("mr").toString()),
+                             tsvCell(g.value("mrRoman").toString())}
                      .join(QLatin1Char('\t'));
     }
     return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
@@ -3867,10 +3887,10 @@ QString TranslateBackend::exportList(const QString& kind,
             "# Vision Translate list: from\tto\tsource\ttarget")};
         for (const QVariant& v : list) {
             const QVariantMap m = v.toMap();
-            lines << QStringList{m.value("from").toString(),
-                                 m.value("to").toString(),
-                                 m.value("source").toString(),
-                                 m.value("target").toString()}
+            lines << QStringList{tsvCell(m.value("from").toString()),
+                                 tsvCell(m.value("to").toString()),
+                                 tsvCell(m.value("source").toString()),
+                                 tsvCell(m.value("target").toString())}
                          .join(QLatin1Char('\t'));
         }
         return lines.join(QLatin1Char('\n')) + QLatin1Char('\n');
@@ -4660,14 +4680,10 @@ void TranslateBackend::resetFlashcards() {
 }
 QString TranslateBackend::exportFlashcards() const {
     // TSV: source, target, from, to, box, due (ISO), seen,
-    // known, hard — one card per line, tabs/newlines in the
-    // card text folded to spaces so rows stay parseable.
+    // known, hard — one card per line, card text through
+    // tsvCell() so rows stay parseable and formula-safe.
     QStringList lines{QStringLiteral(
         "# source\ttarget\tfrom\tto\tbox\tdue\tseen\tknown\thard")};
-    auto clean = [](QString text) {
-        return text.replace(QLatin1Char('\t'), QLatin1Char(' '))
-                   .replace(QLatin1Char('\n'), QLatin1Char(' '));
-    };
     for (const QVariant& v : m_favourites) {
         const QVariantMap m = v.toMap();
         const QVariantMap st = m_flashcards
@@ -4677,10 +4693,10 @@ QString TranslateBackend::exportFlashcards() const {
             .toMap();
         const qint64 due = qint64(st.value("due").toDouble());
         lines << QStringList{
-            clean(m.value("source").toString()),
-            clean(m.value("target").toString()),
-            m.value("from").toString(),
-            m.value("to").toString(),
+            tsvCell(m.value("source").toString()),
+            tsvCell(m.value("target").toString()),
+            tsvCell(m.value("from").toString()),
+            tsvCell(m.value("to").toString()),
             QString::number(st.value("box").toInt()),
             due > 0 ? QDateTime::fromMSecsSinceEpoch(due)
                           .toString(Qt::ISODate)

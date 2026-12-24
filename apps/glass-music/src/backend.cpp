@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "albumgroup.h"
 #include "playbackrate.h"
+#include "playlisttracks.h"
 #include "radiostations.h"
 #include "glassa11y.h"
 #include "libraryscan.h"
@@ -21,7 +22,6 @@
 #include <QSettings>
 #include <QProcess>
 #include <QProcessEnvironment>
-#include <QDateTime>
 #include <QDirIterator>
 #include <QFileSystemWatcher>
 #include <QTimer>
@@ -264,6 +264,7 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     // the scanned track files for in-place retags, rescanning
     // (debounced) when either changes; the first scan below also
     // refreshes the watch sets when it lands.
+    m_watchClock.start();
     m_libraryWatcher = new QFileSystemWatcher(this);
     connect(m_libraryWatcher, &QFileSystemWatcher::directoryChanged,
             this, [this](const QString&) { noteLibraryChange(); });
@@ -418,7 +419,14 @@ void MusicBackend::refreshLibraryWatch() {
     if (rootExists) {
         QDirIterator it(root, QDir::Dirs | QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
-        while (it.hasNext()) subdirs << it.next();
+        // Bounded walk (batch443): only kMaxWatchedDirs dirs can
+        // be watched, so materialising every subdir of a huge
+        // tree on the GUI thread only hung the refresh. Past
+        // kMaxScannedSubdirs the set is already truncated.
+        while (it.hasNext()
+               && subdirs.size()
+                      < LibraryWatch::kMaxScannedSubdirs)
+            subdirs << it.next();
     }
     // A missing Music folder watches its parent, so creating the
     // folder is itself the change that starts watching + scanning.
@@ -480,13 +488,13 @@ void MusicBackend::noteLibraryChange() {
         // the parent directory; do not rescan an absent library.
         if (!m_watchingLibrary) return;
     }
-    m_watchDebounce.noteChange(QDateTime::currentMSecsSinceEpoch());
-    const qint64 delay = m_watchDebounce.delayMs(
-        QDateTime::currentMSecsSinceEpoch());
+    const qint64 now = m_watchClock.elapsed();
+    m_watchDebounce.noteChange(now);
+    const qint64 delay = m_watchDebounce.delayMs(now);
     if (delay >= 0) m_watchTimer->start(int(qMax<qint64>(delay, 1)));
 }
 void MusicBackend::runWatchRescan() {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 now = m_watchClock.elapsed();
     if (!m_watchDebounce.due(now)) { // more changes pushed it out
         const qint64 delay = m_watchDebounce.delayMs(now);
         if (delay > 0) m_watchTimer->start(int(delay));
@@ -810,16 +818,10 @@ bool MusicBackend::removeFromPlaylist(const QString& name, const QString& path) 
     return false;
 }
 QVariantList MusicBackend::playlistTracks(const QString& name) const {
-    QVariantList out;
-    for (const QVariant& v : m_playlists) {
-        QVariantMap pl = v.toMap();
-        if (pl.value(QStringLiteral("name")).toString() != name) continue;
-        for (const QString& path : pl.value(QStringLiteral("paths")).toStringList())
-            for (const QVariant& t : m_tracks)
-                if (t.toMap().value(QStringLiteral("path")).toString() == path)
-                    out << t;
-    }
-    return out;
+    // Linear path->rows index (playlisttracks.h); the old
+    // paths x tracks nested scan froze the GUI thread opening
+    // a large playlist in a capped 5,000-track library.
+    return PlaylistTracks::resolve(m_playlists, m_tracks, name);
 }
 
 
@@ -906,7 +908,21 @@ void MusicBackend::playTrack(const QString& path,
     if (qi >= 0) { m_queue.removeAt(qi); emit queueChanged(); }
     startPlayback(path, false);
 }
+void MusicBackend::noteHistory(const QString& path) {
+    if (path.isEmpty() || RadioStations::isRadioPath(path)) return;
+    m_history << path;
+    if (m_history.size() > 100)
+        m_history = m_history.mid(m_history.size() - 100);
+}
 void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
+    // History follows the currentPath change below, not playback
+    // success: a missing file or a missing audio device still makes
+    // the new track current, so Previous must still reach the local
+    // track before it. A station being replaced is not history
+    // (noteHistory drops "radio:<id>"); the local track played
+    // before the station was recorded when the station started.
+    if (!fromHistory && m_currentPath != path)
+        noteHistory(m_currentPath);
     clearRadio(); // a local track replaces any station
     if (!QFileInfo::exists(path)) {
         if (m_player) m_player->stop(); // never old audio, new identity
@@ -934,12 +950,6 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
             "in-app. Right-click the track to open it in your default "
             "player."));
         return;
-    }
-    if (!fromHistory && !m_currentPath.isEmpty()
-            && m_currentPath != path) {
-        m_history << m_currentPath;
-        if (m_history.size() > 100)
-            m_history = m_history.mid(m_history.size() - 100);
     }
     m_playbackError.clear();
     m_metaTitle.clear(); m_metaArtist.clear(); m_metaAlbum.clear();
@@ -1104,6 +1114,11 @@ void MusicBackend::previous() {
     if (isRadio()) return;
     // Standard transport: >3 s in, Previous restarts the track.
     if (seekable() && positionMs() > 3000) { seek(0); return; }
+    // History holds local paths only (noteHistory); drop any radio
+    // identity defensively instead of reopening it as a file.
+    while (!m_history.isEmpty()
+            && RadioStations::isRadioPath(m_history.last()))
+        m_history.removeLast();
     if (!m_history.isEmpty()) {
         QString prev = m_history.takeLast();
         startPlayback(prev, true);
@@ -1230,6 +1245,11 @@ void MusicBackend::playRadio(const QString& stationId) {
     m_playbackError.clear();
     m_metaTitle.clear(); m_metaArtist.clear(); m_metaAlbum.clear();
     const QString path = RadioStations::pathFor(stationId);
+    // Keep the local track the station replaces reachable: after
+    // station -> local track, Previous returns to it, not to the
+    // station (Previous is disabled while radio is current).
+    if (m_currentPath != path)
+        noteHistory(m_currentPath);
     if (m_currentPath != path) {
         m_currentPath = path;
         loadLyrics(QString());

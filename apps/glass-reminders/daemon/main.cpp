@@ -61,12 +61,52 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 QString dataDir() {
     return QStandardPaths::writableLocation(
         QStandardPaths::AppDataLocation);
+}
+
+// Bounded regular-file-only store read (batch401, mirrors the
+// app): a planted FIFO must not hang reload(), a /dev/zero
+// symlink must not stream forever, a huge store is refused.
+// Returns false for missing/non-regular/oversize alike; the
+// daemon is read-only and never moves anything aside.
+constexpr qint64 kMaxRemindersStoreBytes = 8 * 1024 * 1024;
+bool readBoundedStore(const QString& path, QByteArray* out) {
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
+            || st.st_size > kMaxRemindersStoreBytes) {
+        ::close(fd);
+        return false;
+    }
+    QByteArray data;
+    bool ok = true;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxRemindersStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (!ok) return false;
+    *out = data;
+    return true;
 }
 int envInt(const char* name, int fallback) {
     bool ok = false;
@@ -264,9 +304,11 @@ private:
         m_parseError.clear();
         QMap<QString, QString> listNames;
         {
-            QFile f(dataDir() + QStringLiteral("/reminder-lists.json"));
-            if (f.open(QIODevice::ReadOnly)) {
-                const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+            QByteArray listsRaw;
+            if (readBoundedStore(
+                    dataDir() + QStringLiteral("/reminder-lists.json"),
+                    &listsRaw)) {
+                const QJsonDocument doc = QJsonDocument::fromJson(listsRaw);
                 if (doc.isArray())
                     for (const QJsonValue& v : doc.array()) {
                         const QJsonObject o = v.toObject();
@@ -275,9 +317,10 @@ private:
                     }
             }
         }
-        QFile f(dataDir() + QStringLiteral("/reminders.json"));
-        if (!f.open(QIODevice::ReadOnly)) return; // no file yet: no alerts
-        const QByteArray raw = f.readAll();
+        QByteArray raw;
+        if (!readBoundedStore(
+                dataDir() + QStringLiteral("/reminders.json"), &raw))
+            return; // no file yet / non-regular / oversize: no alerts
         if (raw.trimmed().isEmpty()) return;
         QJsonParseError err;
         const QJsonDocument doc = QJsonDocument::fromJson(raw, &err);
@@ -518,9 +561,9 @@ private:
         return dataDir() + QStringLiteral("/remindd-state.json");
     }
     void loadState() {
-        QFile f(statePath());
-        if (!f.open(QIODevice::ReadOnly)) return;
-        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        QByteArray raw;
+        if (!readBoundedStore(statePath(), &raw)) return;
+        const QJsonDocument doc = QJsonDocument::fromJson(raw);
         if (!doc.isObject()) {
             // Corrupt state: start clean and log — worst case an
             // alert inside its grace window fires once more.

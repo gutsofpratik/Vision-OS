@@ -786,6 +786,22 @@ inline QByteArray encodeSession(const QList<SessionEntry>& entries) {
     }
     return QJsonDocument(array).toJson(QJsonDocument::Compact);
 }
+// Security batch461: same drift rules as recovery snapshots --
+// a bidi/control or oversize path spoofs the restored tab, and
+// string-coerced cursor/current invent a position/focus the
+// snapshot never held. Reject the entry, never rewrite it.
+inline bool sessionPathSpoofing(const QString& s) {
+    for (const QChar c : s) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || (u >= 0x7F && u <= 0x9F)
+            || (u >= 0x202A && u <= 0x202E)
+            || (u >= 0x2066 && u <= 0x2069)
+            || u == 0x200E || u == 0x200F || u == 0x061C
+            || u == 0xFEFF)
+            return true;
+    }
+    return false;
+}
 inline QList<SessionEntry> decodeSession(const QByteArray& bytes) {
     QList<SessionEntry> out;
     QJsonParseError error;
@@ -797,10 +813,21 @@ inline QList<SessionEntry> decodeSession(const QByteArray& bytes) {
     for (const QJsonValue& v : doc.array()) {
         if (!v.isObject()) continue;
         const QJsonObject o = v.toObject();
-        SessionEntry e{o.value(QStringLiteral("path")).toString(),
-                       o.value(QStringLiteral("cursor")).toInt(),
-                       o.value(QStringLiteral("current")).toBool()};
-        if (e.path.trimmed().isEmpty() || seen.contains(e.path))
+        const QJsonValue path = o.value(QStringLiteral("path"));
+        const QJsonValue cursor = o.value(QStringLiteral("cursor"));
+        const QJsonValue current = o.value(QStringLiteral("current"));
+        if (!path.isString()
+            || (!cursor.isUndefined()
+                && (!cursor.isDouble()
+                    || cursor.toDouble()
+                           != std::floor(cursor.toDouble())
+                    || cursor.toDouble() > 100000000.0))
+            || (!current.isUndefined() && !current.isBool()))
+            continue;
+        SessionEntry e{path.toString(), cursor.toInt(),
+                       current.toBool()};
+        if (e.path.trimmed().isEmpty() || e.path.size() > 4096
+            || sessionPathSpoofing(e.path) || seen.contains(e.path))
             continue;
         seen.insert(e.path);
         e.cursor = std::max(0, e.cursor);

@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-camera && makepkg -f   (glass-ui first)
 pkgname=glass-camera
 pkgver=0.1.0
-pkgrel=38
+pkgrel=39
 pkgdesc="Vision OS Camera: Camera and recent photos"
 arch=('x86_64')
 url="https://openhorizonlab.org"

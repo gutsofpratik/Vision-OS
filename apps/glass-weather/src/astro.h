@@ -20,7 +20,10 @@ struct SunDay {
     QString nauticalDawn, nauticalDusk;   // alt -12 deg
     QString astroDawn, astroDusk;         // alt -18 deg
     // Golden hour: sun alt -4..+6 deg; blue hour: -6..-4 deg.
-    // A range is only filled when both crossings happen that day.
+    // A range is only filled when both crossings happen on
+    // that side of solar noon; an evening range may end after
+    // local midnight (clock wraps, e.g. "23:44-00:42" with an
+    // en dash), as may a dusk clock at high latitudes.
     QString goldenMorning, goldenEvening; // "06:12–07:05"
     QString blueMorning, blueEvening;
     QString solarNoon;             // highest sun, place-local

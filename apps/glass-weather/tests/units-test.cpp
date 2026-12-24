@@ -215,6 +215,60 @@ int main(int argc, char** argv) {
     checkEq(elevationUnitLabel(DistanceUnit::Mi),
             QStringLiteral("ft"), "ft label");
 
+    // A finite but absurd reading (drifted API/stored value past
+    // INT_MAX) must never wrap through qRound into an invented
+    // negative number; merged with batch448 ceilings it
+    // is a dash (impossible value), never a fake number.
+    checkEq(formatWind(3000000000.0, WindUnit::Kmh),
+            QStringLiteral("—"),
+            "huge wind does not wrap negative");
+    checkEq(formatPressure(3000000000.0, PressureUnit::Hpa),
+            QStringLiteral("—"),
+            "huge pressure does not wrap negative");
+    checkEq(formatSnow(3000000000.0, PrecipUnit::Mm),
+            QStringLiteral("—"),
+            "huge snow does not wrap negative");
+    checkEq(formatElevation(3000000000.0, DistanceUnit::Km),
+            QStringLiteral("—"),
+            "huge elevation does not wrap negative");
+    checkEq(formatElevation(-3000000000.0, DistanceUnit::Km),
+            QStringLiteral("—"),
+            "huge negative elevation keeps its value");
+    checkEq(formatWind(14.5, WindUnit::Kmh),
+            QStringLiteral("15 km/h"), "half still rounds up");
+
+    // Finite but physically impossible (corrupt snapshot/API
+    // field): a dash, never qRound overflow ("-2147483648") or
+    // a 30-digit fake number. Real extremes still show.
+    const double huge = 1e30;
+    checkEq(formatWind(huge, WindUnit::Kmh), QStringLiteral("—"),
+            "huge wind kmh is a dash");
+    checkEq(formatWind(huge, WindUnit::Ms), QStringLiteral("—"),
+            "huge wind m/s is a dash");
+    checkEq(formatPressure(huge, PressureUnit::Hpa),
+            QStringLiteral("—"), "huge pressure hPa is a dash");
+    checkEq(formatPressure(huge, PressureUnit::InHg),
+            QStringLiteral("—"), "huge pressure inHg is a dash");
+    checkEq(formatPressure(1.0, PressureUnit::Hpa),
+            QStringLiteral("—"), "near-vacuum pressure is a dash");
+    checkEq(formatPrecip(huge, PrecipUnit::Mm), QStringLiteral("—"),
+            "huge precip is a dash");
+    checkEq(formatSnow(huge, PrecipUnit::Mm), QStringLiteral("—"),
+            "huge snow is a dash");
+    checkEq(formatVisibility(huge, DistanceUnit::Km),
+            QStringLiteral("—"), "huge visibility is a dash");
+    checkEq(formatElevation(huge, DistanceUnit::Km),
+            QStringLiteral("—"), "huge elevation is a dash");
+    checkEq(formatElevation(-huge, DistanceUnit::Mi),
+            QStringLiteral("—"), "huge negative elevation is a dash");
+    checkEq(formatWind(500.0, WindUnit::Kmh),
+            QStringLiteral("500 km/h"), "record gust still shows");
+    checkEq(formatElevation(8849.0, DistanceUnit::Mi),
+            QStringLiteral("29032 ft"), "Everest still shows");
+    checkEq(formatPressure(337.0, PressureUnit::Hpa),
+            QStringLiteral("337 hPa"), "summit pressure still shows");
+
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

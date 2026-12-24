@@ -1,7 +1,7 @@
 pkgbase = glass-contacts
 	pkgdesc = Vision OS Contacts: Address book with search
 	pkgver = 0.1.0
-	pkgrel = 6
+	pkgrel = 7
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

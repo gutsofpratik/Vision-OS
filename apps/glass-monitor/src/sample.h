@@ -11,7 +11,10 @@
 namespace ProcSample {
 
 // /proc/<tid>/stat: comm may contain spaces/parens, so fields are
-// read after the last ')'. Returns false on malformed input.
+// read after the last ')'. Returns false on malformed input
+// (oversize, no ") " delimiter, unknown/multi-char state,
+// non-numeric/negative/overflowing ticks or processor) and
+// leaves the outputs untouched then.
 bool parseStat(const QByteArray& raw, QString* state,
                qint64* cpuTicks, int* processor);
 

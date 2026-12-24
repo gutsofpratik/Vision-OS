@@ -2,7 +2,7 @@
 // battery, all real, all honest about absence. See backend.h.
 #include "backend.h"
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDir>
@@ -274,30 +274,50 @@ void MirrorBackend::finishRefresh(const QString& pairedOut,
 // failure leaves battery at -1 (unknown) — never invented.
 void MirrorBackend::fetchBattery(const QString& id) {
     if (deviceConfig(id).isEmpty()) return;
-    auto* iface = new QDBusInterface(
-        QStringLiteral("org.kde.kdeconnect.daemon"),
+    // The daemon's bus name is org.kde.kdeconnect (daemon is
+    // the interface at /modules/kdeconnect, not a service),
+    // and charge/isCharging are PROPERTIES of
+    // org.kde.kdeconnect.device.battery, not methods: calling
+    // charge() on org.kde.kdeconnect.daemon could never answer,
+    // so battery stayed -1 and charging stayed false forever
+    // (batch558). Read both properties in one async GetAll;
+    // any failure leaves battery at -1, never invented.
+    QDBusMessage getAll = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.kdeconnect"),
         QStringLiteral("/modules/kdeconnect/devices/") + id
             + QStringLiteral("/battery"),
-        QStringLiteral("org.kde.kdeconnect.device.battery"),
-        QDBusConnection::sessionBus(), this);
-    if (!iface->isValid()) { iface->deleteLater(); return; }
-    QDBusPendingCall call = iface->asyncCall(
-        QStringLiteral("charge"));
-    auto* watcher = new QDBusPendingCallWatcher(call, this);
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("GetAll"));
+    getAll << QStringLiteral(
+        "org.kde.kdeconnect.device.battery");
+    auto* watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(getAll), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, id, iface](QDBusPendingCallWatcher* w) {
-                QDBusPendingReply<int> reply = *w;
+            [this, id](QDBusPendingCallWatcher* w) {
+                QDBusPendingReply<QVariantMap> reply = *w;
                 w->deleteLater();
-                iface->deleteLater();
                 if (reply.isError()) return;
-                const int charge = reply.value();
+                const QVariantMap props = reply.value();
+                const QVariant chargeVar =
+                    props.value(QStringLiteral("charge"));
+                if (chargeVar.metaType().id()
+                    != QMetaType::Int)
+                    return;
+                const int charge = chargeVar.toInt();
                 if (charge < 0 || charge > 100) return;
+                const QVariant chargingVar =
+                    props.value(QStringLiteral("isCharging"));
+                const bool charging =
+                    chargingVar.metaType().id()
+                            == QMetaType::Bool
+                        && chargingVar.toBool();
                 for (int i = 0; i < m_devices.size(); ++i) {
                     QVariantMap m = m_devices[i].toMap();
                     if (m.value(QStringLiteral("id"))
                             .toString() != id)
                         continue;
                     m[QStringLiteral("battery")] = charge;
+                    m[QStringLiteral("charging")] = charging;
                     m_devices[i] = m;
                     emit changed();
                     break;

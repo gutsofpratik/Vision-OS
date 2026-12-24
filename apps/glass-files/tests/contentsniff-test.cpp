@@ -65,6 +65,22 @@ int main(int argc, char** argv) {
            "audio/mpeg", "Audio", "mp3 frame sync");
     expect(QByteArray("\xff\xf1\x50\0", 4), "", "",
            "adts aac is not mp3");
+    // A bare sync is not a frame: the whole 4-byte MPEG audio
+    // header must be present and its forbidden/reserved field
+    // values (bitrate 1111, sampling 11, emphasis 11) rejected,
+    // or any binary starting FF FB is invented as Audio.
+    expect(QByteArray("\xff\xfb", 2), "", "",
+           "truncated mp3 frame header");
+    expect(QByteArray("\xff\xfb\xf0\0", 4), "", "",
+           "mp3 forbidden bitrate index");
+    expect(QByteArray("\xff\xfb\x9c\0", 4), "", "",
+           "mp3 reserved sampling index");
+    expect(QByteArray("\xff\xfb\x90\x03", 4), "", "",
+           "mp3 reserved emphasis");
+    expect(QByteArray("\xff\xfb\0\0", 4),
+           "audio/mpeg", "Audio", "mp3 free-format bitrate");
+    expect(QByteArray("\xff\xf3\x90\0", 4),
+           "audio/mpeg", "Audio", "mpeg2 layer iii frame");
     expect("fLaC....", "audio/flac", "Audio", "flac");
     expect("OggS....", "application/ogg", "",
            "ogg: mime only, no kind claim");

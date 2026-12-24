@@ -322,6 +322,11 @@ private:
     // Alert ids already notified (id -> epoch seconds), persisted so
     // refreshes and restarts do not repeat a notification.
     QHash<QString, qint64> m_notifiedAlerts;
+    // Alert ids with a notification in flight. Kept apart from
+    // m_notifiedAlerts so no save() during delivery can persist a
+    // tentative mark: only a delivered notification is recorded,
+    // a failed one stays retryable across restarts too.
+    QSet<QString> m_pendingAlerts;
     // Air Quality Map view + tile fetch state.
     QVariantList m_mapTiles;
     QString m_mapNote;

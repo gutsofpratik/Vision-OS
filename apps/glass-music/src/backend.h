@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+#include <QElapsedTimer>
 #include <QSet>
 #include <atomic>
 #include <memory>
@@ -308,6 +309,10 @@ private:
     bool savePlaylists();
     bool ensurePlayer(); // lazy: no QMediaPlayer without audio device (segfault guard)
     void startPlayback(const QString& path, bool fromHistory);
+    // Record a local track Previous can return to. Radio identity
+    // ("radio:<id>") is never history: Previous is disabled while a
+    // station is current, and a station is not a file to reopen.
+    void noteHistory(const QString& path);
     void advance(bool manual); // end-of-track (manual=false) or Next
     void finishPlayback(); // natural end, nothing next: keep track current
     void setPlaybackError(const QString& error);
@@ -340,7 +345,7 @@ private:
     QString m_currentPath;
     QStringList m_context;  // paths Next/Previous walk after the queue
     QStringList m_queue;    // Up Next, in play order
-    QStringList m_history;  // previously played paths (Previous)
+    QStringList m_history;  // previously played local paths (Previous)
     QString m_playbackError;
     QString m_metaTitle, m_metaArtist, m_metaAlbum;
     QVariantList m_lyricsLines;
@@ -367,6 +372,9 @@ private:
     QFileSystemWatcher* m_libraryWatcher = nullptr;
     QTimer* m_watchTimer = nullptr;
     LibraryWatch::Debouncer m_watchDebounce;
+    // Monotonic clock for the debounce (batch443): wall-clock
+    // epoch ms let a clock step stall/overflow the rescan timer.
+    QElapsedTimer m_watchClock;
     bool m_watchingLibrary = false;
     bool m_watchTruncated = false;
     bool m_rescanAfterScan = false; // change landed mid-scan

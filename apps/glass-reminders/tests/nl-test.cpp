@@ -19,6 +19,20 @@ static const char* NOW = "2026-12-19T10:00:00"; // Saturday
 static QVariantMap parse(const QString& text) {
     return rem->parseQuickAddAt(text, QString::fromLatin1(NOW));
 }
+static void expectAt(const QString& text, const char* now,
+                     const QString& title, const QString& due) {
+    const QVariantMap p = rem->parseQuickAddAt(
+        text, QString::fromLatin1(now));
+    const bool ok = p.value("title").toString() == title
+        && p.value("due").toString() == due;
+    if (!ok)
+        std::printf("  got title='%s' due='%s' summary='%s'\n",
+                    qPrintable(p.value("title").toString()),
+                    qPrintable(p.value("due").toString()),
+                    qPrintable(p.value("summary").toString()));
+    check(ok, text + " @" + QString::fromLatin1(now) + "  ->  " + title
+              + " @ " + (due.isEmpty() ? "-" : due));
+}
 static void expect(const QString& text, const QString& title,
                    const QString& due) {
     const QVariantMap p = parse(text);
@@ -120,6 +134,20 @@ int main(int argc, char* argv[]) {
     expect("Buy milk tomorrow for the party",
            "Buy milk tomorrow for the party", "");
     expect("Party Feb 30", "Party Feb 30", "");
+    expect("Party Apr 31", "Party Apr 31", "");
+    // Feb 29 with no year is the next leap day, never dropped as
+    // invalid in a non-leap year and never clamped to Feb 28 after
+    // this year's leap day has passed. An explicit non-leap year
+    // stays unpeeled.
+    expect("Party Feb 29", "Party", "2028-02-29");
+    expect("Party 29 February", "Party", "2028-02-29");
+    expectAt("Party Feb 29", "2024-03-01T10:00:00", "Party",
+             "2028-02-29");
+    expectAt("Party Feb 29", "2028-01-15T10:00:00", "Party",
+             "2028-02-29");
+    expectAt("Party Feb 29", "2028-02-29T10:00:00", "Party",
+             "2028-02-29");
+    expect("Party Feb 29 2026", "Party Feb 29 2026", "");
     expect("Call bank at 25:00", "Call bank at 25:00", "");
     expect("Call bank 13pm", "Call bank 13pm", "");
     expect("Water plants every other week",

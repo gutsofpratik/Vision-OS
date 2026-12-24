@@ -240,6 +240,16 @@ int main(int argc, char** argv) {
               QStringLiteral("table-convert"))
                .ok,
           "single column refused");
+    // A cell pipe is escaped in the Markdown table and must
+    // read back as one cell, not split in two (batch568).
+    const QString pipeTsv = QStringLiteral(
+        "name\tnote\nAda\ta|b\nBo\tend|");
+    check(op(op(pipeTsv, QStringLiteral("table-convert"))
+                 .replacement,
+             QStringLiteral("table-convert"))
+                  .replacement
+              == pipeTsv,
+          "escaped pipe cells round-trip");
 
     // Epoch <-> ISO (seconds, milliseconds, naive as UTC).
     check(op(QStringLiteral("1700000000"),
@@ -310,6 +320,45 @@ int main(int argc, char** argv) {
           "math unknown function refused");
     check(!op(QStringLiteral("2 +"), QStringLiteral("math-eval")).ok,
           "math trailing operator refused");
+    // batch408: unbounded parser recursion crashed the editor
+    // on a deeply nested selection; it must error, not crash,
+    // while ordinary nesting and long flat input still work.
+    check(op(QString(50, QLatin1Char('(')) + QStringLiteral("1")
+                 + QString(50, QLatin1Char(')')),
+             QStringLiteral("math-eval"))
+                  .replacement
+              == QStringLiteral("1"),
+          "math 50 nested parentheses still evaluate");
+    check(!op(QString(200000, QLatin1Char('-'))
+                  + QStringLiteral("1"),
+              QStringLiteral("math-eval"))
+               .ok,
+          "math 200k unary signs refused, no crash");
+    check(!op(QString(200000, QLatin1Char('('))
+                  + QStringLiteral("1")
+                  + QString(200000, QLatin1Char(')')),
+              QStringLiteral("math-eval"))
+               .ok,
+          "math 200k nested parentheses refused, no crash");
+    {
+        QString power = QStringLiteral("1");
+        for (int i = 0; i < 200000; ++i)
+            power += QStringLiteral("^1");
+        check(!op(power, QStringLiteral("math-eval")).ok,
+              "math 200k power chain refused, no crash");
+        QString fn;
+        for (int i = 0; i < 5000; ++i)
+            fn += QStringLiteral("sqrt(");
+        fn += QStringLiteral("1") + QString(5000, QLatin1Char(')'));
+        check(!op(fn, QStringLiteral("math-eval")).ok,
+              "math 5k nested functions refused, no crash");
+        QString flat = QStringLiteral("1");
+        for (int i = 0; i < 5000; ++i)
+            flat += QStringLiteral("+1");
+        check(op(flat, QStringLiteral("math-eval")).replacement
+                  == QStringLiteral("5001"),
+              "math long flat expression still evaluates");
+    }
 
     // Matching bracket.
     const QString brackets = QStringLiteral("a(b[c]d)e");

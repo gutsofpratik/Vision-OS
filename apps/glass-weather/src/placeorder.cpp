@@ -9,7 +9,10 @@ bool isPinned(const QVariantMap& place) {
 
 bool canMove(int count, int index, int delta) {
     if (delta == 0 || index < 0 || index >= count) return false;
-    const int to = index + delta;
+    // Widen before adding: a raw INT_MAX/INT_MIN delta (the
+    // Q_INVOKABLE movePlaceBy forwards caller ints) overflowed
+    // signed int here — UB before the bounds check could reject it.
+    const long long to = static_cast<long long>(index) + delta;
     return to >= 0 && to < count;
 }
 

@@ -2,11 +2,14 @@
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QFileInfo>
+#include <QHostAddress>
 #include <QSet>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QTimer>
+#include <QUrl>
 #include <QVariantMap>
 
 namespace {
@@ -23,6 +26,138 @@ int statusRank(const QString& s) {
 }
 QString metaString(const QVariantMap& meta, const QString& key) {
     return meta.value(key).toString();
+}
+
+// Player metadata is untrusted input (security batch441): any
+// session-bus client can own an org.mpris.MediaPlayer2.* name,
+// and a browser republishes web-page media metadata over MPRIS.
+// Nothing a player sends may make the shell fetch a loopback/LAN
+// URL or decode an arbitrary local file as cover art, and the
+// text the card shows is bounded and cannot bidi-spoof itself.
+constexpr int kMaxMetaChars = 256;
+constexpr int kMaxPlayers = 32;
+QString cleanMetaText(const QString& raw) {
+    QString out;
+    out.reserve(qMin(raw.size(), kMaxMetaChars));
+    bool pendingSpace = false;
+    for (QChar c : raw) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || (u >= 0x7F && u <= 0x9F) || u == 0x061C
+            || u == 0x200B || u == 0x200E || u == 0x200F
+            || (u >= 0x202A && u <= 0x202E)
+            || (u >= 0x2066 && u <= 0x2069) || u == 0x2060
+            || u == 0xFEFF)
+            continue; // control / bidi / zero-width spoofing
+        if (c.isSpace()) { pendingSpace = !out.isEmpty(); continue; }
+        if (pendingSpace) { out += QLatin1Char(' '); pendingSpace = false; }
+        out += c;
+        if (out.size() >= kMaxMetaChars) break;
+    }
+    if (out.size() > kMaxMetaChars) out.truncate(kMaxMetaChars);
+    if (!out.isEmpty() && out.back().isHighSurrogate()) out.chop(1);
+    return out;
+}
+QString snapStatus(const QString& raw) {
+    for (const char* known : {"Playing", "Paused", "Stopped"})
+        if (raw == QLatin1String(known))
+            return QString::fromLatin1(known);
+    return QString();
+}
+bool ipv4IsPrivate(quint32 ip) {
+    const quint32 a = ip >> 24, b = (ip >> 16) & 0xFF;
+    return a == 0 || a == 10 || a == 127 || a >= 240
+        || (a == 100 && b >= 64 && b <= 127)      // CGNAT
+        || (a == 169 && b == 254)                 // link-local
+        || (a == 172 && b >= 16 && b <= 31)       // private
+        || (a == 192 && b == 168)                 // private
+        || (a == 192 && b == 0) || (a == 198 && (b == 18 || b == 19))
+        || (a == 198 && b == 51) || (a == 203 && b == 0);
+}
+// inet_aton spellings (127.1, 2130706433, 0x7f000001, 0177.0.0.1)
+// are loopback too, whatever QUrl made of the host text.
+bool numericIpv4(const QString& host, quint32& ip) {
+    const QStringList parts = host.split(QLatin1Char('.'));
+    if (parts.isEmpty() || parts.size() > 4) return false;
+    quint64 values[4] = {0, 0, 0, 0};
+    for (int i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        values[i] = parts[i].toULongLong(&ok, 0);
+        if (!ok) return false;
+    }
+    const int n = parts.size();
+    for (int i = 0; i < n - 1; ++i)
+        if (values[i] > 0xFF) return false;
+    const quint64 lastMax = (quint64(1) << (8 * (5 - n))) - 1;
+    if (values[n - 1] > lastMax) return false;
+    quint32 addr = 0;
+    for (int i = 0; i < n - 1; ++i)
+        addr |= quint32(values[i]) << (24 - 8 * i);
+    addr |= quint32(values[n - 1]);
+    ip = addr;
+    return true;
+}
+bool hostIsPrivate(const QString& rawHost) {
+    QString host = rawHost.toLower();
+    while (host.endsWith(QLatin1Char('.'))) host.chop(1);
+    if (host.isEmpty() || host == QStringLiteral("localhost")
+        || host.endsWith(QStringLiteral(".localhost"))
+        || host.endsWith(QStringLiteral(".local"))
+        || host.endsWith(QStringLiteral(".internal"))
+        || (!host.contains(QLatin1Char('.'))
+            && !host.contains(QLatin1Char(':'))))
+        return true; // single-label names are intranet names
+    quint32 ip4 = 0;
+    if (numericIpv4(host, ip4)) return ipv4IsPrivate(ip4);
+    const QHostAddress addr(host);
+    if (addr.isNull()) return false; // a public DNS name
+    if (addr.protocol() == QAbstractSocket::IPv4Protocol)
+        return ipv4IsPrivate(addr.toIPv4Address());
+    bool mapped = false;
+    const quint32 mapped4 = addr.toIPv4Address(&mapped);
+    if (mapped) return ipv4IsPrivate(mapped4);
+    const Q_IPV6ADDR v6 = addr.toIPv6Address();
+    return addr.isLoopback() || addr.isLinkLocal()
+        || (v6[0] & 0xFE) == 0xFC // fc00::/7 unique-local
+        || addr.isSiteLocal() || addr.isMulticast()
+        || addr.isBroadcast() || addr.isNull()
+        || host.startsWith(QStringLiteral("2001:db8:"));
+}
+// "" = show the music-note fallback, never fetch/decode it.
+// http(s) public art (Spotify et al.) and a real local cover
+// file keep working; everything else a player names is refused.
+// (A public name can still resolve privately via hostile DNS --
+// the Image fetch itself cannot be pinned from here; refusing
+// every literal/name form a player can aim at this machine or
+// the LAN is the part the shell controls.)
+QString safeArtUrl(const QString& raw) {
+    const QString text = raw.trimmed();
+    if (text.isEmpty() || text.size() > 2048) return QString();
+    const QUrl url(text);
+    if (!url.isValid() || !url.userInfo().isEmpty())
+        return QString();
+    const QString scheme = url.scheme().toLower();
+    if (scheme == QStringLiteral("http")
+        || scheme == QStringLiteral("https")) {
+        if (hostIsPrivate(url.host())) return QString();
+        return url.toString();
+    }
+    if (scheme == QStringLiteral("file")) {
+        const QString host = url.host().toLower();
+        if (!host.isEmpty() && host != QStringLiteral("localhost"))
+            return QString();
+        const QFileInfo info(url.toLocalFile());
+        static const QSet<QString> imageExt = {
+            QStringLiteral("png"), QStringLiteral("jpg"),
+            QStringLiteral("jpeg"), QStringLiteral("webp"),
+            QStringLiteral("gif"), QStringLiteral("bmp"),
+            QStringLiteral("avif")};
+        if (!imageExt.contains(info.suffix().toLower())
+            || !info.isFile() || info.size() <= 0
+            || info.size() > 16 * 1024 * 1024)
+            return QString();
+        return url.toString();
+    }
+    return QString();
 }
 } // namespace
 
@@ -91,6 +226,9 @@ void MprisController::refresh() {
                         ++it;
                 }
                 for (const QString& service : found) {
+                    if (!m_players.contains(service)
+                            && m_players.size() >= kMaxPlayers)
+                        continue;
                     if (!m_players.contains(service))
                         m_players.insert(service, Player{});
                     queryPlayer(service);
@@ -108,6 +246,9 @@ void MprisController::onNameOwnerChanged(const QString& name,
         if (m_players.remove(name) > 0)
             reselect();
     } else {
+        if (!m_players.contains(name)
+                && m_players.size() >= kMaxPlayers)
+            return;
         if (!m_players.contains(name))
             m_players.insert(name, Player{});
         queryPlayer(name);
@@ -172,9 +313,12 @@ void MprisController::queryPlayer(const QString& service) {
 
 void MprisController::applyPlayerProps(const QString& service,
                                        const QVariantMap& props) {
+    if (!m_players.contains(service)
+            && m_players.size() >= kMaxPlayers)
+        return; // fake-player flood cannot grow the map
     Player& p = m_players[service];
-    const QString status =
-        props.value(QStringLiteral("PlaybackStatus")).toString();
+    const QString status = snapStatus(
+        props.value(QStringLiteral("PlaybackStatus")).toString());
     const bool canPlay = props.value(QStringLiteral("CanPlay")).toBool();
     const bool canPause = props.value(QStringLiteral("CanPause")).toBool();
     const bool canNext = props.value(QStringLiteral("CanGoNext")).toBool();
@@ -191,14 +335,28 @@ void MprisController::applyPlayerProps(const QString& service,
     } else {
         meta = metaVar.toMap();
     }
-    const QString title = metaString(meta, QStringLiteral("xesam:title"));
-    const QString album = metaString(meta, QStringLiteral("xesam:album"));
-    const QString artUrl = metaString(meta, QStringLiteral("mpris:artUrl"));
+    const QString title = cleanMetaText(
+        metaString(meta, QStringLiteral("xesam:title")));
+    const QString album = cleanMetaText(
+        metaString(meta, QStringLiteral("xesam:album")));
+    const QString artUrl = safeArtUrl(
+        metaString(meta, QStringLiteral("mpris:artUrl")));
     // xesam:artist is a string list (as); tolerate a plain string.
+    // Bound the list before joining so a player cannot make the
+    // shell build a megabyte artist string to throw away.
     const QVariant artistVar = meta.value(QStringLiteral("xesam:artist"));
-    const QString artist = artistVar.typeId() == QMetaType::QStringList
-                   ? artistVar.toStringList().join(QStringLiteral(", "))
-                   : artistVar.toString();
+    QString artist;
+    if (artistVar.typeId() == QMetaType::QStringList) {
+        QStringList cleaned;
+        for (const QString& one : artistVar.toStringList()) {
+            if (cleaned.size() >= 8) break;
+            const QString c = cleanMetaText(one);
+            if (!c.isEmpty()) cleaned << c;
+        }
+        artist = cleanMetaText(cleaned.join(QStringLiteral(", ")));
+    } else {
+        artist = cleanMetaText(artistVar.toString());
+    }
     // Volume/position-adjacent bursts re-read identical props:
     // reselect() emits changed() into every Now Playing binding,
     // so an unchanged player must not emit at all.
@@ -219,9 +377,10 @@ void MprisController::applyPlayerProps(const QString& service,
 
 void MprisController::applyIdentity(const QString& service,
                                     const QVariantMap& props) {
+    if (!m_players.contains(service)) return;
     Player& p = m_players[service];
-    const QString identity =
-        props.value(QStringLiteral("Identity")).toString();
+    const QString identity = cleanMetaText(
+        props.value(QStringLiteral("Identity")).toString());
     if (p.identity == identity) return;
     p.identity = identity;
     if (service == m_current)
@@ -308,7 +467,8 @@ QString MprisController::playerName() const {
     const Player* p = currentPlayer();
     if (!p)
         return QString();
-    return p->identity.isEmpty() ? m_current.mid(kPrefix.size())
+    return p->identity.isEmpty()
+        ? cleanMetaText(m_current.mid(kPrefix.size()))
                                  : p->identity;
 }
 bool MprisController::canPlayPause() const {

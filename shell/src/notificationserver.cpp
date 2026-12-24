@@ -485,19 +485,18 @@ void NotificationServer::autofillCode(Item& item) {
     item.code = verificationCodeIn(item.summary
                                    + QLatin1Char(' ') + item.body);
     if (item.code.isEmpty()) return;
-    const QString policy = shared.value(
-        QStringLiteral("customize/autofill-codes"),
-        QStringLiteral("Delete after use")).toString();
-    if (policy == QLatin1String("Ask")) {
-        item.actions.prepend(QVariantMap{
-            {QStringLiteral("key"),
-             QStringLiteral("vision-copy-code")},
-            {QStringLiteral("label"),
-             QStringLiteral("Copy code")}});
-    } else {
-        copyCode(item.code,
-                 policy != QLatin1String("Keep"));
-    }
+    // Security batch366: Notify senders are unauthenticated on the
+    // session bus (app name/desktop-entry are sender-supplied), so
+    // a code-bearing notification must never seize the clipboard
+    // on arrival -- any local process could plant a fake code and
+    // clobber what the user had copied. Always offer Copy code;
+    // the delete-after-use/Keep policy applies once the user taps
+    // it (invokeAction), exactly like the old Ask path.
+    item.actions.prepend(QVariantMap{
+        {QStringLiteral("key"),
+         QStringLiteral("vision-copy-code")},
+        {QStringLiteral("label"),
+         QStringLiteral("Copy code")}});
 }
 void NotificationServer::removeItem(uint id, uint reason) {
     for (int i = 0; i < m_items.size(); ++i) {
@@ -535,9 +534,15 @@ void NotificationServer::invokeAction(uint id, const QString& key) {
     Item* it = find(id);
     if (!it) return;
     if (key == QLatin1String("vision-copy-code")) {
-        // AutoFill "Ask": the user asked for the copy; the 30s
-        // delete-after-use clear still applies.
-        if (!it->code.isEmpty()) copyCode(it->code, true);
+        // The user asked for the copy; the 30s delete-after-use
+        // clear applies unless the policy is Keep.
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        const QString policy = shared.value(
+            QStringLiteral("customize/autofill-codes"),
+            QStringLiteral("Delete after use")).toString();
+        if (!it->code.isEmpty())
+            copyCode(it->code, policy != QLatin1String("Keep"));
         removeBanner(id);
         return;
     }

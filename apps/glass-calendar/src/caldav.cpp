@@ -12,7 +12,6 @@
 namespace {
 const char* kDavNs = "DAV:";
 const char* kCalNs = "urn:ietf:params:xml:ns:caldav";
-const char* kAppleNs = "http://apple.com/ns/ical/";
 // Response body cap (security batch114): the server is
 // user-configured and sync runs unattended, so a hostile or
 // broken server must not stream an unbounded body into memory
@@ -33,6 +32,33 @@ QString normalizeEtag(QString etag) {
         && etag.endsWith(QLatin1Char('"')))
         etag = etag.mid(1, etag.size() - 2);
     return etag;
+}
+
+// Hrefs in a multistatus body are server-supplied, and the
+// principal / calendar-home / calendar / event hrefs parsed
+// here become targets of later authenticated requests (and are
+// stored across syncs). Accept only hrefs on the origin that
+// was actually contacted (security batch436): a hostile or
+// compromised server naming another host would otherwise be
+// offered the account password on that host's auth challenge
+// and receive event PUT bodies / DELETEs — the same leak the
+// cross-host redirect auth-strip already prevents. Real
+// CalDAV servers return same-origin hrefs for all of these.
+// Userinfo and fragment are stripped so embedded credentials
+// are never stored or replayed. Returns "" when refused.
+QString sameOriginHref(const QUrl& base, const QString& value) {
+    QUrl url = base.resolved(QUrl(value));
+    if (!url.isValid() || url.host().isEmpty()
+        || url.scheme().compare(base.scheme(), Qt::CaseInsensitive) != 0
+        || url.host().compare(base.host(), Qt::CaseInsensitive) != 0)
+        return QString();
+    const int defaultPort =
+        base.scheme() == QStringLiteral("https") ? 443 : 80;
+    if (url.port(defaultPort) != base.port(defaultPort))
+        return QString();
+    url.setUserInfo(QString());
+    url.setFragment(QString());
+    return url.toString();
 }
 
 QByteArray propfindBody(const QByteArray& props) {
@@ -399,7 +425,7 @@ QList<CalDavClient::DavResource> CalDavClient::parseMultistatus(
             const QString parent = path.size() >= 2 ? path[path.size() - 2]
                                                     : QString();
             if (name == QStringLiteral("href")) {
-                const QString resolved = base.resolved(QUrl(value)).toString();
+                const QString resolved = sameOriginHref(base, value);
                 if (parent == QStringLiteral("current-user-principal"))
                     cur->principalHref = resolved;
                 else if (parent == QStringLiteral("calendar-home-set"))
@@ -512,7 +538,11 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
                      const Response& r, const QList<DavResource>& resources) {
             QList<CalDavClient::DavResource> calendars;
             for (const auto& res : resources)
-                if (holdsEvents(res)) calendars << res;
+                // A calendar whose href was refused (foreign
+                // origin, batch436) has no usable target; do
+                // not hand the backend an empty-href calendar.
+                if (holdsEvents(res) && !res.href.isEmpty())
+                    calendars << res;
             if (!calendars.isEmpty()) {
                 state->ok = true;
                 state->calendarHomeHref = home.toString();

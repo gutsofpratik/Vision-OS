@@ -85,6 +85,41 @@ int main(int argc, char** argv) {
     t = resolve(QStringLiteral("2"), uni, 0);
     check(t.ok && t.lineStart == 5, "line after emoji line");
 
+
+    // Oversized pasted input is refused, not scanned/copied whole
+    // on the GUI thread (batch493): a line:column target is tiny.
+    t = resolve(QString(100000, QLatin1Char('9')), doc, 0);
+    check(!t.ok && !t.error.isEmpty(), "100k-digit input refused");
+    t = resolve(QString(127, QLatin1Char('0')) + QStringLiteral("1"),
+                doc, 0);
+    check(t.ok && t.line == 1, "128-char input still accepted");
+    t = resolve(QString(128, QLatin1Char('0')) + QStringLiteral("1"),
+                doc, 0);
+    check(!t.ok, "129-char input refused");
+
+    // CRLF: the \r is part of the line ending, not the line --
+    // selecting the line or placing a column must not land on it.
+    const QString crlf = QStringLiteral("ab\r\ncd\r\n");
+    t = resolve(QStringLiteral("1"), crlf, 0);
+    check(t.ok && t.totalLines == 3 && t.lineStart == 0
+              && t.lineEnd == 2, "CRLF line 1 excludes the CR");
+    t = resolve(QStringLiteral("1:3"), crlf, 0);
+    check(t.ok && t.column == 3 && t.offset == 2 && !t.clamped,
+          "CRLF column 3 is the visible line end");
+    t = resolve(QStringLiteral("1:4"), crlf, 0);
+    check(t.ok && t.column == 3 && t.offset == 2 && t.clamped,
+          "CRLF column past visible end clamps, not onto CR");
+    t = resolve(QStringLiteral("2"), crlf, 0);
+    check(t.ok && t.lineStart == 4 && t.lineEnd == 6,
+          "CRLF line 2 spans cd only");
+
+    // lineAtOffset: in-place count, clamped offsets.
+    check(textgoto::lineAtOffset(doc, 0) == 1, "offset 0 line 1");
+    check(textgoto::lineAtOffset(doc, 5) == 1, "newline itself line 1");
+    check(textgoto::lineAtOffset(doc, 6) == 2, "after newline line 2");
+    check(textgoto::lineAtOffset(doc, 9999) == 4, "offset past end");
+    check(textgoto::lineAtOffset(doc, -5) == 1, "negative offset");
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;

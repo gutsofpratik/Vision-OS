@@ -1,12 +1,15 @@
 #include "backend.h"
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTimer>
+#include <algorithm>
+#include <sys/stat.h>
 
 namespace {
 // pw-record/arecord are never PATH-resolved (security batch45):
@@ -99,18 +102,97 @@ QString RecorderBackend::folder() const {
     return QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
         + QStringLiteral("/Recordings");
 }
+namespace {
+// Backend batch473: refresh() runs on the GUI thread in the
+// constructor and on every Refresh/delete/finish. It listed
+// ~/Recordings with entryInfoList and no bound at all: a flooded
+// folder loaded every *.wav into m_recordings (and the QML
+// Repeater), freezing Voice Memos on open. Cap both the entries
+// scanned and the recordings kept, and say so honestly when a
+// cap is hit instead of silently truncating.
+constexpr int kMaxRecordings = 10000;
+constexpr int kMaxScannedEntries = 50000;
+constexpr int kMaxNameChars = 512;
+const QString kCapNote = QStringLiteral(
+    "Showing the first 10,000 recordings — your Recordings "
+    "folder holds more than Voice Memos can list at once.");
+const QString kScanNote = QStringLiteral(
+    "Your Recordings folder holds more files than Voice Memos "
+    "can scan at once — some recordings may be missing.");
+
+// QDir::Files lists a symlink whatever it points at, so a link
+// to a FIFO/device named *.wav was listed as a deletable memo.
+// Judge the real file type with stat (following symlinks, so a
+// link to a regular memo still lists; delete still removes the
+// link itself, never the target).
+bool isRegularFile(const QString& path) {
+    struct stat st {};
+    return ::stat(path.toUtf8().constData(), &st) == 0
+        && S_ISREG(st.st_mode);
+}
+
+// A filename is attacker-controlled display text: bidi overrides
+// and control characters in it spoof the list/delete-alert name
+// (e.g. "Safe<U+202E>evil.wav"). Strip them for display only;
+// the path stays byte-exact so Delete targets the real file.
+QString cleanName(const QFileInfo& fi) {
+    const QString raw = fi.fileName();
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar c : raw) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Other_Control || cat == QChar::Other_Format
+            || cat == QChar::Separator_Line
+            || cat == QChar::Separator_Paragraph)
+            continue;
+        out.append(c);
+        if (out.size() >= kMaxNameChars) break;
+    }
+    out = out.trimmed();
+    return out.isEmpty() ? QStringLiteral("Recording.wav") : out;
+}
+} // namespace
+
 void RecorderBackend::refresh() {
     m_recordings.clear();
-    QDir dir(folder());
-    for (const QFileInfo& fi : dir.entryInfoList(
-             {QStringLiteral("*.wav")}, QDir::Files, QDir::Time)) {
+    QList<QFileInfo> found;
+    int scanned = 0;
+    bool truncated = false;
+    QDirIterator it(folder(), {QStringLiteral("*.wav")}, QDir::Files);
+    while (it.hasNext()) {
+        if (++scanned > kMaxScannedEntries
+            || found.size() >= kMaxRecordings) {
+            truncated = true;
+            break;
+        }
+        QFileInfo fi(it.next());
+        if (!isRegularFile(fi.absoluteFilePath())) continue;
+        found << fi;
+    }
+    // Newest first, as QDir::Time listed them before.
+    std::sort(found.begin(), found.end(),
+              [](const QFileInfo& a, const QFileInfo& b) {
+                  if (a.lastModified() != b.lastModified())
+                      return a.lastModified() > b.lastModified();
+                  return a.fileName() < b.fileName();
+              });
+    for (const QFileInfo& fi : found) {
         m_recordings << QVariantMap{
-            {QStringLiteral("name"), fi.fileName()},
+            {QStringLiteral("name"), cleanName(fi)},
             {QStringLiteral("path"), fi.absoluteFilePath()},
-            {QStringLiteral("sizeKb"), int(fi.size() / 1024)},
+            // qint64, not int: a >2 TiB memo wrapped sizeKb
+            // negative through the int cast.
+            {QStringLiteral("sizeKb"), qint64(fi.size() / 1024)},
             {QStringLiteral("modified"),
              fi.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};
     }
+    // Callers set m_error then refresh() (delete/finish paths),
+    // so a cap note must never clobber that specific error; and
+    // a stale cap note clears once the folder fits again.
+    if (truncated && m_error.isEmpty())
+        m_error = found.size() >= kMaxRecordings ? kCapNote : kScanNote;
+    else if (!truncated && (m_error == kCapNote || m_error == kScanNote))
+        m_error.clear();
     emit changed();
 }
 void RecorderBackend::startRecording() {

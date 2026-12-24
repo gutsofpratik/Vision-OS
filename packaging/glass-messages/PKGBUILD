@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-messages && makepkg -f   (glass-ui first)
 pkgname=glass-messages
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Vision OS Messages: Local conversations, stored only on this device"
 arch=('x86_64')
 url="https://openhorizonlab.org"

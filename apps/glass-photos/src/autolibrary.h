@@ -44,6 +44,19 @@ QStringList dedupeCandidates(const QVector<Candidate>& candidates);
 // watcher scan. JSON: [{path, hash}]. Parse is tolerant: junk
 // entries are dropped, never invented.
 struct Tombstone { QString path; QString hash; };
+// Security batch451: both stores are loaded in the PhotosBackend
+// constructor from files another process can plant/replace, so
+// counts and field lengths are capped at parse time (a planted
+// store must not freeze the library scan's per-candidate
+// tombstone check or bloat memory/QML). Caps are generous vs
+// real use (one entry per deleted/located photo).
+inline constexpr int kMaxTombstones = 10000;
+inline constexpr int kMaxUserLocations = 10000;
+inline constexpr int kMaxStorePathChars = 4096;
+inline constexpr int kMaxLocationLabelChars = 256;
+// Single-line display label with control/format (bidi override,
+// zero-width) characters stripped and length capped.
+QString cleanLocationLabel(const QString& label);
 QVector<Tombstone> parseTombstones(const QByteArray& json, bool* ok = nullptr);
 QByteArray serializeTombstones(const QVector<Tombstone>& stones);
 bool isTombstoned(const QVector<Tombstone>& stones,

@@ -6,6 +6,12 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QSet>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -18,14 +24,149 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
-QVariantList loadList(const QString& name) {
-    QFile f(dataFile(name));
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    QJsonParseError e; auto doc = QJsonDocument::fromJson(f.readAll(), &e);
-    if (e.error != QJsonParseError::NoError || !doc.isArray()) return {};
-    return doc.array().toVariantList();
+// batch463+466 merged: vault.json / deleted.json were readAll()ed raw in
+// the constructor -- a planted FIFO (or /dev/zero symlink)
+// hung Passwords on open, a huge store streamed whole into
+// memory, and drifted rows (numeric/blank/bidi/huge title,
+// duplicate or missing id, numeric secret, extra keys,
+// invalid TOTP) reached QML raw, with duplicate ids shadowing
+// every copy after the first. Bounded regular-file reads,
+// strict entry cleaning, count cap; an oversize or invalid
+// regular store is preserved aside as .corrupt-* so the next
+// save cannot silently destroy it. FIFO/device stores load
+// empty promptly and are healed by the next QSaveFile save.
+// security466: judge the OPENED fd, not the path (a stat-then-
+// open pair is a symlink-swap race onto a FIFO/device).
+// O_NONBLOCK so a FIFO cannot wedge the open, fstat so only a
+// regular file is read, bounded read so a /dev/zero symlink or
+// huge store cannot stream unbounded. State distinguishes
+// absent / non-regular / oversize-regular so loadList can
+// preserve an oversize regular store aside (batch463) while a
+// planted FIFO simply loads empty.
+enum class StoreRead { Ok, Absent, NonRegular, Oversize, Error };
+StoreRead readBoundedFile(const QString& path, qint64 cap,
+                          QByteArray* out) {
+    const int fd = ::open(qPrintable(path),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0)
+        return errno == ENOENT ? StoreRead::Absent : StoreRead::Error;
+    struct stat st {};
+    StoreRead state = StoreRead::Ok;
+    if (::fstat(fd, &st) != 0) state = StoreRead::Error;
+    else if (!S_ISREG(st.st_mode)) state = StoreRead::NonRegular;
+    else if (st.st_size < 0 || st.st_size > cap)
+        state = StoreRead::Oversize;
+    QByteArray data;
+    while (state == StoreRead::Ok) {
+        char buf[65536];
+        const ssize_t n = ::read(fd, buf, sizeof(buf));
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > cap) state = StoreRead::Oversize;
+        } else if (n == 0) break;
+        else if (errno != EINTR) state = StoreRead::Error;
+    }
+    ::close(fd);
+    if (state == StoreRead::Ok) *out = data;
+    return state;
+}
+constexpr qint64 kMaxVaultBytes = 16 * 1024 * 1024;
+constexpr int kMaxVaultEntries = 4096;
+bool hasSpoofChars(const QString& s, bool allowNewlineTab) {
+    for (const QChar c : s) {
+        const ushort u = c.unicode();
+        if ((u >= 0x202A && u <= 0x202E) || (u >= 0x2066 && u <= 0x2069)
+            || u == 0x200E || u == 0x200F || u == 0x061C)
+            return true;
+        if (u < 0x20 && !(allowNewlineTab && (c == QLatin1Char('\n')
+                                             || c == QLatin1Char('\t'))))
+            return true;
+        if (u == 0x7F) return true;
+    }
+    return false;
+}
+bool cleanVaultEntry(const QJsonValue& v, bool deleted, QVariantMap* out) {
+    if (!v.isObject()) return false;
+    const QJsonObject o = v.toObject();
+    auto field = [&o](const char* key, int max, bool newlineTab,
+                      QString* dst, bool required) {
+        const QJsonValue f = o.value(QLatin1String(key));
+        if (f.isUndefined() && !required) { *dst = QString(); return true; }
+        if (!f.isString()) return false;
+        *dst = f.toString();
+        return dst->size() <= max && !hasSpoofChars(*dst, newlineTab);
+    };
+    QString id, title, username, secret, notes;
+    if (!field("id", 64, false, &id, true) || id.isEmpty()) return false;
+    for (const QChar c : id)
+        if (!c.isLetterOrNumber() && c != QLatin1Char('-')) return false;
+    if (!field("title", 512, false, &title, true)
+        || title.trimmed().isEmpty()) return false;
+    if (!field("username", 512, false, &username, false)
+        || !field("secret", 8192, true, &secret, false)
+        || !field("notes", 16384, true, &notes, false))
+        return false;
+    QVariantMap row{{QStringLiteral("id"), id},
+        {QStringLiteral("title"), title},
+        {QStringLiteral("username"), username},
+        {QStringLiteral("secret"), secret},
+        {QStringLiteral("notes"), notes}};
+    const QJsonValue totp = o.value(QStringLiteral("totp"));
+    if (totp.isString() && totp.toString().size() <= 2048
+        && !hasSpoofChars(totp.toString(), false)
+        && Totp::parse(totp.toString()).valid())
+        row[QStringLiteral("totp")] = totp.toString();
+    if (deleted) {
+        const QJsonValue at = o.value(QStringLiteral("deletedAt"));
+        if (at.isString()
+            && QDateTime::fromString(at.toString(), Qt::ISODate).isValid())
+            row[QStringLiteral("deletedAt")] = at.toString();
+    }
+    *out = row;
+    return true;
+}
+void preserveAside(const QString& path) {
+    const QString stamp = QDateTime::currentDateTime()
+        .toString(QStringLiteral("yyyyMMddhhmmsszzz"));
+    for (int i = 0; i < 100; ++i) {
+        const QString aside = path + QStringLiteral(".corrupt-") + stamp
+            + (i ? QStringLiteral("-") + QString::number(i) : QString());
+        if (!QFile::exists(aside) && QFile::rename(path, aside)) return;
+    }
+}
+QVariantList loadList(const QString& name, bool deleted) {
+    const QString path = dataFile(name);
+    QByteArray raw;
+    const StoreRead state = readBoundedFile(path, kMaxVaultBytes, &raw);
+    if (state == StoreRead::Oversize) { preserveAside(path); return {}; }
+    if (state != StoreRead::Ok) return {}; // absent/FIFO/device: prompt empty
+    QJsonParseError e; auto doc = QJsonDocument::fromJson(raw, &e);
+    if (e.error != QJsonParseError::NoError || !doc.isArray()) {
+        preserveAside(path);
+        return {};
+    }
+    QVariantList out;
+    QSet<QString> seen;
+    for (const QJsonValue& v : doc.array()) {
+        if (out.size() >= kMaxVaultEntries) break;
+        QVariantMap row;
+        if (!cleanVaultEntry(v, deleted, &row)) continue;
+        const QString id = row.value(QStringLiteral("id")).toString();
+        if (seen.contains(id)) continue;
+        seen.insert(id);
+        out << row;
+    }
+    return out;
+}
+void unlinkSymlink(const QString& path) {
+    // batch463: QSaveFile follows symlinks on commit, so a
+    // planted vault/passphrase symlink would redirect the
+    // save onto its target outside AppData. Drop the link
+    // first; the save then lands as a regular file here.
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
 }
 bool saveList(const QString& name, const QVariantList& list) {
+    unlinkSymlink(dataFile(name));
     // Atomic replace via QSaveFile, never QFile Truncate in
     // place: truncating vault.json first meant a short write
     // (full disk / size limit) destroyed the previous vault
@@ -60,11 +201,19 @@ void restrictFile(const QString& path) {
 } // namespace
 
 PasswordsBackend::PasswordsBackend(QObject* parent) : QObject(parent) {
-    m_entries = loadList(QStringLiteral("vault.json"));
-    m_deleted = loadList(QStringLiteral("deleted.json"));
+    m_entries = loadList(QStringLiteral("vault.json"), false);
+    m_deleted = loadList(QStringLiteral("deleted.json"), true);
 }
 QString PasswordsBackend::vaultPath() const { return dataFile(QStringLiteral("vault.json")); }
-bool PasswordsBackend::hasPassphrase() const { return QFile::exists(passFile()); }
+bool PasswordsBackend::hasPassphrase() const {
+    // security466 fail-closed: lstat, not exists()/isRegularFile
+    // (batch463 read a planted FIFO/device as NO passphrase, so
+    // the UI offered set-a-new-passphrase over a live vault).
+    // Anything present at the hash path counts as set; unlock()
+    // judges the opened fd and refuses non-regular promptly.
+    struct stat st {};
+    return ::lstat(qPrintable(passFile()), &st) == 0;
+}
 bool PasswordsBackend::setPassphrase(const QString& pass) {
     if (pass.length() < 4) {
         m_error = QStringLiteral("Use at least 4 characters."); emit changed(); return false;
@@ -74,6 +223,7 @@ bool PasswordsBackend::setPassphrase(const QString& pass) {
     // a short write destroyed the previous passphrase, still
     // returned true and unlocked -- and no passphrase could
     // ever unlock again (backend119).
+    unlinkSymlink(passFile());
     QSaveFile f(passFile());
     if (!f.open(QIODevice::WriteOnly)) {
         m_error = QStringLiteral("Could not write the passphrase file."); emit changed(); return false;
@@ -91,11 +241,19 @@ bool PasswordsBackend::setPassphrase(const QString& pass) {
     m_locked = false; m_error.clear(); emit changed(); return true;
 }
 bool PasswordsBackend::unlock(const QString& pass) {
-    QFile f(passFile());
-    if (!f.open(QIODevice::ReadOnly)) {
-        m_error = QStringLiteral("No passphrase is set yet."); emit changed(); return false;
+    // batch463+466: fd-judged bounded regular-file read --
+    // readAll() on a planted FIFO hung unlock forever and a
+    // /dev/zero symlink streamed unbounded. A real hash file
+    // is 64 hex chars; present-but-unreadable is NOT "no
+    // passphrase" (fail-closed, never offer a fresh set).
+    QByteArray raw;
+    if (readBoundedFile(passFile(), 256, &raw) != StoreRead::Ok) {
+        m_error = hasPassphrase()
+            ? QStringLiteral("The passphrase file is unreadable.")
+            : QStringLiteral("No passphrase is set yet.");
+        emit changed(); return false;
     }
-    if (QString::fromLatin1(f.readAll()).trimmed() != hashOf(pass)) {
+    if (QString::fromLatin1(raw).trimmed() != hashOf(pass)) {
         m_error = QStringLiteral("Wrong passphrase."); emit changed(); return false;
     }
     m_locked = false; m_error.clear(); emit changed(); return true;

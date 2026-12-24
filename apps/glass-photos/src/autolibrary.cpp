@@ -61,6 +61,33 @@ QStringList dedupeCandidates(const QVector<Candidate>& candidates) {
     return out;
 }
 
+QString cleanLocationLabel(const QString& label) {
+    QString out;
+    out.reserve(qMin(label.size(), kMaxLocationLabelChars));
+    for (const QChar c : label) {
+        if (c.category() == QChar::Other_Control
+            || c.category() == QChar::Other_Format)
+            continue;
+        out += c;
+        if (out.size() >= kMaxLocationLabelChars) break;
+    }
+    return out.trimmed();
+}
+namespace {
+// Real tombstone hashes are sha256 hex (duplicates.cpp); any
+// other stored value can never match a candidate and is dropped
+// rather than kept as a hash-only entry.
+bool validTombstoneHash(const QString& hash) {
+    if (hash.size() != 64) return false;
+    for (const QChar c : hash)
+        if (!c.isDigit() && !(c >= QLatin1Char('a')
+                              && c <= QLatin1Char('f'))
+            && !(c >= QLatin1Char('A') && c <= QLatin1Char('F')))
+            return false;
+    return true;
+}
+} // namespace
+
 QVector<Tombstone> parseTombstones(const QByteArray& json, bool* ok) {
     QVector<Tombstone> out;
     const QJsonDocument doc = QJsonDocument::fromJson(json);
@@ -68,10 +95,17 @@ QVector<Tombstone> parseTombstones(const QByteArray& json, bool* ok) {
     if (!doc.isArray()) return out;
     QSet<QString> seen;
     for (const QJsonValue& v : doc.array()) {
+        if (out.size() >= kMaxTombstones) break;
         if (!v.isObject()) continue;
         const QJsonObject o = v.toObject();
+        if (!o.value(QStringLiteral("path")).isString()
+            && !o.value(QStringLiteral("hash")).isString())
+            continue;
         Tombstone t{o.value(QStringLiteral("path")).toString(),
-                    o.value(QStringLiteral("hash")).toString()};
+                    o.value(QStringLiteral("hash")).toString()
+                        .toLower()};
+        if (t.path.size() > kMaxStorePathChars) continue;
+        if (!validTombstoneHash(t.hash)) t.hash.clear();
         if (t.path.isEmpty() && t.hash.isEmpty()) continue;
         const QString key = t.path + QLatin1Char('\n') + t.hash;
         if (seen.contains(key)) continue;
@@ -82,7 +116,7 @@ QVector<Tombstone> parseTombstones(const QByteArray& json, bool* ok) {
 }
 QByteArray serializeTombstones(const QVector<Tombstone>& stones) {
     QJsonArray arr;
-    for (const Tombstone& t : stones)
+    for (const Tombstone& t : stones.mid(0, kMaxTombstones))
         arr.append(QJsonObject{{QStringLiteral("path"), t.path},
                                {QStringLiteral("hash"), t.hash}});
     return QJsonDocument(arr).toJson(QJsonDocument::Compact);
@@ -105,11 +139,22 @@ QHash<QString, UserLocation> parseUserLocations(const QByteArray& json,
     if (!doc.isObject()) return out;
     const QJsonObject root = doc.object();
     for (auto it = root.begin(); it != root.end(); ++it) {
-        if (it.key().isEmpty() || !it.value().isObject()) continue;
+        if (out.size() >= kMaxUserLocations) break;
+        if (it.key().isEmpty()
+            || it.key().size() > kMaxStorePathChars
+            || !it.value().isObject())
+            continue;
         const QJsonObject o = it.value().toObject();
+        // Coordinates must be stored numbers: a string/bool lat
+        // coerced to 0 invented an equator fix for a real lon.
+        if (!o.value(QStringLiteral("lat")).isDouble()
+            || !o.value(QStringLiteral("lon")).isDouble())
+            continue;
         UserLocation loc{o.value(QStringLiteral("lat")).toDouble(),
                          o.value(QStringLiteral("lon")).toDouble(),
-                         o.value(QStringLiteral("label")).toString()};
+                         cleanLocationLabel(
+                             o.value(QStringLiteral("label"))
+                                 .toString())};
         if (!GlassPlaces::usable(loc.latitude, loc.longitude))
             continue;
         out.insert(it.key(), loc);
@@ -121,14 +166,15 @@ QByteArray serializeUserLocations(
     QJsonObject root;
     QStringList keys = locations.keys();
     keys.sort();
-    for (const QString& key : keys) {
+    for (const QString& key : keys.mid(0, kMaxUserLocations)) {
         const UserLocation& loc = locations[key];
         if (!GlassPlaces::usable(loc.latitude, loc.longitude))
             continue;
         root.insert(key, QJsonObject{
             {QStringLiteral("lat"), loc.latitude},
             {QStringLiteral("lon"), loc.longitude},
-            {QStringLiteral("label"), loc.label}});
+            {QStringLiteral("label"),
+             cleanLocationLabel(loc.label)}});
     }
     return QJsonDocument(root).toJson(QJsonDocument::Compact);
 }
@@ -269,9 +315,13 @@ QVariantList clusterPins(const QVariantList& places, double clat,
             const double newLat =
                 (c.map.value(QStringLiteral("latitude")).toDouble()
                      * oldCount + lat * count) / total;
-            const double newLon =
-                (c.map.value(QStringLiteral("longitude")).toDouble()
-                     * oldCount + lon * count) / total;
+            // Unwrap across the antimeridian: neighbours at
+            // 179.9 and -179.9 average near 180, never near 0.
+            const double oldLon =
+                c.map.value(QStringLiteral("longitude")).toDouble();
+            const double newLon = normalizeLongitude(
+                oldLon + normalizeLongitude(lon - oldLon)
+                             * count / total);
             QStringList paths = c.map.value(
                 QStringLiteral("paths")).toStringList();
             for (const QString& p : place.value(
@@ -308,9 +358,18 @@ QVariantList clusterPins(const QVariantList& places, double clat,
 
 QVariantList parsePlaceSearch(const QByteArray& json) {
     QVariantList out;
+    // Security batch406: this parses a remote (Nominatim) body.
+    // Cap the input before QJsonDocument allocates for it, cap
+    // how many entries are scanned (limit=8 is requested, so a
+    // longer array is not a legitimate reply), and cap each
+    // label handed to QML -- previously all three were unbounded
+    // and only the 8-result output was limited.
+    if (json.size() > 1024 * 1024) return out;
     const QJsonDocument doc = QJsonDocument::fromJson(json);
     if (!doc.isArray()) return out;
+    int scanned = 0;
     for (const QJsonValue& v : doc.array()) {
+        if (++scanned > 64) break;
         if (!v.isObject()) continue;
         const QJsonObject o = v.toObject();
         bool latOk = false, lonOk = false;
@@ -319,7 +378,8 @@ QVariantList parsePlaceSearch(const QByteArray& json) {
         const double lon = o.value(QStringLiteral("lon"))
                                .toString().toDouble(&lonOk);
         const QString label = o.value(
-            QStringLiteral("display_name")).toString().trimmed();
+            QStringLiteral("display_name")).toString().trimmed()
+            .left(512);
         if (!latOk || !lonOk || label.isEmpty()
             || !GlassPlaces::usable(lat, lon))
             continue;

@@ -116,11 +116,36 @@ int main(int argc, char** argv) {
     check(tileUrl(10, 0, -1).isEmpty(), "negative y has no URL");
     check(tileCachePath(10, -1, 0).isEmpty(), "negative x has no path");
 
-    // Only a real PNG body may be cached/shown as a tile.
-    QByteArray png("\x89PNG\r\n\x1a\n", 8);
-    png += QByteArray(4, '\0') + QByteArrayLiteral("IHDR")
-           + QByteArray(13, '\0');
-    check(isPng(png), "PNG signature + IHDR accepted");
+    // Only a real PNG body may be cached/shown as a tile. A real
+    // IHDR chunk is 13 bytes: width, height (each 1..2^31-1),
+    // then bit depth / colour type / compression / filter /
+    // interlace. batch398: the old fixture itself was length 0
+    // with 0x0 dimensions -- not a PNG at all, yet accepted and
+    // cached as a usable tile for 30 days (blank, never refetched).
+    auto pngHeader = [](quint32 ihdrLen, quint32 w, quint32 h) {
+        QByteArray b("\x89PNG\r\n\x1a\n", 8);
+        auto be32 = [&b](quint32 v) {
+            b += char(v >> 24); b += char(v >> 16);
+            b += char(v >> 8);  b += char(v);
+        };
+        be32(ihdrLen);
+        b += QByteArrayLiteral("IHDR");
+        be32(w); be32(h);
+        b += QByteArray("\x08\x02\x00\x00\x00", 5);
+        return b;
+    };
+    const QByteArray png = pngHeader(13, 256, 256);
+    check(isPng(png), "PNG signature + valid IHDR accepted");
+    check(isPng(png.left(24)),
+          "24-byte cache prefix of a real tile accepted");
+    check(!isPng(pngHeader(0, 0, 0)),
+          "IHDR length 0 with 0x0 dimensions rejected");
+    check(!isPng(pngHeader(12, 256, 256)),
+          "IHDR length other than 13 rejected");
+    check(!isPng(pngHeader(13, 0, 256)), "zero width rejected");
+    check(!isPng(pngHeader(13, 256, 0)), "zero height rejected");
+    check(!isPng(pngHeader(13, 0x80000000u, 256)),
+          "width past PNG 2^31-1 limit rejected");
     check(!isPng(QByteArrayLiteral("<html>blocked</html>....")),
           "HTML error page rejected");
     check(!isPng(QByteArray()), "empty body rejected");

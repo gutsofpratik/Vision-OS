@@ -65,6 +65,15 @@ QString octal(int mode) {
         : QStringLiteral("%1").arg(mode, 3, 8, QLatin1Char('0'));
 }
 
+namespace {
+// Defined with the editing transforms below; the parser applies
+// the same structural rules the kernel (posix_acl_valid) and
+// serialize/edit enforce, so a structurally broken xattr is
+// reported unreadable instead of shown as editable rows whose
+// every edit then fails.
+bool structureValid(const Acl& acl);
+} // namespace
+
 Acl parsePosixAcl(const QByteArray& xattr) {
     Acl acl;
     // struct posix_acl_xattr_header { __le32 a_version; } then
@@ -105,6 +114,10 @@ Acl parsePosixAcl(const QByteArray& xattr) {
         }
         acl.entries.append(e);
     }
+    acl.valid = true;
+    // Exactly one owner/group/everyone, at most one mask, mask
+    // iff a named entry exists, no duplicate named ids.
+    if (!structureValid(acl)) return Acl();
     if (mask >= 0)
         for (AclEntry& e : acl.entries)
             if (e.tag == QStringLiteral("named-user")
@@ -113,7 +126,6 @@ Acl parsePosixAcl(const QByteArray& xattr) {
                 e.effective = e.perms & mask;
                 e.hasEffective = true;
             }
-    acl.valid = true;
     return acl;
 }
 

@@ -3,6 +3,7 @@
 #include "grouping.h"
 #include <QCoreApplication>
 #include <cstdio>
+#include <limits>
 
 static int failures = 0, checks = 0;
 static void expect(const QString& what, const QString& got,
@@ -155,6 +156,57 @@ int main(int argc, char** argv) {
     expectRank("tags", "Home", "Work"); // custom A-Z
     expectRank("tags", "Work", "No Tags"); // untagged last
     expectRank("tags", "Red", "No Tags");
+
+    // batch523: label integrity for crafted stored values. A
+    // custom tag that differs only by case must not make the
+    // group depend on stored order; a real tag literally named
+    // "No Tags" is not the untagged group; bidi/control/format
+    // characters in a hand-written xattr must not spoof or blank
+    // the header; invalid now/size must not fabricate a bucket;
+    // an astral-plane first letter is a letter, not "#".
+    expect("batch523 tags case-tie order 1",
+           tagLabel({"banana", "Banana"}), "Banana");
+    expect("batch523 tags case-tie order 2",
+           tagLabel({"Banana", "banana"}), "Banana");
+    expect("batch523 tags real No Tags", tagLabel({"No Tags"}),
+           "No Tags (tag)");
+    expect("batch523 tags real no tags case", tagLabel({"no tags"}),
+           "no tags (tag)");
+    expect("batch523 tags No Tags (tag) distinct",
+           tagLabel({"No Tags (tag)"}), "No Tags (tag) (tag)");
+    expectRank("tags", "No Tags (tag)", "No Tags");
+    expect("batch523 tags bidi/control stripped",
+           tagLabel({QStringLiteral("\u202EWork\u0007")}), "Work");
+    expect("batch523 tags preset bidi stripped",
+           tagLabel({QStringLiteral("R\u202Eed")}), "Red");
+    expect("batch523 tags invisible only",
+           tagLabel({QStringLiteral("\u200B")}), "No Tags");
+    expect("batch523 tags invisible does not win",
+           tagLabel({QStringLiteral("\u200B"), "Home"}), "Home");
+    expect("batch523 tags newline separated",
+           tagLabel({QStringLiteral("a\nb")}), "a b");
+    expect("batch523 tags ZWJ preserved",
+           tagLabel({QStringLiteral("a\u200Db")}),
+           QStringLiteral("a\u200Db"));
+    expect("batch523 mod invalid now",
+           grouping::labelFor("modified", "a", "", false, 0, now,
+                              QDateTime()),
+           "Unknown Date");
+    expect("batch523 size negative",
+           label("size", "a", "", false, -1, now), "Unknown Size");
+    expect("batch523 size min",
+           label("size", "a", "", false,
+                 std::numeric_limits<qint64>::min(), now),
+           "Unknown Size");
+    expectRank("size", "Huge (≥ 100 MB)", "Unknown Size");
+    expect("batch523 name astral letter",
+           label("name", QString::fromUcs4(U"\U00010428abc"), "",
+                 false, 0, now),
+           QString::fromUcs4(U"\U00010400"));
+    expect("batch523 name astral non-letter",
+           label("name", QString::fromUcs4(U"\U0001F600abc"), "",
+                 false, 0, now),
+           "#");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

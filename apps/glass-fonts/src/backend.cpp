@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QHash>
 #include <QProcess>
@@ -102,24 +103,82 @@ void FontsBackend::refresh() {
             "GLASS_FONTS_TEST_TIMEOUT_MS", &ok);
         if (ok && cap > 0) timeoutMs = cap;
     }
-    if (!p.waitForFinished(timeoutMs)) {
+    // Security batch416: family names are font-file-controlled
+    // text (a downloaded font in ~/.local/share/fonts names
+    // itself), so fc-list output is untrusted input, not a
+    // trusted system list. The old waitForFinished()+readAll()
+    // let QProcess buffer it unbounded on the GUI thread -- a
+    // crafted font set could print gigabytes inside the timeout
+    // window and freeze/OOM Font Book on open, and a failing run
+    // turned unbounded stderr into a megabyte error string.
+    // Drain incrementally with hard caps: stdout over 4 MiB is
+    // refused honestly (never a partial list as complete),
+    // stderr is kept only to 64 KiB and drained/discarded past
+    // that so the child never blocks on a full pipe.
+    constexpr qsizetype kMaxStdout = 4 * 1024 * 1024;
+    constexpr qsizetype kMaxStderr = 64 * 1024;
+    QByteArray outBytes, errBytes;
+    bool overStdout = false;
+    auto drain = [&]() {
+        outBytes += p.readAllStandardOutput();
+        if (outBytes.size() > kMaxStdout) overStdout = true;
+        const QByteArray err = p.readAllStandardError();
+        if (errBytes.size() < kMaxStderr)
+            errBytes += err.left(kMaxStderr - errBytes.size());
+    };
+    QElapsedTimer timer;
+    timer.start();
+    bool finished = false;
+    while (!(finished = p.waitForFinished(50))) {
+        drain();
+        if (overStdout) break;
+        if (timer.elapsed() >= timeoutMs) break;
+    }
+    if (!finished) {
         p.kill();
         p.waitForFinished(3000);
-        m_error = QStringLiteral("fc-list did not finish in time.");
+        m_error = overStdout
+            ? QStringLiteral("fc-list returned too much data, so "
+                             "installed fonts cannot be listed.")
+            : QStringLiteral("fc-list did not finish in time.");
+        emit changed(); return;
+    }
+    drain();
+    if (overStdout) {
+        m_error = QStringLiteral("fc-list returned too much data, so "
+                                 "installed fonts cannot be listed.");
         emit changed(); return;
     }
     if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
         const QString err =
-            QString::fromUtf8(p.readAllStandardError()).trimmed();
+            QString::fromUtf8(errBytes).trimmed().left(512);
         m_error = QStringLiteral("fc-list failed%1")
                       .arg(err.isEmpty() ? QString()
                                          : QStringLiteral(": ") + err);
         emit changed(); return;
     }
     QHash<QString, int> counts;
-    const QString out = QString::fromUtf8(p.readAllStandardOutput());
-    for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-        counts[line.trimmed()]++;
+    const QString out = QString::fromUtf8(outBytes);
+    for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        // A real family name is short and printable: skip absurd
+        // lines, and strip control/bidi/zero-width characters a
+        // hostile font could use to spoof another family's name
+        // in the list (batch416).
+        if (line.size() > 512) continue;
+        QString name;
+        name.reserve(line.size());
+        for (const QChar c : line) {
+            const ushort u = c.unicode();
+            if (u < 0x20 || (u >= 0x7f && u <= 0x9f)
+                || (u >= 0x202a && u <= 0x202e)
+                || (u >= 0x2066 && u <= 0x2069)
+                || (u >= 0x200b && u <= 0x200f) || u == 0xfeff)
+                continue;
+            name += c;
+        }
+        name = name.trimmed();
+        if (!name.isEmpty()) counts[name]++;
+    }
     QStringList names = counts.keys();
     names.sort(Qt::CaseInsensitive);
     for (const QString& n : names)

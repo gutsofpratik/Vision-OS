@@ -14,6 +14,10 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #ifdef GLASS_HAVE_QTDBUS
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -24,11 +28,64 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
+// Lists/items/smart-lists never need more than this (batch401).
+constexpr qint64 kMaxRemindersStoreBytes = 8 * 1024 * 1024;
+// Bounded regular-file-only read of a Reminders store: a planted
+// FIFO must not block the constructor's open, a symlink to
+// /dev/zero must not stream forever, and a huge store must not
+// be read whole. O_NONBLOCK lets fstat refuse non-regular
+// files; the cap is checked on the fd and again while reading.
+// *moveAside only for a regular oversize/unreadable store, so it
+// can be preserved as .corrupt-*; FIFO/device/symlink-to-one is
+// left exactly in place, never renamed or followed.
+bool readBoundedList(const QString& path, QByteArray* out,
+                     bool* moveAside) {
+    *moveAside = false;
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return false;
+    }
+    if (st.st_size > kMaxRemindersStoreBytes) {
+        ::close(fd);
+        *moveAside = true;
+        return false;
+    }
+    QByteArray data;
+    bool ok = true;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxRemindersStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (!ok) {
+        *moveAside = true;
+        return false;
+    }
+    *out = data;
+    return true;
+}
 QVariantList loadList(const QString& name) {
     const QString path = dataFile(name);
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    const QByteArray raw = f.readAll();
+    QByteArray raw;
+    bool moveAside = false;
+    if (!readBoundedList(path, &raw, &moveAside)) {
+        if (moveAside)
+            QFile::rename(path, path + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+        return {};
+    }
     QJsonParseError e;
     auto doc = QJsonDocument::fromJson(raw, &e);
     if (e.error != QJsonParseError::NoError || !doc.isArray()) {
@@ -42,8 +99,16 @@ QVariantList loadList(const QString& name) {
     return doc.array().toVariantList();
 }
 bool saveList(const QString& name, const QVariantList& list) {
+    // Never replace a planted FIFO/device/symlink store path
+    // (batch401): the bounded load left it in place on purpose;
+    // surface the write error instead of silently swapping it.
+    const QString path = dataFile(name);
+    struct stat st {};
+    if (::lstat(path.toUtf8().constData(), &st) == 0
+            && !S_ISREG(st.st_mode))
+        return false;
     // Atomic replace: a crash/power loss mid-write keeps the old file.
-    QSaveFile f(dataFile(name));
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =
         QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
@@ -166,6 +231,23 @@ QDate nextWeekday(QDate from, int weekday, bool strictlyFuture) {
     int delta = (weekday - from.dayOfWeek() + 7) % 7;
     if (delta == 0 && strictlyFuture) delta = 7;
     return from.addDays(delta);
+}
+
+// Month-name date: an explicit year is exact (invalid stays
+// invalid); with no year it is the next occurrence, so Feb 29
+// scans forward to the next leap year instead of being dropped
+// in a non-leap year or clamped to Feb 28 by addYears(1) once
+// this year's leap day has passed. Feb 30 / Apr 31 never occur
+// and stay invalid. The 8-year scan covers the 2096->2104 gap.
+QDate monthDayDate(int mon, int day, const QString& yearText,
+                   const QDate& today) {
+    if (!yearText.isEmpty())
+        return QDate(yearText.toInt(), mon, day);
+    for (int y = today.year(); y <= today.year() + 8; ++y) {
+        const QDate d(y, mon, day);
+        if (d.isValid() && d >= today) return d;
+    }
+    return QDate();
 }
 
 // Try to peel ONE phrase off the end of `work` into `qp`.
@@ -303,19 +385,17 @@ int peelSuffix(QString& work, QuickParse& qp, const QDateTime& now) {
         return cut(m);
     }
     // Month-name dates, either order, optional year (no year: the
-    // next occurrence). Invalid day-of-month is never peeled.
+    // next occurrence, Feb 29 included). A day that never
+    // occurs (Feb 30) is never peeled.
     if (auto m = tryPat(QStringLiteral("(") + monthPat()
                         + QStringLiteral(
             ")\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?"));
         m.hasMatch()) {
         if (qp.date.isValid()) return -1;
-        const int mon = monthNumber(m.captured(1));
-        const int day = m.captured(2).toInt();
-        const int year = m.captured(3).isEmpty() ? today.year()
-                                                 : m.captured(3).toInt();
-        QDate d(year, mon, day);
+        const QDate d = monthDayDate(monthNumber(m.captured(1)),
+                                     m.captured(2).toInt(),
+                                     m.captured(3), today);
         if (!d.isValid()) return -1;
-        if (m.captured(3).isEmpty() && d < today) d = d.addYears(1);
         qp.date = d;
         return cut(m);
     }
@@ -324,13 +404,10 @@ int peelSuffix(QString& work, QuickParse& qp, const QDateTime& now) {
             + QStringLiteral(")(?:,?\\s+(\\d{4}))?"));
         m.hasMatch()) {
         if (qp.date.isValid()) return -1;
-        const int day = m.captured(1).toInt();
-        const int mon = monthNumber(m.captured(2));
-        const int year = m.captured(3).isEmpty() ? today.year()
-                                                 : m.captured(3).toInt();
-        QDate d(year, mon, day);
+        const QDate d = monthDayDate(monthNumber(m.captured(2)),
+                                     m.captured(1).toInt(),
+                                     m.captured(3), today);
         if (!d.isValid()) return -1;
-        if (m.captured(3).isEmpty() && d < today) d = d.addYears(1);
         qp.date = d;
         return cut(m);
     }
@@ -483,6 +560,24 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
     m_lists = loadList(QStringLiteral("reminder-lists.json"));
     m_items = loadList(QStringLiteral("reminders.json"));
     bool dirty = false;
+    // Drifted list rows addList() would refuse (blank id/name,
+    // duplicate id, non-map) never become blank lists (batch401).
+    {
+        QVariantList clean;
+        QSet<QString> seenIds;
+        for (const QVariant& v : m_lists) {
+            const QVariantMap m = v.toMap();
+            const QString id = m.value(QStringLiteral("id")).toString();
+            if (id.isEmpty() || seenIds.contains(id)
+                    || m.value(QStringLiteral("name")).toString()
+                           .trimmed().isEmpty())
+                continue;
+            seenIds.insert(id);
+            clean << v;
+        }
+        if (clean.size() != m_lists.size()) dirty = true;
+        m_lists = clean;
+    }
     if (m_lists.isEmpty()) {
         m_lists << QVariantMap{{QStringLiteral("id"), newId()},
                                {QStringLiteral("name"), QStringLiteral("Reminders")},
@@ -505,14 +600,26 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
         // list of {id, title, done, created, completedAt} maps.
         {
             QVariantList subs;
+            QSet<QString> seenSubIds;
             for (const QVariant& sv :
                  m.value(QStringLiteral("subtasks")).toList()) {
                 QVariantMap s = sv.toMap();
                 if (s.value(QStringLiteral("title")).toString()
                         .trimmed().isEmpty())
                     continue;
-                if (s.value(QStringLiteral("id")).toString().isEmpty())
-                    s[QStringLiteral("id")] = newId();
+                // Duplicate ids within one reminder shadow every
+                // copy after the first (subtaskIndex returns the
+                // first match), so toggle/rename/remove aimed at
+                // a later copy hit the first instead. Re-id later
+                // duplicates; the first keeps its id, and ids stay
+                // scoped per parent (batch373).
+                QString subId =
+                    s.value(QStringLiteral("id")).toString();
+                if (subId.isEmpty() || seenSubIds.contains(subId)) {
+                    subId = newId();
+                    s[QStringLiteral("id")] = subId;
+                }
+                seenSubIds.insert(subId);
                 s[QStringLiteral("title")] =
                     s.value(QStringLiteral("title")).toString().trimmed();
                 s[QStringLiteral("done")] =
@@ -616,10 +723,13 @@ void RemindersBackend::persist() {
                          return sortOrderOf(a.toMap())
                               < sortOrderOf(b.toMap());
                      });
-    const bool ok = saveList(QStringLiteral("reminders.json"), m_items)
-                 && saveList(QStringLiteral("reminder-lists.json"), m_lists)
-                 && saveList(QStringLiteral("reminder-smartlists.json"),
-                             m_smartLists);
+    // Evaluate all three: one refused/blocked store must not
+    // starve the others of their save (batch401).
+    const bool okItems = saveList(QStringLiteral("reminders.json"), m_items);
+    const bool okLists = saveList(QStringLiteral("reminder-lists.json"), m_lists);
+    const bool okSmart = saveList(QStringLiteral("reminder-smartlists.json"),
+                                  m_smartLists);
+    const bool ok = okItems && okLists && okSmart;
     m_error = ok ? QString()
                  : QStringLiteral("Could not write reminders in the app data folder.");
     emit changed();

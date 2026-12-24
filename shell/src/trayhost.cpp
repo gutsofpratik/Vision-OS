@@ -52,6 +52,14 @@ static QString cleanTrayString(const QString& in,
 // no same-uid app can park an indistinguishable fake system
 // indicator beside the real ones.
 //
+// Batch 371: the reservation list had gone stale against
+// MenuBar.qml's right cluster -- Widgets, Display, Now Playing
+// (music), Accessibility, Stage Manager, Screen Mirroring,
+// Backup, fast-user (user) and the clock item (clock/hourglass)
+// glyphs were all impersonable, as were identical-glyph aliases
+// (collections/stage render the exact widgets SVG, display the
+// exact mirror SVG, alarm the exact clock SVG -- md5-identical
+// vendored files) and their freedesktop target names.
 // Batch 17 MEDIUM: the check must run on the RESOLVED glyph, not
 // the requested name. Rendering resolves through IconMap.js
 // aliases, so "bell" drew the exact notifications glyph, "key"
@@ -89,6 +97,18 @@ static QString resolvedTrayGlyph(const QString& icon) {
         {"screenshot", "camera-photo"},
         {"search", "system-search"},
         {"video", "camera-video"},
+        {"widgets", "view-grid"},
+        {"collections", "view-grid"},
+        {"stage", "view-grid"},
+        {"display", "video-display"},
+        {"mirror", "video-display"},
+        {"music", "audio-x-generic"},
+        {"accessibility", "preferences-desktop-accessibility"},
+        {"backup", "document-save"},
+        {"user", "avatar-default"},
+        {"clock", "alarm"},
+        {"alarm", "alarm"},
+        {"hourglass", "workspacelistentryicon-hourglass"},
     };
     for (const auto& a : kAliases)
         if (name == QLatin1String(a.alias))
@@ -115,6 +135,12 @@ static bool isReservedSystemGlyph(const QString& icon) {
         "media-record", "system-shutdown", "airdrop",
         "gnome-control-center", "system-search",
         "preferences-system",
+        "widgets", "collections", "stage", "display", "mirror",
+        "music", "accessibility", "backup", "user", "clock",
+        "alarm", "hourglass", "view-grid", "video-display",
+        "audio-x-generic", "preferences-desktop-accessibility",
+        "document-save", "avatar-default",
+        "workspacelistentryicon-hourglass",
     };
     static const char* const kReservedPrefix[] = {
         "wifi", "network-wireless", "network-vpn", "battery",

@@ -11,6 +11,8 @@
 #include <QThread>
 #include <QTemporaryDir>
 #include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int checks = 0, failures = 0;
 static void check(bool ok, const char* what) {
@@ -281,6 +283,84 @@ int main(int argc, char** argv) {
     check(QString::fromUtf8(f2.readAll())
               .contains(QStringLiteral("https://wa.me/?text=")),
           "argv: WhatsApp wa.me share link");
+
+    // --- batch361: planted desktop/mimeapps entries must not
+    // hang or OOM the share sheet, and hook env must not ride
+    // into the launched share target.
+    {
+        const QString envRecord = tmp.path() + QStringLiteral("/env.txt");
+        const QString envRecorder = tmp.path() + QStringLiteral("/env-recorder.sh");
+        writeFile(envRecorder,
+            QStringLiteral("#!/bin/sh\n{ echo \"BASH_ENV=$BASH_ENV\"; "
+                           "echo \"QT_PLUGIN_PATH=$QT_PLUGIN_PATH\"; "
+                           "echo \"PYTHONPATH=$PYTHONPATH\"; "
+                           "echo \"LD_PRELOAD=$LD_PRELOAD\"; "
+                           "echo \"PATH=$PATH\"; } > ")
+            + envRecord + QStringLiteral("\n"));
+        QFile::setPermissions(envRecorder, QFile::ReadOwner | QFile::WriteOwner
+                                               | QFile::ExeOwner);
+        desktop(QStringLiteral("envchat.desktop"),
+            "[Desktop Entry]\nType=Application\nName=EnvChat\n"
+            "Exec=" + envRecorder + " %u\nCategories=Network;Chat;\n");
+        qputenv("BASH_ENV", "/tmp/planted-bash-env");
+        qputenv("QT_PLUGIN_PATH", "/tmp/planted-qt-plugins");
+        qputenv("PYTHONPATH", "/tmp/planted-python");
+        qputenv("LD_PRELOAD", "/tmp/planted.so");
+        qputenv("PATH", "/tmp/planted-bin:/usr/bin:/bin");
+        r = share.shareTo(QStringLiteral("envchat.desktop"),
+                          QStringLiteral("url"), {}, {},
+                          QStringLiteral("https://example.com/z"), {});
+        check(r.value(QStringLiteral("ok")).toBool(), "batch361 env launch ok");
+        for (int i = 0; i < 50 && !QFile::exists(envRecord); ++i)
+            QThread::msleep(50);
+        QFile ef(envRecord); ef.open(QIODevice::ReadOnly);
+        const QString envDump = QString::fromUtf8(ef.readAll());
+        check(!envDump.contains(QStringLiteral("planted")),
+              "batch361 hook env scrubbed from share child");
+        check(envDump.contains(QStringLiteral(
+                  "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")),
+              "batch361 share child PATH pinned trusted");
+        qunsetenv("BASH_ENV"); qunsetenv("QT_PLUGIN_PATH");
+        qunsetenv("PYTHONPATH"); qunsetenv("LD_PRELOAD");
+        QFile::remove(apps + QStringLiteral("/envchat.desktop"));
+
+        // Oversize regular .desktop: skipped, sheet still works.
+        desktop(QStringLiteral("huge.desktop"),
+            "[Desktop Entry]\nType=Application\nName=HugeChat\nExec="
+            + recorder + "\nCategories=Network;Chat;\n#"
+            + QString(2 * 1024 * 1024, QLatin1Char('x')) + "\n");
+        rows = share.targetsFor(QStringLiteral("text"), {}, QStringLiteral("hi"), {}, {});
+        check(!ids(rows).contains(QStringLiteral("huge.desktop")),
+              "batch361 oversize desktop skipped");
+        check(ids(rows).contains(QStringLiteral("org.glassos.Mail.desktop")),
+              "batch361 sheet works beside oversize desktop");
+        QFile::remove(apps + QStringLiteral("/huge.desktop"));
+        std::printf("batch361 env+oversize done\n"); std::fflush(stdout);
+
+        // Symlink to /dev/zero: wrong-type, must not stream.
+        ::symlink("/dev/zero", (apps + QStringLiteral("/zero.desktop")).toLocal8Bit().constData());
+        rows = share.targetsFor(QStringLiteral("text"), {}, QStringLiteral("hi"), {}, {});
+        check(!ids(rows).contains(QStringLiteral("zero.desktop")),
+              "batch361 /dev/zero desktop skipped");
+        check(ids(rows).contains(QStringLiteral("org.glassos.Mail.desktop")),
+              "batch361 sheet works beside /dev/zero desktop");
+        QFile::remove(apps + QStringLiteral("/zero.desktop"));
+        std::printf("batch361 zero done\n"); std::fflush(stdout);
+
+        // FIFO .desktop + FIFO mimeapps.list: must not block.
+        ::mkfifo((apps + QStringLiteral("/fifo.desktop")).toLocal8Bit().constData(), 0600);
+        QDir().mkpath(config);
+        const QString mimeFifo = tmp.path() + QStringLiteral("/mimeapps-fifo");
+        ::mkfifo(mimeFifo.toLocal8Bit().constData(), 0600);
+        ::symlink(mimeFifo.toLocal8Bit().constData(),
+                  (config + QStringLiteral("/mimeapps.list")).toLocal8Bit().constData());
+        rows = share.targetsFor(QStringLiteral("text"), {}, QStringLiteral("hi"), {}, {});
+        check(!ids(rows).contains(QStringLiteral("fifo.desktop")),
+              "batch361 FIFO desktop skipped");
+        check(ids(rows).contains(QStringLiteral("org.glassos.Mail.desktop")),
+              "batch361 sheet works beside FIFO desktop+mimeapps");
+        std::printf("batch361 fifo done\n"); std::fflush(stdout);
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

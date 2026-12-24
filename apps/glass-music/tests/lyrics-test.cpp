@@ -11,6 +11,8 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int failures = 0, checks = 0;
 static void expect(const QString& what, const QString& got,
@@ -606,6 +608,56 @@ int main(int argc, char** argv) {
                      wavFile(QByteArray("LIST") + le32(0x7FFFFFFF)
                              + "INFO"));
     expectTrue("truncated wav", Lyrics::fromEmbedded(path).isEmpty());
+
+    // ---- non-regular intake (security batch426) -------------------
+    // A downloaded/shared folder can plant a FIFO (or a symlink to
+    // one, or to /dev/zero) where the .lrc sidecar is expected, or
+    // as the track itself. Opening a FIFO blocks until a writer
+    // appears -- on the GUI thread, on track change -- so only
+    // regular files may be opened; embedded lyrics still apply.
+    {
+        const QString trackFifo = writeFile(dir, "fifo1.mp3", id3(3, frame(
+            "USLT", usltBody(3, "", "embedded survives"), 3)));
+        expectTrue("fifo sidecar fixture",
+                   ::mkfifo(qPrintable(dir.filePath("fifo1.lrc")), 0600) == 0);
+        d = Lyrics::loadForTrack(trackFifo, &source, &sourceName);
+        expect("fifo sidecar skipped, embedded used",
+               d.lines.value(0).text, "embedded survives");
+        expect("fifo sidecar source", source, "embedded");
+    }
+    {
+        const QString trackLink = writeFile(dir, "fifo2.mp3", id3(3, frame(
+            "USLT", usltBody(3, "", "embedded two"), 3)));
+        expectTrue("fifo target fixture",
+                   ::mkfifo(qPrintable(dir.filePath("pipe-target")), 0600) == 0);
+        expectTrue("symlink sidecar fixture",
+                   ::symlink(qPrintable(dir.filePath("pipe-target")),
+                             qPrintable(dir.filePath("fifo2.lrc"))) == 0);
+        d = Lyrics::loadForTrack(trackLink, &source, &sourceName);
+        expect("symlink-to-fifo sidecar skipped",
+               d.lines.value(0).text, "embedded two");
+    }
+    {
+        const QString trackZero = writeFile(dir, "zero1.mp3", id3(3, frame(
+            "USLT", usltBody(3, "", "embedded zero"), 3)));
+        expectTrue("zero symlink fixture",
+                   ::symlink("/dev/zero",
+                             qPrintable(dir.filePath("zero1.lrc"))) == 0);
+        d = Lyrics::loadForTrack(trackZero, &source, &sourceName);
+        expect("dev-zero sidecar skipped", d.lines.value(0).text,
+               "embedded zero");
+    }
+    {
+        expectTrue("fifo track fixture",
+                   ::mkfifo(qPrintable(dir.filePath("fifo-track.mp3")),
+                            0600) == 0);
+        expectTrue("fifo track embedded empty",
+                   Lyrics::fromEmbedded(
+                       dir.filePath("fifo-track.mp3")).isEmpty());
+        expectTrue("fifo track load empty",
+                   Lyrics::loadForTrack(
+                       dir.filePath("fifo-track.mp3")).isEmpty());
+    }
 
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;

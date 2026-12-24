@@ -66,6 +66,30 @@ int main() {
     // Invalid cell size falls back to the default, never crashes.
     check(groupPlaces({{"/p/a.jpg", 19.0760, 72.8777}}, 0).size() == 1,
           "zero cell falls back");
+    // Dateline (batch578): neighbours either side of the seam
+    // are one place, its centroid stays on the seam, and the
+    // exact meridian written +180 / -180 does not split.
+    const QVariantList seam = groupPlaces({
+        {"/p/east.jpg", -17.7134, 179.9999},
+        {"/p/west.jpg", -17.7134, -179.9999},
+    });
+    check(seam.size() == 1
+              && seam.first().toMap().value("count").toInt() == 2,
+          "dateline neighbours share one place");
+    const double seamLon =
+        seam.first().toMap().value("longitude").toDouble();
+    check(seamLon > 179.999 || seamLon < -179.999,
+          "seam centroid on the dateline, not Greenwich");
+    check(groupPlaces({{"/p/a.jpg", -17.7134, 180.0},
+                       {"/p/b.jpg", -17.7134, -180.0}})
+                  .size()
+              == 1,
+          "+180 and -180 are one place");
+    check(groupPlaces({{"/p/a.jpg", -17.7134, 179.90},
+                       {"/p/b.jpg", -17.7134, -179.90}})
+                  .size()
+              == 2,
+          "far either side of seam stays two places");
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;
 }

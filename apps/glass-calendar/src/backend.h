@@ -136,17 +136,19 @@ public:
     Q_INVOKABLE void resolveConflict(const QString& eventId, bool keepLocal);
 
     // Grid helpers so QML never reimplements calendar maths.
-    Q_INVOKABLE QVariantMap monthInfo(int year, int month) const; // days, firstWeekday(1=Mon), label
+    Q_INVOKABLE QVariantMap monthInfo(int year, int month) const; // days, firstWeekday(1=Mon), label; empty if invalid
     Q_INVOKABLE QString monthLabel(int year, int month) const;
-    Q_INVOKABLE int daysInMonth(int year, int month) const;
+    Q_INVOKABLE int daysInMonth(int year, int month) const; // 0 if invalid, never an invented 30
     // 42 cells (6 weeks, Monday-first) incl. adjacent-month days:
     // {date, day, inMonth, isToday, weekday}
     Q_INVOKABLE QVariantList monthGrid(int year, int month) const;
     // Monday..Sunday of the week containing `date`:
     // {date, day, weekdayName, isToday}
+    // Invalid/oversize date: 7 blank entries, never the current week.
     Q_INVOKABLE QVariantList weekDates(const QString& date) const;
     Q_INVOKABLE QString addDays(const QString& date, int days) const;
-    Q_INVOKABLE int daysBetween(const QString& from, const QString& to) const;
+    Q_INVOKABLE int daysBetween(const QString& from, const QString& to) const; // 0 if either invalid/oversize
+    // Empty for an invalid/oversize date or format; input never echoed.
     Q_INVOKABLE QString dateLabel(const QString& date, const QString& format) const;
     Q_INVOKABLE QString nowTime() const; // "HH:MM", for the week/day now-line
     // QA hook: GLASS_CAL_STATE env (month|calendars|invitations|day|

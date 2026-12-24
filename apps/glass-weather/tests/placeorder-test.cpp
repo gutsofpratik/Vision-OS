@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QVariantMap>
 #include <cstdio>
+#include <climits>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const char* what) {
@@ -56,6 +57,13 @@ int main(int argc, char** argv) {
     check(!canMove(3, 1, 0), "zero delta is not a move");
     check(!canMove(3, -1, 1) && !canMove(3, 3, -1),
           "out-of-range index cannot move");
+    // Extreme deltas (Q_INVOKABLE movePlaceBy forwards raw ints):
+    // index+delta must not overflow signed int (UB) before the
+    // bounds check can reject the move.
+    check(!canMove(3, 2, INT_MAX), "INT_MAX delta cannot move");
+    check(!canMove(3, 0, INT_MIN), "INT_MIN delta cannot move");
+    check(!canMove(3, 1, INT_MAX) && !canMove(3, 1, INT_MIN),
+          "extreme deltas from middle cannot move");
 
     // Adjacent moves (the UI's up/down buttons).
     {

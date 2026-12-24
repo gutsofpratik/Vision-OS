@@ -30,7 +30,9 @@ QString formatCoordinates(double latitude, double longitude);
 // {key, label, latitude, longitude (centroid), count, cover,
 // paths}. Sorted by count descending, then label. Unusable
 // coordinates and empty/duplicate paths are dropped, never
-// guessed at.
+// guessed at. The grid wraps at the dateline: the cells
+// touching +180 and -180 are one place, and its centroid is
+// averaged across the seam, never through Greenwich.
 QVariantList groupPlaces(const QList<Located>& located,
                          double cellDegrees = 0.01);
 

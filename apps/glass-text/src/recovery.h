@@ -38,6 +38,29 @@ inline bool isDirty(const Entry& e) {
 
 inline constexpr int kMaxEntries = 32;
 
+// Security batch461: a drifted/corrupt snapshot must not invent
+// entries. Wrong-type fields coerced with toString() (a numeric
+// "text" became an empty recovered document), and bidi/control
+// or oversize paths spoofed the tab they resurrect as. Reject
+// the entry, never strip-and-keep a rewritten one. Document
+// text itself is the user's content and is not filtered.
+inline bool hasSpoofingChars(const QString& s) {
+    for (const QChar c : s) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || (u >= 0x7F && u <= 0x9F)
+            || (u >= 0x202A && u <= 0x202E)
+            || (u >= 0x2066 && u <= 0x2069)
+            || u == 0x200E || u == 0x200F || u == 0x061C
+            || u == 0xFEFF)
+            return true;
+    }
+    return false;
+}
+inline bool validSnapshotPath(const QString& path) {
+    return !path.trimmed().isEmpty() && path.size() <= 4096
+        && !hasSpoofingChars(path);
+}
+
 // Only genuinely dirty entries are worth recovering: a
 // snapshot equal to disk in text and format is dropped, as
 // are path-less entries. Newest first is the caller's order
@@ -67,12 +90,29 @@ inline QList<Entry> decode(const QByteArray& bytes) {
     for (const QJsonValue& v : doc.array()) {
         if (!v.isObject()) continue;
         const QJsonObject o = v.toObject();
-        Entry e{o.value(QStringLiteral("path")).toString(),
-                o.value(QStringLiteral("text")).toString(),
-                o.value(QStringLiteral("savedText")).toString(),
-                o.value(QStringLiteral("format")).toString(),
-                o.value(QStringLiteral("savedFormat")).toString()};
-        if (e.path.trimmed().isEmpty() || !isDirty(e))
+        // Strict types (batch461): path/text must be strings;
+        // savedText/format/savedFormat, when present, must be
+        // strings too (absent keeps the old empty default).
+        const QJsonValue path = o.value(QStringLiteral("path"));
+        const QJsonValue text = o.value(QStringLiteral("text"));
+        const QJsonValue saved = o.value(QStringLiteral("savedText"));
+        const QJsonValue format = o.value(QStringLiteral("format"));
+        const QJsonValue savedFormat =
+            o.value(QStringLiteral("savedFormat"));
+        if (!path.isString() || !text.isString()
+            || (!saved.isUndefined() && !saved.isString())
+            || (!format.isUndefined() && !format.isString())
+            || (!savedFormat.isUndefined() && !savedFormat.isString()))
+            continue;
+        Entry e{path.toString(), text.toString(), saved.toString(),
+                format.toString(), savedFormat.toString()};
+        if (!validSnapshotPath(e.path)
+            || e.text.size() > 16 * 1024 * 1024
+            || e.savedText.size() > 16 * 1024 * 1024
+            || e.format.size() > 64 || hasSpoofingChars(e.format)
+            || e.savedFormat.size() > 64
+            || hasSpoofingChars(e.savedFormat)
+            || !isDirty(e))
             continue;
         out.append(e);
         if (out.size() >= kMaxEntries) break;

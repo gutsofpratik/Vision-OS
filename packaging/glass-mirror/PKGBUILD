@@ -4,7 +4,7 @@
 # stock KDE Connect windows are NoDisplay-shadowed from /usr/local/share.
 pkgname=glass-mirror
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Vision OS Mirroring: your phone on Vision OS (KDE Connect, redesigned)"
 arch=('x86_64')
 url="https://openhorizonlab.org"

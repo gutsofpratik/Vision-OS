@@ -61,7 +61,10 @@ QString tileUrl(int z, int x, int y);
 QString tileCachePath(int z, int x, int y);
 
 // A downloaded body is only cached/shown when it really is a PNG
-// (signature + IHDR), so an HTML error page can never pose as a tile.
+// (signature + a well-formed IHDR: 13-byte chunk, width/height
+// each 1..2^31-1, all inside the first 24 bytes), so an HTML
+// error page -- or a header no decoder could ever open -- can
+// never pose as a tile.
 bool isPng(const QByteArray& body);
 
 } // namespace weathermap

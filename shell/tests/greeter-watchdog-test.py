@@ -59,6 +59,7 @@ def run(env_extra, state_files=None):
         "GLASS_WD_CONF": str(pathlib.Path(d, "conf.d/zzzz.conf")),
         "GLASS_WD_TTY": str(pathlib.Path(d, "tty1")),
         "GLASS_WD_LOG": str(pathlib.Path(d, "wd.log")),
+        "GLASS_WD_TEST_HARNESS": "1",
         "GLASS_WD_NOW": "1000",
         "GLASS_WD_SDDM_AGE_SEC": "60",
     })
@@ -224,6 +225,21 @@ check("age 25 acts", "restart" in calls)
 # Corrupt state files recover to stage 0.
 r, calls, state, d = run(base, {"stage": "junk", "stage-at": "x"})
 check("corrupt state restarts", "restart" in calls)
+
+# Leaked env (security batch571): without the harness
+# opt-in the GLASS_WD_* path/timing overrides are ignored,
+# so root never writes the planted conf/log/tty/state.
+# (Stubbed systemctl/journalctl; production defaults may
+# be touched in the sandbox, planted paths must not be.)
+r, calls, state, d = run(
+    {**base, "GLASS_WD_TEST_HARNESS": "", "GLASS_WD_NOW": "1025"},
+    {"stage": 1, "stage-at": 1000})
+check("leaked GLASS_WD_* conf ignored",
+      not (d/"conf.d/zzzz.conf").exists())
+check("leaked GLASS_WD_* log ignored",
+      not (d/"wd.log").exists())
+check("leaked GLASS_WD_* state ignored",
+      (state/"stage").read_text().strip() == "1")
 
 # Static pins: timer speed, scriptlet, depends, theme.
 timer = (ROOT/"shell/data/systemd/glass-greeter-watchdog.timer").read_text()

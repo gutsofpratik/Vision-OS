@@ -122,21 +122,24 @@ struct Crossing {
     bool rising;
 };
 
-// All crossings of `thresholdDeg` during the local day, found by
-// 5-minute sampling + bisection (altitude is smooth at this
-// scale; a grazing polar crossing can still be missed, which the
-// polar classification then describes honestly).
+// All crossings of `thresholdDeg` between `fromMinute` and
+// `toMinute` (place-local minutes since midnight; may reach
+// into the neighbouring calendar days), found by 5-minute
+// sampling + bisection (altitude is smooth at this scale; a
+// grazing polar crossing can still be missed, which the polar
+// classification then describes honestly).
 std::vector<Crossing> crossings(
     qint64 midnight, double lat, double lon, double thresholdDeg,
-    const std::function<BodyPos(double)>& pos) {
+    const std::function<BodyPos(double)>& pos,
+    double fromMinute = 0.0, double toMinute = 1440.0) {
     auto altAt = [&](double minute) {
         const double epoch = double(midnight) + minute * 60.0;
         return altitudeDeg(epoch, lat, lon, pos(epoch))
             - thresholdDeg;
     };
     std::vector<Crossing> out;
-    double prevMinute = 0.0, prevAlt = altAt(0.0);
-    for (int m = 5; m <= 1440; m += 5) {
+    double prevMinute = fromMinute, prevAlt = altAt(fromMinute);
+    for (double m = fromMinute + 5; m <= toMinute; m += 5) {
         const double alt = altAt(m);
         if ((prevAlt < 0.0 && alt >= 0.0)
             || (prevAlt >= 0.0 && alt < 0.0)) {
@@ -157,7 +160,8 @@ std::vector<Crossing> crossings(
 }
 
 // First rising / last setting clock for a threshold, each only
-// when that crossing actually happens today.
+// when that crossing actually happens today (moonrise/moonset:
+// the calendar day is the convention there).
 void riseSet(qint64 midnight, double lat, double lon, double thr,
              const std::function<BodyPos(double)>& pos,
              QString& rise, QString& set) {
@@ -165,6 +169,28 @@ void riseSet(qint64 midnight, double lat, double lon, double thr,
         if (c.rising && rise.isEmpty()) rise = clockOf(c.minute);
         if (!c.rising) set = clockOf(c.minute); // keep the last
     }
+}
+
+// Sun rise/set paired to this day's solar noon (batch368): the
+// last rising crossing in the 12 h before solar noon and the
+// first setting crossing in the 12 h after it. At high
+// latitudes the evening crossing can fall after local midnight
+// (Helsinki civil dusk ~00:42 at solstice, Anchorage golden
+// hour ending after midnight); a calendar-day search dropped
+// those evenings entirely or paired the dawn with the previous
+// evening's dusk. The clock string wraps past midnight.
+void riseSetSun(qint64 midnight, double lat, double lon, double thr,
+                double noonMinute,
+                const std::function<BodyPos(double)>& pos,
+                QString& rise, QString& set) {
+    for (const Crossing& c :
+         crossings(midnight, lat, lon, thr, pos,
+                   noonMinute - 720.0, noonMinute))
+        if (c.rising) rise = clockOf(c.minute); // keep the last
+    for (const Crossing& c :
+         crossings(midnight, lat, lon, thr, pos, noonMinute,
+                   noonMinute + 720.0))
+        if (!c.rising && set.isEmpty()) set = clockOf(c.minute);
 }
 
 // A morning range (rising through both thresholds) or evening
@@ -175,20 +201,21 @@ QString altRange(qint64 midnight, double lat, double lon,
                  double lowThr, double highThr, bool morning,
                  double noonMinute,
                  const std::function<BodyPos(double)>& pos) {
+    // Search the 12 h on this side of solar noon, not the
+    // calendar day (batch368): an evening range may end after
+    // local midnight and a morning range may start before it.
+    const double from = morning ? noonMinute - 720.0 : noonMinute;
+    const double to = morning ? noonMinute : noonMinute + 720.0;
     std::optional<double> start, end;
     for (const Crossing& c :
          crossings(midnight, lat, lon, morning ? lowThr : highThr,
-                   pos))
-        if (c.rising == morning
-            && (morning ? c.minute <= noonMinute
-                        : c.minute >= noonMinute))
+                   pos, from, to))
+        if (c.rising == morning && (morning || !start))
             start = c.minute;
     for (const Crossing& c :
          crossings(midnight, lat, lon, morning ? highThr : lowThr,
-                   pos))
-        if (c.rising == morning
-            && (morning ? c.minute <= noonMinute
-                        : c.minute >= noonMinute))
+                   pos, from, to))
+        if (c.rising == morning && (morning || !end))
             end = c.minute;
     if (!start || !end || *end <= *start) return QString();
     return clockOf(*start) + QStringLiteral("–") + clockOf(*end);
@@ -270,13 +297,14 @@ SunDay sunDay(const QDate& localDate, double lat, double lon,
             out.nightKind =
                 QStringLiteral("Astronomical twilight all night");
     }
-    riseSet(midnight, lat, lon, -0.833, pos, out.sunrise, out.sunset);
-    riseSet(midnight, lat, lon, -6.0, pos, out.civilDawn,
-            out.civilDusk);
-    riseSet(midnight, lat, lon, -12.0, pos, out.nauticalDawn,
-            out.nauticalDusk);
-    riseSet(midnight, lat, lon, -18.0, pos, out.astroDawn,
-            out.astroDusk);
+    riseSetSun(midnight, lat, lon, -0.833, noonMinute, pos,
+               out.sunrise, out.sunset);
+    riseSetSun(midnight, lat, lon, -6.0, noonMinute, pos,
+               out.civilDawn, out.civilDusk);
+    riseSetSun(midnight, lat, lon, -12.0, noonMinute, pos,
+               out.nauticalDawn, out.nauticalDusk);
+    riseSetSun(midnight, lat, lon, -18.0, noonMinute, pos,
+               out.astroDawn, out.astroDusk);
     out.goldenMorning =
         altRange(midnight, lat, lon, -4.0, 6.0, true, noonMinute, pos);
     out.goldenEvening = altRange(midnight, lat, lon, -4.0, 6.0,

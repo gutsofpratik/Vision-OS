@@ -24,8 +24,11 @@
 #include <QStringList>
 #include <QTimer>
 #include <QTimer>
+#include <cerrno>
 #include <cstring>
 #include <sys/socket.h>
+#include <fcntl.h>
+#include <memory>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -156,26 +159,89 @@ inline void install(QQmlApplicationEngine& engine) {
         ::close(fd);
         return;
     }
+    // Accept + read are fully non-blocking (security
+    // batch591): this runs on the GUI thread, and the old
+    // blocking read-to-EOF loop bounded only the byte
+    // count, not the time -- one client that connected
+    // and never half-closed (or slow-dripped) froze the
+    // resident app forever. Each client now gets its own
+    // notifier + 1 s deadline timer; only an
+    // EOF-terminated payload (the real second-launch
+    // sender writes argv then shutdown(WR) at once) may
+    // show the windows, a timed-out partial payload is
+    // discarded, and the GUI never waits on a sender.
+    ::fcntl(fd, F_SETFL, O_NONBLOCK);
     auto* notifier = new QSocketNotifier(
         fd, QSocketNotifier::Read, &engine);
     QObject::connect(notifier, &QSocketNotifier::activated,
-                     &engine, [fd, guard] {
-        const int client = ::accept(fd, nullptr, nullptr);
-        if (client < 0) return;
-        QByteArray data;
-        char buf[4096];
-        ssize_t n;
-        // Payload is tiny (argv); sender half-closes, so
-        // read to EOF. Bounded: a stuck sender cannot
-        // wedge the GUI thread beyond 64 KiB.
-        while (data.size() < 65536
-               && (n = ::read(client, buf, sizeof(buf))) > 0)
-            data.append(buf, int(n));
-        ::close(client);
-        const QString text = QString::fromUtf8(data);
-        guard->showWindows(text.isEmpty()
-            ? QStringList()
-            : text.split(QLatin1Char('\n')));
+                     &engine, [fd, guard, &engine] {
+        for (;;) {
+            const int client =
+                ::accept(fd, nullptr, nullptr);
+            if (client < 0) return;
+            ::fcntl(client, F_SETFL, O_NONBLOCK);
+            struct Client {
+                int fd;
+                QByteArray data;
+                QSocketNotifier* notifier = nullptr;
+                QTimer* timer = nullptr;
+                bool done = false;
+            };
+            auto state = std::make_shared<Client>();
+            state->fd = client;
+            state->notifier = new QSocketNotifier(
+                client, QSocketNotifier::Read, &engine);
+            state->timer = new QTimer(&engine);
+            state->timer->setSingleShot(true);
+            auto finish = [state, guard](bool show) {
+                if (state->done) return;
+                state->done = true;
+                state->notifier->setEnabled(false);
+                state->timer->stop();
+                ::close(state->fd);
+                state->notifier->deleteLater();
+                state->timer->deleteLater();
+                if (!show) return;
+                const QString text =
+                    QString::fromUtf8(state->data);
+                guard->showWindows(text.isEmpty()
+                    ? QStringList()
+                    : text.split(QLatin1Char('\n')));
+            };
+            QObject::connect(
+                state->notifier,
+                &QSocketNotifier::activated, &engine,
+                [state, finish] {
+                    char buf[4096];
+                    for (;;) {
+                        const ssize_t n = ::read(
+                            state->fd, buf, sizeof(buf));
+                        if (n > 0) {
+                            state->data.append(
+                                buf, int(n));
+                            if (state->data.size()
+                                    >= 65536) {
+                                finish(true);
+                                return;
+                            }
+                        } else if (n == 0) {
+                            finish(true);
+                            return;
+                        } else if (errno == EAGAIN
+                                   || errno == EWOULDBLOCK
+                                   || errno == EINTR) {
+                            return;
+                        } else {
+                            finish(false);
+                            return;
+                        }
+                    }
+                });
+            QObject::connect(state->timer,
+                             &QTimer::timeout, &engine,
+                             [finish] { finish(false); });
+            state->timer->start(1000);
+        }
     });
 }
 

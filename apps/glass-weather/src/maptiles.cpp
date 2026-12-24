@@ -80,9 +80,26 @@ QString tileCachePath(int z, int x, int y) {
 
 bool isPng(const QByteArray& body) {
     static const char signature[] = "\x89PNG\r\n\x1a\n";
-    return body.size() >= 24
-        && body.startsWith(QByteArray(signature, 8))
-        && body.mid(12, 4) == QByteArrayLiteral("IHDR");
+    if (body.size() < 24
+        || !body.startsWith(QByteArray(signature, 8))
+        || body.mid(12, 4) != QByteArrayLiteral("IHDR"))
+        return false;
+    // The first 24 bytes also carry the IHDR chunk length and
+    // the image dimensions (the cache check reads only this
+    // prefix). A real IHDR is exactly 13 bytes with width and
+    // height each in 1..2^31-1; anything else is not a PNG,
+    // however the signature/IHDR bytes line up, and must not be
+    // cached as a usable tile.
+    const auto be32 = [&body](int at) {
+        return (quint32(quint8(body[at])) << 24)
+             | (quint32(quint8(body[at + 1])) << 16)
+             | (quint32(quint8(body[at + 2])) << 8)
+             | quint32(quint8(body[at + 3]));
+    };
+    const quint32 width = be32(16), height = be32(20);
+    return be32(8) == 13
+        && width >= 1 && width <= 0x7fffffffu
+        && height >= 1 && height <= 0x7fffffffu;
 }
 
 } // namespace weathermap

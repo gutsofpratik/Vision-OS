@@ -110,6 +110,13 @@ Inline components (usage `Team8Motion.PanelTransition { … }` etc.):
   content fades + rises 8 px, chevron rotation is caller's binding
   `rotation: progress * 90`. RM: final height frame 1, fade only.
 
+**Superseded (frontend532, testing529 F1):** `docs/team8/Team8Controls.qml`
+is deleted — all four controls shipped as the canonical glass-ui
+`GlassToggle`/`GlassSlider`/`GlassSegmented`/`GlassChevron` ("formerly
+Team8*", polish8) and kept every fix since; do not register or swap to
+the Team8 copies. The Team8 bullets below are the historical spec the
+Glass controls descend from.
+
 **`Team8Controls.Team8Toggle`** — drop-in for `GlassToggle` (same `on` /
 `toggled(bool)`): 44×26, knob 20 inset 3, thumb snap spring, track colour
 140 ms (80 RM), knob stretches to 24 while pressed (micro), **drag 1:1 with
@@ -402,14 +409,15 @@ measured here — offscreen Qt only; that remains a hardware QA gate.
 
 ## 8. Coordinator wiring (exact)
 
-1. **Register components:** move `docs/team8/Team8Motion.qml` +
-   `Team8Controls.qml` → `apps/glass-ui/qml/`; add both to glass-ui
-   `CMakeLists.txt` `QML_FILES`. Delete the `import GlassUI` line in both
+1. **Register components:** move `docs/team8/Team8Motion.qml`
+   → `apps/glass-ui/qml/`; add it to glass-ui
+   `CMakeLists.txt` `QML_FILES`. Delete the `import GlassUI` line in it
    (same-module then; Theme resolves internally — verify with the module
-   qmllint, self-import may also just work). Dedupe the duplicated
-   `SpringValue` inside Team8Controls → rename its 8 sites to
-   `Team8Motion.SpringValue` and delete the copy. Delete `docs/team8/`.
-   ⚠ Do **not** add `pragma ComponentBehavior: Bound` to either file —
+   qmllint, self-import may also just work). (`Team8Controls.qml` was
+   deleted frontend532 — its controls are the shipped canonical
+   `GlassToggle`/`GlassSlider`/`GlassSegmented`/`GlassChevron`; never
+   register or swap to a Team8 copy.)
+   ⚠ Do **not** add `pragma ComponentBehavior: Bound` to it —
    bound inline components cannot be instantiated from other files
    (verified Qt 6.4: "Cannot instantiate bound inline component in
    different file"), which would break every consumer.
@@ -420,12 +428,12 @@ measured here — offscreen Qt only; that remains a hardware QA gate.
    (back = pop direction −1). Sidebar: add `Team8Motion.SelectionPill`
    behind the rows (targetY from selected row), drop per-row accent fill
    (keep white text when selected), sidebar width 242 → 232.
-3. **Controls swap (all apps):** `GlassToggle→Team8Controls.Team8Toggle`,
-   `GlassSlider→Team8Controls.Team8Slider`,
-   `GlassSegmented→Team8Controls.Team8Segmented` — same properties/signals.
-   Settings alone: 68 toggles, 11 sliders, 6 segmented. Then deprecate the
-   glass-ui originals (or re-implement them as aliases) so there is one
-   control set. Shell `ToggleTile/SliderLike` adopt Team8 geometry/physics.
+3. **Controls:** no swap — the canonical glass-ui
+   `GlassToggle`/`GlassSlider`/`GlassSegmented`/`GlassChevron` are the
+   shipped descendants of the Team8 controls (frontend532 deleted the
+   stale `Team8Controls.qml`; registering/swapping to it would revert
+   every Glass fix since polish8). Shell `ToggleTile/SliderLike` adopt
+   the Glass geometry/physics.
 4. **glass-ui fixes (§4):** GroupedSection header left-padding 14;
    SettingsRow divider → `Theme.separator`, label right constraint,
    detail height 48; SidebarItem radius 9 + accent-fill selection;

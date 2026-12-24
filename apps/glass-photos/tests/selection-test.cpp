@@ -4,6 +4,7 @@
 // duplicate inputs a real grid can hand it.
 #include "selection.h"
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <cstdio>
 
 static int failures = 0, checks = 0;
@@ -135,6 +136,48 @@ int main(int argc, char** argv) {
     expectTrue("all fav dup input",
                allFavourites(favs, {QStringLiteral("a"),
                                     QStringLiteral("a")}));
+
+
+    // Batch528: library-scale union / batch favourites must not
+    // scan the whole list per path (quadratic QStringList::contains
+    // / removeAll froze Photos ~8.5 s per call at 20k paths on the
+    // GUI thread). Correctness exact, time generously bounded.
+    {
+        QStringList sel, extra;
+        for (int i = 0; i < 20000; ++i)
+            sel << QStringLiteral("/home/user/Pictures/2026/IMG_%1.jpg")
+                       .arg(i, 6, 10, QLatin1Char('0'));
+        for (int i = 10000; i < 30000; ++i)
+            extra << QStringLiteral("/home/user/Pictures/2026/IMG_%1.jpg")
+                         .arg(i, 6, 10, QLatin1Char('0'));
+        QElapsedTimer timer;
+        timer.start();
+        const QStringList united = unite(sel, extra);
+        const qint64 uniteMs = timer.elapsed();
+        expectInt("unite 20k size", int(united.size()), 30000);
+        expectTrue("unite 20k order",
+                   united.first() == sel.first()
+                       && united.at(20000) == extra.at(10000)
+                       && united.last() == extra.last());
+        expectTrue("unite 20k not quadratic", uniteMs < 1000);
+        timer.restart();
+        const auto added = setFavourites(sel, extra, true);
+        const qint64 addMs = timer.elapsed();
+        expectInt("fav add 20k size", int(added.favourites.size()), 30000);
+        expectInt("fav add 20k changed", added.changed, 10000);
+        expectInt("fav add 20k unchanged", added.unchanged, 10000);
+        expectTrue("fav add 20k not quadratic", addMs < 1000);
+        timer.restart();
+        const auto removed = setFavourites(sel, sel, false);
+        const qint64 removeMs = timer.elapsed();
+        expectInt("fav remove 20k size", int(removed.favourites.size()), 0);
+        expectInt("fav remove 20k changed", removed.changed, 20000);
+        expectTrue("fav remove 20k not quadratic", removeMs < 1000);
+        std::printf("batch528 timings: unite %lld ms, fav-add %lld ms, "
+                    "fav-remove %lld ms\n",
+                    (long long)uniteMs, (long long)addMs,
+                    (long long)removeMs);
+    }
 
     std::printf("%s: %d/%d checks passed\n",
                 failures ? "FAIL" : "PASS", checks - failures, checks);

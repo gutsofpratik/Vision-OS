@@ -74,6 +74,29 @@ int main(int argc, char** argv) {
               "absolute humidity 25/50");
     check(!absoluteHumidityGm3(25.0, 0.0), "abs humidity zero RH");
 
+    // batch428: API/stored temperatures and wind are unbounded
+    // finite doubles. A formula result that overflowed to
+    // inf/NaN (or a singularity / below-absolute-zero input
+    // giving a negative absolute humidity) is not a metric --
+    // nullopt, so the backend omits it, never stores inf/NaN.
+    check(!heatIndexC(1e308, 50.0), "heat index overflow omitted");
+    check(!windChillC(-300.0, 30.0), "wind chill below absolute zero");
+    check(!dewPointC(-237.7, 50.0), "dew point Magnus pole omitted");
+    check(!dewPointC(1e308, 50.0), "dew point overflow omitted");
+    check(!dewPointC(-300.0, 50.0), "dew point below absolute zero");
+    check(!absoluteHumidityGm3(-243.5, 50.0),
+          "abs humidity Magnus pole omitted");
+    check(!absoluteHumidityGm3(-273.15, 50.0),
+          "abs humidity absolute zero omitted");
+    check(!absoluteHumidityGm3(-300.0, 50.0),
+          "abs humidity below absolute zero");
+    check(!absoluteHumidityGm3(1e308, 50.0),
+          "abs humidity overflow omitted");
+    checkEq(feelsLikeDriver(1e308, 50.0, 5.0), QString(),
+            "driver overflow none");
+    checkEq(feelsLikeDriver(-1e308, 50.0, 30.0), QString(),
+            "driver chill overflow none");
+
     // Feels-like driver picks the governing effect only.
     checkEq(feelsLikeDriver(33.0, 75.0, 5.0),
             QStringLiteral("heat index"), "driver heat");

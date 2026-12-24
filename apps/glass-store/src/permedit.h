@@ -100,10 +100,17 @@ inline QStringList overrideArgs(const QString& appId, const QString& key,
 // Effective on/off for one door from `--show-permissions` keyfile
 // text. Entries are `;`-separated; a `!` prefix is a removal.
 // Later entries win, so an override's `!network` after the
-// package's `network` reads OFF. `host` filesystem implies home.
+// package's `network` reads OFF. `host` filesystem implies home,
+// so home and host are tracked separately and home reads
+// home||host: revoking only `home` while `host` stands (or only
+// `host` while `home` stands) must not read the home door OFF
+// while it is still open. Unknown keys read OFF, never a socket
+// entry that happens to share the name.
 inline bool effectiveState(const QString& keyfile, const QString& key) {
+    if (!isToggleKey(key)) return false;
     QString section;
     bool state = false;
+    bool homeState = false, hostState = false;
     for (const QString& rawLine : keyfile.split(QLatin1Char('\n'))) {
         const QString line = rawLine.trimmed();
         if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
@@ -127,25 +134,28 @@ inline bool effectiveState(const QString& keyfile, const QString& key) {
                                           QStringLiteral(":create")})
                 if (path.endsWith(suffix))
                     path = path.left(path.size() - suffix.size());
+            if (name == QStringLiteral("filesystems")) {
+                if (path == QStringLiteral("home"))
+                    homeState = !removed;
+                else if (path == QStringLiteral("host"))
+                    hostState = !removed;
+            }
             bool hit = false;
             if (key == QStringLiteral("network"))
                 hit = name == QStringLiteral("shared")
                     && e == QStringLiteral("network");
-            else if (key == QStringLiteral("home"))
-                hit = name == QStringLiteral("filesystems")
-                    && (path == QStringLiteral("home")
-                        || path == QStringLiteral("host"));
-            else if (key == QStringLiteral("host"))
-                hit = name == QStringLiteral("filesystems")
-                    && path == QStringLiteral("host");
             else if (key == QStringLiteral("devices-all"))
                 hit = name == QStringLiteral("devices")
                     && e == QStringLiteral("all");
-            else // socket toggles share their key name
+            else if (key != QStringLiteral("home")
+                     && key != QStringLiteral("host"))
+                // socket toggles share their key name
                 hit = name == QStringLiteral("sockets") && e == key;
             if (hit) state = !removed;
         }
     }
+    if (key == QStringLiteral("home")) return homeState || hostState;
+    if (key == QStringLiteral("host")) return hostState;
     return state;
 }
 

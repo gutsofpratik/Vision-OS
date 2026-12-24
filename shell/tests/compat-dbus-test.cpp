@@ -344,7 +344,29 @@ int main(int argc, char** argv) {
                               "notifications-symbolic",
                               "audio-volume-muted-symbolic",
                               "weather-clear-night",
-                              "battery-full-charging-symbolic"}) {
+                              "battery-full-charging-symbolic",
+                              // Batch 371: MenuBar right-cluster
+                              // glyphs added after the batch-17
+                              // reservation list (Widgets/Display/
+                              // Now Playing/Accessibility/Stage
+                              // Manager/Screen Mirroring/Backup/
+                              // fast-user/clock item), their
+                              // identical-glyph aliases
+                              // (collections/stage = widgets,
+                              // display = mirror, alarm = clock),
+                              // and the direct freedesktop target
+                              // names must render generic too.
+                              "widgets", "collections", "stage",
+                              "display", "mirror", "music",
+                              "accessibility", "backup", "user",
+                              "clock", "alarm", "hourglass",
+                              "view-grid-symbolic",
+                              "video-display-symbolic",
+                              "audio-x-generic-symbolic",
+                              "preferences-desktop-accessibility-symbolic",
+                              "document-save-symbolic",
+                              "avatar-default-symbolic",
+                              "alarm-symbolic"}) {
         item.m_icon = QString::fromLatin1(alias);
         emit item.NewIcon();
         pump(600);

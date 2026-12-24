@@ -141,12 +141,14 @@ General/Missing/Sound/Wi-Fi — verified per file). Exact misalignments:
 
 ## Wiring (Settings)
 
-1. Register Team8Motion/Team8Controls in glass-ui (DESIGN_ALIGNMENT_ALL §8.1).
+1. Register Team8Motion in glass-ui (DESIGN_ALIGNMENT_ALL §8.1;
+   Team8Controls deleted frontend532 — Glass controls are canonical).
 2. `Main.qml`: pane stack → `Team8Motion` host (`currentIndex` from
    `win.pane`, `goBack` = pop −1, forward = push +1); remove per-pane
    `visible`/`anchors.fill`; search results stay instant swap (27-A01).
 3. Sidebar: width 242 → 232; `Team8Motion.SelectionPill` behind rows;
    drop per-row accent fill, keep white selected text.
-4. Swap 68 toggles / 11 sliders / 6 segmented to Team8 controls (same API).
+4. No control swap — shipped GlassToggle/GlassSlider/GlassSegmented
+   are the canonical descendants (frontend532); never swap to Team8.
 5. Fix list §3 items 3–15 in panes/glass-ui; QA: interrupt reverse at
    25/50/75 %, RM mid-flight, dark+light screenshots.

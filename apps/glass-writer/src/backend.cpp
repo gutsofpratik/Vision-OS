@@ -7,18 +7,66 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static QString recentPath() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
         + QStringLiteral("/recent.json");
 }
+namespace {
+// 12 remembered paths never need more than this (batch391).
+constexpr qint64 kMaxRecentBytes = 64 * 1024;
+// Bounded regular-file-only read of the recents store: a planted
+// FIFO must not block the constructor's open, a symlink to
+// /dev/zero must not stream forever, and a huge store must not
+// be read whole into memory. O_NONBLOCK makes the FIFO open
+// return so fstat can refuse it; the size cap is checked on the
+// fd and again while reading (swap/growth-proof).
+bool readBoundedRecent(const QString& path, QByteArray* out) {
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+              && st.st_size <= kMaxRecentBytes;
+    QByteArray data;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxRecentBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (ok) *out = data;
+    return ok;
+}
+} // namespace
 WriterBackend::WriterBackend(QObject* parent) : QObject(parent) {
-    QFile f(recentPath());
-    if (f.open(QIODevice::ReadOnly)) {
-        QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-        if (doc.isObject())
-            for (const QJsonValue& v : doc.object().value(QStringLiteral("recent")).toArray())
-                m_recent << v.toString();
+    QByteArray raw;
+    // First run (missing), non-regular or oversize store: no
+    // recents, and the app still opens (batch391).
+    if (!readBoundedRecent(recentPath(), &raw)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(raw);
+    if (!doc.isObject()) return;
+    for (const QJsonValue& v :
+         doc.object().value(QStringLiteral("recent")).toArray()) {
+        // Drifted entries (non-string/blank) never become blank
+        // Recent rows; duplicates and anything past the 12
+        // remember() keeps are dropped on load too.
+        if (!v.isString()) continue;
+        const QString path = v.toString();
+        if (path.trimmed().isEmpty() || m_recent.contains(path)) continue;
+        m_recent << path;
+        if (m_recent.size() >= 12) break;
     }
 }
 QString WriterBackend::home() const {

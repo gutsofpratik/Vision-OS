@@ -242,13 +242,35 @@ QVariantMap parseOnlineResponse(const QByteArray& body) {
                 {QStringLiteral("error"),
                  QStringLiteral("The online translation service "
                                 "sent an unreadable reply.")}};
+    // Every segment must carry its translated text as a string.
+    // A null/empty/non-array segment, or one whose text is not a
+    // string, means a piece of the translation is missing or
+    // garbled: refuse the whole reply instead of joining the
+    // survivors and presenting a partial translation as complete
+    // (batch553).
+    auto unreadable = [] {
+        return QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("result"), QString()},
+            {QStringLiteral("detected"), QString()},
+            {QStringLiteral("error"),
+             QStringLiteral("The online translation service "
+                            "sent an unreadable reply.")}};
+    };
     QString result;
-    for (const QJsonValue& seg : doc.array().at(0).toArray())
-        if (seg.isArray() && !seg.toArray().isEmpty())
-            result += seg.toArray().at(0).toString();
+    for (const QJsonValue& seg : doc.array().at(0).toArray()) {
+        if (!seg.isArray() || seg.toArray().isEmpty()
+            || !seg.toArray().at(0).isString())
+            return unreadable();
+        result += seg.toArray().at(0).toString();
+    }
     QString detected;
-    if (doc.array().size() > 2)
-        detected = doc.array().at(2).toString();
+    if (doc.array().size() > 2) {
+        const QJsonValue reported = doc.array().at(2);
+        if (!reported.isString() && !reported.isNull())
+            return unreadable();
+        detected = reported.toString();
+    }
     if (result.trimmed().isEmpty())
         return {{QStringLiteral("ok"), false},
                 {QStringLiteral("result"), QString()},

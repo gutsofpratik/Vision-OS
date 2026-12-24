@@ -323,6 +323,52 @@ int main(int argc, char* argv[]) {
     check(!r.value("ok").toBool()
               && r.value("error").toString().contains("absolute zero"),
           "convertEx below absolute zero refused");
+    // batch423: the intermediate v * factor must not overflow or
+    // underflow when the converted result itself is representable
+    // (identity conversions included), while a result genuinely
+    // past DBL_MAX and non-finite inputs stay honest errors.
+    r = calc.convertEx(1e308, "Length", "km", "mi", false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble()
+                           / 6.21371192237334e307 - 1) < 1e-12,
+          "batch423 convertEx 1e308 km -> mi not false out-of-range: "
+              + r.value("text").toString()
+              + r.value("error").toString());
+    r = calc.convertEx(1e308, "Length", "km", "km", false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 1e308,
+          "batch423 convertEx identity 1e308 km -> km");
+    r = calc.convertEx(1e-320, "Mass", "mg", "mg", false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 1e-320,
+          "batch423 convertEx identity 1e-320 mg -> mg not zero");
+    r = calc.convertEx(9.9e307, "Temperature", "°C", "°F", false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble() / 1.782e308 - 1)
+                     < 1e-12,
+          "batch423 convertEx 9.9e307 C -> F not false out-of-range: "
+              + r.value("text").toString()
+              + r.value("error").toString());
+    r = calc.convertEx(1e308, "Length", "km", "mm", false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString().contains("out of range"),
+          "batch423 convertEx truly out-of-range still refused");
+    r = calc.convertEx(INFINITY, "Length", "km", "mi", false).toMap();
+    check(!r.value("ok").toBool(),
+          "batch423 convertEx infinite input refused");
+    r = calc.convertEx(NAN, "Length", "km", "mi", false).toMap();
+    check(!r.value("ok").toBool(),
+          "batch423 convertEx NaN input refused");
+    // A saved manual rate can be any positive finite double; its
+    // reciprocal factor must not overflow to inf (or fall back to
+    // a placeholder factor) when the result is representable.
+    check(calc.setCurrencyRate("EUR", 1e-320),
+          "batch423 tiny manual rate saved");
+    r = calc.convertEx(1e-320, "Currency", "EUR", "USD", false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble() - 1) < 1e-12,
+          "batch423 convertEx 1e-320 EUR -> USD at tiny rate: "
+              + r.value("text").toString()
+              + r.value("error").toString());
+    check(calc.clearCurrencyRate("EUR"), "batch423 tiny rate cleared");
     check(calc.units("Data").contains("bit")
               && calc.units("Data").contains("PB")
               && calc.units("Data").contains("PiB")

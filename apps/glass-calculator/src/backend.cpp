@@ -608,7 +608,11 @@ bool graphValid(const QString& expr, bool degrees,
     }
     return false;
 }
-struct Unit { QString symbol; QString name; double factor; };
+// factor is long double: a manual currency rate can be any
+// positive finite double, so its reciprocal factor (and the
+// intermediate v * factor) can overflow/underflow double
+// even when the converted result is representable (batch423).
+struct Unit { QString symbol; QString name; long double factor; };
 const QHash<QString, QVector<Unit>>& table() {
     static const QHash<QString, QVector<Unit>> t{
         {QStringLiteral("Length"), {{"mm","millimetres",0.001},{"cm","centimetres",0.01},
@@ -654,14 +658,16 @@ const QHash<QString, QVector<Unit>>& table() {
     };
     return t;
 }
-double toCelsius(double v, const QString& from) {
-    if (from == QStringLiteral("°F")) return (v - 32) * 5.0 / 9.0;
-    if (from == QStringLiteral("K")) return v - 273.15;
+template <typename T>
+T toCelsius(T v, const QString& from) {
+    if (from == QStringLiteral("°F")) return (v - 32) * 5.0L / 9.0L;
+    if (from == QStringLiteral("K")) return v - 273.15L;
     return v;
 }
-double fromCelsius(double c, const QString& to) {
-    if (to == QStringLiteral("°F")) return c * 9.0 / 5.0 + 32;
-    if (to == QStringLiteral("K")) return c + 273.15;
+template <typename T>
+T fromCelsius(T c, const QString& to) {
+    if (to == QStringLiteral("°F")) return c * 9.0L / 5.0L + 32;
+    if (to == QStringLiteral("K")) return c + 273.15L;
     return c;
 }
 
@@ -689,15 +695,16 @@ struct UnitRef {
     // manual rate) here, since rates change at runtime and the
     // static table cannot.
     QString symbolOverride;
-    double factorOverride = std::numeric_limits<double>::quiet_NaN();
+    long double factorOverride =
+        std::numeric_limits<long double>::quiet_NaN();
     bool valid() const { return unit != nullptr; }
     QString symbol() const {
         return !symbolOverride.isEmpty() ? symbolOverride
                : unit ? unit->symbol : QString();
     }
-    double factor() const {
+    long double factor() const {
         return std::isfinite(factorOverride) ? factorOverride
-               : unit ? unit->factor : 0.0;
+               : unit ? unit->factor : 0.0L;
     }
 };
 const QHash<QString, QString>& unitAliases(); // defined below
@@ -954,7 +961,7 @@ bool lookupUnit(const QString& rawIn, UnitRef& out) {
         double rate = 0;
         if (!currencyActive(code, rate)) return false;
         static const Unit placeholder{QString(), QStringLiteral("currency"), 1};
-        out = {QStringLiteral("Currency"), &placeholder, code, 1.0 / rate};
+        out = {QStringLiteral("Currency"), &placeholder, code, 1.0L / rate};
         return true;
     }
     for (auto it = table().cbegin(); it != table().cend(); ++it)
@@ -990,7 +997,7 @@ bool isCurrencyWord(const QString& rawIn) {
 }
 bool belowAbsoluteZero(double v, const UnitRef& ref) {
     return ref.category == QStringLiteral("Temperature")
-        && toCelsius(v, ref.symbol()) + 273.15 < -1e-9;
+        && toCelsius<long double>(v, ref.symbol()) + 273.15L < -1e-9L;
 }
 bool convertValue(double v, const UnitRef& from, const UnitRef& to,
                   double& result, QString& error) {
@@ -1003,13 +1010,25 @@ bool convertValue(double v, const UnitRef& from, const UnitRef& to,
         error = QStringLiteral("below absolute zero");
         return false;
     }
-    result = from.category == QStringLiteral("Temperature")
-        ? fromCelsius(toCelsius(v, from.symbol()), to.symbol())
-        : v * from.factor() / to.factor();
-    if (!std::isfinite(result)) {
+    // Compute in long double (batch423): in double, the
+    // intermediate v * factor overflowed to inf (1e308 km -> mi,
+    // even km -> km) or underflowed to 0 (1e-320 mg -> mg), and
+    // the affine temperature step overflowed likewise
+    // (9.9e307 C -> F), so representable results were refused as
+    // out of range or silently zeroed. Only a result genuinely
+    // past DBL_MAX (or a non-finite input) is refused now.
+    const long double wide =
+        from.category == QStringLiteral("Temperature")
+            ? fromCelsius(toCelsius<long double>(v, from.symbol()),
+                          to.symbol())
+            : static_cast<long double>(v) * from.factor() / to.factor();
+    if (!std::isfinite(wide)
+            || wide > std::numeric_limits<double>::max()
+            || wide < -std::numeric_limits<double>::max()) {
         error = QStringLiteral("result is out of range");
         return false;
     }
+    result = static_cast<double>(wide);
     return true;
 }
 struct EvalCtx {
@@ -2250,7 +2269,7 @@ QVariant CalcBackend::convertEx(double value, const QString& category,
         for (const Currency& c : currencies()) {
             double rate = 1.0;
             currencyActive(c.code, rate);
-            us.append({c.code, c.name, 1.0 / rate});
+            us.append({c.code, c.name, 1.0L / rate});
         }
     }
     const Unit *fu = nullptr, *tu = nullptr;
@@ -2266,8 +2285,14 @@ QVariant CalcBackend::convertEx(double value, const QString& category,
         return bad(convErr); // e.g. below absolute zero, never faked
     QString text = QStringLiteral("%1 %2 = %3 %4").arg(format(value), from,
                                                        format(result), to);
-    double one = category == QStringLiteral("Temperature")
-        ? fromCelsius(toCelsius(1, from), to) : fu->factor / tu->factor;
+    const long double oneWide =
+        category == QStringLiteral("Temperature")
+            ? fromCelsius(toCelsius<long double>(1, from), to)
+            : fu->factor / tu->factor;
+    const double one =
+        oneWide > std::numeric_limits<double>::max()
+            ? std::numeric_limits<double>::infinity()
+            : static_cast<double>(oneWide);
     QString formula = category == QStringLiteral("Temperature")
         ? QStringLiteral("affine scale — offset and ratio both apply")
         : QStringLiteral("1 %1 = %2 %3").arg(from, format(one), to);

@@ -130,24 +130,37 @@ struct Grid {
                     while (pos < s.size() && (s[pos].isDigit() || s[pos] == QLatin1Char('.'))) ++pos;
                     bool ok = false;
                     double v = s.mid(start, pos - start).toDouble(&ok);
-                    if (!ok) err = QStringLiteral("#ERR");
+                    // Backend batch413: a non-finite literal must not
+                    // slip past MIN/MAX masking as a usable number.
+                    if (!ok || !std::isfinite(v)) err = QStringLiteral("#ERR");
                     return v;
                 }
             };
             Parser p{*this, s.mid(1), 0, QString()};
             v = p.expr(); p.skip();
             if (p.err.isEmpty() && p.pos != p.s.size()) p.err = QStringLiteral("#ERR");
-            e = p.err; numeric[idx] = e.isEmpty();
+            e = p.err;
+            // Backend batch413: overflow (1e308*1e308) or inf-inf
+            // displayed raw "inf"/"nan" as if numeric and propagated
+            // to dependents. A non-finite result is #ERR, the
+            // existing error vocabulary.
+            if (e.isEmpty() && !std::isfinite(v)) e = QStringLiteral("#ERR");
+            numeric[idx] = e.isEmpty();
         } else {
             bool ok = false; v = s.toDouble(&ok);
-            numeric[idx] = ok;
-            if (!ok) v = 0;
+            // Backend batch413: "inf"/"nan"/"-inf" parse as doubles
+            // in Qt, so they counted as numeric and references
+            // propagated them. They are text labels (#VALUE on
+            // reference, like any other label).
+            numeric[idx] = ok && std::isfinite(v);
+            if (!numeric[idx]) v = 0;
         }
         values[idx] = v; errors[idx] = e; state[idx] = 2;
         err = e; return v;
     }
 };
 QString formatNum(double v) {
+    if (!std::isfinite(v)) return QStringLiteral("#ERR");
     if (std::abs(v - std::round(v)) < 1e-9 && std::abs(v) < 1e15)
         return QString::number(qint64(std::round(v)));
     return QString::number(v, 'g', 10);

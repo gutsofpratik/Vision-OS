@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <cstdio>
+#include <sys/stat.h>
 
 static int failures = 0;
 static void check(bool ok, const QString& what) {
@@ -904,6 +905,88 @@ int main(int argc, char* argv[]) {
         NotesBackend b;
         check(b.smartFolders().size() == before,
               "hand-edited invalid/duplicate smart folders dropped");
+    }
+
+
+    // batch453: drifted smartfolders.json entries must not be
+    // trusted -- bidi/control spoofing in name/query, unbounded
+    // id/timestamps, string-coerced numbers/bools inventing
+    // criteria, unbounded counts freezing the O(n^2) load dedupe
+    // and per-folder count scans, FIFO store hanging the ctor.
+    {
+        QJsonArray arr;
+        auto entry = [](const QJsonObject& extra) {
+            QJsonObject o{{"id", "45300000-0000-4000-8000-000000000001"},
+                          {"name", "Legit453"},
+                          {"query", "quarterly"},
+                          {"created", "2026-12-24T09:45:00.000"},
+                          {"updated", "2026-12-24T09:45:00.000"}};
+            for (auto it = extra.begin(); it != extra.end(); ++it)
+                o[it.key()] = it.value();
+            return o;
+        };
+        arr << entry({});
+        arr << entry({{"id", "45300000-0000-4000-8000-000000000002"},
+                      {"name", QString("Evil\u202E453")}});
+        arr << entry({{"id", "45300000-0000-4000-8000-000000000003"},
+                      {"name", "Ctrl453"},
+                      {"query", QString("a\u0007b")}});
+        arr << entry({{"id", QString(5000, 'x')}, {"name", "HugeId453"}});
+        arr << entry({{"id", "45300000-0000-4000-8000-000000000005"},
+                      {"name", "HugeStamp453"},
+                      {"updated", QString(5000, '9')}});
+        arr << entry({{"id", "45300000-0000-4000-8000-000000000006"},
+                      {"name", "StringDays453"}, {"query", ""},
+                      {"modifiedWithinDays", "7"}});
+        arr << entry({{"id", "45300000-0000-4000-8000-000000000007"},
+                      {"name", "StringBool453"}, {"query", ""},
+                      {"pinnedOnly", "false"}});
+        arr << entry({{"id", "45300000-0000-4000-8000-000000000008"},
+                      {"name", 12345}});
+        for (int i = 0; i < 5000; ++i)
+            arr << QJsonObject{
+                {"id", QStringLiteral("453bulk-%1").arg(i)},
+                {"name", QStringLiteral("Bulk453 %1").arg(i)},
+                {"query", "x"}};
+        QFile wf(dir + "/smartfolders.json");
+        if (wf.open(QIODevice::WriteOnly))
+            wf.write(QJsonDocument(arr).toJson());
+        wf.close();
+        NotesBackend b;
+        const QVariantList rows = b.smartFolders();
+        check(rows.size() <= 1024,
+              "batch453 smart folder count capped at 1024");
+        check(!smartByName(b, "Legit453").isEmpty(),
+              "batch453 legit smart folder still loads");
+        bool spoof = false, drift = false;
+        for (const QVariant& v : rows) {
+            const QVariantMap m = v.toMap();
+            const QString n = m.value("name").toString();
+            if (n.contains(QChar(0x202E))
+                || m.value("query").toString().contains(QChar(0x07)))
+                spoof = true;
+            if (n == "HugeId453" || n == "HugeStamp453"
+                || n == "StringDays453" || n == "StringBool453"
+                || n == "12345"
+                || m.value("id").toString().size() > 64
+                || m.value("updated").toString().size() > 64)
+                drift = true;
+        }
+        check(!spoof, "batch453 bidi/control smart entries dropped");
+        check(!drift,
+              "batch453 huge/coerced smart entries dropped");
+    }
+    {
+        // FIFO store: constructor must open promptly, no hang.
+        QFile::remove(dir + "/smartfolders.json");
+        check(::mkfifo(QFile::encodeName(
+                           dir + "/smartfolders.json").constData(),
+                       0600) == 0,
+              "batch453 smart FIFO planted");
+        NotesBackend b;
+        check(b.smartFolders().isEmpty(),
+              "batch453 FIFO smart store loads empty, no hang");
+        QFile::remove(dir + "/smartfolders.json");
     }
 
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");

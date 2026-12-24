@@ -1352,9 +1352,9 @@ Window {
     // dwellActivated() through the SAME call as the site's
     // onClicked / Accessible press, moving >8 px restarts the
     // pause, leaving cancels, once per entry, 2 px progress bar
-    // along the foot. The pause rides an inner HoverHandler, not
-    // onEntered, so sites keep their own entered grammar (title
-    // tracking, row highlight/submenu hover) untouched.
+    // along the foot. Sites keep their own entered grammar
+    // (title tracking, row highlight/submenu hover) through the
+    // forwarded entered() signal.
     // dwellArmed is the per-site guard, re-checked when the pause
     // finishes and cancelling it the moment it drops: menu rows
     // arm only while their menu (submenu) is open and the row is
@@ -1366,63 +1366,144 @@ Window {
     // (or switching dwell off) cancels a pause mid-flight. A
     // physical press supersedes the pause for that entry, so a
     // click followed by a rest cannot toggle twice.
-    component DwellArea: MouseArea {
+    // Root is an Item wrapping the MouseArea, not a MouseArea
+    // with handler children: on Qt 6.4 ANY PointerHandler child
+    // (Hover/Tap/Wheel) flips its parent MouseArea to AllButtons
+    // and overrides acceptedButtons, so right/middle clicks fired
+    // the primary action at ~27 sites (testing419 F1; probe:
+    // bare MouseArea acceptedButtons=1, +any handler=134217727,
+    // re-asserting in onCompleted/onChanged does not stick).
+    // Handlers therefore sit on the Item beside the MouseArea,
+    // and clicked/wheel/entered are forwarded signals with the
+    // same site grammar (onClicked/onWheel/onEntered/enabled/
+    // acceptedButtons/dwellArmed/dwellBarColor).
+    component DwellArea: Item {
         id: dwellArea
-        hoverEnabled: true
+        // F5: parent carries the Accessible.Button; the area and
+        // its progress bar are AT noise unnamed under it.
+        Accessible.ignored: true
         property bool dwellArmed: true
         property color dwellBarColor: Theme.focusRing
         signal dwellActivated()
+        signal clicked(var mouse)
+        signal wheel(var wheel)
+        signal entered()
+        signal exited()
+        property alias acceptedButtons: dwellMouse.acceptedButtons
+        property alias cursorShape: dwellMouse.cursorShape
+        readonly property alias containsMouse: dwellMouse.containsMouse
         property real dwellProgress: 0
         property bool dwellDone: false
         property real dwellX: 0
         property real dwellY: 0
+        // F2: hover ignores enabled/ancestor opacity in the old
+        // HoverHandler form, so a disabled/faded-out area still
+        // dwell-fired. Gate start AND finish on both (effective
+        // opacity walks the parent chain; a fade to 0 mid-pause
+        // blocks the fire).
+        function dwellEffectiveOpacity() {
+            var o = 1, it = dwellArea
+            while (it) { o *= it.opacity; it = it.parent }
+            return o
+        }
+        function dwellGate() {
+            return Theme.dwellControl && dwellArea.dwellArmed
+                && dwellArea.enabled && !ShellState.locked
+                && dwellArea.dwellEffectiveOpacity() > 0.01
+        }
         NumberAnimation { id: dwellAnim; target: dwellArea
             property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
             onFinished: { dwellArea.dwellDone = true
-                if (Theme.dwellControl && dwellArea.dwellArmed
-                        && !ShellState.locked)
+                if (dwellArea.dwellGate())
                     dwellArea.dwellActivated() } }
         function dwellStart(x, y) {
             dwellArea.dwellX = x; dwellArea.dwellY = y
-            if (Theme.dwellControl && dwellArea.dwellArmed
-                    && !dwellArea.dwellDone && !ShellState.locked)
+            if (dwellArea.dwellGate() && !dwellArea.dwellDone)
                 dwellAnim.restart()
         }
         function dwellCancel() {
             dwellAnim.stop(); dwellArea.dwellProgress = 0
             dwellArea.dwellDone = false
         }
-        onDwellArmedChanged: if (!dwellArmed) dwellCancel()
-        onPressed: { dwellAnim.stop(); dwellArea.dwellProgress = 0
-                     dwellArea.dwellDone = true }
+        function dwellSupersede() {
+            dwellAnim.stop(); dwellArea.dwellProgress = 0
+            dwellArea.dwellDone = true
+        }
+        // F3: arming / dwell-on / unlock / enable under a resting
+        // pointer starts the pause at the current hover point --
+        // dwell users are exactly those who cannot make a precise
+        // extra move to trigger a position change.
+        function dwellStartIfHovered() {
+            if (dwellMouse.containsMouse && !dwellArea.dwellDone
+                    && !dwellAnim.running)
+                dwellArea.dwellStart(dwellMouse.mouseX,
+                                     dwellMouse.mouseY)
+        }
+        onDwellArmedChanged: dwellArmed ? dwellStartIfHovered()
+                                        : dwellCancel()
+        onEnabledChanged: enabled ? dwellStartIfHovered()
+                                  : dwellCancel()
+        onOpacityChanged: if (opacity <= 0.01) dwellCancel()
         Connections { target: ShellState
             function onLockedChanged() {
-                if (ShellState.locked) dwellArea.dwellCancel() } }
+                if (ShellState.locked) dwellArea.dwellCancel()
+                else dwellArea.dwellStartIfHovered() } }
         Connections { target: Theme
             function onDwellControlChanged() {
-                if (!Theme.dwellControl) dwellArea.dwellCancel() } }
-        HoverHandler {
-            onHoveredChanged: {
-                if (hovered)
-                    dwellArea.dwellStart(point.position.x,
-                                         point.position.y)
-                else dwellArea.dwellCancel() }
-            onPointChanged: {
-                if (!hovered || dwellArea.dwellDone) return
-                // No pause running (armed/dwell switched on under
-                // a resting pointer): real motion starts one.
+                if (!Theme.dwellControl) dwellArea.dwellCancel()
+                else dwellArea.dwellStartIfHovered() } }
+        // Right/middle supersede the pause (they are not accepted
+        // by the MouseArea, so resting after one cannot dwell-
+        // fire the primary action either).
+        TapHandler {
+            acceptedButtons: Qt.RightButton | Qt.MiddleButton
+            onPressedChanged: if (pressed) dwellArea.dwellSupersede() }
+        // F4: scrolling during the pause supersedes this entry;
+        // the wheel is forwarded so site onWheel (tray scroll)
+        // still receives it.
+        WheelHandler {
+            onWheel: function(event) {
+                dwellArea.dwellSupersede()
+                dwellArea.wheel(event) } }
+        MouseArea {
+            id: dwellMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            // F1: left only; the tray site's L|R override wins
+            // through the acceptedButtons alias. F6: arrow in
+            // both definitions (mac menu titles/rows/Stage cells
+            // are arrow; the Stage hand was the odd one out).
+            acceptedButtons: Qt.LeftButton
+            cursorShape: Qt.ArrowCursor
+            Accessible.ignored: true
+            onPressed: dwellArea.dwellSupersede()
+            onClicked: function(mouse) { dwellArea.clicked(mouse) }
+            onEntered: { dwellArea.dwellStart(mouseX, mouseY)
+                          dwellArea.entered() }
+            onExited: { dwellArea.dwellCancel(); dwellArea.exited() }
+            onPositionChanged: function(mouse) {
+                if (!containsMouse || dwellArea.dwellDone) return
                 if (!dwellAnim.running
-                        || Math.abs(point.position.x
-                                    - dwellArea.dwellX) > 8
-                        || Math.abs(point.position.y
-                                    - dwellArea.dwellY) > 8)
-                    dwellArea.dwellStart(point.position.x,
-                                         point.position.y) } }
-        Rectangle { height: 2; radius: 1; color: dwellArea.dwellBarColor
-            anchors.left: parent.left; anchors.leftMargin: 6
+                        || Math.abs(mouse.x - dwellArea.dwellX) > 8
+                        || Math.abs(mouse.y - dwellArea.dwellY) > 8)
+                    dwellArea.dwellStart(mouse.x, mouse.y) } }
+        // F7: RT/IC solidify the bar (full-alpha, 3px) like every
+        // other surface; narrow (<=16px) targets get a centred
+        // min-track instead of the old zero-width bar.
+        Rectangle { Accessible.ignored: true
+            readonly property bool dwellSolid:
+                Theme.reduceTransparency || Theme.increaseContrast
+            readonly property real dwellTrack:
+                parent.width > 16 ? parent.width - 12
+                                  : Math.max(4, parent.width - 2)
+            height: dwellSolid ? 3 : 2; radius: height / 2
+            color: dwellSolid
+                ? Qt.rgba(dwellArea.dwellBarColor.r, dwellArea.dwellBarColor.g, dwellArea.dwellBarColor.b, 1)
+                : dwellArea.dwellBarColor
+            anchors.left: parent.left
+            anchors.leftMargin: (parent.width - dwellTrack) / 2
             anchors.bottom: parent.bottom; anchors.bottomMargin: 1
-            width: Math.max(0, parent.width - 12)
-                   * dwellArea.dwellProgress
+            width: Math.max(2, dwellTrack * dwellArea.dwellProgress)
             visible: dwellArea.dwellProgress > 0
                      && !dwellArea.dwellDone }
     }

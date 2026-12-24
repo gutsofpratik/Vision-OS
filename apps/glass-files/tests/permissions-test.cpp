@@ -143,6 +143,49 @@ int main(int argc, char** argv) {
         badPerms += entry(0x01, 8, 0);
         expect(!parsePosixAcl(badPerms).valid,
                "perms outside 0-7 invalid");
+        // Structurally broken xattrs are invalid too (the same
+        // rules serialize/edit enforce), never shown as
+        // editable rows whose every edit then fails.
+        auto raw = [&](std::initializer_list<QByteArray> es) {
+            QByteArray b("\x02\x00\x00\x00", 4);
+            for (const QByteArray& e : es) b += e;
+            return b;
+        };
+        const quint32 U = 0xffffffffu;
+        expect(!parsePosixAcl(raw({})).valid,
+               "header-only ACL invalid");
+        expect(!parsePosixAcl(raw({entry(0x01, 7, U),
+                                   entry(0x01, 7, U),
+                                   entry(0x04, 5, U),
+                                   entry(0x20, 0, U)})).valid,
+               "duplicate owner ACL invalid");
+        expect(!parsePosixAcl(raw({entry(0x01, 7, U),
+                                   entry(0x04, 5, U)})).valid,
+               "missing everyone ACL invalid");
+        expect(!parsePosixAcl(raw({entry(0x01, 7, U),
+                                   entry(0x04, 5, U),
+                                   entry(0x10, 5, U),
+                                   entry(0x20, 0, U)})).valid,
+               "mask without named entry ACL invalid");
+        expect(!parsePosixAcl(raw({entry(0x01, 7, U),
+                                   entry(0x02, 7, 1001),
+                                   entry(0x04, 5, U),
+                                   entry(0x20, 0, U)})).valid,
+               "named entry without mask ACL invalid");
+        expect(!parsePosixAcl(raw({entry(0x01, 7, U),
+                                   entry(0x02, 7, 1001),
+                                   entry(0x02, 4, 1001),
+                                   entry(0x04, 5, U),
+                                   entry(0x10, 7, U),
+                                   entry(0x20, 0, U)})).valid,
+               "duplicate named-user id ACL invalid");
+        expect(!parsePosixAcl(raw({entry(0x01, 7, U),
+                                   entry(0x02, 7, 1001),
+                                   entry(0x04, 5, U),
+                                   entry(0x10, 5, U),
+                                   entry(0x10, 7, U),
+                                   entry(0x20, 0, U)})).valid,
+               "two masks ACL invalid");
     }
 
     // ACL editing transforms + serialisation round-trip.

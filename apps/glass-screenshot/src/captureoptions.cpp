@@ -153,13 +153,26 @@ QStringList captureArgs(const QString& mode, int delaySeconds,
 }
 
 QString uniqueCapturePath(const QString& dir, const QString& stamp) {
-    QString file = dir + QStringLiteral("/Glass Screenshot ") + stamp
-                 + QStringLiteral(".png");
-    for (int n = 2; QFileInfo::exists(file); ++n)
-        file = dir + QStringLiteral("/Glass Screenshot ") + stamp
-             + QStringLiteral(" ") + QString::number(n)
-             + QStringLiteral(".png");
-    return file;
+    // Security batch456: a name is taken when anything is there,
+    // including a planted DANGLING symlink. QFileInfo::exists()
+    // follows links, so a dangling "Glass Screenshot <stamp>.png"
+    // read as free and was handed to spectacle -o, which wrote
+    // the PNG through the link -- creating or overwriting its
+    // target outside the save folder. isSymLink() does not
+    // follow, so dangling links are skipped like real files.
+    // Bounded: a folder stuffed with planted names must refuse
+    // honestly (empty) instead of scanning forever; capture()
+    // surfaces that refusal and runs nothing.
+    for (int n = 1; n < 10000; ++n) {
+        const QString file = dir + QStringLiteral("/Glass Screenshot ")
+            + stamp
+            + (n == 1 ? QString() : QStringLiteral(" ")
+                                        + QString::number(n))
+            + QStringLiteral(".png");
+        const QFileInfo info(file);
+        if (!info.exists() && !info.isSymLink()) return file;
+    }
+    return QString();
 }
 
 } // namespace shotoptions

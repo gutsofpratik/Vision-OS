@@ -13,6 +13,38 @@
 #include <QStandardPaths>
 #include <QUuid>
 
+namespace {
+// Security batch486: Messages is the x-scheme-handler/sms app,
+// so argv intake is untrusted -- any local app or web-page click
+// can deliver an sms: URL or shared text. It was persisted
+// verbatim into the "Shared" conversation: a near-ARG_MAX body
+// bloated conversations.json on every click, bidi/control
+// characters spoofed the message bubble, a recipient-only
+// sms:+1... stored the number itself as if it were a message,
+// and smsto: URLs were stored whole. Cap + strip intake, and
+// an sms:/smsto: URL with no body creates nothing (there is no
+// recipient conversation to open -- local-only, no delivery).
+bool isBidiControl(ushort u) {
+    return (u >= 0x202a && u <= 0x202e)
+        || (u >= 0x2066 && u <= 0x2069)
+        || u == 0x200e || u == 0x200f || u == 0x061c;
+}
+QString sanitizeIntakeText(const QString& in) {
+    QString out;
+    out.reserve(qMin(in.size(), 32768));
+    for (const QChar c : in) {
+        const ushort u = c.unicode();
+        if ((u < 0x20 && c != QLatin1Char('\n')
+             && c != QLatin1Char('\t'))
+            || u == 0x7f || isBidiControl(u))
+            continue;
+        out += c;
+        if (out.size() >= 32768) break;
+    }
+    return out;
+}
+} // namespace
+
 MessagesBackend::MessagesBackend(QObject* parent) : QObject(parent) {
     load();
     // Share-sheet intake: shared text / a file path / an sms:
@@ -22,12 +54,27 @@ MessagesBackend::MessagesBackend(QObject* parent) : QObject(parent) {
     for (const QString& arg : QCoreApplication::arguments().mid(1)) {
         if (arg.startsWith(QLatin1Char('-'))) continue;
         QString text = arg;
-        if (arg.startsWith(QStringLiteral("sms:"), Qt::CaseInsensitive)) {
+        const bool isSms = arg.startsWith(QStringLiteral("sms:"),
+                                          Qt::CaseInsensitive);
+        const bool isSmsto = arg.startsWith(QStringLiteral("smsto:"),
+                                            Qt::CaseInsensitive);
+        if (isSms || isSmsto) {
             const QUrlQuery q{QUrl(arg)};
             text = q.queryItemValue(QStringLiteral("body"),
                                     QUrl::FullyDecoded);
-            if (text.isEmpty()) text = arg.mid(4);
+            if (text.isEmpty() && isSmsto) {
+                // smsto:<number>:<body> colon form.
+                const QString rest = arg.mid(6);
+                const int colon = rest.indexOf(QLatin1Char(':'));
+                if (colon >= 0)
+                    text = QUrl::fromPercentEncoding(
+                        rest.mid(colon + 1).toUtf8());
+            }
+            // No body: recipient-only URL, nothing to store --
+            // never persist the number as a fake message.
+            if (text.trimmed().isEmpty()) break;
         }
+        text = sanitizeIntakeText(text);
         if (text.trimmed().isEmpty()) continue;
         QString id;
         for (const QVariant& v : m_convs)

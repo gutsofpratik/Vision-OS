@@ -1016,7 +1016,49 @@ QVariant TextBackend::replacePreview(QObject* quickDocument,
 
 // ---- Unsaved-changes recovery ---------------------------------------
 #include <QStandardPaths>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 namespace {
+// Security batch461: recovery.json/session.json are local files
+// that can be planted or corrupted. readRecovery()/readSession()
+// QFile-opened and readAll()ed whatever sat there on launch, so
+// a planted FIFO (or symlink to one / to /dev/zero) hung Text
+// forever and a huge snapshot streamed whole into memory.
+// Judge the opened fd itself (symlink-swap-proof): regular
+// file only, bounded read; anything else reads as no snapshot.
+// Caps: recovery holds up to 32 dirty documents (editor limit
+// 16 MB each, text+savedText), so 64 MiB is generous; a session
+// is 32 path+cursor pairs, so 1 MiB holds far more than real.
+constexpr qint64 kMaxRecoveryBytes = 64 * 1024 * 1024;
+constexpr qint64 kMaxSessionBytes = 1024 * 1024;
+bool readBoundedSnapshot(const QString& path, qint64 cap,
+                         QByteArray* out) {
+    if (path.isEmpty()) return false;
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+              && st.st_size <= cap;
+    QByteArray data;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > cap) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (ok) *out = data;
+    return ok;
+}
 QString recoveryFilePath() {
     const QString dir =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -1041,11 +1083,13 @@ void TextBackend::writeRecovery(const QVariantList& docs) {
 }
 
 QVariantList TextBackend::readRecovery() const {
-    const QString path = recoveryFilePath();
-    QFile f(path);
-    if (path.isEmpty() || !f.open(QIODevice::ReadOnly))
+    QByteArray raw;
+    // Missing, non-regular or oversize snapshot: recover
+    // nothing, and the editor still opens (batch461).
+    if (!readBoundedSnapshot(recoveryFilePath(),
+                             kMaxRecoveryBytes, &raw))
         return QVariantList();
-    return textrecovery::toVariantList(textrecovery::decode(f.readAll()));
+    return textrecovery::toVariantList(textrecovery::decode(raw));
 }
 
 void TextBackend::clearRecovery() {
@@ -1556,11 +1600,15 @@ void TextBackend::writeSession(const QVariantList& tabs) {
 }
 
 QVariantList TextBackend::readSession() const {
-    QFile f(sessionFilePath());
-    if (!f.open(QIODevice::ReadOnly)) return QVariantList();
+    QByteArray raw;
+    // Missing, non-regular or oversize snapshot: restore
+    // nothing, and the editor still opens (batch461).
+    if (!readBoundedSnapshot(sessionFilePath(),
+                             kMaxSessionBytes, &raw))
+        return QVariantList();
     QVariantList out;
     for (const textdepth::SessionEntry& e :
-         textdepth::decodeSession(f.readAll()))
+         textdepth::decodeSession(raw))
         out.append(QVariantMap{
             {QStringLiteral("path"), e.path},
             {QStringLiteral("cursor"), e.cursor},

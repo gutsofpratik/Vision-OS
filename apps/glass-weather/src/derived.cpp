@@ -14,6 +14,20 @@ namespace {
 
 bool finite(double v) { return std::isfinite(v); }
 bool validHumidity(double rh) { return finite(rh) && rh > 0.0 && rh <= 100.0; }
+// batch428: API/stored temperatures are unbounded finite doubles,
+// so a comfort formula can overflow to inf/NaN (heat index at
+// 1e308 C, Magnus poles at -237.7/-243.5 C, absolute humidity at
+// -273.15 C) or extrapolate below absolute zero into a negative
+// absolute humidity. The optional contract is "omit a metric the
+// formula cannot support" -- a non-finite or sub-absolute-zero
+// result must never reach the backend's setOpt/store.
+bool physicalTemp(double tempC) {
+    return finite(tempC) && tempC > -273.15;
+}
+std::optional<double> finiteResult(double v) {
+    if (!finite(v)) return std::nullopt;
+    return v;
+}
 
 bool hasNum(const QVariantMap& m, const char* key) {
     QVariant v = m.value(QString::fromLatin1(key));
@@ -46,7 +60,8 @@ QString severityName(int rank) {
 } // namespace
 
 std::optional<double> heatIndexC(double tempC, double humidityPct) {
-    if (!finite(tempC) || !validHumidity(humidityPct)) return std::nullopt;
+    if (!physicalTemp(tempC) || !validHumidity(humidityPct))
+        return std::nullopt;
     const double t = tempC * 9.0 / 5.0 + 32.0; // °F, formula's unit
     if (t < 80.0) return std::nullopt;          // outside Rothfusz domain
     const double r = humidityPct;
@@ -60,22 +75,25 @@ std::optional<double> heatIndexC(double tempC, double humidityPct) {
             * std::sqrt((17.0 - std::abs(t - 95.0)) / 17.0);
     else if (r > 85.0 && t >= 80.0 && t <= 87.0)
         hi += ((r - 85.0) / 10.0) * ((87.0 - t) / 5.0);
-    return (hi - 32.0) * 5.0 / 9.0;
+    return finiteResult((hi - 32.0) * 5.0 / 9.0);
 }
 
 std::optional<double> windChillC(double tempC, double windKmh) {
-    if (!finite(tempC) || !finite(windKmh)) return std::nullopt;
+    if (!physicalTemp(tempC) || !finite(windKmh)) return std::nullopt;
     if (tempC > 10.0 || windKmh <= 4.8) return std::nullopt;
     const double v = std::pow(windKmh, 0.16);
-    return 13.12 + 0.6215 * tempC - 11.37 * v + 0.3965 * tempC * v;
+    return finiteResult(13.12 + 0.6215 * tempC - 11.37 * v
+                        + 0.3965 * tempC * v);
 }
 
 std::optional<double> dewPointC(double tempC, double humidityPct) {
-    if (!finite(tempC) || !validHumidity(humidityPct)) return std::nullopt;
+    if (!physicalTemp(tempC) || !validHumidity(humidityPct))
+        return std::nullopt;
     constexpr double a = 17.27, b = 237.7;
+    if (b + tempC == 0.0) return std::nullopt; // Magnus pole
     const double alpha = (a * tempC) / (b + tempC)
         + std::log(humidityPct / 100.0);
-    return (b * alpha) / (a - alpha);
+    return finiteResult((b * alpha) / (a - alpha));
 }
 
 std::optional<double> wetBulbC(double tempC, double humidityPct) {
@@ -92,11 +110,14 @@ std::optional<double> wetBulbC(double tempC, double humidityPct) {
 
 std::optional<double> absoluteHumidityGm3(double tempC,
                                           double humidityPct) {
-    if (!finite(tempC) || !validHumidity(humidityPct)) return std::nullopt;
+    if (!physicalTemp(tempC) || !validHumidity(humidityPct))
+        return std::nullopt;
     // Saturation vapour pressure (hPa, Magnus over water), then the
     // ideal-gas conversion to g/m³.
+    if (tempC + 243.5 == 0.0) return std::nullopt; // Magnus pole
     const double es = 6.112 * std::exp((17.67 * tempC) / (tempC + 243.5));
-    return 216.7 * (humidityPct / 100.0 * es) / (tempC + 273.15);
+    return finiteResult(216.7 * (humidityPct / 100.0 * es)
+                        / (tempC + 273.15));
 }
 
 QString feelsLikeDriver(double tempC, double humidityPct,

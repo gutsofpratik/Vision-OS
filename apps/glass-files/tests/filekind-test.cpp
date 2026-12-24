@@ -60,6 +60,43 @@ int main(int argc, char** argv) {
     expectKind("LICENSE", "", false, "Text");
     expectKind("README", "", false, "Text");
     expectKind("makefile", "", false, "File"); // exact names only
+    // Unknown suffixes are echoed as "<EXT> File" only when they
+    // look like an extension. A suffix is filename-controlled
+    // (and archive entry names are not bounded by the 255-byte
+    // on-disk limit), so a sentence/control/bidi suffix must not
+    // reach the Kind column verbatim or unbounded.
+    expectKind("a.c++", "c++", false, "C++ File");
+    expectKind("a.h264", "h264", false, "H264 File");
+    expectKind("a.abcdefghijklmnop", "abcdefghijklmnop",
+               false, "ABCDEFGHIJKLMNOP File");
+    expectKind("a.abcdefghijklmnopq", "abcdefghijklmnopq",
+               false, "File"); // 17 chars is not an extension
+    expectKind("a. pdf document", " pdf document", false,
+               "File");
+    expectKind("a.\nimage", "\nimage", false, "File");
+    {
+        // Bidi override in the suffix (UTF-8 RLO + "fdp").
+        ++checks;
+        const QString got = FileKind::kindFor(
+            QStringLiteral("invoice"),
+            QString::fromUtf8("\xe2\x80\xae" "fdp"), false);
+        if (got != QStringLiteral("File")) {
+            ++failures;
+            std::printf("FAIL bidi suffix: got %s want File\n",
+                        qPrintable(got));
+        }
+        // Archive-scale suffix: kind word stays bounded.
+        ++checks;
+        const QString huge = FileKind::kindFor(
+            QStringLiteral("entry"), QString(60000, QLatin1Char('a')),
+            false);
+        if (huge != QStringLiteral("File")) {
+            ++failures;
+            std::printf("FAIL huge suffix: kind is %lld chars, "
+                        "want File\n",
+                        (long long)huge.size());
+        }
+    }
     std::printf("%s (%d/%d checks)\n",
                 failures == 0 ? "ALL PASS" : "FAILURES",
                 checks - failures, checks);

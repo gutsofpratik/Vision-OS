@@ -1,9 +1,11 @@
 #pragma once
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <sys/stat.h>
 
 // File-dialog plumbing (Open / Save As via QtQuick.Dialogs, which
 // uses the platform file dialog — the xdg-desktop-portal chooser
@@ -86,19 +88,58 @@ inline Seed seedFor(const QString& path, const QString& home,
     return s;
 }
 
-// Same file? "~", "."/".." and symlinks must not let one file
-// open in two tabs, or let Save As silently overwrite a file
-// another tab is editing. Existing files compare by canonical
-// path (symlink target); not-yet-existing ones lexically.
+// The path a save would really land on, for comparison only:
+// final-component symlinks are followed even when their target
+// does not exist yet (a dangling link still aliases the file
+// Save As would create through it), and the parent folder is
+// canonicalised so a symlinked folder aliases the uncreated
+// files inside it. Bounded and loop-safe: a symlink cycle
+// stops at the first repeat instead of spinning.
+inline QString resolvedForCompare(QString path) {
+    QStringList seen;
+    for (int hop = 0; hop < 40; ++hop) {
+        if (seen.contains(path)) break;
+        seen << path;
+        const QFileInfo fi(path);
+        if (fi.isSymLink()) {
+            QString target = fi.symLinkTarget();
+            if (QFileInfo(target).isRelative())
+                target = fi.absolutePath() + QLatin1Char('/')
+                    + target;
+            path = QDir::cleanPath(target);
+            continue;
+        }
+        const QString parent =
+            QFileInfo(fi.absolutePath()).canonicalFilePath();
+        if (parent.isEmpty()) break;
+        const QString name = fi.fileName();
+        const QString joined = name.isEmpty()
+            ? parent
+            : QDir::cleanPath(parent + QLatin1Char('/') + name);
+        if (joined == path) break;
+        path = joined;
+    }
+    return path;
+}
+
+// Same file? "~", "."/"..", symlinks (final, dangling, or a
+// symlinked parent folder) and hard links must not let one
+// file open in two tabs, or let Save As silently overwrite a
+// file another tab is editing. Existing files also compare by
+// device+inode, so hard links and bind-mounted aliases count;
+// not-yet-existing ones compare by resolvedForCompare().
 inline bool samePath(const QString& a, const QString& b,
                      const QString& home) {
     const QString fa = absoluteClean(a, home);
     const QString fb = absoluteClean(b, home);
     if (fa.isEmpty() || fb.isEmpty()) return false;
     if (fa == fb) return true;
-    const QString ca = QFileInfo(fa).canonicalFilePath();
-    const QString cb = QFileInfo(fb).canonicalFilePath();
-    return !ca.isEmpty() && ca == cb;
+    if (resolvedForCompare(fa) == resolvedForCompare(fb))
+        return true;
+    struct stat sa, sb;
+    return ::stat(QFile::encodeName(fa).constData(), &sa) == 0
+        && ::stat(QFile::encodeName(fb).constData(), &sb) == 0
+        && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
 }
 
 // Dialog name filters, widest last: the editor refuses binary

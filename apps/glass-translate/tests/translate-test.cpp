@@ -2477,6 +2477,37 @@ int main(int argc, char** argv) {
         check(ok2.value("result").toString() == "Hello world"
                   && ok2.value("detected").toString() == "fr",
               "parse joins segments");
+        // batch553: a malformed segment must refuse the whole
+        // reply, never join the survivors into a partial result
+        // presented as complete.
+        check(!parseOnlineResponse(
+                   "[[[\"Hello \",\"Bonjour \"],null,"
+                   "[\"world\",\"le monde\"]],null,\"fr\"]")
+                   .value("ok").toBool()
+              && !parseOnlineResponse(
+                      "[[[\"Hello \",\"Bonjour \"],[],"
+                      "[\"world\",\"le monde\"]],null,\"fr\"]")
+                      .value("ok").toBool()
+              && !parseOnlineResponse(
+                      "[[[\"Hello \",\"Bonjour \"],"
+                      "[42,\"le monde\"]],null,\"fr\"]")
+                      .value("ok").toBool()
+              && !parseOnlineResponse(
+                      "[[[\"Hello \",\"Bonjour \"],"
+                      "[null,\"le monde\"]],null,\"fr\"]")
+                      .value("ok").toBool()
+              && !parseOnlineResponse(
+                      "[[[\"Hello \",\"Bonjour \"],\"world\"],"
+                      "null,\"fr\"]")
+                      .value("ok").toBool()
+              && !parseOnlineResponse(
+                      "[[[\"Hello\",\"Bonjour\"]],null,true]")
+                      .value("ok").toBool(),
+              "batch553 malformed segment refused, no partial result");
+        check(parseOnlineResponse(
+                  "[[[\"Hello\",\"Bonjour\"]],null,null]")
+                  .value("ok").toBool(),
+              "batch553 null detected still accepted");
         check(!parseOnlineResponse("not json").value("ok").toBool()
                   && !parseOnlineResponse("{}").value("ok").toBool()
                   && !parseOnlineResponse("[]").value("ok").toBool()

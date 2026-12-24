@@ -13,6 +13,9 @@
 #include <QImage>
 #include <QProcessEnvironment>
 #include <QSettings>
+#include <QDirIterator>
+#include <algorithm>
+#include <sys/stat.h>
 
 namespace {
 bool copyImageToClipboard(const QString& path);
@@ -371,23 +374,107 @@ void ShotBackend::setIncludePopupParents(bool on) {
               false);
     emit changed();
 }
+namespace {
+// Backend batch478: refreshRecents() runs on the GUI thread in
+// the constructor and after every capture/save/trash/location
+// change. It entryInfoList-loaded EVERY matching file in the
+// save folder (Pictures/Desktop/Downloads/custom) and sorted
+// them before capping the strip at 18, so a flooded folder
+// froze Screenshot on open. Cap both the entries scanned and
+// the candidates kept, and say so honestly when a cap is hit
+// instead of silently showing a possibly-incomplete strip.
+constexpr int kMaxRecentCandidates = 10000;
+constexpr int kMaxScannedEntries = 50000;
+constexpr int kMaxNameChars = 512;
+const QString kRecentsScanNote = QStringLiteral(
+    "Your save folder holds more captures than Screenshot can "
+    "scan at once — some recent captures may be missing.");
+
+// QDir::Files lists a symlink whatever it points at, so a link
+// to a FIFO/device named *-annotated*.png was listed as a
+// recent capture; its thumbnail Image and open/copy paths then
+// open the FIFO. Judge the real file type with stat (following
+// symlinks, so a link to a regular capture still lists; trash
+// still removes the link itself, never the target).
+bool isRegularFile(const QString& path) {
+    struct stat st {};
+    return ::stat(path.toUtf8().constData(), &st) == 0
+        && S_ISREG(st.st_mode);
+}
+
+// A filename is attacker-controlled display text: bidi
+// overrides and control characters in it spoof the strip and
+// accessible name. Strip them for display only; the path
+// stays byte-exact so open/trash target the real file.
+QString cleanRecentName(const QFileInfo& info) {
+    const QString raw = info.fileName();
+    QString out;
+    out.reserve(raw.size());
+    for (const QChar c : raw) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Other_Control || cat == QChar::Other_Format
+            || cat == QChar::Separator_Line
+            || cat == QChar::Separator_Paragraph)
+            continue;
+        out.append(c);
+        if (out.size() >= kMaxNameChars) break;
+    }
+    out = out.trimmed();
+    return out.isEmpty() ? QStringLiteral("Screenshot.png") : out;
+}
+} // namespace
+
 void ShotBackend::refreshRecents() {
     m_recents.clear();
-    QDir dir(saveDir());
-    const QFileInfoList files = dir.entryInfoList(
-        {QStringLiteral("Glass Screenshot*.png"),
-         QStringLiteral("*-annotated*.png"),
-         QStringLiteral("*-cropped*.png")},
-        QDir::Files, QDir::Time);
-    for (const QFileInfo& info : files) {
+    QList<QFileInfo> found;
+    int scanned = 0;
+    bool truncated = false;
+    QDirIterator it(saveDir(),
+                    {QStringLiteral("Glass Screenshot*.png"),
+                     QStringLiteral("*-annotated*.png"),
+                     QStringLiteral("*-cropped*.png")},
+                    QDir::Files);
+    while (it.hasNext()) {
+        if (++scanned > kMaxScannedEntries
+            || found.size() >= kMaxRecentCandidates) {
+            truncated = true;
+            break;
+        }
+        QFileInfo info(it.next());
+        if (!isRegularFile(info.absoluteFilePath())) continue;
+        found << info;
+    }
+    // Newest first, as QDir::Time listed them before.
+    std::sort(found.begin(), found.end(),
+              [](const QFileInfo& a, const QFileInfo& b) {
+                  if (a.lastModified() != b.lastModified())
+                      return a.lastModified() > b.lastModified();
+                  return a.fileName() < b.fileName();
+              });
+    for (const QFileInfo& info : found) {
         if (m_recents.size() >= 18) break;
         m_recents << QVariantMap{
             {QStringLiteral("path"), info.absoluteFilePath()},
-            {QStringLiteral("name"), info.fileName()},
+            {QStringLiteral("name"), cleanRecentName(info)},
             {QStringLiteral("modifiedText"),
              info.lastModified().toString(QStringLiteral("d MMM, HH:mm"))},
             {QStringLiteral("sizeText"), formatBytes(info.size())}};
     }
+    // A cap note must not clobber a specific error already on
+    // screen (the constructor's default pick/unavailable
+    // status is not specific, so the note may replace it);
+    // a stale cap note clears once the folder fits again.
+    const bool defaultStatus =
+        m_status == QStringLiteral("Pick a capture mode, then Capture.")
+        || m_status.startsWith(QStringLiteral("Capture is unavailable"))
+        || m_status == kRecentsScanNote;
+    if (truncated && (defaultStatus || !m_isError))
+        setStatus(kRecentsScanNote, true);
+    else if (!truncated && m_status == kRecentsScanNote)
+        setStatus(m_available
+                      ? QStringLiteral("Pick a capture mode, then Capture.")
+                      : QStringLiteral("Capture is unavailable on this system. You can still open an existing image or a recent capture and annotate it."),
+                  !m_available);
     emit changed();
 }
 namespace {
@@ -444,6 +531,15 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     const QString stamp = QDateTime::currentDateTime()
                         .toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
     const QString file = shotoptions::uniqueCapturePath(dir, stamp);
+    if (file.isEmpty()) {
+        // Every candidate name is taken (files or planted
+        // links, security batch456): refuse honestly, run
+        // nothing, never hand spectacle a linked name.
+        setStatus(QStringLiteral("No free screenshot name in %1 — move some captures aside first. Nothing was saved.")
+                      .arg(saveLocationLabel()), true);
+        emit changed();
+        return;
+    }
     const QString label = shotoptions::modeLabel(mode);
     const QStringList args = shotoptions::captureArgs(
         mode, delaySeconds, m_options.includePointer,

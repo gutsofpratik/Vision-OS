@@ -31,6 +31,64 @@ bool saveList(const QString& name, const QVariantList& list) {
     return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// Security batch411: a mailto: argument is untrusted input --
+// any app or web page invoking the scheme handler chooses its
+// recipient/subject/body, and the intake below persists it as
+// the user's own draft. Header fields therefore never carry
+// CR/LF or other controls (a stored "Hi\r\nBcc: ..." subject is
+// a header-injection payload for the transport that lands
+// later) or bidi overrides (draft-list display spoofing), and
+// the recipient must be a plain addr-spec list.
+bool isBidiControl(ushort u) {
+    return (u >= 0x202a && u <= 0x202e)
+        || (u >= 0x2066 && u <= 0x2069)
+        || u == 0x200e || u == 0x200f || u == 0x061c;
+}
+QString stripHeaderUnsafe(const QString& in) {
+    QString out;
+    out.reserve(in.size());
+    for (const QChar c : in) {
+        const ushort u = c.unicode();
+        if (u < 0x20 || u == 0x7f || isBidiControl(u)) continue;
+        out += c;
+    }
+    return out;
+}
+bool validRecipientList(const QString& in) {
+    if (in.isEmpty()) return true;
+    if (in.size() > 998) return false;
+    for (const QString& part : in.split(QLatin1Char(','))) {
+        const QString addr = part.trimmed();
+        const qsizetype at = addr.indexOf(QLatin1Char('@'));
+        if (addr.size() < 3 || addr.size() > 320 || at <= 0
+            || at != addr.lastIndexOf(QLatin1Char('@'))
+            || at == addr.size() - 1)
+            return false;
+        for (const QChar c : addr) {
+            if (c.isLetterOrNumber()) continue;
+            if (!QStringLiteral("._%+-@").contains(c)) return false;
+        }
+    }
+    return true;
+}
+QString cleanMailtoBody(const QString& in) {
+    QString out;
+    out.reserve(qMin<qsizetype>(in.size(), 32768));
+    for (const QChar c : in) {
+        const ushort u = c.unicode();
+        if (u == 0x0d) continue; // CRLF/CR -> LF below
+        if ((u < 0x20 && c != QLatin1Char('\n')
+             && c != QLatin1Char('\t')) || u == 0x7f)
+            continue;
+        out += c;
+        if (out.size() > 32768) break;
+    }
+    if (out.size() > 32768)
+        out = out.left(32768)
+            + QStringLiteral("\n\n[Truncated — the mail link "
+                             "body was too long.]");
+    return out;
+}
 } // namespace
 
 MailBackend::MailBackend(QObject* parent) : QObject(parent) {
@@ -40,16 +98,58 @@ MailBackend::MailBackend(QObject* parent) : QObject(parent) {
     // Share-sheet / x-scheme-handler/mailto intake: a mailto:
     // argument becomes a real draft (subject/body/recipient
     // from the URL), so sharing to Mail lands somewhere true.
+    // Bounded + header-safe (security batch411): the link is
+    // untrusted, so an oversize link creates no draft at all
+    // (first-party share links stay far below the cap: Notes
+    // truncates its mailto body at 1800 chars), the recipient
+    // (path plus any ?to=) must be a plain addr-spec list,
+    // subject/body are stripped and capped, and ?cc=/?bcc=
+    // are surfaced instead of silently dropped -- there is
+    // no Cc/Bcc field yet, so the draft must not pretend the
+    // link's copies were kept.
     for (const QString& arg : QCoreApplication::arguments().mid(1)) {
         if (!arg.startsWith(QStringLiteral("mailto:"),
                             Qt::CaseInsensitive)) continue;
+        if (arg.size() > 65536) {
+            m_error = QStringLiteral(
+                "That mail link is too large, so no draft was "
+                "created from it.");
+            break;
+        }
         const QUrl url(arg);
         const QUrlQuery q(url);
-        saveDraft(QString(), url.path(),
-                  q.queryItemValue(QStringLiteral("subject"),
-                                   QUrl::FullyDecoded),
-                  q.queryItemValue(QStringLiteral("body"),
-                                   QUrl::FullyDecoded));
+        QString recipient = url.path().trimmed();
+        const QString toQuery = q.queryItemValue(
+            QStringLiteral("to"), QUrl::FullyDecoded).trimmed();
+        if (!toQuery.isEmpty())
+            recipient = recipient.isEmpty()
+                ? toQuery
+                : recipient + QLatin1Char(',') + toQuery;
+        if (!validRecipientList(recipient)) {
+            m_error = QStringLiteral(
+                "That mail link has an invalid recipient, so no "
+                "draft was created from it.");
+            break;
+        }
+        const QString subject = stripHeaderUnsafe(
+            q.queryItemValue(QStringLiteral("subject"),
+                             QUrl::FullyDecoded)).left(512);
+        const QString body = cleanMailtoBody(
+            q.queryItemValue(QStringLiteral("body"),
+                             QUrl::FullyDecoded));
+        saveDraft(QString(), recipient, subject, body);
+        const bool hasCopies =
+            !q.queryItemValue(QStringLiteral("cc"),
+                              QUrl::FullyDecoded).trimmed().isEmpty()
+            || !q.queryItemValue(QStringLiteral("bcc"),
+                                 QUrl::FullyDecoded).trimmed().isEmpty();
+        if (hasCopies && m_error.isEmpty()) {
+            m_error = QStringLiteral(
+                "The mail link's Cc/Bcc were not added — Mail "
+                "has no Cc/Bcc field yet. Check the draft "
+                "before using it.");
+            emit changed();
+        }
         break;
     }
 }

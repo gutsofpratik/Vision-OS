@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <cstdio>
+#include <unistd.h>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const char* what) {
@@ -116,6 +117,46 @@ int main(int argc, char** argv) {
     g.close();
     check(!samePath(link, other, home),
           "symlink is not a different file");
+
+    // Aliases that are not a plain final-component symlink
+    // (batch508): a hard link is the same file under another
+    // name, a symlinked folder aliases a not-yet-created file
+    // inside it, and a dangling final symlink aliases its
+    // not-yet-created target. One file, one tab -- Save As must
+    // not clobber another tab through any of these.
+    const QString hard = tmp.path() + QStringLiteral("/hard.txt");
+    check(::link(QFile::encodeName(real).constData(),
+                 QFile::encodeName(hard).constData()) == 0,
+          "make hard link");
+    check(samePath(hard, real, home), "hard link is its file");
+    check(!samePath(hard, other, home),
+          "hard link is not a different file");
+    QDir dir(tmp.path());
+    check(dir.mkdir(QStringLiteral("realdir")), "make real dir");
+    const QString linkdir = tmp.path() + QStringLiteral("/linkdir");
+    check(QFile::link(tmp.path() + QStringLiteral("/realdir"),
+                      linkdir),
+          "make folder symlink");
+    check(samePath(linkdir + QStringLiteral("/new.txt"),
+                   tmp.path() + QStringLiteral("/realdir/new.txt"),
+                   home),
+          "symlinked folder aliases uncreated file inside");
+    check(!samePath(linkdir + QStringLiteral("/new.txt"),
+                    tmp.path() + QStringLiteral("/realdir/other.txt"),
+                    home),
+          "symlinked folder keeps distinct names distinct");
+    const QString dangle = tmp.path() + QStringLiteral("/dangle.txt");
+    check(QFile::link(QStringLiteral("notyet.txt"), dangle),
+          "make dangling symlink");
+    check(samePath(dangle,
+                   tmp.path() + QStringLiteral("/notyet.txt"), home),
+          "dangling symlink aliases its uncreated target");
+    const QString loop1 = tmp.path() + QStringLiteral("/loop1.txt");
+    const QString loop2 = tmp.path() + QStringLiteral("/loop2.txt");
+    check(QFile::link(loop2, loop1) && QFile::link(loop1, loop2),
+          "make symlink loop");
+    check(!samePath(loop1, real, home),
+          "symlink loop terminates, is not a real file");
 
     // Filters: text first, All files last (binary refused on open).
     const QStringList filters = nameFilters();
