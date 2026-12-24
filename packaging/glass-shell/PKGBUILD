@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=290
+pkgrel=291
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'

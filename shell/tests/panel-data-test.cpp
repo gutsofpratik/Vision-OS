@@ -91,6 +91,19 @@ int main(int argc, char** argv) {
               && presentWatchStep(3)
                      == PresentAction::RestartShell,
           "present-watch remap then restart");
+    // Black-desktop P0 Dec 25: per-surface proof timing and
+    // the none-exposed (VT-return) stall, fullscreen exempt.
+    check(!presentProofDue(1000, 0, 5999)
+              && presentProofDue(1000, 0, 6000)
+              && !presentProofDue(1000, 5000, 99999)
+              && !presentStalled(1000, 5000, 14999)
+              && presentStalled(1000, 5000, 15000)
+              && !presentStalled(6000, 5000, 99999)
+              && !presentNoneExposedStall(1000, 20999, false)
+              && presentNoneExposedStall(1000, 21000, false)
+              && !presentNoneExposedStall(1000, 99999, true)
+              && !presentNoneExposedStall(0, 99999, false),
+          "present-watch proof/stall/none-exposed timing");
 
     // Cache-read latency: the panel-open path is property
     // reads of already-parsed QVariantLists. 10k reads of a

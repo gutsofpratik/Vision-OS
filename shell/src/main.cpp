@@ -14,6 +14,8 @@
 #include "glassfont.h"
 #include "glasswallpaper.h"
 #include <QQuickWindow>
+#include <QQuickItem>
+#include <vector>
 #include <QRegion>
 #ifdef GLASS_HAVE_LAYER_SHELL
 #include <LayerShellQt/Window>
@@ -23,6 +25,7 @@
 #include <atomic>
 #include <thread>
 #include "appsmodel.h"
+#include "focusedapp.h"
 #include "systemcontroller.h"
 #include "surfacehost.h"
 #include "paneldata.h"
@@ -276,95 +279,199 @@ int main(int argc, char* argv[]) {
                      &QFileSystemWatcher::directoryChanged,
                      &app, reanchorDock);
     // Present watch (panel rebuild Dec 22; black-on-app-
-    // close: Photos/Store close -> black >3 min, manual
-    // shell kill restored): the heartbeat proves the GUI
-    // timer ticks, NOT that surfaces present -- a wedged
-    // render thread or stale layer surface blacked the
-    // desktop forever under a healthy heartbeat, so the
-    // supervisor never acted. Proof cycle every 30 s:
-    // request a menubar repaint (small surface; update()
-    // swaps even with an unchanged scene); no frameSwapped
-    // within 10 s = miss. Misses remap the wallpaper
-    // (force KWin recomposite of the full-screen surface
-    // app-close leaves black); 3 consecutive misses across
-    // remaps exit(1) so the supervisor restarts the shell
-    // -- the recovery Pratik did by hand, bounded to
-    // ~2 min worst case instead of forever. Never while
-    // locked (lock surfaces own presentation then; the
-    // marker is the same one lockguard/supervisor read).
-    static std::atomic<qint64> lastFrameMonoMs{0};
+    // close; black-desktop P0 Dec 25 QEMU gen726.1/727.1:
+    // desktop black ~60-120 s after Terminal+desktop click,
+    // after VT-switch return, and ~2 min after login, with
+    // glass-shell + kwin alive, no coredump, kwin idle-
+    // spinning; shell restart recovered). The old watch
+    // proved only the menubar, on a 30 s tick checked the
+    // NEXT tick, and reset forever while the menubar was
+    // not exposed (654588c) -- a black wallpaper/output
+    // under a swapping menubar, and the nothing-exposed
+    // VT-return state, were both invisible to it forever.
+    // Now every core surface (wallpaper/menubar/dock) is
+    // tracked: no frameSwapped for kPresentStaleMs earns a
+    // proof update() (update() swaps even with an unchanged
+    // scene); no swap within kPresentProofDeadlineMs of the
+    // proof is a stall. Stalls remap the core surfaces with
+    // forced full damage (a bare hide/show of an unchanged
+    // software-backend scene can remap to black); the third
+    // consecutive stall exit(1)s for the supervisor restart
+    // that recovered the guest by hand. Nothing exposed for
+    // kPresentNoneExposedGraceMs with no fullscreen app is
+    // the VT-return shape: remap only, never restart on
+    // that signal alone (overview/fullscreen hide surfaces
+    // legitimately). Never while locked. State is mirrored
+    // to $XDG_RUNTIME_DIR/glass-shell.present every tick so
+    // a TTY can read per-surface frame age/exposure when
+    // the journal is unusable (gen726.1 guest).
+    struct CoreSurface {
+        QQuickWindow* w;
+        const char* name;
+        std::atomic<qint64> lastFrameMs{0};
+        qint64 proofMs = 0;
+    };
     auto monoMsNow = [] {
         return std::chrono::duration_cast<
             std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch())
             .count();
     };
-    lastFrameMonoMs.store(monoMsNow());
-    if (menubarWindow)
-        QObject::connect(menubarWindow,
-            &QQuickWindow::frameSwapped, &app,
-            [monoMsNow] { lastFrameMonoMs.store(monoMsNow()); },
-            Qt::DirectConnection);
+    // Heap-held: frameSwapped (render thread, direct) writes
+    // lastFrameMs for the process lifetime.
+    auto* coreSurfaces = new std::vector<CoreSurface*>();
+    auto addCore = [&](QQuickWindow* w, const char* name) {
+        if (!w) return;
+        auto* cs = new CoreSurface{w, name};
+        cs->lastFrameMs.store(monoMsNow());
+        coreSurfaces->push_back(cs);
+        QObject::connect(w, &QQuickWindow::frameSwapped, &app,
+            [cs, monoMsNow] {
+                cs->lastFrameMs.store(monoMsNow());
+            }, Qt::DirectConnection);
+    };
+    addCore(wallpaperWindow, "wallpaper");
+    addCore(menubarWindow, "menubar");
+    addCore(dockWindow, "dock");
+    auto remapCore = [coreSurfaces](const char* why) {
+        qWarning() << "glass-shell: present-watch remap"
+                   << why;
+        for (CoreSurface* cs : *coreSurfaces) {
+            cs->proofMs = 0;
+            cs->lastFrameMs.store(
+                std::chrono::duration_cast<
+                    std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now()
+                        .time_since_epoch()).count());
+            if (!cs->w->isVisible()) continue;
+            cs->w->hide();
+            cs->w->show();
+            // Force full scene damage: an unchanged software
+            // scene may otherwise remap without repainting
+            // and KWin composites the empty buffer black.
+            if (cs->w->contentItem())
+                cs->w->contentItem()->update();
+            cs->w->update();
+        }
+    };
     QTimer presentWatch;
-    presentWatch.setInterval(30000);
-    int presentMisses = 0;
-    qint64 proofRequestedMs = 0;
+    presentWatch.setInterval(
+        int(GlassPanel::kPresentTickMs));
+    int presentStalls = 0;
+    qint64 noneExposedSinceMs = 0;
     QObject::connect(&presentWatch, &QTimer::timeout, &app,
-        [&, monoMsNow] {
-            if (!menubarWindow) return;
-            const QString marker = GlassLock::markerPath();
-            if (!marker.isEmpty() && QFile::exists(marker)) {
-                presentMisses = 0; proofRequestedMs = 0; return;
-            }
-            // Overview/Mission Control/fullscreen stand-down
-            // (overview/random crash audit Dec 23): while the
-            // compositor covers/hides the menu bar it
-            // legitimately does not present, however long the
-            // user sits there -- counting those as misses
-            // exit(1)-restarted the shell ~90 s into Overview,
-            // read as a sudden desktop crash. Not exposed =
-            // not proof-eligible: reset and wait. A wedged
-            // render thread on a VISIBLE desktop still misses
-            // and recovers exactly as before.
-            if (!menubarWindow->isExposed()) {
-                presentMisses = 0; proofRequestedMs = 0; return;
-            }
+        [&, monoMsNow, remapCore] {
+            if (coreSurfaces->empty()) return;
             const qint64 now = monoMsNow();
-            if (proofRequestedMs > 0
-                    && lastFrameMonoMs.load()
-                           < proofRequestedMs) {
-                ++presentMisses;
-                qWarning() << "glass-shell: present-watch miss"
-                           << presentMisses
-                           << "(no frameSwapped after repaint"
-                              " request; desktop may be black)";
-                switch (GlassPanel::presentWatchStep(
-                        presentMisses)) {
-                case GlassPanel::PresentAction::Remap:
-                    if (wallpaperWindow) {
-                        wallpaperWindow->hide();
-                        wallpaperWindow->show();
-                        wallpaperWindow->update();
+            const QString marker = GlassLock::markerPath();
+            const bool locked = !marker.isEmpty()
+                && QFile::exists(marker);
+            // Mirror state for TTY diagnosis (journal was
+            // unusable in the gen726.1 guest).
+            {
+                const QString dir = QString::fromLocal8Bit(
+                    qgetenv("XDG_RUNTIME_DIR"));
+                if (!dir.isEmpty()) {
+                    QSaveFile f(dir + QStringLiteral(
+                        "/glass-shell.present"));
+                    if (f.open(QIODevice::WriteOnly)) {
+                        QByteArray out = QByteArray::number(
+                            QCoreApplication::applicationPid())
+                            + " stalls="
+                            + QByteArray::number(presentStalls)
+                            + (locked ? " locked" : "");
+                        for (CoreSurface* cs : *coreSurfaces)
+                            out += ' ' + QByteArray(cs->name)
+                                + ":ageMs="
+                                + QByteArray::number(
+                                      now - cs->lastFrameMs.load())
+                                + ",exposed="
+                                + (cs->w->isExposed() ? "1" : "0")
+                                + ",visible="
+                                + (cs->w->isVisible() ? "1" : "0");
+                        f.write(out + '\n');
+                        f.commit();
                     }
+                }
+            }
+            if (locked) {
+                presentStalls = 0;
+                noneExposedSinceMs = 0;
+                for (CoreSurface* cs : *coreSurfaces)
+                    cs->proofMs = 0;
+                return;
+            }
+            bool anyExposed = false;
+            bool anyStalled = false;
+            bool allProofsAnswered = true;
+            for (CoreSurface* cs : *coreSurfaces) {
+                if (!cs->w->isVisible() || !cs->w->isExposed())
+                    continue;
+                anyExposed = true;
+                const qint64 last = cs->lastFrameMs.load();
+                if (cs->proofMs > 0 && last >= cs->proofMs)
+                    cs->proofMs = 0; // proof answered
+                if (GlassPanel::presentStalled(
+                        last, cs->proofMs, now)) {
+                    anyStalled = true;
+                    qWarning() << "glass-shell: present-watch"
+                               << cs->name
+                               << "stalled: no frameSwapped"
+                               << (now - cs->proofMs)
+                               << "ms after proof update";
+                }
+                if (cs->proofMs > 0)
+                    allProofsAnswered = false;
+            }
+            if (anyStalled) {
+                ++presentStalls;
+                switch (GlassPanel::presentWatchStep(
+                        presentStalls)) {
+                case GlassPanel::PresentAction::Remap:
+                    remapCore("proof stall");
                     break;
                 case GlassPanel::PresentAction::RestartShell:
                     qWarning() << "glass-shell: present-watch"
                         " restarting shell for supervisor"
-                        " (surfaces not presenting)";
+                        " (core surfaces not presenting)";
                     QCoreApplication::exit(1);
                     return;
                 case GlassPanel::PresentAction::None:
                     break;
                 }
-            } else if (proofRequestedMs > 0) {
-                presentMisses = 0;
+                return;
             }
-            proofRequestedMs = now;
-            menubarWindow->update();
-            // No wallpaper update(): proof is menubar
-            // frameSwapped; forcing a fullscreen frame every
-            // 30 s at idle is pure composite cost on VM GL.
-            // Remap branch still remaps on a real miss.
+            if (anyExposed && allProofsAnswered)
+                presentStalls = 0;
+            if (!anyExposed) {
+                if (noneExposedSinceMs == 0)
+                    noneExposedSinceMs = now;
+                auto* focused = engine.singletonInstance<
+                    FocusedApp*>(qmlTypeId("GlassShell", 1, 0,
+                                            "FocusedApp"));
+                // No FocusedApp signal = cannot tell fullscreen
+                // from VT-black; keep the 654588c stand-down
+                // rather than remapping over a fullscreen app.
+                if (focused && GlassPanel::
+                        presentNoneExposedStall(
+                            noneExposedSinceMs, now,
+                            focused->windowFullScreen())) {
+                    remapCore("no core surface exposed");
+                    noneExposedSinceMs = now;
+                }
+                return;
+            }
+            noneExposedSinceMs = 0;
+            for (CoreSurface* cs : *coreSurfaces) {
+                if (!cs->w->isVisible() || !cs->w->isExposed())
+                    continue;
+                if (GlassPanel::presentProofDue(
+                        cs->lastFrameMs.load(), cs->proofMs,
+                        now)) {
+                    cs->proofMs = now;
+                    cs->w->update();
+                }
+            }
         });
     presentWatch.start();
     writeHeartbeat(2); // exec: timer ticks (phase 3) from here

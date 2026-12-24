@@ -216,5 +216,42 @@ inline PresentAction presentWatchStep(int consecutiveMisses) {
     if (consecutiveMisses < 3) return PresentAction::Remap;
     return PresentAction::RestartShell;
 }
+// Black-desktop P0 (Dec 25 QEMU gen726.1/727.1): the watch
+// above only ever proved the MENUBAR, on a 30 s tick checked
+// the tick after, and stood down forever while the menubar
+// was not exposed -- so a black wallpaper/output with a
+// swapping menubar, and the VT-return black (nothing exposed),
+// both ran forever with shell+kwin alive. The watch now
+// tracks frameSwapped per core surface (wallpaper/menubar/
+// dock): a surface with no swap for kPresentStaleMs gets a
+// proof update(); no swap within kPresentProofDeadlineMs of
+// that proof is one stall (remap with forced damage, restart
+// on the third). No core surface exposed at all for
+// kPresentNoneExposedGraceMs (and no fullscreen app owning
+// the output) is the VT-return shape: remap, never restart
+// on that signal alone (overview/fullscreen legitimately
+// hide surfaces; the exposed-surface proof path still
+// escalates to restart when surfaces are exposed but wedged).
+inline constexpr qint64 kPresentTickMs = 2000;
+inline constexpr qint64 kPresentStaleMs = 5000;
+inline constexpr qint64 kPresentProofDeadlineMs = 10000;
+inline constexpr qint64 kPresentNoneExposedGraceMs = 20000;
+inline bool presentProofDue(qint64 lastFrameMs, qint64 proofMs,
+                            qint64 nowMs) {
+    return proofMs == 0
+        && nowMs - lastFrameMs >= kPresentStaleMs;
+}
+inline bool presentStalled(qint64 lastFrameMs, qint64 proofMs,
+                           qint64 nowMs) {
+    return proofMs > 0 && lastFrameMs < proofMs
+        && nowMs - proofMs >= kPresentProofDeadlineMs;
+}
+inline bool presentNoneExposedStall(qint64 noneExposedSinceMs,
+                                    qint64 nowMs,
+                                    bool fullscreenApp) {
+    return !fullscreenApp && noneExposedSinceMs > 0
+        && nowMs - noneExposedSinceMs
+               >= kPresentNoneExposedGraceMs;
+}
 
 } // namespace GlassPanel

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Black-desktop P0 guards (Dec 25 QEMU gen726.1/727.1).
+
+Desktop went black ~60-120 s after Terminal+desktop click,
+after VT-switch return, and ~2 min after login, shell+kwin
+alive. The old present-watch proved only the menubar on a
+30 s tick and stood down forever while it was not exposed,
+so both black shapes were invisible to it. These checks pin
+the per-core-surface proof, the bounded none-exposed
+recovery, forced-damage remap, and the TTY state mirror.
+"""
+import pathlib, sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+fails = []
+n = 0
+def check(name, cond):
+    global n; n += 1
+    if not cond:
+        fails.append(name); print("FAIL", name)
+def read(p): return (ROOT / p).read_text()
+
+main = read("shell/src/main.cpp")
+panel = read("shell/src/paneldata.h")
+
+# Every core surface is proof-tracked, not just the menubar.
+for name in ("wallpaper", "menubar", "dock"):
+    check(f"core surface tracked {name}",
+          f'addCore({name}Window, "{name}")' in main)
+check("frameSwapped per core surface",
+      main.count("&QQuickWindow::frameSwapped") == 1
+      and "cs->lastFrameMs.store" in main)
+check("old 30s menubar-only watch gone",
+      "presentWatch.setInterval(30000)" not in main
+      and "proofRequestedMs" not in main)
+check("exposed gate no longer resets forever",
+      "if (!menubarWindow->isExposed())" not in main)
+
+# Timing policy lives in paneldata.h (unit-tested there).
+for token in ("kPresentTickMs = 2000", "kPresentStaleMs = 5000",
+              "kPresentProofDeadlineMs = 10000",
+              "kPresentNoneExposedGraceMs = 20000",
+              "presentProofDue", "presentStalled",
+              "presentNoneExposedStall"):
+    check(f"paneldata {token}", token in panel)
+check("watch tick from policy",
+      "GlassPanel::kPresentTickMs" in main)
+check("proof update on stale surface",
+      "GlassPanel::presentProofDue(" in main
+      and "cs->w->update()" in main)
+check("stall escalation remap then restart",
+      "GlassPanel::presentWatchStep(" in main
+      and "QCoreApplication::exit(1)" in main)
+
+# Remap forces damage (bare hide/show can remap to black on
+# the software backend) and covers all core surfaces.
+check("remap forced damage",
+      "cs->w->contentItem()->update()" in main
+      and "cs->w->hide()" in main and "cs->w->show()" in main)
+
+# None-exposed (VT-return) recovery is bounded and
+# fullscreen-exempt; it never restarts on that signal alone.
+check("none-exposed stall gated on fullscreen",
+      "presentNoneExposedStall(" in main
+      and "windowFullScreen()" in main)
+check("none-exposed remaps only",
+      'remapCore("no core surface exposed")' in main)
+
+# Locked stand-down kept; TTY-readable state mirror added
+# (journal unusable in the gen726.1 guest).
+check("locked stand-down kept", "GlassLock::markerPath()" in main)
+check("present state mirror",
+      "glass-shell.present" in main and "ageMs=" in main
+      and "exposed=" in main)
+
+print(f"{n - len(fails)}/{n} black-desktop checks pass")
+sys.exit(1 if fails else 0)
