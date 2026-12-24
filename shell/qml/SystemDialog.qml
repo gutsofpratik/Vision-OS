@@ -9,7 +9,7 @@ import GlassUI as GlassUI
 // of the old inline "Confirm Restart" menu row. Same grammar
 // as GlassDialog in the apps (Tahoe video 07:34): full-output
 // pale-grey wash in Light / black dim in Dark, centred
-// near-opaque card (radius 20, hairline, soft shadow),
+// near-opaque card (radius 20, hairline, no shadow),
 // left-aligned Inter title/message, STACKED full-width pill
 // buttons (primary accent on top, Cancel grey below), plain
 // Vision mark at top-left -- no "!" disc, no stock dialog.
@@ -96,9 +96,7 @@ Window {
                 MouseArea { anchors.fill: parent
                             cursorShape: Qt.ArrowCursor
                             onClicked: primaryBtn.forceActiveFocus() } }
-    Rectangle { x: panel.x - 2; y: panel.y + 10
-                width: panel.width + 4; height: panel.height
-                radius: 22; color: Theme.shadow; opacity: 0.55 }
+    // No drop shadow (Dec 24): hairline + backdrop wash only.
     Rectangle {
         id: panel
         anchors.centerIn: parent

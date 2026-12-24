@@ -6,7 +6,7 @@
 //
 // Pipeline position (per GITHUB_LIQUID_GLASS_STUDY.md ISO direction):
 //   backdrop capture (expanded margin)
-//     -> dual Kawase blur (heavy interior frost, 12-24px class)
+//     -> dual Kawase blur (light interior frost, 5-13px class)
 //     -> THIS PASS: SDF bezel displacement -> saturation/adaptive tint
 //        -> <=1px dispersion -> Fresnel-style specular + inner shadow
 //        -> ~1% dither -> AA SDF mask
@@ -39,7 +39,7 @@ uniform vec4 surfaceRectPx;        // xy = top-left, zw = size, in capture px
 uniform float cornerRadiusPx;
 uniform float bezelPx;             // displacement band width (<=24, Dock 22)
 uniform float rimShiftPx;          // max rim displacement (<=24, Dock 20)
-uniform float rimCurve;            // OverShifted exponent (2.6 shared, CC 1.4)
+uniform float rimCurve;            // OverShifted exponent (1.6 plates, 1.4 Dock/CC)
 uniform float glassSaturation;     // 1.0-1.40, hue-safe rescale below
 uniform vec4 tintColor;            // rgb tint, a = tint strength 0..1
 uniform vec2 lightDir;             // global specular light direction (host: cos/sin once, not per pixel)
@@ -263,7 +263,7 @@ void main()
     // OverShifted exponential magnification profile (MIT, adapted):
     // sharper bend at the rim, smoother neutral centre than t^2.2,
     // closer to macOS Liquid Glass edge lensing. t=1 at edge, 0 centre.
-    float curveK = clamp(isnan(rimCurve) ? 2.6 : rimCurve, 0.5, 4.0);
+    float curveK = clamp(isnan(rimCurve) ? 1.6 : rimCurve, 0.5, 4.0);
     float curveE = exp(-curveK);
     float strength = (exp(-curveK * (1.0 - t)) - curveE) / (1.0 - curveE);
     // The SDF gradient (4 extra SDF evals) is only read by the
@@ -368,18 +368,25 @@ void main()
         // directional term keeps the global light readable, and
         // the counter-arc is 12% -- 35% closed the rim into a
         // uniform outline, worst in dark mode (chalk ring).
+        // Dec 24: crisper rim (mac top edge is a 1-2px
+        // bright line, f-0053/f-0057): inner feather
+        // 1.0->0.75px so the arc peaks at the edge.
         float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
-                      * smoothstep(0.0, 1.0 * dscale, inset);
+                      * smoothstep(0.0, 0.75 * dscale, inset);
         float topWrap = pow(clamp(-normal.y, 0.0, 1.0), 1.5);
         float facing = topWrap * 0.85
                      + pow(max(dot(normal, light), 0.0), 3.0) * 0.30;
         float counter = pow(max(dot(normal, -light), 0.0), 3.0) * 0.12;
         // Fresnel-ish boost at the very edge of the bezel.
-        float fresnel = pow(t, 3.0) * 0.15;
+        float fresnel = pow(t, 3.0) * 0.22; // Dec 24 rim-only lens glint
         // Cap the combined arc so specular can never blow past
         // white before the final clamp.
+        // Cap 0.65->0.80 (Dec 24): presets now carry
+        // specular 0.65-0.72 for the mac bright top rim;
+        // the old cap silently clipped every plate arc
+        // back to the faint outline Pratik rejected.
         float specular = min(rimBand * (facing + counter + fresnel)
-                             * specStrength, 0.65);
+                             * specStrength, 0.80);
         // Side rims catch the local band colour (yellow-ish
         // left, blue-ish right in the video), the top reads
         // near-white: blend the arc colour toward the saturated
@@ -404,7 +411,7 @@ void main()
                           * strength * 0.08;
         specular = min(specular + rimBand * fill * specStrength
                        + bevel * specStrength + caustic * specStrength
-                       + rimBand * angularGlow * specStrength, 0.70);
+                       + rimBand * angularGlow * specStrength, 0.85);
         vec3 arcColour = mix(vec3(1.0),
                              clamp(col * 1.7, 0.0, 1.0),
                              (1.0 - topWrap) * 0.45);

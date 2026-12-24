@@ -113,7 +113,7 @@ for token in ("Now Playing", "Stage", "Dark Mode", "Screenshot",
     check(f"kept control {token}", token in cc_code)
 
 # 6. Photo corrections Dec 23 18:55/18:56: off never greys
-# the tile, blue circle on / grey circle off, minimal shadow,
+# the tile, blue circle on / grey circle off, no shadow (Dec 24),
 # Clear glass truly clear.
 check("no disabled dimming in CC",
       "menuDisabledOpacity" not in cc)
@@ -121,11 +121,12 @@ check("tile opacity always full", cc.count("opacity: 1.0") >= 2)
 check("no white/bare disc sites",
       "whiteDisc: true" not in cc and "bareDisc: true" not in cc)
 check("on disc blue", "color: tile.on && tile.available\n                   ? Theme.accent : win.ccOffDisc" in cc)
-check("shadow minimal", "opacity: modelData * 0.32" in cc)
+check("shadow none (Dec 24)", "modelData * 0.32" not in cc
+      and "color: Theme.pieceShadow" not in cc)
 check("clear veil halved", "0.08 + 0.74 * tintT" in theme
       and "0.07 + 0.71 * tintT" in theme)
 check("off disc grey", "Qt.rgba(0.52, 0.54, 0.57" in theme)
-check("saturation carries wallpaper", "ccSaturation: 0.96" in theme)
+check("saturation enriches wallpaper", "ccSaturation: 1.22" in theme) # Dec 24 mac
 
 print(f"{n - len(fails)}/{n} checks pass")
 sys.exit(1 if fails else 0)

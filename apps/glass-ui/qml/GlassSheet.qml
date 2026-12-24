@@ -89,26 +89,8 @@ Item {
                         MouseArea { anchors.fill: parent; enabled: root._shown
                                     cursorShape: Qt.ArrowCursor
                                     onClicked: {} } }
-            // Layered soft shadow, same recipe as GlassDialog.
-            Repeater {
-                model: [{ dy: 18, a: 0.35 }, { dy: 10, a: 0.55 },
-                        { dy: 4, a: 0.8 }]
-                delegate: Rectangle {
-                    id: shadow
-                    required property var modelData
-                    x: panel.x - 2; y: panel.y + shadow.modelData.dy
-                    width: panel.width + 4; height: panel.height
-                    radius: Theme.radiusSheet + 2
-                    // Scale with the panel (GlassDialog recipe):
-                    // full-size shadows under the 0.96-scaling
-                    // panel fringed grey/black around it during
-                    // entrance/exit.
-                    scale: panel.scale
-                    transformOrigin: panel.transformOrigin
-                    color: Theme.shadowSoft
-                    opacity: panel.opacity * shadow.modelData.a
-                }
-            }
+            // No sheet shadow (Pratik Dec 24): backdrop
+            // wash + hairline only.
         }
     }
     Rectangle {

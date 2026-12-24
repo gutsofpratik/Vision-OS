@@ -5,12 +5,20 @@
 // Values are the study's per-surface recipe (GITHUB_LIQUID_GLASS_STUDY.md,
 // "Winning refraction recipe" table), translated from the browser lens to
 // compositor pixels, recalibrated by the Dec 19 video study (reports
-// 08/27/28 + cross-A R3): interior frost is HEAVY (hatch lines erased,
-// band edges soft over 40-80px; bend is rim-only), and the veil is
-// counted ONCE in QML at the per-class total, so the compositor tint
-// here is ~0.02-0.03 -- it must never stack a second veil into milk.
-// Blur classes: plates/CC 24, Dock 7 (measured light, f-0010), menu/capsule 12-14,
-// generic frost 20 (Kawase-equivalent px).
+// 08/27/28 + cross-A R3), then Dec 24 against the same frames
+// (Pratik on VMware: "refraction is not like mac"): mac Clear is
+// centre near-sharp, SATURATED wallpaper colour through the glass,
+// strong rim-only lensing, bright specular top rim, minimal
+// shadow -- the heavy-frost reading (blur 24, hatch erased) was
+// the defect, in QML tokens and here alike. The veil is counted
+// ONCE in QML at the per-class total, so the compositor tint here
+// is ~0.02-0.03 -- it must never stack a second veil into milk.
+// Blur classes (Kawase-equivalent px, ~3.5x the QML sigma of the
+// same class so both renderers land alike): Dock 5, CC 11,
+// Search/Launcher plates 13, menu/capsule 8-9, generic frost 12.
+// Saturation enriches everywhere (1.18-1.26, frag clamps >=1);
+// rimCurve 1.4-1.6 spreads the bend across the bezel (2.6 buried
+// it in the outer 2-4px under frost).
 #pragma once
 
 #include <algorithm>
@@ -46,12 +54,13 @@ struct GlassParams {
     float dispersionPx;  // <= 1, rim only
     bool displaced;      // false = Tier A frosted fallback for this surface
     float specular;      // rim arc strength; legibility surfaces gentler
-    // OverShifted exponent. 2.6 = shared recipe (Search/
-    // plates); CC and Dock use 1.4 so the bend spreads
-    // across the bezel instead of dying in the outer
-    // 2-4px under frost (batch11: Dock kink faint at 1.5
-    // in-scene, and this preset still carried 2.6).
-    float rimCurve = 2.6f;
+    // OverShifted exponent. Dec 24: 1.4 (Dock/CC) / 1.6
+    // (plates/menus/capsules) so the bend spreads across
+    // the bezel instead of dying in the outer 2-4px under
+    // frost (batch11 Dock kink; panel 2.6 bend invisible).
+    // Mirrors Theme dockRimExponent/ccRimCurve/
+    // panelRimExponent.
+    float rimCurve = 1.6f;
 };
 
 inline GlassParams presetFor(SurfaceKind kind)
@@ -75,17 +84,33 @@ inline GlassParams presetFor(SurfaceKind kind)
         // 16 -> 24 so this preset is not silently clamped;
         // bezelEff (half*0.75) still protects small pills.
         // rimCurve 1.4 (batch11): matches Theme.dockRimExponent.
-        return {22.0f, 20.0f, 6.0f, 1.0f, 0.02f, 0.8f, true, 0.55f, 1.4f};
+        // Dec 24: blur 6->5, saturation 1.0->1.18,
+        // specular 0.55->0.65 -- mirrors Theme dock*
+        // (sigma 2.2 / saturation 1.18, f-0010 saturated
+        // stripes + bright top rim).
+        return {22.0f, 20.0f, 5.0f, 1.18f, 0.02f, 0.8f, true, 0.65f, 1.4f};
     case SurfaceKind::ToolbarCapsule:
-        return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
+        // Dec 24: capsule = small Spotlight pill (f-0053):
+        // near-sharp saturated centre, rim lens + bright
+        // top arc. Blur 12->8, bezel/rim 8/7.5->10/9,
+        // saturation 1.32->1.26 (veil lands it pastel),
+        // specular 0.50->0.60, curve 1.6.
+        return {10.0f, 9.0f, 8.0f, 1.26f, 0.02f, 0.6f, true, 0.60f, 1.6f};
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: menu veil lives in
         // QML (menuGlass, milky rule), gentler shift here.
-        return {8.0f, 7.0f, 12.0f, 1.32f, 0.03f, 0.5f, true, 0.40f};
+        // Dec 24: blur 12->9 (menu over wallpaper keeps
+        // colour/bands traceable, f-0208 class), bezel/rim
+        // 8/7->10/8, saturation 1.32->1.24, specular
+        // 0.40->0.48 (still gentlest: 13px legibility).
+        return {10.0f, 8.0f, 9.0f, 1.24f, 0.03f, 0.5f, true, 0.48f, 1.6f};
     case SurfaceKind::Search:
         // Exclusive surfaces: never both displaced at once (perf budget).
-        // Plate/CC frost 18-30: hatch erased, rim bend only.
-        return {12.0f, 8.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f};
+        // Dec 24 plate recipe = Theme panel* (sigma 3.6 /
+        // bezel 18 / rim 16 / saturation 1.24 / curve 1.6,
+        // f-0053+f-0208): blur 24->13, bezel/rim 12/8->
+        // 18/16, saturation 1.38->1.24, specular 0.55->0.68.
+        return {18.0f, 16.0f, 13.0f, 1.24f, 0.025f, 0.6f, true, 0.68f, 1.6f};
     case SurfaceKind::ControlCentre:
         // Batch10 retest P1: rim bend not visible vs video
         // (stripes/bands bend at pill rims, frost inside).
@@ -109,22 +134,30 @@ inline GlassParams presetFor(SurfaceKind kind)
         // vs f-0057; in-scene sigma 5.0->6.0 with a
         // separable smooth kernel, veil/rim untouched,
         // so blur 20->24.
-        return {12.0f, 16.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
+        // Dec 24: = Theme cc* (sigma 3.2 / bezel 14 / rim
+        // 16 / saturation 1.22 / curve 1.4, f-0057): blur
+        // 24->11, bezel 12->14, saturation 1.38->1.22,
+        // specular 0.55->0.68.
+        return {14.0f, 16.0f, 11.0f, 1.22f, 0.025f, 0.6f, true, 0.68f, 1.4f};
     case SurfaceKind::LockCapsule:
-        return {12.0f, 10.0f, 14.0f, 1.32f, 0.02f, 0.8f, true, 0.65f}; // hero capsule
+        // Hero capsule, Dec 24: blur 14->10, bezel/rim
+        // 12/10->14/12, saturation 1.32->1.24, specular
+        // 0.65->0.72 (strongest rim, still under the
+        // specularFor 0.75 displaced cap), curve 1.6.
+        return {14.0f, 12.0f, 10.0f, 1.24f, 0.02f, 0.8f, true, 0.72f, 1.6f};
     case SurfaceKind::MenuBar:
         // Clear bar itself: NO glass at all (fully transparent strip,
         // text on wallpaper). Effect bails while height <= 40; when a
         // dropdown expands the surface these Menu-like values apply to
         // the published menu rects only.
-        return {8.0f, 7.0f, 12.0f, 1.32f, 0.03f, 0.5f, true, 0.40f};
+        return {10.0f, 8.0f, 9.0f, 1.24f, 0.03f, 0.5f, true, 0.48f, 1.6f}; // = Menu
     case SurfaceKind::Launcher:
     case SurfaceKind::Widgets:
     case SurfaceKind::Notifications:
     case SurfaceKind::Accessibility:
     case SurfaceKind::Banners:
     case SurfaceKind::Stage:
-        return {12.0f, 8.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f}; // plate frost 18-30
+        return {18.0f, 16.0f, 13.0f, 1.24f, 0.025f, 0.6f, true, 0.68f, 1.6f}; // = Search plate
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
@@ -132,7 +165,12 @@ inline GlassParams presetFor(SurfaceKind kind)
         // refraction we cannot shape correctly.
         // Plain frost + a fallback rim arc (~0.35): Tier A
         // surfaces still need a top edge, not a flat slab.
-        return {0.0f, 0.0f, 20.0f, 1.28f, 0.03f, 0.0f, false, 0.35f};
+        // Dec 24: blur 20->12, saturation 1.28->1.18 --
+        // generic windows are mostly solid content
+        // (f-0232 Finder); heavy frost behind them only
+        // greys the wallpaper at the edges. Still plain
+        // blur, no displacement, fallback arc 0.35.
+        return {0.0f, 0.0f, 12.0f, 1.18f, 0.03f, 0.0f, false, 0.35f};
     case SurfaceKind::Count:
         break; // sentinel, never a real surface
     }
@@ -164,7 +202,7 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     p.tintStrength = finiteOr(p.tintStrength, 0.0f);
     p.dispersionPx = finiteOr(p.dispersionPx, 0.0f);
     p.specular = finiteOr(p.specular, 0.0f);
-    p.rimCurve = std::clamp(finiteOr(p.rimCurve, 2.6f), 0.5f, 4.0f);
+    p.rimCurve = std::clamp(finiteOr(p.rimCurve, 1.6f), 0.5f, 4.0f);
     if (o.reduceTransparency) {
         p.displaced = false;
         p.rimShiftPx = 0.0f;
@@ -182,7 +220,9 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
         // Tier A keeps a fallback rim arc (~0.35 max): frost
         // with no edge light reads as a flat grey slab.
         p.specular = std::min(p.specular * 0.6f, 0.35f);
-        p.blurPx = std::clamp(p.blurPx, 6.0f, 10.0f);
+        // Floor 4, not 6: Dec 24 Dock blur is 5 -- low
+        // power must never RAISE blur (cost + frost).
+        p.blurPx = std::clamp(p.blurPx, 4.0f, 10.0f);
         p.saturation = std::min(p.saturation, 1.25f); // frosted, not vivid
     }
     if (o.increaseContrast) {
@@ -347,7 +387,7 @@ inline GlassParams frostFallback(GlassParams p)
     // expensive frost on screen; still finished frost.
     p.specular = std::min(std::max(p.specular, 0.0f) * 0.65f, 0.35f);
     if (std::isfinite(p.blurPx))
-        p.blurPx = std::min(p.blurPx, 16.0f);
+        p.blurPx = std::min(p.blurPx, 12.0f); // Dec 24 plate blur 13
     return p;
 }
 
@@ -420,8 +460,8 @@ inline float marginFor(const GlassParams &p)
     // sampling ever turns outward.
     const float rim = std::isfinite(p.rimShiftPx)
         ? std::clamp(p.rimShiftPx, 0.0f, 24.0f) : 0.0f;
-    // Cap 96: plate frost 24 needs rim + 72 + 8 of capture
-    // margin or clamp-to-edge streaks bias the border frost.
+    // Cap 96: worst plate (rim 16 + blur 13*3 + 8 = 63)
+    // fits with headroom; cap only binds wild presets.
     return std::min(rim + blur * 3.0f + 8.0f, 96.0f);
 }
 
@@ -535,7 +575,7 @@ inline GlassParams applyTintScale(GlassParams p, float tintScale,
         p.saturation += 0.05f * (1.0f - s);
     }
     if (o.lowPower) { // Tier A caps are not slider-negotiable
-        p.blurPx = std::clamp(p.blurPx, 6.0f, 10.0f);
+        p.blurPx = std::clamp(p.blurPx, 4.0f, 10.0f);
         p.saturation = std::min(p.saturation, 1.25f);
     }
     if (o.increaseContrast)

@@ -11,7 +11,7 @@
 import QtQuick
 import QtQuick.Window
 // Glass popover: anchored frosted panel (menuGlass), hairline,
-// soft shadow, fade+scale from the anchor edge. No arrow by
+// no shadow, fade+scale from the anchor edge. No arrow by
 // default -- video popovers (Weather 12:03, Calendar 09:13) float
 // arrowless by their anchor; showArrow:true for the Share grammar
 // (round1 7:48: nub pointing at the toolbar share glyph).
@@ -84,12 +84,7 @@ Item {
              sourceComponent: MouseArea {
                                           onClicked: root.close() } }
 
-    Rectangle { // shadow (direct rect; Loader was a second object)
-        visible: root.visible
-        x: panel.x; y: panel.y + 5; width: panel.width
-        height: panel.height; radius: Theme.radiusPopover
-        scale: panel.scale; transformOrigin: panel.transformOrigin
-        color: Theme.shadowSoft; opacity: panel.opacity }
+    // No popover shadow (Pratik Dec 24): hairline only.
     Rectangle {
         id: panel
         width: root._panelW

@@ -1,9 +1,8 @@
 import QtQuick
 // Floating glass capsule grouping related toolbar controls.
-// Video Finder f-0232: the pills float on the pure white
-// content with a proper soft shadow under each capsule
-// (Pratik Dec 20: toolbar buttons need proper shadows; the
-// Dock plate itself casts none, app windows/buttons do).
+// Video Finder f-0232 pills on pure white content; no
+// shadow under the capsule (Pratik Dec 24 random-shadows
+// removal supersedes Dec 20; app windows only).
 Item {
     id: root
     default property alias content: row.children
@@ -14,24 +13,7 @@ Item {
     // Back-compat surface props (was a Rectangle root).
     property alias color: capsule.color
     property alias radius: capsule.radius
-    // Soft contact shadow: two stacked offset capsules (no
-    // shader blur -- software RHI paints nothing for effects).
-    Rectangle {
-        anchors.fill: capsule
-        anchors.topMargin: 3
-        anchors.bottomMargin: -3
-        radius: height / 2
-        color: Theme.toolbarShadow
-        opacity: 0.22
-    }
-    Rectangle {
-        anchors.fill: capsule
-        anchors.topMargin: 1
-        anchors.bottomMargin: -1
-        radius: height / 2
-        color: Theme.toolbarShadow
-        opacity: 0.32
-    }
+    // No capsule shadow (Pratik Dec 24): rim/hairline only.
     Rectangle {
         id: capsule
         anchors.fill: parent

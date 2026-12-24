@@ -72,7 +72,16 @@ Window {
     readonly property bool tooltipShown: win.hoverLabel !== ""
         && (win.tipReady || win.hoverLarge)
         && win.contextName === ""
-    readonly property real dockThickness: win.contextShown
+    // While dragging, grow the surface inward so the
+    // drag-out icon (and poof) stay on-surface past the
+    // plate edge; plate stays glued to its edge. Snaps
+    // once at drag start, plate screen position unchanged.
+    readonly property real dockThickness: win.dragging
+            ? Math.max(112 * win.uiScale
+                       + win.iconSize * 2.6,
+                       win.contextShown || win.stackShown
+                       || win.previewShown ? 340 : 0)
+            : win.contextShown
             || win.stackShown || win.previewShown
             ? Math.max(244, (win.vertical
                              ? Math.max(contextPanel.width,
@@ -269,7 +278,10 @@ Window {
             win._ctxWasActive = win.active
             win._ctxOpenedAtMs = Date.now() } }
     onRevealedChanged: { win.trackRects()
-                         if (win.revealed) Apps.refreshRunning() }
+                         if (win.revealed) Apps.refreshRunning()
+                         // Plate slid away under a stationary
+                         // pointer: no leave event may follow.
+                         else win.clearHover() }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
     // Default = video f-0010 density at the 720 reference:
     // 38px icon, 45px pitch (7px gap), 56px plate, scaled by
@@ -312,6 +324,7 @@ Window {
     // (offscreen smoke: "Cannot anchor to a null item" on side
     // edges, gone when the apply ran a tick later).
     onPositionChanged: { Qt.callLater(win.applyPlateAnchors)
+                         win.clearHover()
                          win.trackRects() }
     // Settings > Appearance > Folder colour (Downloads stack).
     property string folderColour: "Automatic"
@@ -334,6 +347,9 @@ Window {
             "customize/desktop-dock-magnification", ""), true)
         win.magAmount = win.clamp01(ShellPrefs.sharedGet(
             "customize/desktop-dock-magnification-amount", 0.5), 0.5)
+        // A stale pointerX would re-magnify around a ghost
+        // point the moment the pref flips back on.
+        if (!win.magnify) win.clearHover()
         win.autoHide = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-automatically-hide-and-show-the-dock",
             ""), false)
@@ -383,6 +399,140 @@ Window {
     property real pointerX: -9999
     property string hoverLabel: ""
     property real hoverCentre: 0
+    // Magnification reset (Pratik Dec 24: "dock me app open
+    // krne ke baad bhi woh upar magnification dikhta").
+    // Root: pointerX had exactly ONE reset -- plateHover
+    // hovered->false -- but cellMouse.onPositionChanged
+    // re-wrote pointerX on every move over the MAGNIFIED
+    // icon, whose scaled hit area extends above the plate.
+    // Moving up into the opened app crossed that extended
+    // area: plateHover cleared pointerX, the next cell move
+    // re-armed it, and once the pointer left the extended
+    // area no further event ever cleared it -- enlarged
+    // icon stuck up forever. Fixes: cell/stack pointer
+    // writes are gated on plateHover.hovered (pointer
+    // really over the plate), and every path that can lose
+    // the pointer without a leave event (focus loss, lock,
+    // overlay claim, auto-hide slide, drag end/cancel,
+    // window map over the pointer) funnels through here.
+    // Idempotent; next real move over the plate re-arms.
+    function clearHover() {
+        win.pointerX = -9999
+        win.hoverLabel = ""; win.hoverStack = ""
+        win.hoverLarge = false
+        previewHoverTimer.stop()
+        if (win.dwellKey !== "") win.dwellCancel(win.dwellKey)
+    }
+    // Launcher drag-to-pin preview (ShellState channel):
+    // global pointer -> plate along/cross coordinates.
+    readonly property real extAlong: win.vertical
+        ? ShellState.dockDragGlobalY - win.bdSurfaceY - plate.y
+        : ShellState.dockDragGlobalX - win.bdSurfaceX - plate.x
+    readonly property real extCross: win.vertical
+        ? ShellState.dockDragGlobalX - win.bdSurfaceX - plate.x
+        : ShellState.dockDragGlobalY - win.bdSurfaceY - plate.y
+    readonly property bool extOverPlate:
+        ShellState.dockDragActive && !win.dragging
+        && win.extAlong >= -6
+        && win.extAlong <= (win.vertical ? plate.height
+                                         : plate.width) + 6
+        && win.extCross >= -12
+        && win.extCross <= (win.vertical ? plate.width
+                                         : plate.height) + 12
+    // Insertion slot among entries: cells whose centre is
+    // left of the pointer, clamped to the pinned group
+    // (never before Files, never into recents/stack).
+    readonly property int extInsertIndex: Math.max(1, Math.min(
+        win.lastPinnedIndex() + 1,
+        Math.floor((win.extAlong - win.rowOrigin) / win.pitch
+                   + 0.5)))
+    function extShift(idx) {
+        if (!win.extOverPlate) return 0
+        return idx < win.extInsertIndex ? -win.pitch / 2
+                                        : win.pitch / 2
+    }
+    function stackShift() {
+        if (win.extOverPlate) return win.pitch / 2
+        if (win.dragging && win.dragOut) return -win.pitch
+        return 0
+    }
+    property bool _extWasOver: false
+    function syncExternalHover() {
+        // Auto-hide: dragging to the Dock edge reveals the
+        // plate before the pointer can be over it.
+        if (ShellState.dockDragActive && win.autoHide
+                && !win.revealed) {
+            var gx = ShellState.dockDragGlobalX
+            var gy = ShellState.dockDragGlobalY
+            if (win.vertical
+                    ? (win.dockLeft ? gx < 24
+                                    : gx > Screen.width - 24)
+                    : gy > Screen.height - 24)
+                win.revealed = true
+        }
+        if (win.extOverPlate) {
+            win._extWasOver = true
+            win.pointerX = Math.round(win.extAlong * 2) / 2
+            if (win.autoHide) win.revealed = true
+        } else if (win._extWasOver) {
+            win._extWasOver = false
+            if (!plateHover.hovered) {
+                win.clearHover()
+                if (win.autoHide) hideTimer.restart()
+            }
+        }
+    }
+    Connections { target: ShellState
+        function onDockDragGlobalXChanged() {
+            win.syncExternalHover() }
+        function onDockDragGlobalYChanged() {
+            win.syncExternalHover() }
+        function onDockDragActiveChanged() {
+            win.syncExternalHover() }
+        function onDockDropRequested(exec, gx, gy) {
+            ShellState.dockDropAccepted =
+                win.dropExternal(exec, gx, gy) } }
+    // Drop from the Launcher: pin at the insertion slot and
+    // persist the order (setDockPinned + setDockOrder both
+    // sync to disk; see appsmodel). Returns acceptance for
+    // the Launcher's close-vs-stay decision.
+    function dropExternal(exec, gx, gy) {
+        if (!exec || win.execBin(exec) === "glass-files")
+            return false
+        var along = win.vertical ? gy - win.bdSurfaceY - plate.y
+                                 : gx - win.bdSurfaceX - plate.x
+        var cross = win.vertical ? gx - win.bdSurfaceX - plate.x
+                                 : gy - win.bdSurfaceY - plate.y
+        var alongMax = win.vertical ? plate.height : plate.width
+        var crossMax = win.vertical ? plate.width : plate.height
+        if (along < -6 || along > alongMax + 6
+                || cross < -12 || cross > crossMax + 12)
+            return false
+        var insert = Math.max(1, Math.min(
+            win.lastPinnedIndex() + 1,
+            Math.floor((along - win.rowOrigin) / win.pitch
+                       + 0.5)))
+        // Order position counted BEFORE pinning (entries
+        // refresh synchronously inside setDockPinned).
+        var pos = 0
+        for (var i = 0; i < insert && i < win.entries.length; ++i)
+            if (win.isPinnedCell(win.entries[i])
+                    && win.entries[i].exec !== exec)
+                ++pos
+        if (!Apps.setDockPinned(exec, true)) return false
+        var list = []
+        for (var j = 0; j < win.entries.length; ++j) {
+            var e = win.entries[j]
+            if (win.isPinnedCell(e) && e.exec !== exec)
+                list.push(e.exec)
+        }
+        list.splice(Math.min(pos, list.length), 0, exec)
+        Apps.setDockOrder(list)
+        win._extWasOver = false
+        win.clearHover()
+        if (win.autoHide) hideTimer.restart()
+        return true
+    }
     property bool hoverTextOn: false
     property bool hoverLarge: false
     // Dwell control (Accessibility > Pointer Control, Theme live):
@@ -426,6 +576,12 @@ Window {
     function activateEntry(name, exec, running) {
         win.closePreview()
         win.closeContext()
+        // Launch settles magnification at once (Pratik
+        // Dec 25: opened app, icon stayed scaled up, click
+        // outside crashed the shell). Pointer still over
+        // the plate re-arms on its next move; nothing stale
+        // is left for the click-away/focus-loss paths.
+        win.clearHover()
         if (exec === "glass-launcher") {
             ShellState.toggleLauncher(); return }
         if (!exec) return
@@ -469,6 +625,7 @@ Window {
                                win.stackShown = false
                                win.trackRects() } } }
     function activateStack(name) {
+        win.closePreview()
         win.closeContext()
         if (name === "Trash") { win.closeStack(); Apps.openTrash(); return }
         if (win.stackOpen) { win.closeStack(); return }
@@ -491,17 +648,61 @@ Window {
         return win.stackCentre(index)
                + (win.vertical ? plate.y : plate.x)
     }
-    // Drag-to-reorder pinned icons (macOS/DomiLuebben grammar):
-    // press, drag along the plate, neighbours spring aside, drop
-    // persists via Apps.setDockOrder. Launcher/recents excluded.
+    // Drag grammar (Pratik Dec 24: "i cannot unpin apps
+    // and drags app in the dock"). Three stacked roots:
+    // (1) the move handler gated on mouse.button ===
+    // Qt.LeftButton, but positionChanged events carry
+    // button === Qt.NoButton (pressedButtons holds the
+    // state) -- every move returned early, drag NEVER
+    // started; (2) delta was computed in the scaled,
+    // translated icon's LOCAL coords, so the icon chasing
+    // the pointer cancelled its own delta (feedback
+    // jitter) -- delta is plate-coordinate now; (3) no
+    // drag-out unpin, no Launcher drag source, Files/
+    // launcher excluded but recents could not be dragged
+    // into the pinned group either. Mac grammar now:
+    // press+move lifts the icon, neighbours spring aside,
+    // drop settles + persists order; drag far out of the
+    // plate and release = unpin with poof (drag back in
+    // cancels); drag a running-only icon into the pinned
+    // group = Keep in Dock at that slot. Files (Finder)
+    // and Apps (Launchpad) stay fixed, like macOS.
     property bool dragging: false
     property bool dragJustEnded: false
+    property double dragEndedAt: 0
     property int dragIndex: -1
     property int dragTarget: -1
     property real dragDelta: 0
+    property real dragCrossShift: 0
+    property bool dragOut: false
+    // The release click after a drag must not launch; but
+    // a release OUTSIDE the cell delivers no click, and
+    // the stale flag used to eat the next genuine click.
+    Timer { id: dragJustEndedTimer; interval: 400
+            onTriggered: win.dragJustEnded = false }
+    // Poof on drag-out unpin (mac smoke puff): plate-level
+    // so it survives the delegate leaving the model.
+    property real poofAlong: 0
+    property real poofCross: 0
+    property real poofProgress: 1
+    NumberAnimation { id: poofAnim; target: win
+        property: "poofProgress"; from: 0; to: 1; duration: 420
+        easing.type: Easing.OutQuad }
+    function startPoof(along, cross) {
+        if (Theme.reduceMotion) return
+        win.poofAlong = along
+        win.poofCross = win.vertical && win.dockLeft
+            ? Math.min(cross, plate.width + 44 * win.uiScale)
+            : Math.max(cross, -44 * win.uiScale)
+        poofAnim.restart()
+    }
     function isPinnedCell(e) {
         return e && e.exec && e.exec !== "glass-launcher"
                && e.recent !== true
+    }
+    function isDraggableCell(e) {
+        return e && e.exec && e.exec !== "glass-launcher"
+               && win.execBin(e.exec) !== "glass-files"
     }
     function lastPinnedIndex() {
         for (var i = win.entries.length - 1; i >= 0; --i)
@@ -509,8 +710,12 @@ Window {
         return 0
     }
     function dragShift(idx) {
-        if (!win.dragging) return 0
+        if (!win.dragging) return win.extShift(idx)
         if (idx === win.dragIndex) return win.dragDelta
+        // Dragged out: neighbours close the gap (unpin
+        // preview); dragging back in reopens it.
+        if (win.dragOut)
+            return idx > win.dragIndex ? -win.pitch : 0
         if (win.dragIndex < win.dragTarget
                 && idx > win.dragIndex && idx <= win.dragTarget)
             return -win.pitch
@@ -519,19 +724,45 @@ Window {
             return win.pitch
         return 0
     }
-    function commitDrag() {
-        if (win.dragIndex < 0 || win.dragTarget < 0
-                || win.dragTarget === win.dragIndex) return
-        var dragged = win.entries[win.dragIndex]
-        if (!win.isPinnedCell(dragged)) return
+    function resetDrag() {
+        win.dragging = false
+        win.dragIndex = -1; win.dragTarget = -1
+        win.dragDelta = 0; win.dragCrossShift = 0
+        win.dragOut = false
+    }
+    function commitDrag(di, dt) {
+        if (di < 0 || dt < 0 || di >= win.entries.length) return
+        var dragged = win.entries[di]
+        if (!win.isDraggableCell(dragged)) return
+        if (dragged.recent === true) {
+            // Running-only icon dropped in the pinned
+            // group: Keep in Dock at that slot, persist
+            // both lists. Dropped back in recents: no-op.
+            if (dt < 1 || dt > win.lastPinnedIndex() + 1) return
+            var posR = 0
+            for (var k = 0; k < dt && k < win.entries.length; ++k)
+                if (win.isPinnedCell(win.entries[k])) ++posR
+            if (!Apps.setDockPinned(dragged.exec, true)) return
+            var kept = []
+            for (var m = 0; m < win.entries.length; ++m) {
+                var ke = win.entries[m]
+                if (win.isPinnedCell(ke)
+                        && ke.exec !== dragged.exec)
+                    kept.push(ke.exec)
+            }
+            kept.splice(Math.min(posR, kept.length), 0,
+                        dragged.exec)
+            Apps.setDockOrder(kept)
+            return
+        }
+        if (dt === di) return
         var list = [], pos = 0
         for (var i = 0; i < win.entries.length; ++i) {
             var e = win.entries[i]
-            if (!win.isPinnedCell(e) || i === win.dragIndex)
+            if (!win.isPinnedCell(e) || i === di)
                 continue
             list.push(e.exec)
-            if (win.dragTarget > win.dragIndex
-                    ? i <= win.dragTarget : i < win.dragTarget)
+            if (dt > di ? i <= dt : i < dt)
                 ++pos
         }
         list.splice(pos, 0, dragged.exec)
@@ -717,12 +948,28 @@ Window {
         win.trackRects()
     }
     function closePreview() {
+        var wasShown = win.previewShown
         win.previewShown = false
         win.previewName = ""; win.previewExec = ""
-        win.previewWindows = []
+        // Deferred: the preview card's own MouseArea delivers
+        // through a previewWindows delegate; clearing the list
+        // synchronously destroyed it mid-click (Dec 25 audit).
+        Qt.callLater(function() {
+            if (!win.previewShown) win.previewWindows = [] })
+        // Republish glass rects + input mask: without this
+        // the expanded band kept the preview rect/mask
+        // until an unrelated geometry change (click-away
+        // after launch hit a stale expanded surface).
+        if (wasShown) win.trackRects()
     }
     Connections { target: FocusedApp
         function onWindowsChanged() {
+            // App window mapped/raised: if the pointer is no
+            // longer over the plate, magnification must not
+            // survive on a stale pointerX (Dec 24).
+            if (!plateHover.hovered && !win.dragging
+                    && win.pointerX !== -9999)
+                win.clearHover()
             if (!win.previewShown) return
             var wins = win.windowsForExec(win.previewExec)
             if (wins.length < 1) win.closePreview()
@@ -739,6 +986,7 @@ Window {
         if ((kind || "app") === "app" && exec
                 && exec !== "glass-launcher")
             running = Apps.isRunningApp(exec)
+        win.closePreview()
         win.closeStack()
         // Claim before mapping: top-bar menu / panel / desktop
         // menus close synchronously before this dialog shows.
@@ -1151,29 +1399,8 @@ Window {
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
-        // Batch100: the pill floats over raw wallpaper (above
-        // the plate / beside it) but cast no shadow -- flat
-        // pasted-on in both modes, the last floating piece
-        // without one (batch85-93 pieces cast; video f-0060
-        // CC pieces, f-0010 Dock label grammar; the plate
-        // itself stays shadowless, Pratik Dec 20). Three
-        // pieceShadow layers clipped to the strip below the
-        // pill edge (batch85 recipe), so the translucent
-        // interior is never greyed; beak draws over the
-        // strip centre, fade rides the pill opacity.
-        Item { z: -1; clip: true
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: parent.bottom
-            height: Theme.pieceShadowOffsetY + 4
-            Repeater { model: Theme.pieceShadowOpacities
-                Rectangle { required property var modelData
-                            required property int index
-                    readonly property int _inset: [10, 6, 2][index]
-                    x: _inset; width: parent.width - _inset * 2
-                    height: tooltip.height
-                    y: -tooltip.height + [6, 4, 2][index]
-                    radius: Math.max(0, tooltip.radius - _inset)
-                    color: Theme.pieceShadow; opacity: modelData } } }
+        // No tooltip shadow (Pratik Dec 24): pill + beak,
+        // rim/hairline only, plate already shadowless.
         GlassEdge { anchors.fill: parent; radius: parent.radius; strong: true }
         // Beak: small triangle pointing at the hovered icon
         // (video tooltip), clipped to the outward half so no
@@ -1298,19 +1525,31 @@ Window {
             // cellCentre()/stackCentre(): adding the plate offset
             // shifted the magnification peak 4px along.
             onPointChanged: {
+                // Only while really over the plate: a point
+                // update delivered on the way out (or while
+                // an external drag owns the pointer) must
+                // not re-arm magnification after clearHover.
+                if (!hovered || win.dragging) return
                 // Quantise to half px: sub-pixel pointer jitter
                 // re-ran scaleFor/shiftFor for every cell.
                 var v = Math.round((win.vertical
                     ? point.position.y : point.position.x) * 2) / 2
                 if (v !== win.pointerX) win.pointerX = v
             }
-            onHoveredChanged: { if (hovered) win.revealed = true
-                                else { win.pointerX = -9999
-                                       win.hoverLabel = ""
-                                       win.hoverLarge = false
+            onHoveredChanged: { if (hovered) {
+                                    win.revealed = true
+                                    hideTimer.stop() }
+                                else { if (!win.dragging)
+                                           win.clearHover()
                                        hideTimer.restart() } } }
         Timer { id: hideTimer; interval: Theme.autoHideGraceMs
-                onTriggered: if (!plateHover.hovered) win.revealed = false }
+                onTriggered: {
+                    // Never slide the plate away mid-drag;
+                    // release/cancel re-arms the timer.
+                    if (win.dragging) { restart(); return }
+                    if (!plateHover.hovered) {
+                        win.revealed = false
+                        win.clearHover() } } }
         // One column on a side edge, one row on the bottom;
         // delegates are square cells either way.
         Grid { id: row; anchors.centerIn: parent
@@ -1366,6 +1605,9 @@ Window {
                     readonly property bool dwellTarget:
                         win.dwellKey === cell.dwellKeyStr
                     z: Math.round(iconRect.scale * 100)
+                       + (win.dragging
+                          && cell.index === win.dragIndex
+                          ? 1000 : 0)
                     Rectangle { id: iconRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize
                         radius: Theme.radiusMedia
@@ -1374,7 +1616,17 @@ Window {
                         color: iconImg.status === Image.Ready
                                ? "transparent" : Theme.off
                         scale: win.scaleFor(cell.centre)
-                               * (cellMouse.pressed ? Theme.pressScale : 1.0)
+                               * (cellMouse.pressed && !win.dragging
+                                  ? Theme.pressScale : 1.0)
+                               * (win.dragging
+                                  && cell.index === win.dragIndex
+                                  ? (win.dragOut ? 0.85 : 1.08)
+                                  : 1.0)
+                        opacity: win.dragging
+                                 && cell.index === win.dragIndex
+                                 && win.dragOut ? 0.75 : 1
+                        Behavior on opacity { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0 : 120 } }
                         transformOrigin: win.vertical
                             ? (win.dockLeft ? Item.Left : Item.Right)
                             : Item.Bottom
@@ -1385,13 +1637,30 @@ Window {
                             // for bottom/right, flipped for left).
                             x: win.vertical
                                ? (win.dockLeft ? -bounce.y : bounce.y)
+                                 + (win.dragging
+                                    && cell.index === win.dragIndex
+                                    ? win.dragCrossShift : 0)
                                : win.shiftFor(cell.centre)
                                  + win.dragShift(cell.index)
                             y: win.vertical
                                ? win.shiftFor(cell.centre)
                                  + win.dragShift(cell.index)
                                : bounce.y
+                                 + (win.dragging
+                                    && cell.index === win.dragIndex
+                                    ? win.dragCrossShift : 0)
                             Behavior on x { enabled: !Theme.reduceMotion
+                                && !win.vertical
+                                && !(win.dragging
+                                     && cell.index === win.dragIndex)
+                                SpringAnimation {
+                                spring: Theme.springDock
+                                damping: Theme.springDamping
+                                epsilon: 0.1 } }
+                            // Side Dock shifts along y: it had
+                            // NO spring, neighbours snapped.
+                            Behavior on y { enabled: !Theme.reduceMotion
+                                && win.vertical
                                 && !(win.dragging
                                      && cell.index === win.dragIndex)
                                 SpringAnimation {
@@ -1426,22 +1695,8 @@ Window {
                             SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
-                        // App icons cast a soft shadow, the
-                        // clear plate casts none (Pratik Dec
-                        // 20, video f-0010): two offset rounds
-                        // under the icon art, scaled with it.
-                        Rectangle { anchors.fill: parent
-                            anchors.margins: 2 * win.uiScale
-                            anchors.topMargin: 4 * win.uiScale
-                            radius: Theme.radiusMedia
-                            color: Qt.rgba(0, 0, 0, 0.10)
-                            visible: iconImg.status === Image.Ready }
-                        Rectangle { anchors.fill: parent
-                            anchors.margins: 3 * win.uiScale
-                            anchors.topMargin: 3 * win.uiScale
-                            radius: Theme.radiusMedia
-                            color: Qt.rgba(0, 0, 0, 0.14)
-                            visible: iconImg.status === Image.Ready }
+                        // No icon shadow (Dec 24, f-0010:
+                        // icons sit flat on the clear plate).
                         Text { anchors.centerIn: parent
                                visible: iconImg.status === Image.Error || !cell.modelData.icon
                                text: visible
@@ -1511,7 +1766,11 @@ Window {
                                              * win.clickPressure)
                                 : 800
                             onPressAndHold: mouse => {
-                                if (!win.forceClick
+                                // A press that became a drag (or
+                                // moved at all) must not pop the
+                                // menu mid-drag.
+                                if (!win.forceClick || win.dragging
+                                        || pressMoved
                                         || mouse.button
                                            !== Qt.LeftButton)
                                     return
@@ -1524,36 +1783,90 @@ Window {
                                                     : plate.x),
                                     "app",
                                     cell.modelData.recent === true) }
-                            property real pressAlong: 0
+                            // Press point in PLATE coordinates:
+                            // local coords live inside the
+                            // scaled/translated icon and cancel
+                            // the drag delta (see drag grammar).
+                            property real pressPlateAlong: 0
+                            property bool pressMoved: false
                             onPressed: mouse => {
-                                pressAlong = win.vertical
-                                    ? mouse.y : mouse.x }
-                            onPositionChanged: mouse => {
-                                // Magnification pointer from the
-                                // cell too: plate HoverHandler
-                                // alone can be starved by child
-                                // MouseAreas on some compositors.
                                 var pp = cellMouse.mapToItem(plate,
                                     mouse.x, mouse.y)
-                                win.pointerX = Math.round(
-                                    (win.vertical ? pp.y : pp.x) * 2) / 2
+                                pressPlateAlong = win.vertical
+                                    ? pp.y : pp.x
+                                pressMoved = false
+                                // Holding an icon must not let
+                                // the dwell timer launch it.
+                                win.dwellCancel(
+                                    "app:" + cell.modelData.name)
+                                previewHoverTimer.stop() }
+                            onPositionChanged: mouse => {
+                                var pp = cellMouse.mapToItem(plate,
+                                    mouse.x, mouse.y)
+                                var along = win.vertical ? pp.y : pp.x
+                                var cross = win.vertical ? pp.x : pp.y
+                                // Magnification pointer from the
+                                // cell too (plate HoverHandler
+                                // alone can be starved by child
+                                // MouseAreas) -- but ONLY while
+                                // the pointer is really over the
+                                // plate. The magnified icon's
+                                // scaled hit area extends above
+                                // the plate; ungated writes from
+                                // that band re-armed pointerX
+                                // after plateHover cleared it and
+                                // magnification stuck up after
+                                // launching an app (Dec 24).
+                                if (win.dragging
+                                        && cell.index
+                                           === win.dragIndex)
+                                    win.pointerX = along
+                                else if (plateHover.hovered)
+                                    win.pointerX = Math.round(
+                                        along * 2) / 2
                                 win.hoverLarge = win.hoverTextOn
                                     && (mouse.modifiers
                                         & Qt.AltModifier) !== 0
-                                win.dwellMove(mouse.x, mouse.y)
-                                if (!pressed
-                                        || mouse.button
-                                           !== Qt.LeftButton
-                                        || !win.isPinnedCell(
+                                if (!pressed) {
+                                    win.dwellMove(mouse.x, mouse.y)
+                                    return }
+                                // positionChanged carries
+                                // button === NoButton; the held
+                                // state is pressedButtons. The
+                                // old mouse.button gate returned
+                                // on EVERY move: drag never
+                                // started (Dec 24 root).
+                                if ((mouse.pressedButtons
+                                        & Qt.LeftButton) === 0
+                                        || !win.isDraggableCell(
                                                cell.modelData))
                                     return
-                                var delta = (win.vertical
-                                    ? mouse.y : mouse.x) - pressAlong
+                                var delta = along - pressPlateAlong
+                                // Distance dragged OUT of the
+                                // plate on the inward side, and
+                                // the icon's cross-axis follow.
+                                var outDist = win.vertical
+                                    ? (win.dockLeft
+                                       ? cross - plate.width
+                                       : -cross)
+                                    : -cross
+                                var crossShift = win.vertical
+                                    ? (win.dockLeft
+                                       ? Math.max(0, outDist)
+                                       : Math.min(0, cross))
+                                    : Math.min(0, cross)
+                                if (Math.abs(delta) > 4
+                                        || outDist > 4)
+                                    pressMoved = true
                                 if (!win.dragging
-                                        && Math.abs(delta) > 10) {
+                                        && (Math.abs(delta) > 10
+                                            || outDist > 10)) {
                                     win.dragging = true
                                     win.dragIndex = cell.index
+                                    win.dragTarget = cell.index
+                                    win.dragOut = false
                                     win.hoverLabel = ""
+                                    win.closePreview()
                                     win.dwellCancel(
                                         "app:" + cell.modelData.name)
                                 }
@@ -1561,33 +1874,71 @@ Window {
                                         && win.dragIndex
                                            === cell.index) {
                                     win.dragDelta = delta
-                                    var t = Math.round(
-                                        (win.cellCentre(cell.index)
-                                         + delta - win.rowOrigin)
-                                        / win.pitch)
-                                    t = Math.max(0, Math.min(
-                                        win.lastPinnedIndex(), t))
+                                    win.dragCrossShift = crossShift
+                                    win.dragOut = outDist
+                                        > win.iconSize * 1.1
+                                    var t = Math.round(cell.index
+                                        + delta / win.pitch)
                                     if (win.entries[t]
                                             && win.entries[t].exec
                                                === "glass-launcher")
                                         t += t > win.dragIndex
                                              ? 1 : -1
-                                    win.dragTarget = Math.max(0,
-                                        Math.min(
-                                            win.lastPinnedIndex(), t))
+                                    var tMax = cell.modelData.recent
+                                            === true
+                                        ? win.lastPinnedIndex() + 1
+                                        : win.lastPinnedIndex()
+                                    win.dragTarget = Math.max(1,
+                                        Math.min(tMax, t))
                                 } }
                             onReleased: mouse => {
                                 if (win.dragging
                                         && win.dragIndex
                                            === cell.index) {
-                                    win.commitDrag()
-                                    win.dragging = false
+                                    var di = win.dragIndex
+                                    var dt = win.dragTarget
+                                    var wasOut = win.dragOut
+                                    var entry = cell.modelData
+                                    var pp = cellMouse.mapToItem(
+                                        plate, mouse.x, mouse.y)
+                                    win.resetDrag()
                                     win.dragJustEnded = true
-                                    win.dragIndex = -1
-                                    win.dragTarget = -1
-                                    win.dragDelta = 0
-                                } }
+                                    win.dragEndedAt = Date.now()
+                                    dragJustEndedTimer.restart()
+                                    if (wasOut) {
+                                        // Drag-out unpin + poof;
+                                        // running apps stay as
+                                        // running-only, not-running
+                                        // leave. Recents snap back.
+                                        if (win.isPinnedCell(entry)
+                                                && Apps.setDockPinned(
+                                                    entry.exec,
+                                                    false))
+                                            win.startPoof(
+                                                win.vertical
+                                                    ? pp.y : pp.x,
+                                                win.vertical
+                                                    ? pp.x : pp.y)
+                                    } else win.commitDrag(di, dt)
+                                }
+                                if (!plateHover.hovered) {
+                                    win.clearHover()
+                                    if (win.autoHide)
+                                        hideTimer.restart() } }
+                            onCanceled: {
+                                // Grab lost (window mapped over
+                                // the pointer, surface hid):
+                                // never strand drag/hover state.
+                                if (win.dragging
+                                        && win.dragIndex
+                                           === cell.index)
+                                    win.resetDrag()
+                                if (!plateHover.hovered) {
+                                    win.clearHover()
+                                    if (win.autoHide)
+                                        hideTimer.restart() } }
                             onEntered: {
+                                if (win.dragging) return
                                 win.previewHoverName = cell.modelData.name
                                 win.previewHoverExec = cell.modelData.exec || ""
                                 win.previewHoverIcon = cell.modelData.icon || ""
@@ -1599,6 +1950,7 @@ Window {
                                    ? " (Recent)" : "")
                                 win.hoverCentre = win.cellCentre(cell.index)
                                     + (win.vertical ? plate.y : plate.x)
+                                if (cellMouse.pressed) return
                                 var dwellName = cell.modelData.name
                                 var dwellExec = cell.modelData.exec
                                 var dwellRunning = cell.runningNow
@@ -1617,9 +1969,19 @@ Window {
                                               "app:" + cell.modelData.name)
                                 if (win.hoverLabel.indexOf(
                                               cell.modelData.name) === 0)
-                                          win.hoverLabel = "" }
+                                          win.hoverLabel = ""
+                                // Left through the magnified
+                                // icon's extended hit area:
+                                // plateHover already cleared,
+                                // make sure nothing re-armed.
+                                if (!plateHover.hovered
+                                        && !win.dragging)
+                                    win.clearHover() }
                             onClicked: mouse => {
-                                if (win.dragJustEnded) {
+                                if (win.dragging) return
+                                if (win.dragJustEnded
+                                        && Date.now()
+                                           - win.dragEndedAt < 400) {
                                     win.dragJustEnded = false
                                     return }
                                 if (win.forceClicked) {
@@ -1729,22 +2091,8 @@ Window {
                         radius: Theme.radiusMedia
                         color: stackIcon.status === Image.Ready
                                ? "transparent" : Theme.off
-                        // App icons cast a soft shadow, the
-                        // clear plate casts none (Pratik Dec
-                        // 20, video f-0010): two offset rounds
-                        // under the icon art, scaled with it.
-                        Rectangle { anchors.fill: parent
-                            anchors.margins: 2 * win.uiScale
-                            anchors.topMargin: 4 * win.uiScale
-                            radius: Theme.radiusMedia
-                            color: Qt.rgba(0, 0, 0, 0.10)
-                            visible: stackIcon.status === Image.Ready }
-                        Rectangle { anchors.fill: parent
-                            anchors.margins: 3 * win.uiScale
-                            anchors.topMargin: 3 * win.uiScale
-                            radius: Theme.radiusMedia
-                            color: Qt.rgba(0, 0, 0, 0.14)
-                            visible: stackIcon.status === Image.Ready }
+                        // No icon shadow (Dec 24, f-0010:
+                        // icons sit flat on the clear plate).
                         Image { id: stackIcon; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
@@ -1795,10 +2143,19 @@ Window {
                         transform: Translate {
                             x: win.vertical ? 0
                                : win.shiftFor(stackCell.centre)
+                                 + win.stackShift()
                             y: win.vertical
                                ? win.shiftFor(stackCell.centre)
+                                 + win.stackShift()
                                : 0
                             Behavior on x { enabled: !Theme.reduceMotion
+                                && !win.vertical
+                                SpringAnimation {
+                                spring: Theme.springDock
+                                damping: Theme.springDamping
+                                epsilon: 0.1 } }
+                            Behavior on y { enabled: !Theme.reduceMotion
+                                && win.vertical
                                 SpringAnimation {
                                 spring: Theme.springDock
                                 damping: Theme.springDamping
@@ -1832,11 +2189,28 @@ Window {
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onPressed: win.dwellCancel(
+                                "stack:" + stackCell.modelData)
                             onPositionChanged: mouse => {
+                                // Same gated pointer write as
+                                // app cells (magnification over
+                                // Downloads/Trash relied on
+                                // plateHover alone before).
+                                if (plateHover.hovered
+                                        && !win.dragging) {
+                                    var pp = stackMouse.mapToItem(
+                                        plate, mouse.x, mouse.y)
+                                    win.pointerX = Math.round(
+                                        (win.vertical ? pp.y : pp.x)
+                                        * 2) / 2 }
                                 win.hoverLarge = win.hoverTextOn
                                     && (mouse.modifiers
                                         & Qt.AltModifier) !== 0
-                                win.dwellMove(mouse.x, mouse.y) }
+                                if (!pressed)
+                                    win.dwellMove(mouse.x, mouse.y) }
+                            onCanceled: {
+                                if (!plateHover.hovered)
+                                    win.clearHover() }
                             onEntered: {
                                 if (stackCell.modelData === "Trash")
                                     Apps.refreshTrash()
@@ -1863,7 +2237,10 @@ Window {
                                           // tooltip already.
                                           if (win.hoverLabel.indexOf(
                                                   stackCell.modelData) === 0)
-                                              win.hoverLabel = "" } }
+                                              win.hoverLabel = "" }
+                                if (!plateHover.hovered
+                                        && !win.dragging)
+                                    win.clearHover() }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton)
                                     win.openContext(stackCell.modelData,
@@ -1881,6 +2258,58 @@ Window {
                     }
                 }
             }
+            // Launcher drag-to-pin ghost in the insertion
+            // gap (neighbours part by pitch/2 via extShift).
+            Item { id: extGhost; z: 2000
+                visible: win.extOverPlate
+                width: win.iconSize; height: win.iconSize
+                readonly property real gapCentre: win.rowOrigin
+                    + (win.extInsertIndex - 0.5) * win.pitch
+                x: win.vertical ? (plate.width - width) / 2
+                                : gapCentre - width / 2
+                y: win.vertical ? gapCentre - height / 2
+                                : (plate.height - height) / 2
+                scale: 1.35; opacity: 0.92
+                transformOrigin: win.vertical
+                    ? (win.dockLeft ? Item.Left : Item.Right)
+                    : Item.Bottom
+                Image { anchors.centerIn: parent
+                    width: win.iconSize; height: win.iconSize
+                    source: ShellState.dockDragIcon
+                        ? "file://" + ShellState.dockDragIcon : ""
+                    sourceSize.width: 128; sourceSize.height: 128
+                    asynchronous: true }
+                Text { anchors.centerIn: parent
+                    visible: !ShellState.dockDragIcon
+                    text: ShellState.dockDragName.charAt(0)
+                    color: Theme.chromeInk; font.family: Theme.font
+                    font.pixelSize: Theme.dockLetterSize
+                                    * win.uiScale
+                    font.bold: true } }
+            // Drag-out unpin poof: three smoke puffs expanding
+            // and fading at the release point.
+            Item { id: poof; z: 2001
+                visible: poofAnim.running
+                width: win.iconSize; height: win.iconSize
+                x: win.vertical ? win.poofCross - width / 2
+                                : win.poofAlong - width / 2
+                y: win.vertical ? win.poofAlong - height / 2
+                                : win.poofCross - height / 2
+                Repeater { model: 3
+                    Rectangle { required property int index
+                        anchors.centerIn: parent
+                        anchors.horizontalCenterOffset:
+                            (index - 1) * win.iconSize * 0.28
+                            * (0.4 + win.poofProgress)
+                        anchors.verticalCenterOffset:
+                            (index === 1 ? -1 : 1)
+                            * win.iconSize * 0.14
+                            * win.poofProgress
+                        width: win.iconSize
+                               * (0.45 + 0.75 * win.poofProgress)
+                        height: width; radius: width / 2
+                        color: Theme.chromeInk
+                        opacity: (1 - win.poofProgress) * 0.4 } } }
         }
     }
 
@@ -2387,7 +2816,14 @@ Window {
         win._ctxOpenedAtMs = Date.now() }
     onActiveChanged: {
         if (active) win._ctxWasActive = true
-        else if ((win.contextName !== "" || win.stackOpen)
+        else if (!active && !win.dragging) {
+            // Focus taken by the opened app / click outside:
+            // hover + preview state is no longer trustworthy
+            // even while context/stack are open (their close
+            // below stays grace-gated); next plate move
+            // re-arms magnification.
+            win.clearHover(); win.closePreview() }
+        if (!active && (win.contextName !== "" || win.stackOpen)
                  && win._ctxWasActive
                  && Date.now() - win._ctxOpenedAtMs > 600) {
             win.closeContext(); win.closeStack() } }
@@ -2397,17 +2833,18 @@ Window {
                   function onLockedChanged() {
                       if (!ShellState.locked) return
                       win.closeContext(); win.closeStack()
-                      win.hoverLabel = ""; win.hoverStack = ""
-                      win.hoverLarge = false
-                      if (win.dwellKey !== "")
-                          win.dwellCancel(win.dwellKey) }
+                      win.resetDrag()
+                      win.clearHover() }
                   // Another overlay claimed ownership (menu,
                   // panel, desktop context) or desktop
                   // click-away dismissed all: close cleanly,
                   // regardless of the activation grace below.
                   function onCloseOverlayRequested(owner) {
                       if (owner === "dock") {
-                          win.closeContext(); win.closeStack() } } }
+                          win.closeContext(); win.closeStack()
+                          win.closePreview()
+                          if (!plateHover.hovered)
+                              win.clearHover() } } }
     // Click-away inside the surface + a quiet timeout remain as
     // backstops (e.g. focus never granted). BOTH buttons:
     // right-click on empty Dock surface dismisses too (icon

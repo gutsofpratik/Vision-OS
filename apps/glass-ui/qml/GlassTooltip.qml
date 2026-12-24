@@ -31,18 +31,7 @@ Item {
     z: 30000
     visible: root._visible || pill.opacity > 0.01
 
-    // Contact shadow (batch80): the pill fill is ~the content
-    // surface in both appearances (light 251 on 255, dark 40 on
-    // 38, study-wallpaper harness), so hairline-only read flat
-    // pasted-on -- every other floating surface (popover, menu,
-    // dialog, sheet) casts Theme.shadowSoft. Same recipe, sized
-    // to the pill at the contact offset; fades with the pill.
-    Rectangle {
-        x: pill.x; y: pill.y + Theme.shadowContactY
-        width: pill.width; height: pill.height; radius: pill.radius
-        color: Theme.shadowSoft
-        opacity: pill.opacity * Theme.shadowContactOpacity
-    }
+    // No tooltip shadow (Pratik Dec 24): hairline pill only.
     Rectangle {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter

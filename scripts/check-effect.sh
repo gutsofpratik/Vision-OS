@@ -45,23 +45,31 @@ int main() {
     assert(!solid.displaced && solid.tintStrength == 1.0f);
     GlassOverrides lp; lp.lowPower = true;
     auto tierA = applyOverrides(dock, lp);
-    assert(!tierA.displaced && tierA.blurPx >= 6.0f && tierA.blurPx <= 10.0f);
-    // Material classes: plates/CC heavy interior frost, veil
-    // counted once in QML so the compositor tint remainder
-    // stays ~0.02-0.03. Dock is the measured exception
-    // (video f-0010 same-wallpaper, Dec 20): light blur,
-    // stripes readable, neutral saturation.
-    assert(dock.blurPx >= 6.0f && dock.blurPx <= 9.0f);
-    assert(dock.saturation <= 1.05f);
-    assert(presetFor(SurfaceKind::Search).blurPx >= 18.0f
-           && presetFor(SurfaceKind::Search).blurPx <= 30.0f);
-    assert(presetFor(SurfaceKind::ControlCentre).blurPx == 24.0f); // batch20 smooth frost
-    assert(presetFor(SurfaceKind::Menu).blurPx >= 10.0f && presetFor(SurfaceKind::Menu).blurPx <= 14.0f);
+    assert(!tierA.displaced && tierA.blurPx >= 4.0f && tierA.blurPx <= 10.0f); // Dec 24 floor 4
+    // Material classes (Dec 24 mac recalibration): centre
+    // near-sharp, saturated colour, rim-only lens, bright
+    // top rim; veil counted once in QML so the compositor
+    // tint remainder stays ~0.02-0.03. Presets mirror the
+    // Theme.qml dock/panel/cc recipes (blur ~3.5x sigma).
+    assert(dock.blurPx == 5.0f && dock.saturation == 1.18f);
+    assert(dock.specular == 0.65f && dock.rimCurve == 1.4f);
+    auto search = presetFor(SurfaceKind::Search);
+    assert(search.blurPx == 13.0f && search.bezelPx == 18.0f
+           && search.rimShiftPx == 16.0f && search.saturation == 1.24f
+           && search.specular == 0.68f && search.rimCurve == 1.6f);
+    auto cc = presetFor(SurfaceKind::ControlCentre);
+    assert(cc.blurPx == 11.0f && cc.bezelPx == 14.0f
+           && cc.rimShiftPx == 16.0f && cc.saturation == 1.22f
+           && cc.specular == 0.68f && cc.rimCurve == 1.4f);
+    assert(presetFor(SurfaceKind::Launcher).blurPx == search.blurPx);
+    assert(presetFor(SurfaceKind::Menu).blurPx >= 8.0f && presetFor(SurfaceKind::Menu).blurPx <= 12.0f);
+    assert(presetFor(SurfaceKind::GenericWindow).blurPx == 12.0f);
     for (int k = 0; k < int(SurfaceKind::Count); ++k) {
         auto p = presetFor(SurfaceKind(k));
         assert(p.tintStrength <= 0.03f + 1e-6f);
-        assert(p.blurPx >= 6.0f && p.blurPx <= 30.0f);
-        assert(p.specular <= 0.65f + 1e-6f);
+        assert(p.blurPx >= 5.0f && p.blurPx <= 13.0f); // Dec 24 light frost
+        assert(p.saturation >= 1.18f && p.saturation <= 1.26f); // enrich, never desaturate
+        assert(p.specular <= 0.72f + 1e-6f); // Dec 24 bright rim (Lock hero)
     }
     // Tier A / generic fallback rim arc exists but stays ~0.35.
     assert(specularFor(tierA, false) > 0.0f
@@ -126,7 +134,7 @@ int main() {
     assert(!rectFitsSurface(0.0, 0.0, 100.0, 40.0, NAN, 600.0));
     assert(!rectFitsSurface(0.0, 0.0, 100.0, 40.0, -10.0, 600.0));
     assert(applyTintScale(solid, 2.0f, rt).blurPx <= 2.0f);
-    assert(applyTintScale(tierA, 0.8f, lp).blurPx >= 6.0f);
+    assert(applyTintScale(tierA, 0.8f, lp).blurPx >= 4.0f);
     assert(applyTintScale(applyOverrides(dock, ic), 2.0f, ic).saturation
            <= 1.15f + 1e-6f);
     assert(applyTintScale(dock, NAN, none).blurPx == dock.blurPx);

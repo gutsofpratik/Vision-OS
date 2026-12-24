@@ -56,9 +56,12 @@ check("state toggle-close releases",
       'openPanel = ""; releaseOverlay("panel")' in state)
 check("state closePanel releases",
       state.count('releaseOverlay("panel")') >= 2)
+# Dec 25: notify EVERY family, not only the recorded owner --
+# the Dock preview is not an owner and survived click-away.
 check("state closeOverlays dismisses all families",
-      'if (prev !== "" && prev !== "panel")' in state
-      and "closeOverlayRequested(prev)" in state)
+      'closeOverlayRequested("menu")' in state
+      and 'closeOverlayRequested("desktop")' in state
+      and 'closeOverlayRequested("dock")' in state)
 check("state lock closes overlays",
       "onLockedChanged: if (locked) { closeOverlays()" in state)
 check("state outside race guard kept", "< 350" in state)

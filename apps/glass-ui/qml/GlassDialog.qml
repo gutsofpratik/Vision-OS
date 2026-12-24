@@ -150,25 +150,8 @@ Item {
                         MouseArea { anchors.fill: parent; enabled: root._shown
                                     cursorShape: Qt.ArrowCursor
                                     onClicked: surface.focusPrimary() } }
-            // Layered soft shadow (was one hard silhouette rect).
-            Repeater {
-                model: [{ dy: 18, a: 0.35 }, { dy: 10, a: 0.55 },
-                        { dy: 4, a: 0.8 }]
-                delegate: Rectangle {
-                    id: shadow
-                    required property var modelData
-                    x: panel.x - 2; y: panel.y + shadow.modelData.dy
-                    width: panel.width + 4; height: panel.height
-                    radius: Theme.radiusDialog + 2
-                    // Scale with the panel, else the full-size
-                    // shadow fringes black behind the scaling
-                    // dialog (Pratik Dec 20 trail).
-                    scale: panel.scale
-                    transformOrigin: panel.transformOrigin
-                    color: Theme.shadowSoft
-                    opacity: panel.opacity * shadow.modelData.a
-                }
-            }
+            // No dialog/sheet shadow (Pratik Dec 24):
+            // backdrop wash + hairline only.
             Rectangle {
                 id: panel
                 anchors.centerIn: parent

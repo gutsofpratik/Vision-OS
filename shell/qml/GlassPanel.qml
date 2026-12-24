@@ -2,8 +2,8 @@ import QtQuick
 import GlassShell
 // Liquid Glass panel: clear translucent fill (wallpaper reads
 // through), light entering at the top rim, a faint refracted shade
-// along the bottom rim, 1px inner glow ring, hairline border, soft
-// layered drop shadow. No coloured curve. True SDF refraction is
+// along the bottom rim, 1px inner glow ring, hairline border.
+// No drop shadow (Dec 24). No coloured curve. True SDF refraction is
 // the KWin compositor effect, not faked here; this material is the
 // honest QML layer that sits inside that rim. Every shell surface
 // (Dock plate, menus, CC, Search, Launcher, Widgets, Notification
@@ -22,7 +22,7 @@ Item {
     property bool clearPlate: false
     // In-scene blurred+refracted wallpaper backdrop
     // (GlassBackdrop, Dock plate): source "" = veil only.
-    // Sits over the shadow, under the body veil/border, so
+    // Sits under the body veil/border, so
     // the alpha-0.04 Clear fill washes the blurred stripes
     // exactly once. Disabled by the caller while the KWin
     // effect paints the same glass cross-window (no double
@@ -45,12 +45,15 @@ Item {
     property real backdropBezel: Theme.panelBezel
     property real backdropRimShift: Theme.panelRimShift
     property real backdropSaturation: Theme.panelSaturation
-    property real backdropRimExponent: 2.6
+    // Dec 24: panel exponent is a Theme token (1.6), not
+    // the old 2.6 literal that buried the bend in the
+    // outer 2-4px; Dock overrides with dockRimExponent.
+    property real backdropRimExponent: Theme.panelRimExponent
     // >0: rim strips also sample the unblurred backdrop at
     // this alpha (GlassBackdrop.rimSharp; Dock passes
     // Theme.dockRimSharp, CC sets it on its own backdrop).
     // Default 0 = shared recipe, unchanged elsewhere.
-    property real backdropRimSharp: 0
+    property real backdropRimSharp: Theme.panelRimSharp
     // Separable blur (GlassBackdrop.smoothBlur): half the taps,
     // smoother kernel. Dock plate opts out -- its rimSharp copy
     // is calibrated unsoftened (batch13), panels take smooth.
@@ -75,51 +78,12 @@ Item {
                 ShellState.noteHorizontalScroll(
                     event.angleDelta.x) } }
     property alias border: body.border
-    // Soft shadow: four layered rounds offset downward + inset at
-    // the sides, widest faintest, so the falloff reads below the
-    // panel instead of as a hard dark band showing through the
-    // translucent body. Layers start well below the top edge and
-    // stay faint: the old stack covered most of the plate at a
-    // combined ~27% black, so the Clear Dock plate rendered far
-    // darker than the wallpaper behind it (Dec 19 desktop proof).
-    // material:false = no fill, no shadow, no rims (panel-less
-    // CC/NC ghost defence). Shadow stack Loader-built: shadow:false panels (CC/NC
-    // layout containers) carried four invisible rects each.
-    // Lane H: no 4-layer shadow stack on software/VM
-    // graphics (full-panel software overdraw per frame).
-    Loader { anchors.fill: parent
-             active: root.shadow && root.material
-                     && !ShellPrefs.softwareGlass()
-        sourceComponent: Item {
-            Rectangle { anchors.fill: parent
-                anchors.topMargin: root.clearPlate
-                    ? root.height - 2 : 30
-                anchors.bottomMargin: -14
-                anchors.leftMargin: 10; anchors.rightMargin: 10
-                radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0]
-                    * (root.clearPlate ? 0.35 : 1) }
-            Rectangle { anchors.fill: parent
-                anchors.topMargin: root.clearPlate
-                    ? root.height - 4 : 22
-                anchors.bottomMargin: -10
-                anchors.leftMargin: 6; anchors.rightMargin: 6
-                radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1]
-                    * (root.clearPlate ? 0.35 : 1) }
-            Rectangle { anchors.fill: parent
-                anchors.topMargin: root.clearPlate
-                    ? root.height - 6 : 15
-                anchors.bottomMargin: -7
-                anchors.leftMargin: 3; anchors.rightMargin: 3
-                radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2]
-                    * (root.clearPlate ? 0.35 : 1) }
-            Rectangle { anchors.fill: parent
-                anchors.topMargin: root.clearPlate
-                    ? root.height - 8 : 9
-                anchors.bottomMargin: -4
-                anchors.leftMargin: 1; anchors.rightMargin: 1
-                radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3]
-                    * (root.clearPlate ? 0.35 : 1) }
-        } }
+    // NO drop shadow (Pratik Dec 24): mac glass panels
+    // (Launcher f-0208, menus, Dock context/stack) sit
+    // shadowless -- refraction/rim/hairline only. The old
+    // 4-layer hard-edged stack read as a grey band below
+    // every panel. `shadow` stays as a no-op API prop so
+    // callers passing shadow:false keep working.
     readonly property bool backdropPainted:
         backdropLoader.item ? backdropLoader.item.painted : false
     Loader { id: backdropLoader; anchors.fill: parent

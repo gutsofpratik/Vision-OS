@@ -116,6 +116,48 @@ QtObject {
         openPanel = ""
         releaseOverlay("panel")
     }
+    // Launcher -> Dock drag-to-pin (Pratik Dec 24: "drags
+    // app in the dock" did nothing -- the Launcher had no
+    // drag source at all, and the two are separate layer
+    // surfaces, so the Dock never sees the pointer). The
+    // Launcher owns the grab and publishes the dragged app
+    // + GLOBAL pointer here; Dock.qml renders the insertion
+    // gap/ghost from it and owns the drop (pin + order).
+    // dockDropRequested carries the release point; the Dock
+    // decides whether it landed on the plate.
+    property bool dockDragActive: false
+    // Set by Dock.qml's drop handler during the synchronous
+    // dockDropRequested emission; the Launcher reads it
+    // right after endDockDrag() to decide close-vs-stay.
+    property bool dockDropAccepted: false
+    property string dockDragExec: ""
+    property string dockDragName: ""
+    property string dockDragIcon: ""
+    property real dockDragGlobalX: -9999
+    property real dockDragGlobalY: -9999
+    signal dockDropRequested(string exec, real globalX,
+                             real globalY)
+    function beginDockDrag(exec, name, icon, gx, gy) {
+        dockDragExec = exec; dockDragName = name
+        dockDragIcon = icon || ""
+        dockDragGlobalX = gx; dockDragGlobalY = gy
+        dockDragActive = true
+    }
+    function moveDockDrag(gx, gy) {
+        if (!dockDragActive) return
+        dockDragGlobalX = gx; dockDragGlobalY = gy
+    }
+    function endDockDrag(drop, gx, gy) {
+        if (!dockDragActive) return
+        var exec = dockDragExec
+        dockDropAccepted = false
+        dockDragActive = false
+        dockDragExec = ""; dockDragName = ""
+        dockDragIcon = ""
+        dockDragGlobalX = -9999; dockDragGlobalY = -9999
+        if (drop && exec !== "")
+            dockDropRequested(exec, gx, gy)
+    }
     function toggleSearch() { togglePanel("search") }
     function toggleLauncher() { togglePanel("launcher") }
     function toggleControlCentre() { togglePanel("controlcentre") }
@@ -127,11 +169,19 @@ QtObject {
     // via closeOverlayRequested. Owner cleared first so the
     // owners' releaseOverlay calls are no-ops.
     function closeOverlays() {
-        var prev = overlayOwner
         overlayOwner = ""
         if (openPanel !== "") openPanel = ""
-        if (prev !== "" && prev !== "panel")
-            closeOverlayRequested(prev)
+        // Notify EVERY family, not only the recorded owner:
+        // the Dock window-preview is deliberately not an
+        // overlay owner (hover must not close menus), so a
+        // prev-only signal left it mapped -- grown surface,
+        // input mask and all -- through desktop click-away
+        // (Dec 25 crash audit). Every owner's close is
+        // idempotent and releaseOverlay is a no-op here
+        // (owner already cleared), so this cannot recurse.
+        closeOverlayRequested("menu")
+        closeOverlayRequested("desktop")
+        closeOverlayRequested("dock")
     }
     // System dialog (Restart/Shut Down/Log Out, Dec 23 Mac
     // redesign): "" = closed, else the pending action. The

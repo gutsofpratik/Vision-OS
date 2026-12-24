@@ -1130,6 +1130,15 @@ bool AppsModel::setDockOrder(const QStringList& execs){
     QSettings s;
     s.setValue(QStringLiteral("dock/orderExecs"), clean);
     s.sync();
+    if(s.status()!=QSettings::NoError) return false;
+    // Same stale-sync class setDockPinned already guards:
+    // recordRecent's deferred m_settings sync must not
+    // resurrect the pre-drag order (launch -> drag inside
+    // the 1.5 s coalesce window). Mirror + cancel it.
+    if(m_settings)
+        m_settings->setValue(
+            QStringLiteral("dock/orderExecs"), clean);
+    if(m_recentSyncTimer) m_recentSyncTimer->stop();
     const QVariantList before=m_dockCache;
     m_dockOrderExecs=clean;
     m_dockDirty=true;

@@ -4005,5 +4005,23 @@ check("D193 panel data async cached, no probe storm",
       and "presentWatchStep" in _main193
       and "frameSwapped" in _main193)
 
+
+# --- D320 refraction/shadows/Dock landing (Dec 24 combined
+# lanes A/B/D/E, landing Dec 25): VM Canvas keeps saturation
+# + effRimShift lens, glass shadow tokens transparent/empty
+# in both Themes, Dock clearHover funnel resets pointerX.
+# Renumber by landing order vs READY pile (D319 claimed by
+# security batch601 during landing), never force.
+_bd320 = read("shell/qml/GlassBackdrop.qml")
+_dock320 = read("shell/qml/Dock.qml")
+check("D320 refraction lens + no glass shadows + Dock clearHover",
+      "effRimShift" in _bd320
+      and 'ctx.filter = "saturate("' in _bd320
+      and 'readonly property color shadow: "transparent"' in read("shell/qml/Theme.qml")
+      and 'readonly property color shadowSoft: "transparent"' in read("apps/glass-ui/qml/Theme.qml")
+      and "shadowOpacities: []" in read("shell/qml/Theme.qml")
+      and "function clearHover()" in _dock320
+      and "win.pointerX = -9999" in _dock320)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

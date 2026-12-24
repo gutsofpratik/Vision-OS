@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Glass shadow + VM refraction guards (Pratik Dec 23, 2026).
+"""Glass shadow + VM refraction guards (Dec 23 + Dec 24, 2026).
 
 Order: "U added unnecessary shadows not looking good plus
 the glass is not even refracting" (Spotlight + Control
@@ -32,42 +32,78 @@ field = read("shell/qml/TextFieldLike.qml")
 def floats(s):
     return [float(x) for x in re.findall(r"0\.\d+", s)]
 
-# 1. Shadow tokens stay soft in both Themes.
+# 1. NO glass shadow (Pratik Dec 24: "control panel me
+# shadows hatane bole the or bhi jagah random shadows bole
+# the hatane"; Dec 23 softening was not enough). Mac truth:
+# f-0057 CC, f-0053 Spotlight, f-0010 Dock, f-0208 Launcher
+# all shadowless. Only app-window KDecoration shadow and a
+# reduced knob whisper remain.
 for label, src in (("shell", theme), ("glass-ui", ui)):
-    m = re.search(r"shadowOpacities: \[([^\]]+)\]", src)
-    check(f"{label} shadowOpacities present", bool(m))
-    if m:
-        vals = floats(m.group(1))
-        check(f"{label} shadow layers <= 0.10", max(vals) <= 0.10)
-        check(f"{label} shadow stack sum <= 0.30", sum(vals) <= 0.30)
-    m = re.search(r"pieceShadowOpacities: \[([^\]]+)\]", src)
-    check(f"{label} pieceShadowOpacities present", bool(m))
-    if m:
-        vals = floats(m.group(1))
-        check(f"{label} piece layers <= 0.09", max(vals) <= 0.09)
-        check(f"{label} piece stack sum <= 0.25", sum(vals) <= 0.25)
-    check(f"{label} piece offset <= 3",
-          "pieceShadowOffsetY: 3" in src)
-    check(f"{label} knob shadow soft",
-          "knobShadowOpacity: 0.35" in src)
-check("shell shadow colour dark <= 0.32",
-      "shadow: light ? Qt.rgba(0, 0, 0, 0.14)" in theme)
-check("glass-ui shadowSoft soft",
-      "Qt.rgba(0, 0, 0, 0.24)" in ui
-      and "Qt.rgba(0, 0, 0, 0.38)" not in ui)
-check("glass-ui toolbarShadow soft",
-      "toolbarShadow: dark" in ui
-      and "Qt.rgba(0, 0, 0, 0.28)" in ui)
-check("glass-ui anchored shadow <= 3", "shadowAnchoredY: 3" in ui)
-check("glass-ui centred shadow <= 4", "shadowCentredY: 4" in ui)
-check("glass-ui contact shadow soft",
-      "shadowContactOpacity: 0.45" in ui)
+    check(f"{label} shadowOpacities empty",
+          "shadowOpacities: []" in src)
+    check(f"{label} pieceShadowOpacities empty",
+          "pieceShadowOpacities: []" in src)
+    check(f"{label} no nonzero shadow stack",
+          "shadowOpacities: [0" not in src
+          and "pieceShadowOpacities: [0" not in src)
+    check(f"{label} knob whisper only",
+          "knobShadowOpacity: 0.12" in src)
+check("shell shadow transparent",
+      'readonly property color shadow: "transparent"' in theme)
+check("glass-ui shadowSoft transparent",
+      'readonly property color shadowSoft: "transparent"' in ui)
+check("glass-ui toolbarShadow transparent",
+      'readonly property color toolbarShadow: "transparent"' in ui)
+check("glass-ui anchored shadow 0", "shadowAnchoredY: 0" in ui)
+check("glass-ui centred shadow 0", "shadowCentredY: 0" in ui)
+check("glass-ui contact shadow 0",
+      "shadowContactY: 0" in ui
+      and "shadowContactOpacity: 0" in ui)
+# Shared components carry no shadow rects/stacks at all.
+shared = {
+    "shell/qml/GlassPanel.qml": ("Theme.shadowOpacities[", "Theme.shadow;"),
+    "shell/qml/ControlCentre.qml": ("modelData * 0.32", "color: Theme.pieceShadow"),
+    "shell/qml/SystemDialog.qml": ("color: Theme.shadow;",),
+    "shell/qml/PillButton.qml": ("Theme.pieceShadow",),
+    "shell/qml/TextFieldLike.qml": ("Theme.pieceShadow",),
+    "shell/qml/Dock.qml": ("Theme.pieceShadow", "Qt.rgba(0, 0, 0, 0.10)",
+                           "Qt.rgba(0, 0, 0, 0.14)"),
+    "apps/glass-ui/qml/GlassContextMenu.qml": ("Theme.shadowOpacities", "Theme.shadowSoft"),
+    "apps/glass-ui/qml/GlassDialog.qml": ("Theme.shadowSoft",),
+    "apps/glass-ui/qml/GlassSheet.qml": ("Theme.shadowSoft",),
+    "apps/glass-ui/qml/GlassPopover.qml": ("Theme.shadowSoft",),
+    "apps/glass-ui/qml/GlassTooltip.qml": ("Theme.shadowSoft", "shadowContact"),
+    "apps/glass-ui/qml/GlassSlider.qml": ("shadowContact",),
+    "apps/glass-ui/qml/GlassGroup.qml": ("Theme.toolbarShadow",),
+    "apps/glass-ui/qml/GlassButton.qml": ("Theme.toolbarShadow",),
+    "apps/glass-ui/qml/GlassCapsule.qml": ("Theme.toolbarShadow",),
+}
+for path, banned in shared.items():
+    src = read(path)
+    for tok in banned:
+        check(f"{path} no {tok}", tok not in src)
+# Inline piece strips survive only as empty-Repeater shells:
+# their model is the empty token above (zero rects created).
+for path in ("shell/qml/SearchOverlay.qml",
+             "shell/qml/Launcher.qml",
+             "shell/qml/NotificationCard.qml",
+             "shell/qml/NotificationCentre.qml",
+             "shell/qml/WidgetsPanel.qml",
+             "shell/qml/StageStrip.qml"):
+    check(f"{path} strip model is empty token",
+          "model: Theme.pieceShadowOpacities" in read(path))
+# The one kept shadow: app-window KDecoration soft shadow.
+deco = read("shell/decoration/visionglassdecoration.cpp")
+check("window decoration shadow kept",
+      "DecorationShadow" in deco and "peak = active ? 0.34" in deco)
+check("glass slab shader shadow off",
+      "property real shadowAmt: 0" in read("apps/glass-ui/qml/GlassSlab.qml"))
 
 # 2. VM backdrop paints (cheap), never stands down entirely.
 check("vmCheap flag", "property bool vmCheap: ShellPrefs.softwareGlass()" in backdrop)
 check("canvas never fully off", "property bool canvasEnabled: true" in backdrop)
 check("no software stand-down", "!ShellPrefs.softwareGlass()" not in backdrop)
-check("quarter-res VM layer", "root.vmCheap ? 0.25 : 0.5" in backdrop)
+check("half-res VM layer", "root.vmCheap ? 0.5 : 0.5" in backdrop or "layerScale: 0.5" in backdrop)
 check("cheap branch present", "if (root.vmCheap) {" in backdrop)
 check("cheap branch one draw",
       backdrop.count("ctx.drawImage(root.effSource") >= 1)
@@ -108,7 +144,7 @@ check("menu bar transparent", 'menuBarGlassBase' in theme
       and ': "transparent"' in theme)
 check("cc rim shift strong", "ccRimShift: 16" in theme)
 check("dock rim shift strong", "dockRimShift: 20" in theme)
-check("panel rim shift", "panelRimShift: 10" in theme)
+check("panel rim shift", "panelRimShift: 16" in theme)
 
 
 # 5. Corner reflection + animation safety (Dec 23 addition).
@@ -123,6 +159,20 @@ check("VM no repaint mid-spring",
       "jump && root.painted && !root.vmCheap" in backdrop)
 check("VM debounce settled", "root.vmCheap ? 320" in backdrop)
 check("VM repaint cap", "root.vmCheap ? 400 : 200" in backdrop)
+
+# 6. Dec 24 mac refraction integration (lanes A+B): saturation
+# enriches, VM half-res + rim profile, specular bright.
+check("dock saturation enriches", "dockSaturation: 1.18" in theme)
+check("panel saturation enriches", "panelSaturation: 1.24" in theme)
+check("cc saturation enriches", "ccSaturation: 1.22" in theme)
+check("panel sigma clear", "panelBlurSigma: 3.6" in theme)
+check("cc sigma clear", "ccBlurSigma: 3.2" in theme)
+check("panel rim exponent", "panelRimExponent: 1.6" in theme)
+check("specular bright light", "increaseContrast ? 0.85 : 0.70" in theme)
+check("shadow transparent", 'shadow: "transparent"' in theme)
+check("shadow stacks empty", "shadowOpacities: []" in theme
+      and "pieceShadowOpacities: []" in theme)
+check("vm saturation kept", 'ctx.filter = "none"' not in backdrop.split("if (root.vmCheap)")[1].split("return")[0] if "if (root.vmCheap)" in backdrop else False)
 
 print(f"{n - len(fails)}/{n} PASS")
 sys.exit(1 if fails else 0)

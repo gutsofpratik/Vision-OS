@@ -42,12 +42,12 @@ check("id: panel" in menu and "color: root.panelColor" in menu,
       "panel keeps menuGlass fill")
 check("radius: Theme.radiusMenu" in menu, "panel radius token")
 check("border.color: Theme.hairline" in menu, "panel hairline")
-# layered soft shadow, no hard offset pair
-check(menu.count("Theme.shadowOpacities") >= 2,
-      "layered shadow stack on menu+submenu")
+# no shadow at all (Pratik Dec 24), no hard offset pair
+check("Theme.shadowOpacities" not in menu
+      and "Theme.shadowSoft" not in menu,
+      "no shadow stack on menu+submenu")
 check("y: panel.y + 5" not in menu and "y: subPanel.y + 5" not in menu,
       "hard offset shadow pair gone")
-check("scale: panel.scale" in menu, "shadow scales with panel")
 # single hover pill per panel, fade-in, snap tracking
 check("id: menuPill" in menu and "id: subPill" in menu,
       "one hover pill per panel")

@@ -351,10 +351,13 @@ QtObject {
         ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.28)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
-        // Light 0.22: panel edge must survive lavender/yellow
-        // bands (28-11). Dark 0.16: 0.38 + innerGlow ring +
-        // specular stacked into a chalk outline (08-C4).
-        : light ? Qt.rgba(0, 0, 0, 0.15) : Qt.rgba(1, 1, 1, 0.20)
+        // Dec 24 mac recalibration (f-0053/f-0057/f-0208):
+        // the edge is a bright specular rim, not a ruled
+        // hairline -- specular/rimTop below carry it, so the
+        // hairline steps down (light 0.15->0.12, dark
+        // 0.20->0.14) or rim+hairline stack into the chalk
+        // outline (08-C4) at the new rim strength.
+        : light ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.14)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.55)
                                              : Qt.rgba(1, 1, 1, 0.30)
     // Liquid Glass material edges (shared by every shell surface via
@@ -368,22 +371,30 @@ QtObject {
         ? "transparent"
         // Specular is a top arc wrapping the corners, fading
         // down the sides (rimSide/rimCorner), never a uniform
-        // ruled line: light 0.85 -> 0.55, dark 0.38 -> 0.30.
-        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.75 : 0.55)
-                : Qt.rgba(1, 1, 1, increaseContrast ? 0.45 : 0.30)
+        // ruled line. Dec 24 (Pratik: "refraction is not like
+        // mac"): f-0053 Spotlight pill, f-0057 CC pills and
+        // f-0208 Launcher all show a BRIGHT near-white top
+        // rim, the single strongest edge cue -- 0.55/0.30
+        // read as a faint outline on VMware. Raised light
+        // 0.55->0.70, dark 0.30->0.42 (IC firmer still);
+        // hairline above stepped down so the pair does not
+        // chalk. KWin presets mirror (specular 0.65-0.72,
+        // dark scaled 0.55x in specularFor).
+        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.85 : 0.70)
+                : Qt.rgba(1, 1, 1, increaseContrast ? 0.55 : 0.42)
     readonly property color rimTop: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.60 : 0.42)
-                : Qt.rgba(1, 1, 1, increaseContrast ? 0.32 : 0.22)
+        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.68 : 0.55)
+                : Qt.rgba(1, 1, 1, increaseContrast ? 0.42 : 0.32)
     // Rim wrap falloff: corner keeps most of the top light,
     // side fades to a colour-catching whisper, bottom shades
     // (rimBottom). Directional, never a closed bright ring.
     readonly property color rimCorner: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.40) : Qt.rgba(1, 1, 1, 0.22)
+        : light ? Qt.rgba(1, 1, 1, 0.50) : Qt.rgba(1, 1, 1, 0.30)
     readonly property color rimSide: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.14)
+        : light ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(1, 1, 1, 0.18)
     readonly property color rimBottom: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.32)
@@ -394,7 +405,7 @@ QtObject {
         : light ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.05)
     readonly property color innerGlowTop: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.08)
+        : light ? Qt.rgba(1, 1, 1, 0.26) : Qt.rgba(1, 1, 1, 0.12)
     readonly property color innerGlowSide: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03)
@@ -408,9 +419,11 @@ QtObject {
         : light ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(0, 0, 0, 0.12)
     // Pratik Dec 23: unnecessary/heavy shadows removed --
     // mac pieces sit almost shadowless on wallpaper
-    // (f-0053/f-0057); only a whisper of lift remains.
-    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.14)
-                                          : Qt.rgba(0, 0, 0, 0.32)
+    // (f-0053/f-0057/f-0208: no visible drop shadow under
+    // Spotlight/CC/Launcher, edge light does the lift).
+    // Dec 24: one more step down (light 0.14->0.10, dark
+    // 0.32->0.22) with the layer stacks below.
+    readonly property color shadow: "transparent" // Dec 24: no glass drop shadow (lane D)
     readonly property color text: light ? "#1d1d1f" : "white"
     // Muted carries real text (subtitles, details) over glass on
     // arbitrary wallpaper: 0.56/0.64 fell under 4.5:1 on bright art.
@@ -593,7 +606,7 @@ QtObject {
         ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45)
     readonly property color controlSpecular: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(1, 1, 1, 0.18)
+        : light ? Qt.rgba(1, 1, 1, 0.52) : Qt.rgba(1, 1, 1, 0.26)
     readonly property color controlShade: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(0, 0, 0, 0.20)
@@ -627,20 +640,20 @@ QtObject {
     // ~0.008-0.028 (shadow colour x layer) -- nearly nothing
     // (08-C7); raised ~3x so plates read as lifted, darkest
     // directly under the plate, no shadow above the top rim.
-    readonly property var shadowOpacities: [0.04, 0.06, 0.08, 0.10]
+    readonly property var shadowOpacities: []
     // Per-piece shadow for panel-less glass (CC pills/circles,
     // banners, widget cards): each piece casts its own small
     // soft shadow (video CC 01:30), tighter than a plate's.
     readonly property color pieceShadow: shadow
-    readonly property var pieceShadowOpacities: [0.05, 0.07, 0.09]
-    readonly property int pieceShadowOffsetY: 3
+    readonly property var pieceShadowOpacities: []
+    readonly property int pieceShadowOffsetY: 2
     readonly property int pieceShadowSpread: 6
     // Secondary-ink opacities: ghost/completion text and the
     // scroll thumb share one step; the Dock running indicator
     // sits slightly firmer so it reads over bright wallpaper.
     readonly property real ghostOpacity: 0.75
     readonly property real dockIndicatorOpacity: 0.85
-    readonly property real knobShadowOpacity: 0.35
+    readonly property real knobShadowOpacity: 0.12
     // Keyboard focus ring weight (CC transport / Widgets grip).
     readonly property int focusBorderWidth: 1
     // Launcher fallback icon plate corner (72px plate).
@@ -680,10 +693,22 @@ QtObject {
     // Dock preset (glassparams.h) carry the same numbers;
     // the effect heartbeat disables the Canvas layer so the
     // blur never doubles.
-    readonly property real dockBlurSigma: 2.6
+    // Dec 24 mac recalibration (f-0010/f-0232): stripes run
+    // through the Dock near-sharp and SATURATED (sampled
+    // green band HSV s=0.65 inside vs 0.71 outside -- only
+    // the veil's slight wash, no grey frost). Sigma
+    // 2.6->2.2 (centre nearer sharp; rimSharp strips carry
+    // the edge), saturation 0.96->1.18: <1 desaturated the
+    // backdrop BEFORE the veil washed it again -- mac
+    // enriches (KWin frag already clamps saturation >=1;
+    // Canvas saturate() takes >1). 1.18 pre-compensates
+    // veil+blur so the landed colour matches the frame.
+    // Bezel 22 / rimShift 20 / exponent 1.4 / rimSharp
+    // 0.85 are the Dec 20 measured kink -- kept.
+    readonly property real dockBlurSigma: 2.2
     readonly property real dockBezel: 22
     readonly property real dockRimShift: 20
-    readonly property real dockSaturation: 0.96
+    readonly property real dockSaturation: 1.18
     // Rim profile exponent: 2.6 (panel default) concentrates
     // the bend in the outer few px; the Dock rim in f-0010
     // bends across the whole bezel. Batch11 retest: at 1.5
@@ -712,10 +737,29 @@ QtObject {
     // family as the KWin presets (blurPx 24 plate/CC class);
     // heartbeat stands the Canvas layer down when the effect
     // paints, so blur never doubles.
-    readonly property real panelBlurSigma: 5.6
-    readonly property real panelBezel: 14
-    readonly property real panelRimShift: 10
-    readonly property real panelSaturation: 0.82
+    // Dec 24 mac recalibration (f-0053 Spotlight, f-0208
+    // Launcher): centre is near-sharp pastel, wallpaper
+    // bands/gradient still traceable across the plate,
+    // colour saturated through the glass -- NOT the heavy
+    // frost sigma 5.6 + saturation 0.82 produced (hatch
+    // erased, colour greyed twice: desaturate, then veil).
+    // Sigma 5.6->3.6 (bands ghost, text still legible over
+    // the unchanged veil), saturation 0.82->1.24 (enrich
+    // like mac / the KWin presets' 1.24; veil wash lands
+    // it pastel like the frames). Rim-only lensing must
+    // READ: bezel 14->18, rimShift 10->16 (Dock/CC class;
+    // 10 under sigma 5.6 was invisible), exponent 2.6
+    // (old GlassPanel literal, bend died in outer 2-4px)
+    // -> panelRimExponent 1.6, panelRimSharp 0.65 unblurred
+    // rim strips (Dock 0.85 / CC 0.8 class, gentler for
+    // big plates). Veil unchanged: Clear already truly
+    // clear, Tinted endpoints + a11y solid untouched.
+    readonly property real panelBlurSigma: 3.6
+    readonly property real panelBezel: 18
+    readonly property real panelRimShift: 16
+    readonly property real panelSaturation: 1.24
+    readonly property real panelRimExponent: 1.6
+    readonly property real panelRimSharp: 0.65
     // CC rim bend (batch10 retest P1: "rim refraction bend
     // not visible" -- band boundaries crossed pills dead
     // straight). Old recipe could not show: rimShift 8 x
@@ -750,8 +794,14 @@ QtObject {
     // (top pills already flat grey in dark); sigma
     // 5.0->6.0 and GlassBackdrop smoothBlur separable
     // kernel kills the tap lattice. KWin blur 20->24.
-    readonly property real ccBlurSigma: 4.6 // Dec 23: clearer frost, refraction reads (was 6.0 opaque-grey)
-    readonly property real ccBezel: 12
+    // Dec 24 (f-0057): CC pills are saturated lavender,
+    // wallpaper circle edge + band ghosts traceable, bright
+    // top rim -- sigma 4.6 still frosted the centre grey.
+    // 4.6->3.2, bezel 12->14 (rim band wider, centre
+    // neutral), rimShift 16 / curve 1.4 kept (measured
+    // bend), rimSharp 0.7->0.8, saturation 0.96->1.22.
+    readonly property real ccBlurSigma: 3.2
+    readonly property real ccBezel: 14
     readonly property real ccRimShift: 16
     // Gentler OverShifted exponent than the shared 2.6:
     // at 2.6 the bend lives in the outer 2-4px and the
@@ -766,8 +816,8 @@ QtObject {
     // offset, batch10 follow-up) -- the video rim shows a
     // clearer displaced image at the edge with frost
     // inside, so the rim reads sharper than the centre.
-    readonly property real ccRimSharp: 0.7
-    readonly property real ccSaturation: 0.96 // Dec 23: wallpaper colour carries Clear glass (was 0.84 grey)
+    readonly property real ccRimSharp: 0.8
+    readonly property real ccSaturation: 1.22 // Dec 24: enrich, mac-style (was 0.96 desaturating)
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill

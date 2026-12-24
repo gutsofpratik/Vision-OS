@@ -1,7 +1,7 @@
 pkgbase = kwin-effect-glass
 	pkgdesc = Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop blur
 	pkgver = 0.1.0
-	pkgrel = 58
+	pkgrel = 59
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

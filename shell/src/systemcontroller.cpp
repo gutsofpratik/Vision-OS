@@ -2218,24 +2218,43 @@ bool SystemController::copyText(const QString& text){
     clip->setText(text);
     return true;
 }
+// Async dispatch only (Dec 25 crash audit): both verbs are
+// invoked from inside MouseArea click delivery (Wallpaper
+// desktop click-away -> showDesktop, Dock icon click ->
+// minimiseFocusedWindow). The synchronous QDBusInterface::call
+// blocked the GUI thread in that stack while KWin minimised /
+// refocused windows and FocusedApp churn queued behind it --
+// the delegate-destruction-mid-handler family of the Dec 23
+// crash audits. Return value now means "dispatched", not
+// "KWin confirmed"; the showDesktop fallback to the direct
+// KWin method still runs, from the watcher's finished slot.
 bool SystemController::showDesktop(){
     QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
         QStringLiteral("/component/kwin"),
         QStringLiteral("org.kde.kglobalaccel.Component"),
         QDBusConnection::sessionBus());
-    if(accel.isValid()){
-        const QDBusMessage reply=accel.call(
-            QStringLiteral("invokeShortcut"),
-            QStringLiteral("Show Desktop"));
-        if(reply.type()!=QDBusMessage::ErrorMessage) return true;
+    if(!accel.isValid()){
+        QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
+            QDBusConnection::sessionBus());
+        if(!kwin.isValid()) return false;
+        kwin.asyncCall(QStringLiteral("showDesktop"),true);
+        return true;
     }
-    QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
-        QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
-        QDBusConnection::sessionBus());
-    if(!kwin.isValid()) return false;
-    const QDBusMessage reply=kwin.call(QStringLiteral("showDesktop"),
-                                       true);
-    return reply.type()!=QDBusMessage::ErrorMessage;
+    auto* watcher=new QDBusPendingCallWatcher(
+        accel.asyncCall(QStringLiteral("invokeShortcut"),
+                        QStringLiteral("Show Desktop")),this);
+    connect(watcher,&QDBusPendingCallWatcher::finished,this,
+            [watcher]{
+        watcher->deleteLater();
+        if(!watcher->isError()) return;
+        QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
+            QDBusConnection::sessionBus());
+        if(kwin.isValid())
+            kwin.asyncCall(QStringLiteral("showDesktop"),true);
+    });
+    return true;
 }
 bool SystemController::minimiseFocusedWindow(){
     QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
@@ -2243,10 +2262,9 @@ bool SystemController::minimiseFocusedWindow(){
         QStringLiteral("org.kde.kglobalaccel.Component"),
         QDBusConnection::sessionBus());
     if(!accel.isValid()) return false;
-    const QDBusMessage reply=accel.call(
-        QStringLiteral("invokeShortcut"),
-        QStringLiteral("Window Minimize"));
-    return reply.type()!=QDBusMessage::ErrorMessage;
+    accel.asyncCall(QStringLiteral("invokeShortcut"),
+                    QStringLiteral("Window Minimize"));
+    return true;
 }
 void SystemController::noteDesktopVisit(int desktop){
     if(desktop<=0) return;

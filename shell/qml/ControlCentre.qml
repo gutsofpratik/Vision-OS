@@ -346,13 +346,11 @@ Window {
         }
     }
 
-    // CC pieces float on wallpaper; shadow is a minimal
-    // soft underside only (Pratik Dec 23 photo: the batch87
-    // three-layer shadow read as a heavy dark slab under
-    // every capsule on his VMware). Same clipped-strip
-    // recipe at a third of the token opacity, so Clear
-    // glass stays clear and the wallpaper carries it.
-    // Floating pieces only: inner discs stay flush.
+    // CC pieces float on wallpaper with NO shadow (Pratik
+    // Dec 24, f-0057: pills/tiles/sliders shadowless, rim +
+    // refraction only). Component kept as an empty shell so
+    // every CcPieceShadow call site stays valid and layout
+    // slack is unchanged; it instantiates nothing.
     component CcPieceShadow: Item {
         property real hostHeight: 60
         property real hostRadius: 30
@@ -360,16 +358,6 @@ Window {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: parent.bottom
         height: Theme.pieceShadowOffsetY + 4
-        Repeater { model: Theme.pieceShadowOpacities
-            Rectangle { required property var modelData
-                        required property int index
-                readonly property int _inset: [10, 6, 2][index]
-                x: _inset; width: parent.width - _inset * 2
-                height: hostHeight
-                y: -hostHeight + [6, 4, 2][index]
-                radius: Math.max(0, hostRadius - _inset)
-                color: Theme.pieceShadow
-                opacity: modelData * 0.32 } }
     }
 
     // Mac-correct glyphs the vendored MacTahoe subset cannot

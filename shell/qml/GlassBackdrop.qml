@@ -49,14 +49,30 @@ Item {
     // entirely -- but the KWin effect ALSO stands down on
     // VM renderers, so glass had NO blur and NO refraction
     // on Pratik's VMware (Dec 23: "glass is not even
-    // refracting", dark opaque Spotlight/CC). VM now gets
-    // the cheap recipe: ONE downscale drawImage into a
-    // quarter-res layer (downscale+upscale = blur), then
-    // the same rim strips sampled toward centre (the
-    // bend). No taps, no filter, one small paint per
-    // surface per open, staggered like hardware. Panels
-    // still map instantly on the veil; backdrop lands
-    // behind it. Hardware keeps the full recipe.
+    // refracting", dark opaque Spotlight/CC). VM then got
+    // a quarter-res one-draw layer -- but Pratik Dec 24:
+    // "Refraction is not like mac tbh and liquid glass".
+    // Quarter-res was the root: hatch pitch ~14px became
+    // ~3.5 layer px (centre mush, nothing left to bend),
+    // the saturation filter was cleared to "none", rim
+    // strips sampled that mush in 2px steps, and the
+    // rimSharp lens copy never loads on VM. Mac Clear
+    // (f-0010/f-0053/f-0208, same wallpaper) is the
+    // opposite: centre near-sharp and saturated, strong
+    // bend ONLY at the rim, bright specular top rim
+    // wrapping the corners, almost no shadow. VM recipe
+    // now: ONE downscale drawImage into a HALF-res layer
+    // (same layer size as hardware, still no taps),
+    // saturation filter KEPT, 1px rim strips with a
+    // stronger/wider profile (effRimShift/effRimExponent
+    // below), a wallpaper-derived chromatic fringe strip
+    // at the outer edge, and specular rim + inner shade
+    // stroked in the mainCanvas composite. The half-res
+    // layer IS the sharp lens copy on VM (identical single
+    // draw), so sharp/temp canvases stay 1x1 unloaded.
+    // One layer paint per surface per settle, staggered
+    // like hardware; panels still map instantly on the
+    // veil, backdrop lands behind it. Hardware unchanged.
     readonly property bool vmCheap: ShellPrefs.softwareGlass()
     readonly property bool canvasEnabled: true
     property string surface: ""
@@ -342,7 +358,15 @@ Item {
             + "|" + root.blurSigma + "|" + root.bezel
             + "|" + root.rimShift + "|" + root.rimSharp
             + "|" + root.saturation + "|" + root.radius
-            + "|" + root.effFill + "|" + root.smoothBlur }
+            + "|" + root.effFill + "|" + root.smoothBlur
+            // VM composite paints specular/shade from Theme
+            // tokens: a light/dark or Reduce Transparency
+            // flip must repaint even at identical geometry
+            // (the old key skipped it, stale rim). rimExponent
+            // was likewise missing from the key.
+            + "|" + root.rimExponent + "|" + root.vmCheap
+            + "|" + Theme.light
+            + "|" + Theme.reduceTransparency }
     onWidthChanged: { if (root.painted
             && Math.abs(root.width - root.lastPaintW) > 1)
             root.painted = false
@@ -414,10 +438,22 @@ Item {
         root.paintStartedMs = Date.now()
         blurCanvas.requestPaint()
     }
+    // VM rim profile: gentler exponent (bend spread across
+    // the whole bezel like the video rim, centre neutral)
+    // and 1.25x shift, because the VM layer has no tap
+    // blur to soften the displaced band and the old
+    // quarter-res mush erased the kink entirely. Peak
+    // edge shift: Dock 18.4 -> 23.0px, panel 8.2 -> 10.9,
+    // CC 13.7 -> 17.1; strength(0)=0 either way, so the
+    // centre stays unbent. Hardware values pass through.
+    readonly property real effRimExponent: root.vmCheap
+        ? Math.min(root.rimExponent, 1.4) : root.rimExponent
+    readonly property real effRimShift: root.rimShift
+        * (root.vmCheap ? 1.25 : 1)
     // OverShifted exponential profile, same as
     // glass_composite.frag: t=1 at the edge, 0 at bezel inner.
     function strength(t) {
-        var k = Math.max(0.2, root.rimExponent)
+        var k = Math.max(0.2, root.effRimExponent)
         var e = Math.exp(-k)
         return (Math.exp(-k * (1 - t)) - e) / (1 - e)
     }
@@ -436,7 +472,14 @@ Item {
     // Half-resolution offscreen layers (Dec 20 perf: 49 full-size
     // drawImage taps per surface froze VMware software rendering;
     // a blurred layer at 0.5x is visually identical, 4x cheaper).
-    readonly property real layerScale: root.vmCheap ? 0.25 : 0.5
+    // VM was 0.25x until Dec 24: 4x upscale turned the centre
+    // to frosted mush and erased the rim bend (see header).
+    // Half-res single draw keeps the centre near-sharp like
+    // Mac Clear; the veil above still supplies panel frost /
+    // Tinted milk, so Clear stays clear in both modes. VM
+    // layer px = hardware layer px, but ONE draw, no taps,
+    // and sharp/temp stay 1x1 (below) -- one bitmap total.
+    readonly property real layerScale: 0.5
     // Layer sizes are integer-ceiled: pill widths are
     // fractional (label implicitWidth), so a fractional
     // Canvas width left tempCanvas.width (74.4375) wider
@@ -444,15 +487,22 @@ Item {
     // drawImage source rect threw index-size on first
     // paint / pill resize (batch38 re-test: NC Clear-all
     // open x2, Edit->Done x1; final paint correct).
+    // VM: sharp/temp are 1x1 and never loaded -- the VM
+    // blur layer is itself the unblurred half-res lens
+    // copy, so a second identical bitmap would only cost
+    // memory (no RAM cap; this is one bitmap per surface
+    // instead of hardware's three).
     Canvas { id: sharpCanvas; visible: false
-        width: Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
-        height: Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
+        width: root.vmCheap ? 1
+            : Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
+        height: root.vmCheap ? 1
+            : Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
         onImageLoaded: root.repaint() }
-    // Horizontal-pass target for smoothBlur (1x1 when off).
+    // Horizontal-pass target for smoothBlur (1x1 when off/VM).
     Canvas { id: tempCanvas; visible: false
-        width: root.smoothBlur
+        width: root.smoothBlur && !root.vmCheap
             ? Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale)) : 1
-        height: root.smoothBlur
+        height: root.smoothBlur && !root.vmCheap
             ? Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale)) : 1
         onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
@@ -516,10 +566,14 @@ Item {
             }
             var sigma = Math.max(0.5, root.blurSigma)
             if (root.vmCheap) {
-                // One draw into the quarter-res layer: the
-                // downscale is the blur, mainCanvas upscale
-                // smooths it, rim strips bend it. No taps.
-                try { ctx.filter = "none" } catch (e) {}
+                // One draw into the half-res layer: the 2x
+                // downscale + mainCanvas upscale is the only
+                // softening (centre near-sharp, Mac Clear),
+                // rim strips bend it. No taps. Saturation
+                // filter set above is KEPT (was cleared to
+                // "none": VM colour then ignored the token
+                // every other renderer honours). One filtered
+                // draw at layer px, settled + staggered only.
                 ctx.drawImage(root.effSource, sr[0], sr[1],
                               sr[2], sr[3], dx, dy, dw, dh)
                 root.markLayerPainted()
@@ -709,6 +763,8 @@ Item {
             // wallpaper under the veil -- CC hatch ghosts
             // sharper than outside, Dock band sharp at right.
             ctx.imageSmoothingEnabled = true
+            if (root.vmCheap)
+                ctx.imageSmoothingQuality = "medium"
             // Saturation stays per-tap in the blur passes:
             // moving it to this composite darkened every pill
             // (measured MAD 17-20, mean -16..-32/channel --
@@ -747,10 +803,19 @@ Item {
             // stripe crossing a corner bends mostly vertically
             // in the video too).
             var bez = Math.min(root.bezel, h / 2 - 1)
-            for (var inset = 0; inset < bez; inset += 2) {
+            // VM strips are 1px (hardware 2px): the bend
+            // gradient then steps every pixel instead of
+            // banding in 2px stairs over a mush sample.
+            // Rim-band dest area is unchanged; only the
+            // draw count doubles, settled paints only.
+            // Source band stays >=2 layer px (st below):
+            // a sub-layer-px source rect at a fractional
+            // origin extracts a null image in Qt.
+            var stripStep = root.vmCheap ? 1 : 2
+            for (var inset = 0; inset < bez; inset += stripStep) {
                 var t = 1 - (inset + 1) / bez
-                var shift = root.strength(t) * root.rimShift
-                var sh = Math.min(2, bez - inset)
+                var shift = root.strength(t) * root.effRimShift
+                var sh = Math.min(stripStep, bez - inset)
                 var st = Math.max(2, sh * ls)
                 // top: sample below (toward centre)
                 ctx.drawImage(blurCanvas, m, m + (inset + shift) * ls,
@@ -794,6 +859,97 @@ Item {
                                       w - inset - sh, midY, sh, midH)
                         ctx.globalAlpha = 1
                     }
+                }
+            }
+            if (root.vmCheap && bez >= 4 && w > 8 && h > 8) {
+                // Chromatic fringe, wallpaper-derived: the
+                // outer 1px re-sampled 3px further inward
+                // at low alpha -- a displaced ghost edge
+                // (dispersion reads as colour separation on
+                // band boundaries) with no tinted curve and
+                // no filter pass. Four thin draws total.
+                var edgeShift = root.strength(1 - 1 / bez)
+                    * root.effRimShift + 3
+                var fst = Math.max(2, ls)
+                ctx.globalAlpha = 0.20
+                ctx.drawImage(blurCanvas, m, m + edgeShift * ls,
+                              srcW, fst, 0, 0, w, 1)
+                ctx.drawImage(blurCanvas, m,
+                              m + (h - 1 - edgeShift) * ls,
+                              srcW, fst, 0, h - 1, w, 1)
+                var fMidH = h - 2 * bez
+                if (fMidH > 0) {
+                    var fMidSrcH = Math.max(2, fMidH * ls)
+                    ctx.drawImage(blurCanvas,
+                                  m + edgeShift * ls,
+                                  m + bez * ls, fst, fMidSrcH,
+                                  0, bez, 1, fMidH)
+                    ctx.drawImage(blurCanvas,
+                                  m + (w - 1 - edgeShift) * ls,
+                                  m + bez * ls, fst, fMidSrcH,
+                                  w - 1, bez, 1, fMidH)
+                }
+                ctx.globalAlpha = 1
+                // Specular rim + inner shade, stroked in
+                // this composite so the bright top rim
+                // wraps the corners and fades down the
+                // sides into the bottom shade (f-0010/
+                // f-0053), instead of a straight ruled
+                // line stopping before the corners. Alphas
+                // come from the Theme tokens, so Dark/Light,
+                // Increase Contrast and Reduce Transparency
+                // (token alpha 0 = no stroke) all hold;
+                // this layer sits under the veil, hence
+                // 0.85x token at the very top. Two 1px
+                // perimeter strokes, settled paint only.
+                var specA = Theme.specular.a
+                var shadeA = Theme.rimBottom.a
+                if (!Theme.reduceTransparency
+                        && (specA > 0 || shadeA > 0)) {
+                    function rimPath(insetPx) {
+                        var rr = Math.max(0, r - insetPx)
+                        ctx.beginPath()
+                        ctx.moveTo(insetPx + rr, insetPx)
+                        ctx.lineTo(w - insetPx - rr, insetPx)
+                        ctx.arcTo(w - insetPx, insetPx,
+                                  w - insetPx, insetPx + rr, rr)
+                        ctx.lineTo(w - insetPx,
+                                   h - insetPx - rr)
+                        ctx.arcTo(w - insetPx, h - insetPx,
+                                  w - insetPx - rr,
+                                  h - insetPx, rr)
+                        ctx.lineTo(insetPx + rr, h - insetPx)
+                        ctx.arcTo(insetPx, h - insetPx,
+                                  insetPx, h - insetPx - rr, rr)
+                        ctx.lineTo(insetPx, insetPx + rr)
+                        ctx.arcTo(insetPx, insetPx,
+                                  insetPx + rr, insetPx, rr)
+                        ctx.closePath()
+                    }
+                    var rimGrad = ctx.createLinearGradient(0, 0, 0, h)
+                    rimGrad.addColorStop(0,
+                        "rgba(255,255,255," + (specA * 0.85) + ")")
+                    rimGrad.addColorStop(0.18,
+                        "rgba(255,255,255," + (specA * 0.38) + ")")
+                    rimGrad.addColorStop(0.55,
+                        "rgba(255,255,255," + (specA * 0.12) + ")")
+                    rimGrad.addColorStop(0.82,
+                        "rgba(0,0,0," + (shadeA * 0.40) + ")")
+                    rimGrad.addColorStop(1,
+                        "rgba(0,0,0," + (shadeA * 0.70) + ")")
+                    ctx.lineWidth = 1
+                    ctx.strokeStyle = rimGrad
+                    rimPath(0.5); ctx.stroke()
+                    var innerGrad =
+                        ctx.createLinearGradient(0, 0, 0, h)
+                    innerGrad.addColorStop(0,
+                        "rgba(255,255,255," + (specA * 0.35) + ")")
+                    innerGrad.addColorStop(0.4,
+                        "rgba(255,255,255,0)")
+                    innerGrad.addColorStop(1,
+                        "rgba(0,0,0," + (shadeA * 0.45) + ")")
+                    ctx.strokeStyle = innerGrad
+                    rimPath(1.5); ctx.stroke()
                 }
             }
         }

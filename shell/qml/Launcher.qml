@@ -312,6 +312,35 @@ Window {
     onCategoryChanged: { grid.currentIndex = -1
         if (win.category !== "") win.tokenLabel = win.category
          }
+    // Drag-to-Dock pin (Pratik Dec 24): press+move lifts
+    // the icon (ghost follows inside this surface; the
+    // Dock renders its own insertion ghost once the
+    // pointer reaches the plate -- separate layer surfaces,
+    // ShellState carries the global pointer). Release on
+    // the Dock pins + closes; release elsewhere snaps
+    // back, never launches. This surface is unanchored
+    // (layer-shell centres it), so global = centred origin
+    // + window point; the implicit grab keeps delivering
+    // moves with out-of-window coords over the Dock.
+    property bool dragging: false
+    property bool dragJustEnded: false
+    property string dragExec: ""
+    property string dragName: ""
+    property string dragIcon: ""
+    property real dragX: 0
+    property real dragY: 0
+    Timer { id: dragJustEndedTimer; interval: 400
+            onTriggered: win.dragJustEnded = false }
+    function globalPoint(windowX, windowY) {
+        return { x: (Screen.width - win.width) / 2 + windowX,
+                 y: (Screen.height - win.height) / 2 + windowY }
+    }
+    function cancelDrag() {
+        if (!win.dragging) return
+        win.dragging = false
+        win.dragExec = ""; win.dragName = ""; win.dragIcon = ""
+        ShellState.endDockDrag(false, -9999, -9999)
+    }
     function launchEntry(a) {
         if (!a) return
         // QA entries carry no exec and a synthetic index: launching by
@@ -400,6 +429,7 @@ Window {
             prepareTimer.restart()
         } else {
             prepareTimer.stop(); win.iconsReady = false
+            win.cancelDrag()
         }
     }
     // prepare() can run before the surface is mapped; re-assert focus
@@ -738,7 +768,11 @@ Window {
                             cell.dwellDone = false
                         }
                         property real entered: win.primed ? 1 : 0
+                        readonly property bool draggingThis:
+                            win.dragging
+                            && win.dragExec === cell.modelData.exec
                         opacity: entered
+                                 * (cell.draggingThis ? 0.45 : 1)
                         transform: Translate { y: (1 - cell.entered) * 14 }
                         SequentialAnimation {
                             PauseAnimation {
@@ -829,6 +863,13 @@ Window {
                                      && !cell.dwellDone }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
+                            // The grid Flickable must not steal
+                            // the press: vertical drag is the
+                            // app drag now (wheel/scrollbar/
+                            // keys still scroll the grid).
+                            preventStealing: true
+                            property real pressWinX: 0
+                            property real pressWinY: 0
                             // Arm coords only on entry: filtering
                             // recreates cells under a stationary
                             // cursor, and that must not dwell-launch
@@ -837,14 +878,85 @@ Window {
                                          cell.dwellX = mouseX
                                          cell.dwellY = mouseY }
                             onExited: cell.dwellCancel()
+                            onPressed: mouse => {
+                                var wp = cellMouse.mapToItem(null,
+                                    mouse.x, mouse.y)
+                                pressWinX = wp.x; pressWinY = wp.y
+                                // Holding must not dwell-launch
+                                // mid-press/drag.
+                                cell.dwellCancel() }
                             onPositionChanged: mouse => {
+                                var wp = cellMouse.mapToItem(null,
+                                    mouse.x, mouse.y)
+                                if (pressed
+                                        && (mouse.pressedButtons
+                                            & Qt.LeftButton) !== 0) {
+                                    var dx = wp.x - pressWinX
+                                    var dy = wp.y - pressWinY
+                                    if (!win.dragging
+                                            && cell.modelData.exec
+                                            && dx * dx + dy * dy
+                                               > 144) {
+                                        win.dragging = true
+                                        win.dragExec =
+                                            cell.modelData.exec
+                                        win.dragName =
+                                            cell.modelData.name
+                                        win.dragIcon =
+                                            cell.modelData.icon || ""
+                                        grid.currentIndex = cell.index
+                                        cell.dwellCancel()
+                                        var g0 = win.globalPoint(
+                                            wp.x, wp.y)
+                                        ShellState.beginDockDrag(
+                                            win.dragExec,
+                                            win.dragName,
+                                            win.dragIcon,
+                                            g0.x, g0.y)
+                                    }
+                                    if (win.dragging
+                                            && win.dragExec
+                                               === cell.modelData.exec) {
+                                        win.dragX = wp.x
+                                        win.dragY = wp.y
+                                        var g = win.globalPoint(
+                                            wp.x, wp.y)
+                                        ShellState.moveDockDrag(
+                                            g.x, g.y)
+                                    }
+                                    return }
                                 if (cell.dwellProgress === 0
                                         || Math.abs(mouse.x
                                                     - cell.dwellX) > 8
                                         || Math.abs(mouse.y
                                                     - cell.dwellY) > 8)
                                     cell.dwellStart(mouse.x, mouse.y) }
-                            onClicked: win.launchEntry(cell.modelData) } }
+                            onReleased: mouse => {
+                                if (!win.dragging
+                                        || win.dragExec
+                                           !== cell.modelData.exec)
+                                    return
+                                var wp = cellMouse.mapToItem(null,
+                                    mouse.x, mouse.y)
+                                var g = win.globalPoint(wp.x, wp.y)
+                                win.dragging = false
+                                win.dragExec = ""; win.dragName = ""
+                                win.dragIcon = ""
+                                win.dragJustEnded = true
+                                dragJustEndedTimer.restart()
+                                ShellState.endDockDrag(true,
+                                                       g.x, g.y)
+                                // Dock accepted the pin: close
+                                // like a launch. Elsewhere:
+                                // snap back, Launcher stays.
+                                if (ShellState.dockDropAccepted)
+                                    ShellState.closeOverlays() }
+                            onCanceled: win.cancelDrag()
+                            onClicked: {
+                                if (win.dragJustEnded) {
+                                    win.dragJustEnded = false
+                                    return }
+                                win.launchEntry(cell.modelData) } } }
                 }
                 GlassScrollBar { target: grid
                     anchors.right: parent.right
@@ -880,6 +992,25 @@ Window {
                    font.weight: win.panelMutedWeight
                    font.pixelSize: Theme.callout }
         }
+        // Drag ghost: follows the pointer inside this
+        // surface; below the panel the Dock's insertion
+        // ghost takes over (surface bounds clip this one).
+        Item { id: dragGhost; z: 40; visible: win.dragging
+            width: 60; height: 60
+            x: win.dragX - panel.x - width / 2
+            y: win.dragY - panel.y - height / 2
+            scale: 1.08; opacity: 0.95
+            Image { anchors.fill: parent
+                source: win.dragIcon
+                    ? "file://" + win.dragIcon : ""
+                sourceSize.width: 120; sourceSize.height: 120
+                asynchronous: true }
+            Text { anchors.centerIn: parent
+                visible: !win.dragIcon
+                text: win.dragName.charAt(0).toUpperCase()
+                color: Theme.text; font.family: Theme.font
+                font.pixelSize: Theme.largeTitle
+                font.bold: true } }
         // Sort menu for the header "…": click-away layer +
         // two real rows, checkmark on the active order.
         MouseArea { anchors.fill: parent; z: 9

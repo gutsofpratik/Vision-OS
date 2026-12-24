@@ -13,8 +13,8 @@ import QtQuick.Window
 // Glass context / pull-down menu, macOS-first (Pratik Dec 23:
 // right-click menu read stock/default, not Mac premium): the
 // panel is the shared GlassPanel material (sheen, inner glow,
-// specular top rim, bottom shade) over a soft layered shadow
-// stack -- never a flat rectangle with hard offset shadows.
+// specular top rim, bottom shade), no drop shadow
+// (Dec 24) -- never a flat rectangle with hard offset shadows.
 // One hover pill per panel fades in and snaps row to row
 // (instant tracking, Dec 20), separators align to the label
 // column, shortcut tails are quiet subhead. Translucent glass panel,
@@ -431,29 +431,8 @@ Item {
             MouseArea { anchors.fill: parent; enabled: root._shown
                         onClicked: root.close()
                         onWheel: root.close() }
-            // Soft shadow: four layered rounds falling BELOW
-            // the panel (shell GlassPanel recipe, same
-            // shadowOpacities), widest faintest -- the old two
-            // full-size offset rects read as a hard stock
-            // drop shadow through the translucent fill.
-            // Shadows scale WITH the panel: full-size shadows
-            // under a still-scaling panel read as a black
-            // trail/fringe behind the menu (Pratik Dec 20).
-            Repeater { model: Theme.shadowOpacities
-                Rectangle { required property var modelData
-                            required property int index
-                            x: panel.x + [10, 6, 3, 1][index]
-                            y: panel.y + [30, 22, 15, 9][index]
-                            width: panel.width
-                                   - 2 * [10, 6, 3, 1][index]
-                            height: panel.height
-                                    - [30, 22, 15, 9][index] + 14
-                            radius: Math.max(0, Theme.radiusMenu
-                                             - [10, 6, 3, 1][index])
-                            scale: panel.scale
-                            transformOrigin: panel.transformOrigin
-                            color: Theme.shadowSoft
-                            opacity: panel.opacity * modelData * 1.5 } }
+            // No menu shadow (Pratik Dec 24): rim/hairline
+            // only, mac glass menu sits shadowless.
             GlassPanel {
                 id: panel
                 x: root._panelX; y: root._panelY
@@ -687,24 +666,7 @@ Item {
                 }
                 }
             }
-            Repeater { model: Theme.shadowOpacities
-                Rectangle { required property var modelData
-                            required property int index
-                            x: subPanel.x + [10, 6, 3, 1][index]
-                            y: subPanel.y + [30, 22, 15, 9][index]
-                            width: subPanel.width
-                                   - 2 * [10, 6, 3, 1][index]
-                            height: subPanel.height
-                                    - [30, 22, 15, 9][index] + 14
-                            radius: Math.max(0, Theme.radiusMenu
-                                             - [10, 6, 3, 1][index])
-                            scale: subPanel.scale
-                            transformOrigin: subPanel.transformOrigin
-                            color: Theme.shadowSoft
-                            visible: root._subParent >= 0
-                                     || subPanel.opacity > 0.01
-                            opacity: subPanel.opacity
-                                     * modelData * 1.5 } }
+            // No submenu shadow (Dec 24, as above).
             // Submenu panel: same delegate logic as the
             // parent panel above (keep row rendering in
             // sync); only entries/metrics/highlight/

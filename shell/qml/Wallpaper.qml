@@ -466,10 +466,13 @@ Window {
                 || win.deskCtxOpen || win.deskMenuPath !== ""
             win.closeDesktopMenus()
             win.selectedDesktopItem = ""
-            if (hadOverlay) {
-                ShellState.closeOverlays()
-                return
-            }
+            // Always dismiss, owner or not: the Dock preview
+            // and a stuck magnification hover are not overlay
+            // owners, and this click is the user's dismiss
+            // gesture for them (Dec 25 crash audit). Only the
+            // reveal below is gated on hadOverlay.
+            ShellState.closeOverlays()
+            if (hadOverlay) return
             if (win.revealMode === "Always"
                     || (win.revealMode === "Only in Stage"
                         && win.stageOn))
