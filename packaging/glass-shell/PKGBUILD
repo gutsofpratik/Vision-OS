@@ -413,6 +413,15 @@ package() {
     || { echo "glass-shell auto-update service not script-backed"; return 1; }
   grep -q 'clean_stale_lock' "$pkgdir/usr/lib/glassos/glass-auto-update" \
     || { echo "glass-shell stale-lock cleanup missing"; return 1; }
+  # Boot-blank P0 Dec 26: sddm restart drop-in must ship,
+  # and the greeter watchdog must guard a DEAD sddm (the
+  # old is-active early-exit left blank forever).
+  grep -qx 'Restart=always' \
+    "$pkgdir/usr/lib/systemd/system/sddm.service.d/10-vision-restart.conf" \
+    || { echo "glass-shell sddm restart drop-in missing"; return 1; }
+  grep -q 'sddm_active' \
+    "$pkgdir/usr/lib/glassos/glass-greeter-watchdog" \
+    || { echo "glass-shell greeter watchdog dead-sddm guard missing"; return 1; }
   for u in glass-update-install.timer glass-update-download.service \
            glass-update-download.timer glass-pacman-lock-cleanup.service \
            glass-remove-installer.service; do

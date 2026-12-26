@@ -64,9 +64,28 @@ now=${GLASS_WD_NOW:-$(date +%s)}
 case "$now" in ''|*[!0-9]*) now=$(date +%s) ;; esac
 mkdir -p "$state" 2>/dev/null || exit 0
 
-# Only guard a running display manager. (After the tty
-# stage sddm is stopped on purpose; getty owns the screen.)
-systemctl is-active --quiet sddm.service 2>/dev/null || exit 0
+# Boot-blank P0 (Pratik VMware Dec 26 21:23 IST: blank
+# screen, cursor stuck left; QEMU gen728.1 first login
+# died leaving sddm INACTIVE and it never restarted).
+# The old first line exited whenever sddm was not active,
+# so a dead display manager at boot was guarded by
+# nobody: no greeter, no tty offer, blank forever. Now
+# sddm inactive/failed with no user session owning the
+# screen runs the same stage machine as a missing
+# greeter (restart -> software retry -> tty1). The tty
+# stage itself stops sddm on purpose; stage>=3 below
+# stands down so getty keeps the screen. Activating is
+# not dead: never restart sddm mid-start.
+sddm_active=0
+systemctl is-active --quiet sddm.service 2>/dev/null \
+    && sddm_active=1
+if [ "$sddm_active" -eq 0 ]; then
+    sddm_state=$(systemctl show sddm.service \
+        -p ActiveState --value 2>/dev/null || echo unknown)
+    case "$sddm_state" in
+        activating|reloading|deactivating) exit 0 ;;
+    esac
+fi
 
 # A logged-in session on seat0 owns the screen -- check this
 # FIRST, before the greeter probe (bug hunt Dec 22: the timer
@@ -115,8 +134,14 @@ for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
         *"Class=user"*|*"Type=wayland"*|*"Type=x11"*)
             rm -f "$state/misses" "$state/stage" "$state/stage-at" \
                   "$state/healthy-since"
-            systemctl stop glass-greeter-watchdog.timer \
-                2>/dev/null || true
+            # Boot-blank P0 Dec 26: do NOT stop our timer.
+            # The old stop meant logout / session death /
+            # sddm death after login had no watchdog until
+            # reboot or package install -- exactly the
+            # blank-after-update shape. The tick stands
+            # down here in one loginctl pass; that is the
+            # price of never leaving a dead greeter
+            # unguarded.
             exit 0 ;;
     esac
 done
@@ -126,7 +151,15 @@ done
 # not a login). Stage markers clear only after >=120s of
 # continuous greeter life: a greeter that flashes alive and
 # dies must not reset the stage machine into a loop.
-if pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1; then
+# Greeter proof needs its compositor too: kwin alone is
+# black+cursor, and a greeter whose kwin died is the
+# same blank. (Greeter alive but unpainted still cannot
+# be told from painted here; the stage machine bounds
+# the dead-process shapes and the shell present-watch
+# bounds the session shape.)
+if [ "$sddm_active" -eq 1 ] \
+    && pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1 \
+    && pgrep -u sddm -f 'kwin_wayland' >/dev/null 2>&1; then
     healthy_since=0
     [ -f "$state/healthy-since" ] && \
         healthy_since=$(cat "$state/healthy-since" 2>/dev/null || echo 0)
@@ -148,6 +181,13 @@ rm -f "$state/healthy-since"
 # (slow TCG/VMware), and Xorg alone took 18s -- 15s stages
 # kill slow-but-alive greeters. 25s is the floor.
 age=${GLASS_WD_SDDM_AGE_SEC:-}
+if [ "$sddm_active" -eq 0 ] && [ -z "$age" ]; then
+    # Dead sddm has no ActiveEnterTimestamp to age from;
+    # the 25s stage gap still bounds restarts, and the
+    # timer's OnBootSec=10s plus activating stand-down
+    # above keep this off a still-starting boot.
+    age=999
+fi
 if [ -z "$age" ]; then
     mono=$(systemctl show sddm.service \
         -p ActiveEnterTimestampMonotonic --value 2>/dev/null)

@@ -240,6 +240,52 @@ inline constexpr qint64 kPresentTickMs = 2000;
 inline constexpr qint64 kPresentStaleMs = 5000;
 inline constexpr qint64 kPresentProofDeadlineMs = 10000;
 inline constexpr qint64 kPresentNoneExposedGraceMs = 20000;
+// Boot-blank P0 (Pratik VMware Dec 26 21:23 IST: blank
+// screen, cursor stuck at the left edge, no desktop; QEMU
+// boot1 reproduced black+cursor-top-left for minutes and
+// the session log showed present-watch remapping forever
+// with kwin reporting no outputs). Two holes made that
+// state permanent: (1) remap reset the frame clock, so a
+// surface that NEVER swapped looked freshly painted;
+// (2) the none-exposed path remapped forever and never
+// escalated to the supervisor restart that is the proven
+// recovery. Escalation is gated on NO SWAP AT ALL (not
+// merely exposed=0, which QEMU reports even while painted
+// and swapping, gen728.1), so a painted desktop never
+// restart-loops, and a first paint that never arrives
+// restarts the shell instead of blacking forever.
+inline constexpr qint64 kPresentFirstPaintDeadlineMs = 120000;
+inline bool presentFirstPaintStalled(qint64 watchStartMs,
+                                     bool everSwapped,
+                                     qint64 nowMs,
+                                     bool fullscreenApp) {
+    return !fullscreenApp && !everSwapped
+        && watchStartMs > 0
+        && nowMs - watchStartMs
+               >= kPresentFirstPaintDeadlineMs;
+}
+inline bool presentNoSwapStall(qint64 newestFrameMs,
+                               qint64 nowMs,
+                               bool fullscreenApp) {
+    return !fullscreenApp && newestFrameMs > 0
+        && nowMs - newestFrameMs
+               >= kPresentNoneExposedGraceMs;
+}
+// Dialog-open guard (Pratik Dec 26 21:39 IST: shell
+// "crashing on every other second by opening any dialog"):
+// a proof stall counted during a dialog/panel animation
+// remaps (hide/show) the core surfaces under the open
+// overlay, and the third stall exit(1)s -- to the user
+// that IS a crash on dialog open. While an overlay owns
+// the screen the watch defers stall counting, bounded so
+// a genuinely black screen still recovers.
+inline constexpr qint64 kPresentOverlayDeferMaxMs = 60000;
+inline bool presentOverlayDefers(qint64 overlaySinceMs,
+                                 qint64 nowMs) {
+    return overlaySinceMs > 0
+        && nowMs - overlaySinceMs
+               < kPresentOverlayDeferMaxMs;
+}
 inline bool presentProofDue(qint64 lastFrameMs, qint64 proofMs,
                             qint64 nowMs) {
     return proofMs == 0

@@ -410,6 +410,7 @@ Window {
         QQuickWindow* w;
         const char* name;
         std::atomic<qint64> lastFrameMs{0};
+        std::atomic<bool> everSwapped{false};
         qint64 proofMs = 0;
     };
     auto monoMsNow = [] {
@@ -428,6 +429,7 @@ Window {
         coreSurfaces->push_back(cs);
         QObject::connect(w, &QQuickWindow::frameSwapped, &app,
             [cs, monoMsNow] {
+                cs->everSwapped.store(true);
                 cs->lastFrameMs.store(monoMsNow());
             }, Qt::DirectConnection);
     };
@@ -439,11 +441,11 @@ Window {
                    << why;
         for (CoreSurface* cs : *coreSurfaces) {
             cs->proofMs = 0;
-            cs->lastFrameMs.store(
-                std::chrono::duration_cast<
-                    std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now()
-                        .time_since_epoch()).count());
+            // Boot-blank P0 Dec 26: do NOT reset lastFrameMs
+            // here. The old reset made a never-swapped
+            // surface look freshly painted after every
+            // remap, so the watch remapped a black screen
+            // forever and never escalated to restart.
             if (!cs->w->isVisible()) continue;
             cs->w->hide();
             cs->w->show();
@@ -459,7 +461,10 @@ Window {
     presentWatch.setInterval(
         int(GlassPanel::kPresentTickMs));
     int presentStalls = 0;
+    int noneExposedStalls = 0;
     qint64 noneExposedSinceMs = 0;
+    qint64 overlaySinceMs = 0;
+    const qint64 presentWatchStartMs = monoMsNow();
     QObject::connect(&presentWatch, &QTimer::timeout, &app,
         [&, monoMsNow, remapCore] {
             if (coreSurfaces->empty()) return;
@@ -489,7 +494,10 @@ Window {
                                 + ",exposed="
                                 + (cs->w->isExposed() ? "1" : "0")
                                 + ",visible="
-                                + (cs->w->isVisible() ? "1" : "0");
+                                + (cs->w->isVisible() ? "1" : "0")
+                                + ",ever="
+                                + (cs->everSwapped.load()
+                                       ? "1" : "0");
                         f.write(out + '\n');
                         f.commit();
                     }
@@ -497,10 +505,61 @@ Window {
             }
             if (locked) {
                 presentStalls = 0;
+                noneExposedStalls = 0;
                 noneExposedSinceMs = 0;
+                overlaySinceMs = 0;
                 for (CoreSurface* cs : *coreSurfaces)
                     cs->proofMs = 0;
                 return;
+            }
+            // Dialog/panel open: defer stall counting (see
+            // paneldata.h kPresentOverlayDeferMaxMs) so the
+            // watch never remaps/exits under an open overlay
+            // and reads as a crash-on-dialog. Bounded.
+            {
+                auto* shellState = engine.singletonInstance<
+                    QObject*>(qmlTypeId("GlassShell", 1, 0,
+                                        "ShellState"));
+                const bool overlayOpen = shellState
+                    && (!shellState->property("overlayOwner")
+                             .toString().isEmpty()
+                        || !shellState->property("openPanel")
+                                .toString().isEmpty());
+                if (overlayOpen) {
+                    if (overlaySinceMs == 0)
+                        overlaySinceMs = now;
+                    if (GlassPanel::presentOverlayDefers(
+                            overlaySinceMs, now))
+                        return;
+                } else {
+                    overlaySinceMs = 0;
+                }
+            }
+            // First paint never arrived (boot blank): fresh
+            // surfaces via supervisor restart, not remap
+            // forever. Fullscreen exempt via FocusedApp.
+            {
+                bool ever = false;
+                qint64 newest = 0;
+                for (CoreSurface* cs : *coreSurfaces) {
+                    ever = ever || cs->everSwapped.load();
+                    newest = qMax(newest,
+                                  cs->lastFrameMs.load());
+                }
+                auto* focused0 = engine.singletonInstance<
+                    FocusedApp*>(qmlTypeId("GlassShell", 1, 0,
+                                            "FocusedApp"));
+                const bool fs0 = focused0
+                    && focused0->windowFullScreen();
+                if (GlassPanel::presentFirstPaintStalled(
+                        presentWatchStartMs, ever, now, fs0)) {
+                    qWarning() << "glass-shell: present-watch"
+                        " restarting shell for supervisor"
+                        " (no first paint since start)";
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                (void)newest;
             }
             bool anyExposed = false;
             bool anyStalled = false;
@@ -553,16 +612,44 @@ Window {
                 // No FocusedApp signal = cannot tell fullscreen
                 // from VT-black; keep the 654588c stand-down
                 // rather than remapping over a fullscreen app.
+                qint64 newest = 0;
+                for (CoreSurface* cs : *coreSurfaces)
+                    newest = qMax(newest,
+                                  cs->lastFrameMs.load());
+                const bool fs = focused
+                    && focused->windowFullScreen();
                 if (focused && GlassPanel::
                         presentNoneExposedStall(
-                            noneExposedSinceMs, now,
-                            focused->windowFullScreen())) {
+                            noneExposedSinceMs, now, fs)
+                    && GlassPanel::presentNoSwapStall(
+                           newest, now, fs)) {
+                    // No exposed surface AND no swap at all:
+                    // remap twice, then supervisor restart.
+                    // (Exposed=0 while swapping is QEMU's
+                    // painted state, gen728.1: never restart
+                    // on that alone.)
+                    ++noneExposedStalls;
+                    if (GlassPanel::presentWatchStep(
+                            noneExposedStalls)
+                        == GlassPanel::PresentAction::
+                               RestartShell) {
+                        qWarning() << "glass-shell:"
+                            " present-watch restarting shell"
+                            " for supervisor (no surface"
+                            " exposed, no frame swapped)";
+                        QCoreApplication::exit(1);
+                        return;
+                    }
                     remapCore("no core surface exposed");
                     noneExposedSinceMs = now;
+                } else if (!GlassPanel::presentNoSwapStall(
+                               newest, now, fs)) {
+                    noneExposedStalls = 0;
                 }
                 return;
             }
             noneExposedSinceMs = 0;
+            noneExposedStalls = 0;
             for (CoreSurface* cs : *coreSurfaces) {
                 if (!cs->w->isVisible() || !cs->w->isExposed())
                     continue;

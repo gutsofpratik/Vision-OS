@@ -104,6 +104,21 @@ int main(int argc, char** argv) {
               && !presentNoneExposedStall(1000, 99999, true)
               && !presentNoneExposedStall(0, 99999, false),
           "present-watch proof/stall/none-exposed timing");
+    // Boot-blank P0 Dec 26: first paint never arrives ->
+    // restart; none-exposed escalates only with no swap
+    // at all (QEMU painted state is exposed=0 + swapping);
+    // overlay open defers stall counting, bounded.
+    check(!presentFirstPaintStalled(1000, false, 120999, false)
+              && presentFirstPaintStalled(1000, false, 121000, false)
+              && !presentFirstPaintStalled(1000, true, 999999, false)
+              && !presentFirstPaintStalled(1000, false, 999999, true)
+              && !presentNoSwapStall(1000, 20999, false)
+              && presentNoSwapStall(1000, 21000, false)
+              && !presentNoSwapStall(1000, 999999, true)
+              && presentOverlayDefers(1000, 60999)
+              && !presentOverlayDefers(1000, 61000)
+              && !presentOverlayDefers(0, 1000),
+          "boot-blank first-paint/no-swap/overlay-defer");
 
     // Cache-read latency: the panel-open path is property
     // reads of already-parsed QVariantLists. 10k reads of a

@@ -93,9 +93,12 @@ sd = read("shell/qml/SystemDialog.qml")
 for token in ['objectName: "systemdialog"', "font.family: Theme.font",
               "secondsLeft", "System.sessionAction",
               "ShellState.requestLock", 'sequence: "Escape"',
-              "Automatic login is on", "VisionLogo",
+              "Automatic login is on",
               "height: 34; radius: 17"]:
     check(f"SystemDialog has {token}", token in sd)
+# Dec 26 (Pratik 22:02 IST): shutdown/restart dialog carries
+# NO Vision logo (hello + About only) -- pin its absence.
+check("SystemDialog no VisionLogo (Dec 26)", "VisionLogo" not in sd)
 check("SystemDialog no stock font",
       "SF Pro" not in sd and "Noto Sans" not in sd)
 state = read("shell/qml/ShellState.qml")

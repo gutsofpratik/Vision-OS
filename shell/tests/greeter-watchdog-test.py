@@ -162,9 +162,10 @@ for name, props in [
         "SESSIONS": "2 1000 moo seat0 tty2", "SESSION_PROPS": props})
     check(f"{name} does not mask dead greeter", "restart" in calls)
 
-# Bug hunt Dec 22: graphical login stops the timer itself
-# (never fire after login), whatever Type logind reports --
-# "unspecified" used to fall through and burn CPU every tick.
+# Boot-blank P0 Dec 26 (supersedes Dec 22 timer stop):
+# graphical login stands the tick down but must NOT stop
+# the timer -- logout/session-death/sddm-death after
+# login otherwise had no watchdog until reboot.
 for name, props in [
     ("unspecified user",
      "Type=unspecified\nSeat=seat0\nState=active\nRemote=no\nClass=user"),
@@ -177,8 +178,8 @@ for name, props in [
         "SESSIONS": "2 1000 moo seat0 tty2", "SESSION_PROPS": props},
         {"stage": 3, "stage-at": 900})
     check(f"{name}: no sddm restart", "systemctl restart" not in calls)
-    check(f"{name}: timer stopped",
-          "systemctl stop glass-greeter-watchdog.timer" in calls)
+    check(f"{name}: timer kept armed",
+          "systemctl stop glass-greeter-watchdog.timer" not in calls)
     check(f"{name}: markers cleared", not (state/"stage").exists())
 # Greeter-class session never stands the watchdog down.
 r, calls, state, d = run({
@@ -211,9 +212,30 @@ for st in ("opening", "online"):
     check(f"autologin {st}: timer kept",
           "stop glass-greeter-watchdog.timer" not in calls)
 
-# sddm inactive: no guard action.
+# Boot-blank P0 Dec 26: sddm inactive with no session
+# owning the screen is the blank-forever state (gen728.1
+# login death). Stage machine must restart sddm.
 r, calls, state, d = run({"SDDM_ACTIVE": "0"})
-check("sddm inactive no action", "restart" not in calls)
+check("sddm inactive restarts sddm",
+      "systemctl restart sddm" in calls)
+check("sddm inactive stage advanced",
+      (state/"stage").read_text().strip() == "1")
+# ...but after the tty stage (stage 3) sddm is stopped on
+# purpose and getty owns the screen: stand down.
+r, calls, state, d = run({"SDDM_ACTIVE": "0",
+                          "GLASS_WD_NOW": "2000"},
+                         {"stage": 3, "stage-at": 1050})
+check("sddm inactive stage3 stand-down",
+      "systemctl restart" not in calls)
+# ...and a graphical user session owns the screen even
+# if sddm died behind it: never restart over the user.
+r, calls, state, d = run({
+    "SDDM_ACTIVE": "0",
+    "SESSIONS": "2 1000 moo seat0 tty2",
+    "SESSION_PROPS":
+    "Type=wayland\nSeat=seat0\nState=active\nRemote=no\nClass=user"})
+check("sddm inactive + user session stand-down",
+      "systemctl restart" not in calls)
 
 # sddm young (<15s): startup grace, no action.
 for age in ("0", "5", "14", "24"):

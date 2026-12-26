@@ -234,8 +234,9 @@ _targets = [ln.strip() for ln in read("scripts/install-targets.txt").splitlines(
 # list; packaging/install-targets.txt is the single source the
 # manifest builder reads.
 check("install targets single source (file, installer list-free)",
-      len(_targets) == 68 and "systemd-boot" not in _targets  # 47 + batches 710/715/720/725/730/735/740/745/750/755/760 cumulative
+      len(_targets) == 69 and "systemd-boot" not in _targets  # 68 + plymouth (Dec 26 bootanim: splash theme/hook, glass-shell depends)
       and "grub" in _targets and "efibootmgr" in _targets
+      and "plymouth" in _targets
       and '"pacstrap", "-C"' in _backend
       and '"/mnt", "base"' not in _backend
       and "pacstrap_targets" in read("scripts/build-dependency-manifest.py"))
@@ -2047,8 +2048,14 @@ check("D97 installer self-update, auto-update default, EFI preference",
 # found"; first UEFI boot silent black (quiet + console-mode
 # max + autodetect initramfs). Universal layout (bios_grub +
 # ESP + root), both bootloaders every install, Secure Boot
-# refused pre-erase, no quiet, console-mode keep, generic
+# refused pre-erase, console-mode keep, generic
 # initramfs, MBR/partition-type verification before Done.
+# Dec 26 bootanim supersedes "no quiet": normal entry is
+# quiet+splash ONLY with the Plymouth vision theme + hook
+# installed and a verbose Recovery entry behind the hidden
+# menu (timeout 0 / timeout_style hidden, editor no) --
+# quiet without splash+recovery was the silent-black trap.
+# loaderConf/kernelCmdline/grubCfg live in safety.h now.
 _inst97 = read("apps/glass-installer/src/backend.cpp")
 _safe97 = read("apps/glass-installer/src/safety.h")
 check("D98 installer boots BIOS and UEFI, no silent black boot",
@@ -2059,9 +2066,16 @@ check("D98 installer boots BIOS and UEFI, no silent black boot",
       and '"efibootmgr"' in _inst97
       and "firmwareRefusal" in _inst97
       and "Secure Boot is on" in _inst97
-      and "console-mode keep" in _inst97
+      and "console-mode keep\\n" in _safe97
       and "console-mode max" not in _inst97
-      and "rw quiet" not in _inst97 and "rw quiet" not in _safe97
+      and "console-mode max" not in _safe97
+      and '"quiet splash loglevel=3 systemd.show_status=false "' in _safe97
+      and "plymouth block filesystems" in _inst97
+      and '"loglevel=7 systemd.show_status=true nomodeset"' in _safe97
+      and "Vision Recovery" in _safe97
+      and '"timeout 0\\n"' in _safe97
+      and '"editor no\\n"' in _safe97
+      and '"set timeout_style=hidden\\n"' in _safe97
       and "autodetect" not in _inst97.split("mkinitcpio.conf.d")[1].split("mkinitcpio")[0]
       and "21686148-6449-6e6f-744e-656564454649" in _inst97
       and '"grep", "-aq", "GRUB"' in _inst97
@@ -5876,17 +5890,21 @@ check("D425 PassField tabbable digits-only AT-named inert-hidden",
 # honoured in corner alpha), rim margin capped at half
 # width + rim/sheen sizes clamped >=0 on small controls.
 # Renumber by landing order vs READY pile, never force.
+# Dec 26 (Pratik: fake forced refraction border -- remove
+# it, make it real): the painted rim/glow/shade/corner arcs
+# are GONE; GlassEdge is an intentional no-op keeping only
+# its radius/strong API for call sites. Pin NO painted rim
+# returning (no Canvas/Rectangle/border/gradient/paint).
 _edge382 = read("shell/qml/GlassEdge.qml")
-check("D426 GlassEdge repaint + clamped rim grammar",
-      "function onRadiusChanged()" in _edge382
-      and "function onLightChanged()" in _edge382
-      and "function onIncreaseContrastChanged()" in _edge382
-      and "cornerCanvas.requestPaint()" in _edge382
-      and "Theme.increaseContrast" in _edge382
-      and "Math.max(0, root.width / 2)" in _edge382
-      and "Math.max(0, parent.width - root._rimMargin * 2)" in _edge382
-      and "Math.max(0, parent.width - 2)" in _edge382
-      and "Math.max(0, parent.height - 2)" in _edge382)
+check("D426 GlassEdge no painted rim, API-only no-op",
+      "property int radius: Theme.cardRadius" in _edge382
+      and "property bool strong: false" in _edge382
+      and "Canvas {" not in _edge382
+      and "Rectangle" not in _edge382
+      and "requestPaint" not in _edge382
+      and "border." not in _edge382 and "border:" not in _edge382
+      and "gradient" not in _edge382
+      and "color:" not in _edge382)
 
 # batch387 guard
 # --- (renumbered, batch387) GlassSidebarSection grammar (frontend387,
@@ -5994,6 +6012,8 @@ check("D430 ProgressRing spin-reset/repaint/AT/fade/label/click",
       and "acceptedButtons: Qt.LeftButton" in _ring407
       and "visible: busyCluster.visible" in _ring407
       and _ring407.count("visible: Store.busy }") == 2
+      and 'label: qsTr("Loading apps' in _ring407
+      and "visible: Store.loadingResults" in _ring407
       and "visible: win.installing" in _ring407)
 
 # batch412 guard
@@ -8302,7 +8322,15 @@ check("D541 GlassBackdrop F1-F10 fixes",
       and "Math.min(w, h) / 2 - 1" in _back682
       and "devicePixelRatio" in _back682
       and "Theme.tintT" in _back682
-      and "keep the painted bitmap" in _back682
+      # Dec 26 frozen-frame grammar (was "keep the painted
+      # bitmap"): geometry/reopen never clears the frozen
+      # front bitmap; flip only after composite completes;
+      # corners bend by diagonal content sampling, no stroke.
+      and "Geometry change NEVER clears painted" in _back682
+      and "frozen front bitmap" in _back682
+      and "root.frontMain = canvas === mainA ? 0 : 1" in _back682
+      and "sampled DIAGONALLY toward the" in _back682
+      and "No stroke, no fringe ghost, no tint" in _back682
       and _back682.count("Accessible.ignored: true") >= 5
       and "unknown anchorKind" in _back682
       and "root.effectPainting && root.coreSurface" in _back682
@@ -10579,11 +10607,16 @@ check("D671 bare loopback host opens http, lookalikes stay https",
 # --- (renumbered, batch881) Store catalog text PlainText (security batch881):
 # AppStream name/description/developer/longDescription/caption are
 # third-party catalog strings; AutoText would fetch <img src> URLs
-# on merely opening Discover. All 87 Text sinks PlainText.
+# on merely opening Discover. Every Text sink PlainText
+# (87 at batch881; Dec 26 store rework shrank the surface,
+# so pin equality with the live Text count, as D675 does --
+# a fixed count would pass with an AutoText sink added).
 # Renumber by landing order vs READY pile, never force.
 _store881 = read("apps/glass-store/qml/Main.qml")
 check("D672 store catalog text PlainText no AutoText fetch",
-      _store881.count("textFormat: Text.PlainText") == 87
+      _store881.count("textFormat: Text.PlainText")
+      == len(__import__("re").findall(r"(?<![\w.])Text\s*\{", _store881))
+      and _store881.count("textFormat: Text.PlainText") > 0
       and "batch881" in _store881
       and "RichText" not in _store881
       and "batch881" in read(

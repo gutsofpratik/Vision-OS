@@ -12,7 +12,9 @@ qml=read("apps/glass-mirror/qml/Main.qml")
 cpp=read("apps/glass-mirror/src/backend.cpp")
 hdr=read("apps/glass-mirror/src/backend.h")
 # F1 keyboard/AT/focus
-check("F1 Enter+arrows+focus ring+AT press", all(s in qml for s in ["Keys.onEnterPressed","Keys.onUpPressed","Keys.onDownPressed","Accessible.onPressAction","activeFocus","Theme.focusRing"]))
+# Row handles keys in one Keys.onPressed (arm/fire on release,
+# auto-repeat/Esc grammar), not per-key handlers.
+check("F1 Enter+arrows+focus ring+AT press", all(s in qml for s in ["Keys.onPressed","Qt.Key_Enter","Qt.Key_Up","Qt.Key_Down","Accessible.onPressAction","activeFocus","Theme.focusRing"]))
 # F2 context/double/drop
 check("F2 context menu double drop", all(s in qml for s in ["GlassContextMenu","RightButton","onDoubleClicked","DropArea","onDropped"]))
 # F3 confirm + busy disable

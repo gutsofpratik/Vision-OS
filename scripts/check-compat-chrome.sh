@@ -34,8 +34,10 @@ need "$R" 'decorationpolicy=none' 'first-party frameless rule'
 need "$R" 'decorationpolicy=server' 'foreign server-decoration rule'
 need "$R" 'decorationpolicy=client-preference' 'CSD browser integrated row rule'
 need "$R" 'vision-csd-browser-shadow' 'CSD browser rule present'
-need profile/airootfs/etc/xdg/gtk-3.0/settings.ini 'gtk-decoration-layout=close,minimize,maximize:' 'GTK3 buttons left'
-need profile/airootfs/etc/xdg/gtk-4.0/settings.ini 'gtk-decoration-layout=close,minimize,maximize:' 'GTK4 buttons left'
+# Empty GTK layout: KWin server decoration draws the traffic
+# lights; GTK CSD buttons would double the controls.
+need profile/airootfs/etc/xdg/gtk-3.0/settings.ini 'gtk-decoration-layout=:' 'GTK3 CSD buttons emptied'
+need profile/airootfs/etc/xdg/gtk-4.0/settings.ini 'gtk-decoration-layout=:' 'GTK4 CSD buttons emptied'
 need profile/airootfs/etc/firefox/policies/policies.json 'browser.tabs.inTitlebar' 'Firefox integrated tab row'
 need profile/airootfs/etc/chromium/initial_preferences 'custom_chrome_frame' 'Chromium integrated frame'
 need shell/decoration/visionglassdecoration.cpp 'clusterHovered' 'cluster hover glyphs'

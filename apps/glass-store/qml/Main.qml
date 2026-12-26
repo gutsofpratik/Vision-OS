@@ -541,6 +541,7 @@ GlassWindow {
                             GradientStop { position: 0; color: appTile._tileA }
                             GradientStop { position: 1; color: appTile._tileB } } }
             Text { objectName: "fallbackInitial"
+                   textFormat: Text.PlainText // batch881: catalog-derived
                    anchors.centerIn: parent
                    anchors.verticalCenterOffset: -Math.min(parent.width,
                        parent.height) * 0.07
@@ -1142,8 +1143,12 @@ GlassWindow {
                                    && win.displayResults.length === 0
                           spacing: 10
                         ProgressRing { value: -1; width: 28; height: 28
+                                       label: qsTr("Loading apps…")
+                                       visible: Store.loadingResults
+                                                && win.displayResults.length === 0
                                        anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: qsTr("Loading apps…")
+                        Text { textFormat: Text.PlainText
+                               text: qsTr("Loading apps…")
                                anchors.verticalCenter: parent.verticalCenter
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout } }
@@ -1696,7 +1701,10 @@ GlassWindow {
                                          title: qsTr("System is up to date")
                                          detail: qsTr("Arch system packages are checked read-only (checkupdates).") } } }
                     Row { visible: Store.busy; spacing: 12
-                        ProgressRing { value: Store.progress }
+                        ProgressRing { value: Store.progress
+                                       label: Store.busyLabel ? Store.busyLabel
+                                                              : qsTr("Working\u2026")
+                                       visible: Store.busy }
                         Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                text: Store.busyLabel; color: Theme.muted
                                font.family: Theme.font

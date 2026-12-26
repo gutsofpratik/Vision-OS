@@ -167,6 +167,11 @@ install(PROGRAMS data/systemd/glass-greeter-watchdog
 install(FILES data/systemd/glass-greeter-watchdog.service
               data/systemd/glass-greeter-watchdog.timer
     DESTINATION /usr/lib/systemd/system)
+# Boot-blank P0 Dec 26: sddm itself must restart when it
+# exits cleanly after a session error; the watchdog
+# stage machine is the backstop, not the only guard.
+install(FILES data/systemd/sddm.service.d/10-vision-restart.conf
+    DESTINATION /usr/lib/systemd/system/sddm.service.d)
 # Automatic updates ship in the package (not installer-written
 # /etc units): the old unit ran raw `pacman -Syu` from a
 # Persistent timer at boot, holding db.lck with no status and
