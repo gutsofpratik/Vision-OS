@@ -2,6 +2,7 @@
 #include "columns.h"
 #include "gpu.h"
 #include "sample.h"
+#include "procstatus.h"
 #include "sizefmt.h"
 #include <QSettings>
 #include <QGuiApplication>
@@ -16,6 +17,7 @@
 #include <csignal>
 #include <cstring>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 MonitorBackend::MonitorBackend(QObject* parent) : QObject(parent) {
@@ -345,6 +347,10 @@ void MonitorBackend::refresh() {
     m_diskWritesPerSec = humanPerSec(diskWritesPerSec);
     m_prevDisk = diskNow;
     m_prevDiskOps = diskOpsNow;
+    // Volumes change rarely; QStorageInfo::mountedVolumes() statvfs-es
+    // every mount, so recompute on the first refresh and then every
+    // 15th (~30 s at the default interval), not on every poll.
+    if (m_refreshCount % 15 == 0) {
     m_volumes.clear();
     {
         QSet<QString> seen;
@@ -370,6 +376,7 @@ void MonitorBackend::refresh() {
             return a.value(QStringLiteral("percent")).toDouble()
                  > b.value(QStringLiteral("percent")).toDouble(); });
         for (int i = 0; i < qMin(6, vols.size()); i++) m_volumes.append(vols[i]);
+    }
     }
 
     // --- Network: /proc/net/dev deltas (loopback listed, excluded from totals)
@@ -489,25 +496,27 @@ void MonitorBackend::refresh() {
     for (const QString& e : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         bool ok = false; int pid = e.toInt(&ok); if (!ok) continue;
         ++scannedProcesses;
-        QFile st(QStringLiteral("/proc/") + e + QStringLiteral("/status"));
-        if (!st.open(QIODevice::ReadOnly)) continue;
+        // Never blank: a process whose status file cannot be read
+        // (hidepid, permission, race) still gets a row from stat +
+        // comm + the /proc/<pid> owner below; only a process that
+        // has actually exited (no stat either) is skipped.
         QString name; qint64 rss = 0, swapKb = 0, ctxt = -1; int uid = -1;
-        for (const QByteArray& line : st.readAll().split('\n')) {
-            if (line.startsWith("Name:")) name = QString::fromUtf8(line.mid(5).trimmed());
-            else if (line.startsWith("VmRSS:")) rss = line.split(':').value(1).trimmed().split(' ').value(0).toLongLong();
-            // VmSwap: pages of this process held in swap — the
-            // honest Linux figure for the mac Compressed Mem slot
-            // (per-process zswap residency is not exposed).
-            else if (line.startsWith("VmSwap:")) swapKb = line.split(':').value(1).trimmed().split(' ').value(0).toLongLong();
-            else if (line.startsWith("Uid:")) uid = line.split(':').value(1).trimmed().split(' ').value(0).toInt();
-            // Context switches (voluntary + nonvoluntary) feed the
-            // Wake Ups /s column in the mac Idle Wake Ups slot;
-            // labelled for what Linux actually counts, not "idle".
-            else if (line.startsWith("voluntary_ctxt_switches:"))
-                ctxt = qMax<qint64>(0, ctxt) + line.split(':').value(1).trimmed().toLongLong();
-            else if (line.startsWith("nonvoluntary_ctxt_switches:"))
-                ctxt = qMax<qint64>(0, ctxt) + line.split(':').value(1).trimmed().toLongLong();
+        QFile st(QStringLiteral("/proc/") + e + QStringLiteral("/status"));
+        if (st.open(QIODevice::ReadOnly)) {
+            const procstatus::Status ps = procstatus::parse(st.readAll());
+            name = ps.name; rss = ps.rssKb; swapKb = ps.swapKb;
+            ctxt = ps.ctxtSwitches;
+            if (ps.hasUid) uid = ps.uid;
         }
+        if (uid < 0) {
+            struct stat sb {};
+            if (::stat((QStringLiteral("/proc/") + e).toLocal8Bit().constData(),
+                       &sb) == 0)
+                uid = int(sb.st_uid);
+        }
+        if (name.isEmpty())
+            name = readTrim(QStringLiteral("/proc/") + e
+                            + QStringLiteral("/comm"));
         qint64 ticks = 0; int threads = 0; int ppid = 0; QString state;
         qint64 startTicks = 0;
         QFile ps(QStringLiteral("/proc/") + e + QStringLiteral("/stat"));
@@ -525,6 +534,8 @@ void MonitorBackend::refresh() {
                 }
             }
         }
+        if (state.isEmpty() && name.isEmpty()) continue; // exited mid-scan
+        if (name.isEmpty()) name = e;
         m_threadCount += threads;
         procTicks.insert(pid, ticks);
         // PID reused since last sample: deltas against the dead
@@ -549,7 +560,7 @@ void MonitorBackend::refresh() {
         }
         qint64 ioRead = -1, ioWrite = -1;
         QFile io(QStringLiteral("/proc/") + e + QStringLiteral("/io"));
-        if (io.open(QIODevice::ReadOnly)) {
+        if (rss > 0 && io.open(QIODevice::ReadOnly)) {
             for (const QByteArray& line : io.readAll().split('\n')) {
                 if (line.startsWith("read_bytes:")) ioRead = line.split(':').value(1).trimmed().toLongLong();
                 else if (line.startsWith("write_bytes:")) ioWrite = line.split(':').value(1).trimmed().toLongLong();
@@ -609,17 +620,22 @@ void MonitorBackend::refresh() {
             else user = QString::number(uid);
             userCache.insert(uid, user);
         }
-        if (rss > 0) {
+        {
+            // ALL processes are listed (Pratik Dec 26): user apps,
+            // system services and kernel threads (rss 0) alike.
+            // App identity resolution needs an exe/cmdline, which
+            // kernel threads do not have; they keep their comm.
             // mac rows name the owning app: resolve exe/cmdline
             // against installed .desktop entries (src/appmap.*).
             // Unmatched processes keep their executable basename;
             // comm (15-char truncated) is the last resort only.
             const QString procDir = QStringLiteral("/proc/") + e;
-            const QString exeTarget =
-                QFileInfo(procDir + QStringLiteral("/exe")).symLinkTarget();
+            const QString exeTarget = rss > 0
+                ? QFileInfo(procDir + QStringLiteral("/exe")).symLinkTarget()
+                : QString();
             QStringList cmdline;
             QFile cf(procDir + QStringLiteral("/cmdline"));
-            if (cf.open(QIODevice::ReadOnly))
+            if (rss > 0 && cf.open(QIODevice::ReadOnly))
                 for (const QByteArray& part : cf.readAll().split('\0'))
                     if (!part.isEmpty())
                         cmdline << QString::fromUtf8(part);
@@ -651,7 +667,7 @@ void MonitorBackend::refresh() {
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         return a.cpu != b.cpu ? a.cpu > b.cpu : a.rss > b.rss; });
     m_procs.clear();
-    for (int i = 0; i < qMin(600, rows.size()); i++) {
+    for (int i = 0; i < qMin(1500, rows.size()); i++) {
         const Row& r = rows[i];
         double cpuSec = double(r.cpuTicks) / double(hz);
         QString cpuTime = cpuSec >= 3600
@@ -700,6 +716,7 @@ void MonitorBackend::refresh() {
     m_procStartTicks = procStarts;
     if (gpuWanted) m_prevProcGpuNs = procGpuNs;
     m_prevTotalTicks = totalTicks;
+    ++m_refreshCount;
     emit changed();
 }
 

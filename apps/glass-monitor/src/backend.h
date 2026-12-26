@@ -181,6 +181,7 @@ private:
     double m_cpuUser = 0, m_cpuSystem = 0, m_cpuIdle = 0;
     bool m_cpuReady = false;
     int m_processCount = 0, m_threadCount = 0;
+    int m_refreshCount = 0; // volumes recompute cadence
     bool m_batteryPresent = false;
     int m_batteryPercent = -1;
     QString m_batteryStatus, m_batteryDetail, m_acStatus, m_cpuFreq, m_governor;

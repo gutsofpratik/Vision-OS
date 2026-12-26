@@ -33,8 +33,20 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         Mon.refresh()
     }
-    Timer { interval: 550; running: true; onTriggered: Mon.refresh() }
-    Timer { id: refreshTimer; interval: 2000; running: true; repeat: true
+    // Polling pauses while the window is hidden/minimized (and
+    // when the user pauses updates): sampling /proc for a window
+    // nobody can see only eats CPU. Restoring refreshes at once so
+    // the first visible paint is live, never stale.
+    property bool updatesPaused: false
+    property int updateInterval: 2000
+    readonly property bool pollActive: !win.updatesPaused && win.visible
+        && win.visibility !== Window.Minimized
+        && win.visibility !== Window.Hidden
+    onPollActiveChanged: if (win.pollActive) Mon.refresh()
+    Timer { interval: 550; running: win.pollActive
+            onTriggered: Mon.refresh() }
+    Timer { id: refreshTimer; interval: win.updateInterval
+            running: win.pollActive; repeat: true
             onTriggered: Mon.refresh() }
 
     readonly property color stripe: Theme.dark
@@ -108,7 +120,9 @@ GlassWindow {
             ? qsTr("Switch to All Processes in View options to see every process.")
             : qsTr("Processes appear here as they run.") }
     property bool searchOpen: false
-    property string viewFilter: "mine" // mine | all
+    // Default ALL processes (Pratik Dec 26): system, services and
+    // user apps. "My Processes" stays a View-menu choice.
+    property string viewFilter: "all" // mine | all
     property var expandedGroups: ({}) // groupKey -> true (app disclosure)
     property var inspector: null
     property var sample: null
@@ -685,7 +699,12 @@ GlassWindow {
                                     { label: qsTr("Disk"), value: "disk" },
                                     { label: qsTr("Network"), value: "network" } ]
                          onChanged: function(v) { win.setTab(v) } }
-        Row { anchors.right: parent.right; anchors.rightMargin: 18
+        // rightMargin 54 reserves the GlassWindow tile button
+        // (28px at rightMargin 10, z 9995): at 18 it sat over the
+        // search disc's right half -- magnifier + columns glyph
+        // garbled together (Pratik Dec 26 photo). Same reserve
+        // Clock/Archive/Notes already use.
+        Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup { visible: !win.searchOpen
                 GlassIconButton { icon: "x"; label: qsTr("Quit Process")
@@ -813,10 +832,10 @@ GlassWindow {
             { label: qsTr("My Processes"), id: "mine", checked: win.viewFilter === "mine" },
             { label: qsTr("All Processes"), id: "all", checked: win.viewFilter === "all" },
             { separator: true },
-            { label: qsTr("Update Every Second"), id: "i1", checked: refreshTimer.interval === 1000 && refreshTimer.running },
-            { label: qsTr("Update Every 2 Seconds"), id: "i2", checked: refreshTimer.interval === 2000 && refreshTimer.running },
-            { label: qsTr("Update Every 5 Seconds"), id: "i5", checked: refreshTimer.interval === 5000 && refreshTimer.running },
-            { label: qsTr("Pause Updates"), id: "pause", checked: !refreshTimer.running },
+            { label: qsTr("Update Every Second"), id: "i1", checked: win.updateInterval === 1000 && !win.updatesPaused },
+            { label: qsTr("Update Every 2 Seconds"), id: "i2", checked: win.updateInterval === 2000 && !win.updatesPaused },
+            { label: qsTr("Update Every 5 Seconds"), id: "i5", checked: win.updateInterval === 5000 && !win.updatesPaused },
+            { label: qsTr("Pause Updates"), id: "pause", checked: win.updatesPaused },
             { separator: true },
             { label: qsTr("Suspend Selected"), id: "stop",
               enabled: win.canAct, why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
@@ -832,10 +851,10 @@ GlassWindow {
             { label: qsTr("Columns…"), id: "columns" } ]
         onTriggered: (index, id) => {
             if (id === "mine" || id === "all") win.viewFilter = id
-            else if (id === "i1") { refreshTimer.interval = 1000; refreshTimer.running = true }
-            else if (id === "i2") { refreshTimer.interval = 2000; refreshTimer.running = true }
-            else if (id === "i5") { refreshTimer.interval = 5000; refreshTimer.running = true }
-            else if (id === "pause") refreshTimer.running = false
+            else if (id === "i1") { win.updateInterval = 1000; win.updatesPaused = false }
+            else if (id === "i2") { win.updateInterval = 2000; win.updatesPaused = false }
+            else if (id === "i5") { win.updateInterval = 5000; win.updatesPaused = false }
+            else if (id === "pause") win.updatesPaused = true
             else if (id === "stop" || id === "continue") {
                 if (win.canAct) Mon.signalProcess(win.selectedPid, id) }
             else if (id === "sample") win.openSample()
@@ -1466,7 +1485,7 @@ GlassWindow {
                         Accessible.name: win.graphCaption()
                         Accessible.description: win.graphValue()
                             + qsTr(", last %1 minutes")
-                                .arg(Math.round(60 * refreshTimer.interval / 60000 * 10) / 10)
+                                .arg(Math.round(60 * win.updateInterval / 60000 * 10) / 10)
                         onWidthChanged: requestPaint()
                         Connections { target: Mon; function onChanged() { graph.requestPaint() } }
                         Connections { target: win; function onTabChanged() { graph.requestPaint() } }
@@ -1525,7 +1544,7 @@ GlassWindow {
                                      : (win.tab === "disk" || win.tab === "network"
                                      ? qsTr("Last %1 min · auto-scaled")
                                      : qsTr("Last %1 min · 0–100%"))
-                                     .arg(Math.round(60 * refreshTimer.interval / 60000 * 10) / 10)
+                                     .arg(Math.round(60 * win.updateInterval / 60000 * 10) / 10)
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
                         // Per-core load as quiet mini bars (CPU tab).
