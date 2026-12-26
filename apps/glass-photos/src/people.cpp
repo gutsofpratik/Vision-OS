@@ -8,7 +8,24 @@
 namespace GlassPeople {
 
 QString normalizedName(const QString& name) {
-    return name.simplified();
+    // Batch738: compose to NFC as well as collapsing space.
+    // The same visible name arrives decomposed (e + U+0301)
+    // from some keyboards and filesystems and composed
+    // (U+00E9) from others; stored decomposed, it compared
+    // unequal to its composed twin, so one person could be
+    // added twice with tags split across both records and a
+    // stored file holding both spellings never merged.
+    return name.simplified().normalized(
+        QString::NormalizationForm_C);
+}
+
+// Identity key for duplicate detection: composed, case-folded,
+// composed again (folding can itself decompose). Display
+// names keep their typed case; only identity folds.
+static QString nameKey(const QString& name) {
+    return normalizedName(name)
+        .toCaseFolded()
+        .normalized(QString::NormalizationForm_C);
 }
 
 bool validName(const QString& name) {
@@ -99,10 +116,10 @@ int indexOfId(const QList<Person>& people, const QString& id) {
 
 int indexOfName(const QList<Person>& people, const QString& name,
                 const QString& excludeId) {
-    const QString want = normalizedName(name);
+    const QString want = nameKey(name);
     for (int i = 0; i < people.size(); ++i)
         if (people[i].id != excludeId
-            && people[i].name.compare(want, Qt::CaseInsensitive) == 0)
+            && nameKey(people[i].name) == want)
             return i;
     return -1;
 }

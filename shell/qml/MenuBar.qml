@@ -2010,6 +2010,8 @@ Window {
                 HoverHandler { id: hoverSearch }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Search")
+                Accessible.checkable: true
+                Accessible.checked: ShellState.searchOpen
                 Accessible.onPressAction: ShellState.toggleSearch()
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleSearch()
@@ -2041,6 +2043,8 @@ Window {
                 HoverHandler { id: hoverControlCentre }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Control Centre")
+                Accessible.checkable: true
+                Accessible.checked: ShellState.controlCentreOpen
                 Accessible.onPressAction: ShellState.toggleControlCentre()
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleControlCentre()
@@ -2055,6 +2059,8 @@ Window {
                 HoverHandler { id: hoverWidgets }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Widgets")
+                Accessible.checkable: true
+                Accessible.checked: ShellState.widgetsOpen
                 Accessible.onPressAction: ShellState.toggleWidgets()
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleWidgets()
@@ -2104,13 +2110,15 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "display"
                                else ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showA11y
-                color: hoverA11y.hovered ? win.barHover : "transparent"
+                color: ShellState.accessibilityOpen || hoverA11y.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "accessibility"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk; haloColor: win.barHalo }
                 HoverHandler { id: hoverA11y }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Accessibility Shortcuts")
+                Accessible.checkable: true
+                Accessible.checked: ShellState.accessibilityOpen
                 Accessible.onPressAction:
                     ShellState.toggleAccessibility()
                 DwellArea { anchors.fill: parent
@@ -2317,6 +2325,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                 Accessible.role: Accessible.Button
                 Accessible.name: clock.text
                     + qsTr(". Notification Centre")
+                Accessible.checkable: true
+                Accessible.checked: ShellState.notificationsOpen
                 Accessible.onPressAction:
                     ShellState.toggleNotifications()
                 DwellArea { anchors.fill: parent

@@ -12,6 +12,9 @@ linux-firmware
 btrfs-progs
 dosfstools
 # VPN plugins (batch710): live profile carries these; Settings
+# Wi-Fi Hotspot (batch730): live profile carries dnsmasq for NM
+# hotspot sharing; NM shared mode spawns it, dead-ends installed without.
+dnsmasq
 # VPN add (OpenVPN/IKEv2/L2TP) dead-ends installed without them.
 networkmanager
 networkmanager-openvpn
@@ -45,8 +48,16 @@ bluez-obex
 bluedevil
 cups
 power-profiles-daemon
+cpupower
 avahi
 udisks2
+# Audio compatibility (batch735): live profile Audio block carries
+# pipewire-alsa/pipewire-jack bridges + sof-firmware (Intel SOF);
+# installed systems had pipewire/pulse/wireplumber alone, so ALSA/JACK
+# clients and SOF-DSP laptops lost audio parity with live.
+pipewire-alsa
+pipewire-jack
+sof-firmware
 glass-shell
 glass-ui
 glass-apps
@@ -57,15 +68,25 @@ qt6-declarative
 kwin
 layer-shell-qt
 mesa
+vulkan-intel
+vulkan-radeon
+intel-media-driver
+libva-mesa-driver
 accountsservice
 xdg-desktop-portal
 xdg-desktop-portal-kde
 polkit-kde-agent
 xorg-xwayland
 zram-generator
+# VM guest parity (batch740): live carries qemu-guest-agent +
+# spice-vdagent beside open-vm-tools; installed QEMU/SPICE VMs
+# had no guest agent (no resize/clipboard/host integration).
 open-vm-tools
+qemu-guest-agent
+spice-vdagent
 noto-fonts
 noto-fonts-cjk
 noto-fonts-emoji
 grub
 efibootmgr
+wireless-regdb

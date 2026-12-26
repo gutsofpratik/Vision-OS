@@ -28,6 +28,8 @@
 #include <memory>
 #include <thread>
 #include <pwd.h>
+#include <cerrno>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -72,13 +74,89 @@ static bool writeText(const QString& path, const QString& content,
     }
     return true;
 }
+
+// Security batch741: iniSet/iniRemove treated "exists but
+// unreadable" exactly like "absent" -- they started from an
+// empty line list and QSaveFile-renamed a one-key file over
+// kdeglobals/kwinrc/kcminputrc, destroying every other key
+// (a read-only config was likewise rename-replaced, defeating
+// its mode). A FIFO planted at the config path blocked
+// QFile::open on the GUI thread forever. Read-for-write now
+// refuses anything that is not a readable+writable regular
+// file (symlink to one is followed to its canonical target,
+// so dotfiles links survive), caps the read, and never
+// opens a non-regular file. Absent stays absent.
+static bool iniReadForWrite(const QString& path, QStringList& lines,
+                            QString& writePath, QString& error) {
+    lines.clear();
+    writePath = path;
+    struct stat lst {};
+    if (::lstat(QFile::encodeName(path).constData(), &lst) != 0) {
+        if (errno == ENOENT) return true; // genuinely absent
+        error = QObject::tr("Could not read %1, so it was left "
+                            "unchanged.").arg(path);
+        return false;
+    }
+    struct stat st = lst;
+    if (S_ISLNK(lst.st_mode)) {
+        const QString canon = QFileInfo(path).canonicalFilePath();
+        if (canon.isEmpty()
+            || ::stat(QFile::encodeName(canon).constData(), &st) != 0) {
+            error = QObject::tr("%1 is a dangling link, so it was "
+                                "left unchanged.").arg(path);
+            return false;
+        }
+        writePath = canon;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        error = QObject::tr("%1 is not a regular file, so it was "
+                            "left unchanged.").arg(path);
+        return false;
+    }
+    if (st.st_size > 4 * 1024 * 1024) {
+        error = QObject::tr("%1 is too large to edit safely, so "
+                            "it was left unchanged.").arg(path);
+        return false;
+    }
+    if (st.st_uid == ::geteuid()
+        && (st.st_mode & 0600) != 0600) {
+        error = QObject::tr("%1 is not readable and writable, "
+                            "so it was left unchanged.").arg(path);
+        return false;
+    }
+    const int fd = ::open(QFile::encodeName(writePath).constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        error = QObject::tr("Could not read %1, so it was left "
+                            "unchanged.").arg(path);
+        return false;
+    }
+    QByteArray data;
+    char buf[65536];
+    bool ok = true;
+    for (;;) {
+        const ssize_t n = ::read(fd, buf, sizeof(buf));
+        if (n < 0) { if (errno == EINTR) continue; ok = false; break; }
+        if (n == 0) break;
+        data.append(buf, qsizetype(n));
+        if (data.size() > 4 * 1024 * 1024) { ok = false; break; }
+    }
+    ::close(fd);
+    if (!ok) {
+        error = QObject::tr("Could not read %1, so it was left "
+                            "unchanged.").arg(path);
+        return false;
+    }
+    lines = QString::fromUtf8(data).split(QLatin1Char('\n'));
+    return true;
+}
 static bool iniSet(const QString& path, const QString& section,
                    const QString& key, const QString& value,
                    QString& error) {
     QStringList lines;
-    QFile in(path);
-    if (in.open(QIODevice::ReadOnly))
-        lines = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'));
+    QString writePath;
+    if (!iniReadForWrite(path, lines, writePath, error))
+        return false;
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
     int headerAt = -1, sectionEnd = lines.size(), keyAt = -1;
     for (int i = 0; i < lines.size(); ++i) {
@@ -103,17 +181,20 @@ static bool iniSet(const QString& path, const QString& section,
     }
     QString content = lines.join(QLatin1Char('\n'));
     if (!content.endsWith(QLatin1Char('\n'))) content += QLatin1Char('\n');
-    return writeText(path, content, error);
+    return writeText(writePath, content, error);
 }
 static bool iniRemoveKey(const QString& path, const QString& section,
                          const QString& key, QString& error) {
-    QFile in(path);
-    if (!in.open(QIODevice::ReadOnly)) return true; // absent = removed
+    QStringList lines;
+    QString writePath;
+    if (!iniReadForWrite(path, lines, writePath, error))
+        return false; // unreadable/non-regular: not removed
+    if (lines.isEmpty() && !QFileInfo::exists(path))
+        return true; // absent = removed
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
     QStringList kept;
     bool inSection = false;
-    for (const QString& line :
-         QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+    for (const QString& line : lines) {
         const QString t = line.trimmed();
         if (t.startsWith(QLatin1Char('['))) inSection = t == header;
         else if (inSection) {
@@ -122,17 +203,20 @@ static bool iniRemoveKey(const QString& path, const QString& section,
         }
         kept << line;
     }
-    return writeText(path, kept.join(QLatin1Char('\n')), error);
+    return writeText(writePath, kept.join(QLatin1Char('\n')), error);
 }
 static bool iniRemoveSection(const QString& path,
                              const QString& section, QString& error) {
-    QFile in(path);
-    if (!in.open(QIODevice::ReadOnly)) return true;
+    QStringList lines;
+    QString writePath;
+    if (!iniReadForWrite(path, lines, writePath, error))
+        return false; // unreadable/non-regular: not removed
+    if (lines.isEmpty() && !QFileInfo::exists(path))
+        return true; // absent = removed
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
     QStringList kept;
     bool inSection = false;
-    for (const QString& line :
-         QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+    for (const QString& line : lines) {
         const QString t = line.trimmed();
         if (t.startsWith(QLatin1Char('['))) {
             inSection = t == header;
@@ -142,7 +226,7 @@ static bool iniRemoveSection(const QString& path,
         }
         kept << line;
     }
-    return writeText(path, kept.join(QLatin1Char('\n')), error);
+    return writeText(writePath, kept.join(QLatin1Char('\n')), error);
 }
 // Entries of one ini section as key -> value (empty if absent).
 static QMap<QString, QString> iniSection(const QString& path,

@@ -384,7 +384,9 @@ Window {
                     && win.voiceControlOn
                 PillButton { id: listenPill
                     label: System.dictationState === "recording"
-                        ? "Stop & run" : "Listen for a command"
+                        ? qsTr("Stop & run") : qsTr("Listen for a command")
+                    checkable: true
+                    checked: System.dictationState === "recording"
                     primary: true
                     onClicked: System.voiceControlToggle() }
                 Text { anchors.verticalCenter: parent.verticalCenter
@@ -438,7 +440,7 @@ Window {
                         onFieldFocusedChanged:
                             if (!fieldFocused && win.scanHold)
                                 win.scanHold = false }
-                    PillButton { id: speakPill; label: "Speak"
+                    PillButton { id: speakPill; label: qsTr("Speak")
                                  primary: true
                                  anchors.verticalCenter:
                                      parent.verticalCenter
@@ -452,7 +454,7 @@ Window {
                    styleColor: win.panelHalo
                    font.weight: win.panelMutedWeight
                    font.pixelSize: Theme.callout }
-            PillButton { id: settingsButton; label: "Accessibility Settings…"
+            PillButton { id: settingsButton; label: qsTr("Accessibility Settings…")
                 onClicked: {
                     ShellState.closePanel("accessibility")
                     Apps.launchExec(
@@ -467,7 +469,7 @@ Window {
     }
     Shortcut { sequence: "Escape"
                enabled: win.open && !win.anyTileSpaceHeld
-               onActivated: ShellState.closePanel("accessibility") }
+               onActivated: ShellState.closeTopmost() }
     // Keyboard scrolling (NC/Widgets grammar) for the capped
     // column; off while the type-to-speak field holds focus,
     // where Up/Down belong to the field.

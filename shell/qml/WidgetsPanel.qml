@@ -39,6 +39,7 @@ Window {
             "customize/desktop-dock-show-widgets-on-desktop", "")
         win.enabledPref = v === "" || v === undefined || v === null
             ? true : (v === true || v === "true" || v === 1 || v === "1")
+        ShellState.widgetsEnabled = win.enabledPref
         if (!win.enabledPref) ShellState.closePanel("widgets")
         var dim = String(ShellPrefs.sharedGet(
             "customize/desktop-dock-dim-widgets-on-desktop",
@@ -1344,7 +1345,9 @@ Window {
             PillButton { id: editPill
                 anchors.horizontalCenter: parent.horizontalCenter
                 floating: true; backdropSurface: "widgets"
-                label: win.editing ? "Done" : "Edit Widgets"
+                label: win.editing ? qsTr("Done") : qsTr("Edit Widgets")
+                checkable: true
+                checked: win.editing
                 accessibleName: win.editing
                                 ? "Done editing widgets"
                                 : "Edit Widgets"
@@ -1358,7 +1361,7 @@ Window {
                    // Esc used to close straight out of jiggle mode).
                    if (win.dragId !== "") win.endDrag(false)
                    else if (win.editing) win.editing = false
-                   else ShellState.closePanel("widgets") } }
+                   else ShellState.closeTopmost() } }
     // Keyboard scrolling (same grammar as Notification
     // Centre): the panel holds focus while open, but only
     // Escape worked and a long widget list was mouse-only.

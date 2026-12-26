@@ -20,6 +20,16 @@ namespace WorldClock {
 // region "Argentina"; "UTC" -> city "UTC", region "".
 void splitZone(const QString& id, QString& city, QString& region);
 
+// Search-normal form for city lookup (batch743): tz-database
+// ids are ASCII-ised ("Sao_Paulo", "Zurich", "Ndjamena"), but
+// people type the real spelling ("São Paulo", "Zürich",
+// "N'Djamena") or a hyphen ("New-York"). Folding both the
+// query and the candidate through this key -- case-folded,
+// accents stripped, separators (_/-/slash) as single spaces,
+// apostrophes dropped -- makes the typed spelling find the
+// zone. Search only: display names are never rewritten.
+QString searchKey(const QString& text);
+
 // One display row for a valid zone id at utcNow, with the
 // day/diff computed against localNow (the viewer's zone).
 // {id, city, region, time "HH:mm", day, offset "+05:30",

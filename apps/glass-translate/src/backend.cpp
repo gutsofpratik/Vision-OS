@@ -1902,6 +1902,12 @@ QPair<QString, QString> timeForm(const QString& text,
 }
 // Date "19/12/2026", "19-12-2026" or ISO "2026-12-19": day and
 // year stay digits, the month is the dictionary's stored name.
+// Backend batch728: the date must exist on the calendar —
+// day<=31/month<=12 alone spoke "31 February 2026", 29 Feb in
+// non-leap years and year 0000 as real dates (also via the
+// translate token path), and the two DMY separators could mix
+// ("19/12-2026"). QDate validity + a separator backreference
+// refuse those; leap day in a leap year still speaks.
 QPair<QString, QString> dateForm(const QString& text,
                                  const QString& lang) {
     static const QStringList months = {
@@ -1912,22 +1918,22 @@ QPair<QString, QString> dateForm(const QString& text,
         QStringLiteral("september"), QStringLiteral("october"),
         QStringLiteral("november"), QStringLiteral("december")};
     static const QRegularExpression dmy(QStringLiteral(
-        "^([0-9]{1,2})[/-]([0-9]{1,2})[/-]([0-9]{4})$"));
+        "^([0-9]{1,2})([/-])([0-9]{1,2})\\2([0-9]{4})$"));
     static const QRegularExpression iso(QStringLiteral(
         "^([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})$"));
     int day = 0, month = 0;
     QString year;
     if (auto m = dmy.match(asciiDigits(text.trimmed()));
         m.hasMatch()) {
-        day = m.captured(1).toInt(); month = m.captured(2).toInt();
-        year = m.captured(3);
+        day = m.captured(1).toInt(); month = m.captured(3).toInt();
+        year = m.captured(4);
     } else if (auto m = iso.match(asciiDigits(text.trimmed()));
                m.hasMatch()) {
         year = m.captured(1); month = m.captured(2).toInt();
         day = m.captured(3).toInt();
     } else return {};
-    if (!validLang(lang) || day < 1 || day > 31 || month < 1
-        || month > 12)
+    if (!validLang(lang)
+        || !QDate(year.toInt(), month, day).isValid())
         return {};
     QPair<QString, QString> mon = wordForm(months[month - 1], lang);
     if (mon.first.isEmpty()) return {};

@@ -56,6 +56,42 @@ void splitZone(const QString& id, QString& city, QString& region) {
     region.replace(QLatin1Char('_'), QLatin1Char(' '));
 }
 
+QString searchKey(const QString& text) {
+    // Decompose first so composed and decomposed spellings of
+    // the same accented letter fold identically, then drop the
+    // combining marks. Letters KD does not decompose get their
+    // usual ASCII spelling (ß->ss, æ->ae, ø->o, þ->th ...).
+    const QString decomposed =
+        text.normalized(QString::NormalizationForm_KD);
+    QString out;
+    out.reserve(decomposed.size());
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing)
+            continue;
+        switch (c.unicode()) {
+        case 0x00df: case 0x1e9e: out += QStringLiteral("ss"); continue;
+        case 0x00e6: case 0x00c6: out += QStringLiteral("ae"); continue;
+        case 0x0153: case 0x0152: out += QStringLiteral("oe"); continue;
+        case 0x00f8: case 0x00d8: out += QLatin1Char('o'); continue;
+        case 0x0111: case 0x0110:
+        case 0x00f0: case 0x00d0: out += QLatin1Char('d'); continue;
+        case 0x0142: case 0x0141: out += QLatin1Char('l'); continue;
+        case 0x00fe: case 0x00de: out += QStringLiteral("th"); continue;
+        case '\'': case 0x2019: case 0x02bc: continue; // N'Djamena
+        case '_': case '-': case '/':
+            out += QLatin1Char(' '); continue;
+        default: break;
+        }
+        out += c;
+    }
+    // simplified() collapses the separator/whitespace runs the
+    // folding above can create and trims the ends.
+    return out.toCaseFolded().simplified();
+}
+
 QVariantMap row(const QString& id, const QDateTime& utcNow,
                 const QDateTime& localNow, bool added) {
     QTimeZone tz(id.toUtf8());

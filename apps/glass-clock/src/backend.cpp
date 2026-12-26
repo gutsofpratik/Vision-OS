@@ -321,7 +321,12 @@ QVariantMap ClockBackend::meetingTimes(const QString& date,
     return WorldClock::meetingTimes(ids, sourceZoneId, d, t);
 }
 QVariantList ClockBackend::searchZones(const QString& query) const {
-    const QString q = query.trimmed().toLower();
+    // Batch743: fold the query and every candidate through
+    // WorldClock::searchKey -- the tz ids are ASCII-ised, so a
+    // plain toLower() contains() never matched the spelling a
+    // person types ("São Paulo", "Zürich", "N'Djamena",
+    // "New-York") and the city simply did not exist in search.
+    const QString q = WorldClock::searchKey(query);
     if (q.size() < 2) return {};
     const QDateTime utcNow = QDateTime::currentDateTimeUtc();
     const QDateTime localNow = QDateTime::currentDateTime();
@@ -336,11 +341,13 @@ QVariantList ClockBackend::searchZones(const QString& query) const {
             || id.startsWith(QStringLiteral("right/"))) continue;
         QString city, region;
         WorldClock::splitZone(id, city, region);
-        const QString cityL = city.toLower(), idL = id.toLower();
+        const QString cityL = WorldClock::searchKey(city);
+        const QString idL = WorldClock::searchKey(id);
+        const QString regionL = WorldClock::searchKey(region);
         int rank = -1;
         if (cityL.startsWith(q)) rank = 0;
         else if (cityL.contains(q)) rank = 1;
-        else if (idL.contains(q)) rank = 2;
+        else if (idL.contains(q) || regionL.contains(q)) rank = 2;
         if (rank >= 0) hits << Hit{rank, id};
     }
     std::stable_sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) {

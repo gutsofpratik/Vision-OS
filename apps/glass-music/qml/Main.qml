@@ -642,6 +642,7 @@ GlassWindow {
             radius: Theme.radiusChip; z: 60
             color: Theme.panelColor; border.color: Theme.hairline; border.width: 1
             Text { id: tipText; anchors.centerIn: parent
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    text: tip.opacity > 0.01 ? btn.label : ""
                    width: Math.min(implicitWidth, 224)
                    elide: Text.ElideRight
@@ -699,6 +700,7 @@ GlassWindow {
                color: sideRow.active ? win.musicRed
                       : Theme.dark ? "white" : "#1c1c20" }
         Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
+               textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
@@ -1059,6 +1061,7 @@ GlassWindow {
                         onRunningChanged: if (!running)
                                               scanIcon.rotation = 0 } }
                 Text { anchors.left: scanIcon.right
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     anchors.leftMargin: 8
                     anchors.right: scanCancel.left
                     anchors.rightMargin: 4
@@ -1194,11 +1197,13 @@ GlassWindow {
                                             anchors.fill: parent; hoverEnabled: true
                                             onClicked: homeCard.open() } }
                                     Text { width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                         text: homeCard.modelData.name; color: Theme.text
                                         font.family: Theme.font
                                         font.pixelSize: Theme.fontSize
                                         font.weight: Font.DemiBold }
                                     Text { width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                         text: homeCard.modelData.artist
                                         color: Theme.muted; font.family: Theme.font
                                         font.pixelSize: Theme.callout } } } } } }
@@ -1241,6 +1246,7 @@ GlassWindow {
                                 Column { anchors.verticalCenter: parent.verticalCenter
                                          width: parent.width - 190; spacing: 1
                                     Text { width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                         text: Music.radioTitle
                                               ? Music.radioTitle
                                               : Music.radioStationName
@@ -1248,6 +1254,7 @@ GlassWindow {
                                         font.pixelSize: Theme.title3
                                         font.weight: Font.DemiBold }
                                     Text { width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                         text: Music.radioState === "unavailable"
                                               ? Music.playbackError
                                               : qsTr("%1 · %2")
@@ -1299,6 +1306,7 @@ GlassWindow {
                                             GlassIcon { name: "radio"; width: 20; height: 20
                                                 color: win.musicRed }
                                             Text { visible: liveTile.current
+                                                textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                 text: win.radioStateLabel()
                                                 color: Music.radioState === "playing"
                                                        ? win.musicRed : Theme.muted
@@ -1306,15 +1314,18 @@ GlassWindow {
                                                 font.pixelSize: Theme.callout
                                                 font.weight: Font.DemiBold } }
                                         Text { width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             text: liveTile.modelData.name
                                             color: Theme.text; font.family: Theme.font
                                             font.pixelSize: Theme.title3
                                             font.weight: Font.DemiBold }
                                         Text { width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             text: liveTile.modelData.genre
                                             color: Theme.muted; font.family: Theme.font
                                             font.pixelSize: Theme.callout }
                                         Text { width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             maximumLineCount: 1
                                             text: liveTile.modelData.description
                                             color: Theme.muted; font.family: Theme.font
@@ -1371,10 +1382,12 @@ GlassWindow {
                                              width: parent.width - 28; spacing: 1
                                         GlassIcon { name: "radio"; width: 20; height: 20; color: win.musicRed }
                                         Text { width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             text: station.modelData.name; color: Theme.text
                                             font.family: Theme.font; font.pixelSize: Theme.title3
                                             font.weight: Font.DemiBold }
                                         Text { text: qsTr("%1 songs").arg(station.modelData.count)
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             color: Theme.muted; font.family: Theme.font
                                             font.pixelSize: Theme.callout } }
                                     MouseArea { id: stationArea; anchors.fill: parent
@@ -1408,12 +1421,14 @@ GlassWindow {
                                              width: parent.width - 28; spacing: 1
                                         GlassIcon { name: mixTile.modelData.icon; width: 20; height: 20; color: win.musicRed }
                                         Text { width: parent.width; elide: Text.ElideRight
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             text: mixTile.modelData.kind === "artist"
                                                   ? qsTr("%1 Mix").arg(mixTile.modelData.name)
                                                   : mixTile.modelData.name
                                             color: Theme.text; font.family: Theme.font
                                             font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                                         Text { text: qsTr("%1 songs · shuffled").arg(mixTile.modelData.count)
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             color: Theme.muted; font.family: Theme.font
                                             font.pixelSize: Theme.callout } }
                                     MouseArea { anchors.fill: parent
@@ -1458,13 +1473,16 @@ GlassWindow {
                                     anchors.rightMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter; spacing: 1
                                     Text { width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                         text: allPlRow.modelData.name; color: Theme.text
                                         font.family: Theme.font; font.pixelSize: Theme.title3
                                         font.weight: Font.DemiBold }
                                     Text { text: qsTr("%1 songs").arg(allPlRow.modelData.paths.length)
+                                        textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                         color: Theme.muted; font.family: Theme.font
                                         font.pixelSize: Theme.callout } }
                                 Text { id: allPlCount
+                                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                     anchors.right: parent.right
                                     anchors.rightMargin: 14
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1688,6 +1706,7 @@ GlassWindow {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 1
                                                 Text {
+                                                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                     width: parent.width
                                                     text: trackRow.modelData.title
                                                     elide: Text.ElideRight
@@ -1698,6 +1717,7 @@ GlassWindow {
                                                                  ? Font.DemiBold : Font.Normal
                                                 }
                                                 Text {
+                                                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                     visible: trackRow.modelData.path === win.nowPath
                                                     text: Music.playing ? qsTr("Playing") : qsTr("Paused")
                                                     color: Theme.accentText
@@ -1707,6 +1727,7 @@ GlassWindow {
                                             }
                                         }
                                         Text { width: (parent.width - win.trackFlexSubtract) * 0.29
+                                               textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.artist
                                                elide: Text.ElideRight
@@ -1716,6 +1737,7 @@ GlassWindow {
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
                                         Text { width: (parent.width - win.trackFlexSubtract) * 0.24
+                                               textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.album
                                                elide: Text.ElideRight
@@ -1868,12 +1890,14 @@ GlassWindow {
                                     }
                                 }
                                 Text { width: parent.width
+                                       textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                        text: albumCard.modelData.name
                                        elide: Text.ElideRight
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold }
                                 Text { width: parent.width
+                                       textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                        text: albumCard.modelData.count === 1
                                                  ? qsTr("%1 · 1 track")
                                                      .arg(albumCard.modelData.artist)
@@ -1947,6 +1971,7 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 1
                                     Text { width: parent.width
+                                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                            elide: Text.ElideRight
                                            text: artistRow.modelData.name
                                            color: Theme.text
@@ -1954,6 +1979,7 @@ GlassWindow {
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
                                     Text { width: parent.width
+                                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                            elide: Text.ElideRight
                                            text: (artistRow.modelData.albumCount === 1
                                                       ? qsTr("1 album")
@@ -2099,6 +2125,7 @@ GlassWindow {
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 0
                                         Text {
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             width: parent.width; elide: Text.ElideRight
                                             text: win.trackByPath(queueRow.modelData)
                                                   ? win.trackByPath(queueRow.modelData).title
@@ -2109,6 +2136,7 @@ GlassWindow {
                                             font.pixelSize: Theme.fontSize
                                         }
                                         Text {
+                                            textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                             width: parent.width; elide: Text.ElideRight
                                             text: win.trackByPath(queueRow.modelData)
                                                   ? win.trackByPath(queueRow.modelData).artist : ""
@@ -2177,6 +2205,7 @@ GlassWindow {
                                    font.pixelSize: Theme.title3
                                    font.weight: Font.DemiBold }
                             Text { color: Theme.muted
+                                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                    width: lyricsPanel.width - 130
                                    elide: Text.ElideRight
                                    font.family: Theme.font
@@ -2333,6 +2362,7 @@ GlassWindow {
                                 : ""
                             Accessible.onPressAction: lyricRow.seek()
                             Text { id: lyricText
+                                textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                 x: 10; width: parent.width - 20
                                 anchors.verticalCenter: parent.verticalCenter
                                 wrapMode: Text.Wrap; lineHeight: 1.25
@@ -2390,6 +2420,7 @@ GlassWindow {
                          width: parent.width - 68; spacing: 2
                          anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; elide: Text.ElideRight
+                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                            text: Music.metaTitle ? Music.metaTitle
                                : win.trackByPath(win.nowPath)
                                  ? win.trackByPath(win.nowPath).title
@@ -2398,6 +2429,7 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     Text { width: parent.width; elide: Text.ElideRight
+                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                            text: win.trackByPath(win.nowPath)
                                ? (Music.metaArtist
                                   || win.trackByPath(win.nowPath).artist)
@@ -2442,12 +2474,14 @@ GlassWindow {
                               .arg(win.fmtTime(Music.durationMs)) : "" }
                 Item { width: parent.width; height: 13
                     Text { anchors.left: parent.left
+                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                            text: win.fmtTime(win.seekDrag >= 0
                                ? win.seekDrag * Music.durationMs
                                : Music.positionMs)
                            color: Theme.muted; font.family: Theme.monoFont
                            font.pixelSize: Theme.caption }
                     Text { anchors.right: parent.right
+                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                            text: Music.durationMs > 0
                                ? "-" + win.fmtTime(Music.durationMs
                                    - (win.seekDrag >= 0
@@ -2573,6 +2607,7 @@ GlassWindow {
                          : Math.max(110, Math.min(360,
                              centreRow.parent.width - 72))
                 Text { width: parent.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     visible: !!win.nowPath || !!Music.playbackError
                     horizontalAlignment: Text.AlignHCenter
                     text: Music.isRadio
@@ -2584,6 +2619,7 @@ GlassWindow {
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                 Text { width: parent.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     visible: !!win.nowPath || !!Music.playbackError
                     horizontalAlignment: Text.AlignHCenter
                     text: Music.isRadio && Music.radioState !== "unavailable"
@@ -2603,6 +2639,7 @@ GlassWindow {
                 // Seek: real position/duration; dim and inert until
                 // the player reports a seekable stream.
                 Text { width: parent.width
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     visible: Music.isRadio
                     horizontalAlignment: Text.AlignHCenter
                     text: Music.radioState === "playing"
@@ -2615,6 +2652,7 @@ GlassWindow {
                 Row { width: parent.width; spacing: 6
                     visible: !!win.nowPath && !Music.isRadio
                     Text { width: 34; anchors.verticalCenter: parent.verticalCenter
+                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                            horizontalAlignment: Text.AlignRight
                            text: win.fmtTime(win.seekDrag >= 0
                                              ? win.seekDrag * Music.durationMs
@@ -2709,6 +2747,7 @@ GlassWindow {
                                                        * Music.durationMs)
                                         win.seekDrag = -1 } } }
                     Text { width: 34; anchors.verticalCenter: parent.verticalCenter
+                           textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                            text: Music.durationMs > 0
                                  ? "-" + win.fmtTime(Music.durationMs
                                      - (win.seekDrag >= 0
@@ -2754,6 +2793,7 @@ GlassWindow {
         width: Math.min(640, nowBar.width); height: 34; radius: 17
         color: Theme.grouped; border.width: 1; border.color: Theme.hairline
         Text { anchors.fill: parent; anchors.leftMargin: 16
+               textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                anchors.rightMargin: 16; verticalAlignment: Text.AlignVCenter
                elide: Text.ElideRight; text: Music.playbackError
                color: Theme.dangerText; font.family: Theme.font
@@ -2785,6 +2825,7 @@ GlassWindow {
                             win.trackByPath(win.nowPath)) }
             Column { width: parent.width; spacing: 2
                 Text { width: parent.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     text: Music.isRadio
                           ? (Music.radioTitle || Music.radioStationName)
                           : Music.metaTitle || (win.trackByPath(win.nowPath)
@@ -2792,6 +2833,7 @@ GlassWindow {
                     color: "white"; font.family: Theme.font
                     font.pixelSize: Theme.title1; font.weight: Font.Bold }
                 Text { width: parent.width; elide: Text.ElideRight
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     text: Music.isRadio
                           ? qsTr("%1 · %2").arg(Music.radioStationName)
                                 .arg(win.radioStateLabel())
@@ -2808,10 +2850,12 @@ GlassWindow {
                         width: parent.width * (Music.durationMs > 0
                             ? Math.max(0, Math.min(1, Music.positionMs / Music.durationMs)) : 0) } }
                 Text { anchors.left: parent.left; anchors.top: parent.bottom
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     text: win.fmtTime(Music.positionMs)
                     color: Qt.rgba(1,1,1,0.66); font.family: Theme.monoFont
                     font.pixelSize: Theme.caption }
                 Text { anchors.right: parent.right; anchors.top: parent.bottom
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     text: Music.durationMs > 0
                           ? "-" + win.fmtTime(Music.durationMs - Music.positionMs) : ""
                     color: Qt.rgba(1,1,1,0.66); font.family: Theme.monoFont
@@ -2847,6 +2891,7 @@ GlassWindow {
                             Math.max(0, win.lyricsActive - 2),
                             Math.max(0, win.lyricsActive - 2) + 7)
                 delegate: Text { required property var modelData
+                    textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     required property int index
                     width: parent.width; wrapMode: Text.Wrap
                     text: modelData.text || ""
@@ -2969,6 +3014,7 @@ GlassWindow {
                              onAccepted: if (createPlaylistBtn.enabled)
                                              createPlaylistBtn.clicked() }
             Text { height: Math.max(16, implicitHeight)
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    width: parent.width; wrapMode: Text.Wrap
                    maximumLineCount: 2; elide: Text.ElideRight
                    text: Music.error; color: Theme.dangerText
@@ -3001,6 +3047,7 @@ GlassWindow {
                              onAccepted: if (renameBtn.enabled)
                                              renameBtn.clicked() }
             Text { height: Math.max(16, implicitHeight)
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    width: parent.width; wrapMode: Text.Wrap
                    maximumLineCount: 2; elide: Text.ElideRight
                    text: Music.error; color: Theme.dangerText
@@ -3124,6 +3171,7 @@ GlassWindow {
         }
         Column { width: parent.width; spacing: 10
             Text { width: parent.width
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    text: tagSheet.path.split("/").pop()
                          + (tagSheet.supported
                             ? qsTr(" \u00b7 %1").arg(tagSheet.format)
@@ -3132,6 +3180,7 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    font.weight: Font.DemiBold; elide: Text.ElideMiddle }
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    visible: !tagSheet.supported || tagSheet.playing
                    text: tagSheet.playing
                        ? qsTr("That track is loaded in the player. Stop playback, then edit its tags.")
@@ -3185,6 +3234,7 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35 }
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    visible: tagSheet.error.length > 0
                    text: tagSheet.error; color: Theme.dangerText
                    font.family: Theme.font
@@ -3375,6 +3425,7 @@ GlassWindow {
         }
         Column { width: parent.width; spacing: 10
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                    text: batchSheet.infoText
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -3429,6 +3480,7 @@ GlassWindow {
                             contentY + 36)
                         contentHeight: batchReport.implicitHeight
                 Text { id: batchReport; width: parent.width
+                       textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                        wrapMode: Text.Wrap
                        text: batchSheet.reportText
                        color: Theme.text; font.family: Theme.font

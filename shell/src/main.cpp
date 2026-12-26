@@ -197,6 +197,7 @@ int main(int argc, char* argv[]) {
     QQuickWindow* dockWindow = nullptr;
     QQuickWindow* wallpaperWindow = nullptr;
     QQuickWindow* menubarWindow = nullptr;
+    QQuickWindow* stageWindow = nullptr;
     for (QObject* root : engine.rootObjects())
         for (QObject* child : root->children())
             if (auto* w = qobject_cast<QQuickWindow*>(child)) {
@@ -212,6 +213,14 @@ int main(int argc, char* argv[]) {
                     wallpaperWindow = w;
                 if (n == QLatin1String("menubar"))
                     menubarWindow = w;
+                if (n == QLatin1String("stage")) {
+                    stageWindow = w;
+                    // Batch732 F3: keyboard only while the
+                    // Stage context menu / ring is up.
+                    SurfaceHost::watchMenuKeyboard(
+                        w, SIGNAL(keyboardHoldChanged()),
+                        "keyboardHold");
+                }
                 if (n == QLatin1String("menubar"))
                     SurfaceHost::watchMenuKeyboard(w, SIGNAL(openMenuChanged()),
                                       "openMenu");
@@ -275,6 +284,8 @@ int main(int argc, char* argv[]) {
         if (pos == lastDockPos) return;
         lastDockPos = pos;
         if (dockWindow) SurfaceHost::configureWindow(dockWindow);
+        // Batch732 F5: Stage re-anchors opposite a left Dock.
+        if (stageWindow) SurfaceHost::configureWindow(stageWindow);
     };
     QObject::connect(&dockWatcher, &QFileSystemWatcher::fileChanged,
                      &app, reanchorDock);

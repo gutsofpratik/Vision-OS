@@ -16,6 +16,9 @@ Rectangle {
     property bool inputEnabled: true
     property int maxWidth: 0 // 0 = unbounded (F3 elide cap)
     property bool primary: false
+    // batch747 F6: toggle-state pills expose state to AT.
+    property bool checkable: false
+    property bool checked: false
     // Floating pill (Edit Widgets / Clear all footer): sits
     // directly on the wallpaper, no plate under it, so the
     // in-card Theme.off one-step wash + muted-size label read
@@ -37,12 +40,13 @@ Rectangle {
     // panel like a floating pill, but it is primary accent
     // at the compact 24h header size -- floating would
     // swell it to 30h and add a ccGlass backdrop under an
-    // opaque accent fill. It still casts the floating
-    // piece shadow (below); in-card primary pills (CC Done,
-    // Accessibility) leave this off and stay flush.
+    // opaque accent fill (batch747 F7: primary suppresses
+    // backdrop/glassPill -- refraction under opaque accent
+    // is invisible; no piece shadow, Dec 24). In-card
+    // primary pills (CC Done, Accessibility) stay flush.
     property bool onWallpaper: false
     property string backdropSurface: ""
-    property bool glassPill: root.floating
+    property bool glassPill: (root.floating || root.onWallpaper) && !root.primary
     // QA only (batch70): qa/pill-state=hover|focus renders
     // that state so the proof harness can judge the in-card
     // hover wash / focus ring over a pale band
@@ -68,13 +72,13 @@ Rectangle {
     // (installer primary-pill recipe, Qt.lighter 1.12);
     // pressed shade overlay + white label untouched.
     color: root.primary
-           ? (area.containsMouse || root.qaHover
+           ? (root.hoverVisual
                   ? Qt.lighter(Theme.accent, 1.12)
                   : Theme.accent)
          : root.floating
-           ? (area.containsMouse || root.qaHover
+           ? (root.hoverVisual
                   ? Theme.ccGlassHover : Theme.ccGlass)
-           : area.containsMouse || root.qaHover
+           : root.hoverVisual
                  // Batch70: in-card resting fill is Theme.off
                  // (Dark white 0.20), but Theme.cardHover is
                  // the card step (Dark white 0.13) -- hovering
@@ -146,13 +150,18 @@ Rectangle {
     // Loader-built: in-card pills carry no backdrop, and a
     // hidden floating pill (Clear all at count 0) must not
     // paint one either (drawImage index error, batch37).
+    // batch747 F7/F8: primary (opaque accent) and compact
+    // pills carry no backdrop canvas -- veil+edge only
+    // (root colour is the veil; many compact pills shared
+    // one panel surface at per-pill blur cost).
     Loader { anchors.fill: parent
-        active: root.visible && root.floating
+        active: root.visible && root.floating && !root.primary
+                && !root.compact
                 && root.backdropSurface !== ""
                 && !Theme.reduceTransparency
         sourceComponent: GlassBackdrop { anchors.fill: parent
             surface: root.backdropSurface
-            anchorKind: "top-right"
+            anchorKind: LayoutMirroring.enabled ? "top-left" : "top-right"
             radius: root.radius
             blurSigma: Theme.ccBlurSigma; bezel: Theme.ccBezel
             rimShift: Theme.ccRimShift
@@ -160,14 +169,15 @@ Rectangle {
             rimSharp: Theme.ccRimSharp; smoothBlur: true
             saturation: Theme.ccSaturation } }
     Rectangle { anchors.fill: parent; radius: root.radius
-        visible: root.visible && root.floating
+        visible: root.visible && root.floating && !root.primary
+                 && !root.compact
                  && root.backdropSurface !== ""
                  && !Theme.reduceTransparency
         color: root.color }
     GlassEdge { anchors.fill: parent; radius: root.radius }
     // Pressed shade: colour feedback, not scale alone.
     // Loader-built: every pill carried the invisible rect.
-    Loader { anchors.fill: parent; active: area.pressed
+    Loader { anchors.fill: parent; active: root.pressedVisual
         sourceComponent: Rectangle {
             radius: root.radius; color: Theme.pressedShade } }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
@@ -182,7 +192,10 @@ Rectangle {
            // recipe, floating only: Dark Outline black 0.65,
            // Light Raised white halo. Primary (accent fill) and
            // in-card pills carry their own contrast: no halo.
-           style: root.floating && !root.primary
+           opacity: root.enabled ? 1 : Theme.menuDisabledOpacity
+           Behavior on color { ColorAnimation {
+               duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+           style: (root.floating && !root.primary) || root.onWallpaper
                   ? (Theme.light ? Text.Raised : Text.Outline)
                   : Text.Normal
            styleColor: Theme.light ? Theme.menuTextHalo

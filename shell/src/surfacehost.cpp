@@ -120,7 +120,15 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
         // keys from the app. No show() below: QML visible drives
         // mapping like the panels.
         ls->setLayer(LS::LayerBottom);
-        ls->setAnchors({LS::AnchorLeft});
+        // Batch732 F5: a left Dock (LayerTop) covered the
+        // left strip; anchor Stage to the right edge then
+        // (macOS opposite-edge grammar). configure() re-runs
+        // on dock-position changes (main.cpp watcher).
+        const QString dockPos = GlassWallpaper::sharedGet(
+            QStringLiteral("customize/desktop-dock-position-on-screen"),
+            QStringLiteral("bottom")).toString();
+        ls->setAnchors({dockPos == QLatin1String("left")
+                            ? LS::AnchorRight : LS::AnchorLeft});
         ls->setExclusiveZone(-1);
     } else if (name == QLatin1String("menubar")) {
         ls->setLayer(LS::LayerTop);
@@ -194,6 +202,8 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
     // its keyboard mode under it.
     applyKeyboard(w, !w->property("openMenu").toString().isEmpty()
                          || !w->property("contextName")
+                                 .toString().isEmpty()
+                         || !w->property("keyboardHold")
                                  .toString().isEmpty());
 #endif
 }

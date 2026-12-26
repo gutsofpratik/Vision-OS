@@ -4,3 +4,10 @@ enable glass-pacman-lock-cleanup.service
 # without this line a fresh install that missed the installer
 # enablement never auto-installs (Lane A Dec 22).
 enable glass-update-install.timer
+# CPU governor boot persistence: Settings writes governor= to
+# /etc/default/cpupower; without the unit enabled the choice
+# reverts at reboot (packaging745).
+enable cpupower.service
+# VM guest parity (batch740): QEMU installs get the guest agent
+# like live customize_airootfs.sh enables it; inert bare-metal.
+enable qemu-guest-agent.service

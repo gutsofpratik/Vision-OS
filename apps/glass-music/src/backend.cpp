@@ -177,6 +177,13 @@ bool MusicBackend::ensurePlayer() {
     connect(m_player, &QMediaPlayer::seekableChanged, this,
             [this] { emit playbackChanged(); publishMpris(); });
     connect(m_player, &QMediaPlayer::metaDataChanged, this, [this] {
+        // batch756 consumer contract: tags and the ICY
+        // StreamTitle are file/remote-controlled text kept
+        // verbatim, literal '<'/'>' included, so QML must
+        // render every such string Text.PlainText -- AutoText
+        // would parse markup in a title and fetch an <img>
+        // URL on display. Same for library rows, playlist/
+        // station names, lyrics and error/report text.
         // Player-reported tags, when present, beat the library row.
         const QMediaMetaData md = m_player->metaData();
         m_metaTitle = md.value(QMediaMetaData::Title).toString();

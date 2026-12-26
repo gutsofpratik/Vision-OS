@@ -74,6 +74,15 @@ StoreRead readBoundedFile(const QString& path, qint64 cap,
 }
 constexpr qint64 kMaxVaultBytes = 16 * 1024 * 1024;
 constexpr int kMaxVaultEntries = 4096;
+// Field caps cleanVaultEntry enforces on load; intake
+// (addEntry/setEntryTotp, batch758) must refuse the same
+// shapes up front instead of persisting an entry that
+// vanishes whole on next launch.
+constexpr int kMaxTitleChars = 512;
+constexpr int kMaxUsernameChars = 512;
+constexpr int kMaxSecretChars = 8192;
+constexpr int kMaxNotesChars = 16384;
+constexpr int kMaxTotpChars = 2048;
 bool hasSpoofChars(const QString& s, bool allowNewlineTab) {
     for (const QChar c : s) {
         const ushort u = c.unicode();
@@ -86,6 +95,9 @@ bool hasSpoofChars(const QString& s, bool allowNewlineTab) {
         if (u == 0x7F) return true;
     }
     return false;
+}
+bool intakeFieldOk(const QString& v, int max, bool newlineTab) {
+    return v.size() <= max && !hasSpoofChars(v, newlineTab);
 }
 bool cleanVaultEntry(const QJsonValue& v, bool deleted, QVariantMap* out) {
     if (!v.isObject()) return false;
@@ -102,11 +114,11 @@ bool cleanVaultEntry(const QJsonValue& v, bool deleted, QVariantMap* out) {
     if (!field("id", 64, false, &id, true) || id.isEmpty()) return false;
     for (const QChar c : id)
         if (!c.isLetterOrNumber() && c != QLatin1Char('-')) return false;
-    if (!field("title", 512, false, &title, true)
+    if (!field("title", kMaxTitleChars, false, &title, true)
         || title.trimmed().isEmpty()) return false;
-    if (!field("username", 512, false, &username, false)
-        || !field("secret", 8192, true, &secret, false)
-        || !field("notes", 16384, true, &notes, false))
+    if (!field("username", kMaxUsernameChars, false, &username, false)
+        || !field("secret", kMaxSecretChars, true, &secret, false)
+        || !field("notes", kMaxNotesChars, true, &notes, false))
         return false;
     QVariantMap row{{QStringLiteral("id"), id},
         {QStringLiteral("title"), title},
@@ -114,7 +126,7 @@ bool cleanVaultEntry(const QJsonValue& v, bool deleted, QVariantMap* out) {
         {QStringLiteral("secret"), secret},
         {QStringLiteral("notes"), notes}};
     const QJsonValue totp = o.value(QStringLiteral("totp"));
-    if (totp.isString() && totp.toString().size() <= 2048
+    if (totp.isString() && totp.toString().size() <= kMaxTotpChars
         && !hasSpoofChars(totp.toString(), false)
         && Totp::parse(totp.toString()).valid())
         row[QStringLiteral("totp")] = totp.toString();
@@ -276,6 +288,27 @@ bool PasswordsBackend::persist() {
 bool PasswordsBackend::copyText(const QString& text) {
     QClipboard* clip = QGuiApplication::clipboard();
     if (!clip) return false;
+    // batch758: never persist what cleanVaultEntry refuses on
+    // load (oversize/spoof title/username/secret/notes, or a
+    // totp over the loader cap) -- it saved with no error and
+    // the whole entry vanished next launch. Refuse visibly,
+    // store nothing; the form keeps its text.
+    if (!intakeFieldOk(title.trimmed(), kMaxTitleChars, false)
+        || !intakeFieldOk(username, kMaxUsernameChars, false)
+        || !intakeFieldOk(secret, kMaxSecretChars, true)
+        || !intakeFieldOk(notes, kMaxNotesChars, true)
+        || !intakeFieldOk(totpSecret.trimmed(), kMaxTotpChars, false)) {
+        m_error = QStringLiteral(
+            "That entry is too long or contains characters "
+            "Passwords cannot store; entry not added.");
+        emit changed(); return;
+    }
+    if (m_entries.size() >= kMaxVaultEntries) {
+        m_error = QStringLiteral(
+            "Passwords already holds the maximum number of "
+            "entries; entry not added.");
+        emit changed(); return;
+    }
     clip->setText(text);
     return true;
 }
@@ -368,6 +401,13 @@ QVariantMap PasswordsBackend::totpCode(const QString& id) const {
 bool PasswordsBackend::setEntryTotp(const QString& id,
                                     const QString& totpSecret) {
     if (m_locked) return false;
+    if (!intakeFieldOk(totpSecret.trimmed(), kMaxTotpChars, false)) {
+        m_error = QStringLiteral(
+            "That verification-code secret is too long or "
+            "contains characters Passwords cannot store; "
+            "nothing changed.");
+        emit changed(); return false;
+    }
     if (!totpSecret.trimmed().isEmpty()
         && !Totp::parse(totpSecret).valid()) {
         m_error = QStringLiteral(

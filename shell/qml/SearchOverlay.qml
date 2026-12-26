@@ -1362,7 +1362,7 @@ Window {
                     // closes (onboarding stays unseen).
                     if (win.mode === "filter") {
                         field.text = ""; field.forceActiveFocus() }
-                    else ShellState.closeOverlays() } }
+                    else ShellState.closeTopmost() } }
             // Location chips: tap enters that location (header
             // glyph+name, no literal prefix text); tapping the
             // active location toggles back to the capsule.

@@ -2592,12 +2592,12 @@ Window {
                 Image { anchors.centerIn: parent
                     width: win.iconSize; height: win.iconSize
                     source: ShellState.dockDragIcon
-                        ? "file://" + ShellState.dockDragIcon : ""
+                        ? "file://" + encodeURI(ShellState.dockDragIcon) : ""
                     sourceSize.width: 128; sourceSize.height: 128
                     asynchronous: true }
                 Text { anchors.centerIn: parent
                     visible: !ShellState.dockDragIcon
-                    text: ShellState.dockDragName.charAt(0)
+                    text: ShellState.dockDragName.length > 0 ? String.fromCodePoint(ShellState.dockDragName.codePointAt(0)) : ""
                     color: Theme.chromeInk; font.family: Theme.font
                     font.pixelSize: Theme.dockLetterSize
                                     * win.uiScale

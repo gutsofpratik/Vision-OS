@@ -481,7 +481,7 @@ Window {
                                            width: parent.width - clearPill.width
                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
-                                    PillButton { id: clearPill; label: "Clear"
+                                    PillButton { id: clearPill; label: qsTr("Clear")
                                         onActiveFocusChanged:
                                             if (clearPill.activeFocus) {
                                                 win.focusRestoreGroup =
@@ -565,7 +565,7 @@ Window {
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
             Item { id: footerItem; width: parent.width; height: 32
-                PillButton { label: "Edit Widgets"
+                PillButton { label: qsTr("Edit Widgets")
                              floating: true
                              backdropSurface: "notifications"
                              anchors.horizontalCenter: parent.horizontalCenter
@@ -605,7 +605,7 @@ Window {
                                               flick.contentY + dy))
     }
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: ShellState.closePanel("notifications") }
+               onActivated: ShellState.closeTopmost() }
     Shortcut { sequence: "Down"; enabled: win.open
                onActivated: win.scrollBy(56) }
     Shortcut { sequence: "Up"; enabled: win.open

@@ -263,7 +263,7 @@ Item {
                     "invisible lock: no lock surface presented"
                     + " in 8s, force-unlocking")
                 lockedSecs = 0
-                ShellState.locked = false
+                ShellState.forceUnlock()
             }
         } }
     // One lock surface per output: a single LockScreen only
@@ -462,8 +462,7 @@ Item {
                 ShellState.toggleAccessibility() }
         function onEmojiRequested() {
             if (ShellState.locked) return
-            ShellState.pendingSearchText = "emoji"
-            if (!ShellState.searchOpen) ShellState.toggleSearch() } }
+            if (!ShellState.searchOpen) ShellState.openSearchWithText("emoji") } }
     // Screenshot QA only: ShellPrefs qa/surface (+ qa/light, qa/menu,
     // qa/dock-pointer) opens one surface at startup so the GLASS_SCREENSHOT
     // hook can capture it enlarged. Unset in normal sessions; opening a
@@ -475,7 +474,7 @@ Item {
         // LockedHint), this shell starts locked -- main.cpp
         // show()s the desktop surfaces only after load, so the
         // first frame is already the lock on every output.
-        if (System.lockRecoveryNeeded()) ShellState.locked = true
+        if (System.lockRecoveryNeeded()) ShellState.recoverLock()
         else System.playEarcon("startup")
         if (ShellPrefs.getString("qa/light", "") === "1") Theme.light = true
         var surface = ShellPrefs.getString("qa/surface", "")
@@ -488,7 +487,7 @@ Item {
         else if (surface === "widgets") ShellState.showPanel("widgets")
         else if (surface === "accessibility")
             ShellState.showPanel("accessibility")
-        else if (surface === "lock") ShellState.locked = true
+        else if (surface === "lock") ShellState.qaLock()
         else if (surface === "systemdialog-restart")
             ShellState.requestSystemDialog("restart")
         else if (surface === "systemdialog-shutdown")

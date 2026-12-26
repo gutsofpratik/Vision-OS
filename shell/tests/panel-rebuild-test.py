@@ -44,16 +44,16 @@ check("main invisible-lock watchdog locked-only",
 check("main QA opens via showPanel", "ShellState.showPanel(" in main)
 
 state = read("shell/qml/ShellState.qml")
-check("state one openPanel", 'property string openPanel: ""' in state)
+check("state one openPanel", 'readonly property string openPanel' in state)
 check("state togglePanel", "function togglePanel(id)" in state)
 check("state closePanel reason",
       "function closePanel(id, reason)" in state)
 check("state outside race guard", "_outsideClosedMs" in state
       and "< 350" in state)
 check("state locked refuses open",
-      "function showPanel(id) { if (!locked)" in state)
+      "if (_locked || !isKnownPanel(id)) return false" in state)
 check("state lock closes panels",
-      "onLockedChanged: if (locked) { closeOverlays()" in state)
+      "on_LockedChanged: if (_locked) {" in state and "closeOverlays()" in state)
 for prop in ("searchOpen", "launcherOpen", "controlCentreOpen",
              "notificationsOpen", "widgetsOpen",
              "accessibilityOpen"):

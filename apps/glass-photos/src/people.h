@@ -26,9 +26,11 @@ struct Person {
     QString coverPath;
 };
 
-// Trim + collapse internal whitespace runs to single spaces, so
-// "  Mom  " and "Mom" are the same person and the card never
-// shows padding. Case is preserved for display.
+// Trim + collapse internal whitespace runs to single spaces and
+// compose to NFC, so "  Mom  " and "Mom" are the same person,
+// a decomposed spelling (e + U+0301) is its composed twin
+// (U+00E9), and the card never shows padding. Case is
+// preserved for display; duplicate detection case-folds.
 QString normalizedName(const QString& name);
 
 // A name the UI may save: non-empty after normalising, at most

@@ -358,7 +358,7 @@ Window {
         function onAuthFinished(ok, message) {
             if (ok) {
                 win.attempts = 0; win.error = ""
-                ShellState.locked = false
+                ShellState.forceUnlock()
             } else {
                 win.attempts += 1
                 win.error = message !== "" ? message : "Incorrect password"

@@ -397,6 +397,32 @@ int main(int argc, char* argv[]) {
               && backend.networkError().isEmpty(),
           QStringLiteral("vpn-killswitch on active: clean (")
               + backend.networkError() + ")");
+    // Security batch746: the kill-switch table had only an
+    // output chain, so forwarded traffic (hotspot clients,
+    // NAT/container/VM bridges) never traversed it and left
+    // outside the tunnel while the pane promised non-tunnel
+    // traffic is dropped. The installed rules must carry a
+    // forward chain, policy drop, tunnel interfaces only.
+    {
+        QFile rules(qEnvironmentVariable(
+                        "GLASS_SETTINGS_ETC_ROOT")
+                    + QStringLiteral(
+                        "/nftables/vision-killswitch.nft"));
+        const QString text = rules.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(rules.readAll()) : QString();
+        check(text.contains(QStringLiteral("chain forward"))
+                  && text.contains(QStringLiteral(
+                      "type filter hook forward"))
+                  && text.contains(QStringLiteral(
+                      "policy drop;\n"
+                      "        iifname { \"tun*\", \"wg*\", "
+                      "\"ppp*\", \"tailscale*\" } accept\n"
+                      "        oifname { \"tun*\", \"wg*\", "
+                      "\"ppp*\", \"tailscale*\" } accept")),
+              QStringLiteral("vpn-killswitch forward chain "
+                             "drops non-tunnel forwarding (")
+                  + text + ")");
+    }
     marker(QStringLiteral("unit-stop-ignored"), true);
     backend.setVpnKillSwitch(false);
     check(waitFor([&] { return !backend.networkBusy(); })
@@ -1419,6 +1445,20 @@ int main(int argc, char* argv[]) {
                       "sort -u \"$kept\" > \"$state\"")),
               "signed-auto-allow watcher failures surface, "
               "ports kept tracked");
+        // Batch751: loopback-only listeners (CUPS 127.0.0.1:631,
+        // resolved 127.0.0.53:53, [::1]) must never get a
+        // permanent+runtime firewall opening -- the per-app
+        // pane already excludes them as unreachable from the
+        // network, but the watcher awk took only proto/port/pid
+        // and opened the port in the default zone anyway, where
+        // a later wildcard binder inherits it.
+        check(script.contains(QStringLiteral("batch751"))
+                  && script.contains(QStringLiteral(
+                      "addr ~ /^127\\./"))
+                  && script.contains(QStringLiteral(
+                      "addr == \"[::1]\"")),
+              "batch751 signed-auto-allow skips loopback-only "
+              "listeners");
         backend.setSignedAutoAllow(false);
         waitFor([&] { return !backend.wiredBusy(); });
     }

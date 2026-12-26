@@ -47,11 +47,16 @@ Window {
         signal wheel(var wheel)
         signal entered()
         signal exited()
+        // Batch732 F4: right/Ctrl-click + long-press route to
+        // the cell context menu instead of doing nothing.
+        signal secondary()
         property alias acceptedButtons: dwellMouse.acceptedButtons
         property alias cursorShape: dwellMouse.cursorShape
         readonly property alias containsMouse: dwellMouse.containsMouse
+        readonly property alias containsPress: dwellMouse.containsPress
         property real dwellProgress: 0
         property bool dwellDone: false
+        property bool suppressClick: false
         property real dwellX: 0
         property real dwellY: 0
         // F2: hover ignores enabled/ancestor opacity in the old
@@ -115,7 +120,12 @@ Window {
         // fire the primary action either).
         TapHandler {
             acceptedButtons: Qt.RightButton | Qt.MiddleButton
-            onPressedChanged: if (pressed) dwellArea.dwellSupersede() }
+            onPressedChanged: if (pressed) {
+                dwellArea.dwellSupersede()
+                // Middle stays a no-op supersede; right opens
+                // the context menu (batch732 F4).
+                if (point.pressedButtons & Qt.RightButton)
+                    dwellArea.secondary() } }
         // F4: scrolling during the pause supersedes this entry;
         // the wheel is forwarded so site onWheel (tray scroll)
         // still receives it.
@@ -134,8 +144,13 @@ Window {
             acceptedButtons: Qt.LeftButton
             cursorShape: Qt.ArrowCursor
             Accessible.ignored: true
-            onPressed: dwellArea.dwellSupersede()
-            onClicked: function(mouse) { dwellArea.clicked(mouse) }
+            onPressed: { dwellArea.suppressClick = false
+                         dwellArea.dwellSupersede() }
+            onPressAndHold: { dwellArea.suppressClick = true
+                              dwellArea.secondary() }
+            onClicked: function(mouse) {
+                if (!dwellArea.suppressClick) dwellArea.clicked(mouse)
+                dwellArea.suppressClick = false }
             onEntered: { dwellArea.dwellStart(mouseX, mouseY)
                           dwellArea.entered() }
             onExited: { dwellArea.dwellCancel(); dwellArea.exited() }
@@ -172,7 +187,11 @@ Window {
     // surface (strip opacity gates on !locked below).
     visible: win.stageOn || stageStrip.opacity > 0.01
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 96 // 12 left inset + 84 strip (see header)
+    // 96 = 12 inset + 84 strip; grows only while a tooltip /
+    // context menu (batch732 F4) needs room beside the strip,
+    // strip inset unchanged so it never jumps.
+    width: 96 + (win.contextKind !== "" ? 196
+                 : win.tooltipText !== "" ? 168 : 0)
     // Floor 160: the effect's Stage geometry needs h>=160;
     // a short strip centres inside the taller surface and
     // its rect publishes at that surface-local offset.
@@ -198,6 +217,135 @@ Window {
             if (list[i].recent === true) out.push(list[i])
         return out }
     property string stageClock: ""
+    // Batch732 (testing729 F1/F3/F4/F5): cells are live only
+    // while Stage is on, unlocked AND mostly faded in -- a
+    // click/AT-press/dwell on the exit fade used to launch
+    // from a surface just switched off (dwell gated, click
+    // did not).
+    readonly property bool cellsLive: win.stageOn
+        && !ShellState.locked && stageStrip.opacity > 0.5
+    // F5: a left Dock covers a left strip (Dock LayerTop over
+    // strip LayerBottom); macOS moves Stage to the opposite
+    // edge. RTL mirrors the same way when Dock is not right.
+    property string dockPosition: "bottom"
+    readonly property bool stageRight: win.dockPosition === "left"
+        || (Qt.application.layoutDirection === Qt.RightToLeft
+            && win.dockPosition !== "right")
+    // F3/F4 keyboard + context + tooltip state. keyboardHold
+    // is the Dock grammar: surfaces.h flips stage to
+    // OnDemand only while it is non-empty (menu open or a
+    // keyboard ring is showing); idle strip takes no keys.
+    property int kbIndex: -1
+    property string kbTypeBuffer: ""
+    property string contextKind: "" // app|trash|downloads|widgets
+    property string contextName: ""
+    property string contextExec: ""
+    property bool contextRunning: false
+    property bool contextConfirmEmpty: false
+    property int contextHighlight: -1
+    property string tooltipText: ""
+    property real tooltipY: 0
+    readonly property string keyboardHold:
+        win.contextKind !== "" || win.kbIndex >= 0 ? "stage" : ""
+    function cellList() {
+        var out = []
+        if (win.stageRecent)
+            for (var i = 0; i < win.stageRecents.length; ++i)
+                out.push({ kind: "app",
+                    name: win.stageRecents[i].name,
+                    exec: win.stageRecents[i].exec,
+                    running: win.stageRecents[i].running === true })
+        if (win.stageItems) {
+            out.push({ kind: "downloads", name: qsTr("Downloads") })
+            out.push({ kind: "trash", name: qsTr("Trash") }) }
+        if (win.stageWidgets)
+            out.push({ kind: "widgets", name: qsTr("Widgets") })
+        return out
+    }
+    function activateCell(cell) {
+        if (!win.cellsLive || !cell) return
+        if (cell.kind === "app") Apps.launchExec(cell.exec)
+        else if (cell.kind === "trash") Apps.openTrash()
+        else if (cell.kind === "downloads") Apps.openDownloads()
+        else if (cell.kind === "widgets") ShellState.toggleWidgets()
+    }
+    function kbMove(delta) {
+        var cells = win.cellList()
+        if (!cells.length) return
+        win.kbIndex = win.kbIndex < 0 ? (delta > 0 ? 0 : cells.length - 1)
+            : Math.max(0, Math.min(cells.length - 1, win.kbIndex + delta))
+    }
+    // F2: wheel over strip/cells scrolls the column (mac
+    // thumbnail-strip grammar), clamped, dwell supersede is
+    // already handled inside DwellArea.
+    function scrollStage(event) {
+        var maxY = Math.max(0, stageFlick.contentHeight - stageFlick.height)
+        if (maxY <= 0) { event.accepted = false; return }
+        var delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y
+            : event.angleDelta.y / 120 * 56
+        stageFlick.contentY = Math.max(0, Math.min(maxY,
+            stageFlick.contentY - delta))
+        event.accepted = true
+    }
+    function showTooltip(text, item) {
+        if (!win.cellsLive || win.contextKind !== "") return
+        win.tooltipText = text
+        var p = item.mapToItem(null, 0, item.height / 2)
+        win.tooltipY = p.y
+    }
+    function hideTooltip() { win.tooltipText = "" }
+    // F4 context items: inapplicable rows are REMOVED, never
+    // faded (Pratik rule) -- no Empty Trash on an empty
+    // Trash, no Hide/Quit on a closed app.
+    function contextItems() {
+        if (win.contextKind === "trash") {
+            var t = [{ label: qsTr("Open"), action: "open" }]
+            if (!Apps.trashEmpty)
+                t.push({ label: win.contextConfirmEmpty
+                             ? qsTr("Empty Trash permanently?")
+                             : qsTr("Empty Trash…"),
+                         action: win.contextConfirmEmpty
+                             ? "confirm-empty" : "empty" })
+            return t }
+        if (win.contextKind === "app") {
+            var a = [{ label: qsTr("Open"), action: "open" },
+                     { label: qsTr("Show in Files"), action: "show" },
+                     { label: qsTr("Keep in Dock"), action: "keep" }]
+            if (win.contextRunning) {
+                a.push({ label: qsTr("Hide"), action: "hide" })
+                a.push({ label: qsTr("Quit"), action: "quit" }) }
+            return a }
+        return [{ label: qsTr("Open"), action: "open" }]
+    }
+    function openContext(kind, name, exec, running) {
+        if (!win.cellsLive) return
+        win.hideTooltip()
+        win.contextKind = kind; win.contextName = name || ""
+        win.contextExec = exec || ""
+        win.contextRunning = kind === "app"
+            ? Apps.isRunningApp(exec) : running === true
+        win.contextConfirmEmpty = false; win.contextHighlight = 0
+        if (kind === "trash") Apps.refreshTrash()
+        stageStrip.forceActiveFocus()
+    }
+    function closeContext() {
+        win.contextKind = ""; win.contextName = ""
+        win.contextExec = ""; win.contextConfirmEmpty = false
+        win.contextHighlight = -1
+    }
+    function runContext(action) {
+        var kind = win.contextKind, exec = win.contextExec
+        if (action === "empty") { win.contextConfirmEmpty = true; return }
+        win.closeContext()
+        if (!win.cellsLive) return
+        if (action === "open")
+            win.activateCell({ kind: kind, exec: exec })
+        else if (action === "confirm-empty") Apps.emptyTrash()
+        else if (action === "show") Apps.showInFiles(exec)
+        else if (action === "keep") Apps.setDockPinned(exec, true)
+        else if (action === "hide") Apps.hideApp(exec)
+        else if (action === "quit") Apps.quitApp(exec)
+    }
     // Batch67: the strip is a single glassStrong veil
     // (dark 0.42 Clear) floating over arbitrary wallpaper
     // and every line in it sat unhaloed at caption size
@@ -236,6 +384,9 @@ Window {
             "desktop-dock-show-items-in-stage-manager", false)
         win.stageWidgets = win.prefBool(
             "desktop-dock-show-widgets-in-stage-manager", false)
+        var dp = ShellPrefs.sharedGet(
+            "customize/desktop-dock-position-on-screen", "bottom")
+        win.dockPosition = dp ? String(dp) : "bottom"
         if (win.stageOn) Apps.refreshRunning()
     }
     Component.onCompleted: win.refresh()
@@ -290,10 +441,14 @@ Window {
                         win._lastRectKey = "[]"
                         ShellPrefs.publishGlassRects(
                             "stage", [], false) } } } }
-    onStageOnChanged: { win.publishStageRects()
+    onStageOnChanged: { if (!win.stageOn) { win.closeContext()
+                            win.kbIndex = -1; win.hideTooltip() }
+                        win.publishStageRects()
                         win.trackStageRects() }
     Connections { target: ShellState
                   function onLockedChanged() {
+                      if (ShellState.locked) { win.closeContext()
+                          win.kbIndex = -1; win.hideTooltip() }
                       win.trackStageRects() } }
     // Stage strip (see stageOn above): recent apps launch on
     // click, items open Downloads/Trash, the widget card shows
@@ -308,21 +463,35 @@ Window {
             running: win.stageOn && win.stageWidgets && !ShellState.locked
             triggeredOnStart: true
             onTriggered: { var now = new Date()
-                           win.stageClock = Qt.formatDateTime(
-                               now, "hh:mm")
+                           // F10: menu-bar Clock Options own
+                           // 24h; locale format otherwise.
+                           var h24 = ShellPrefs.sharedGet(
+                               "customize/datetime-24-hour-time", "")
+                           win.stageClock = Qt.formatDateTime(now,
+                               (h24 === true || h24 === "true")
+                                   ? "HH:mm" : "h:mm AP")
                            interval = 60000
                                - (now.getSeconds() * 1000
                                   + now.getMilliseconds()) + 50 } }
-    Rectangle { id: stageStrip
+    Item { id: stageStrip
+        // F8: locked/fading strip leaves the AT tree entirely
+        // (names/trash count/clock were readable on lock).
+        Accessible.ignored: !win.cellsLive
+        property int radius: Theme.windowRadius
         // Entrance/exit: slide+scale from the left edge with
         // the panel spring grammar; visible through the exit
         // (visible: stageOn cut the fade-out dead) and hidden
         // while locked, so recent apps never sit under the
         // lock surface waiting to reappear.
         visible: win.stageOn || opacity > 0.01
-        anchors.left: parent.left; anchors.leftMargin: 12
+        // F5: inset from whichever edge the surface anchors
+        // to (right when Dock is left / RTL).
+        anchors.left: win.stageRight ? undefined : parent.left
+        anchors.leftMargin: 12
+        anchors.right: win.stageRight ? parent.right : undefined
+        anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
-        width: 84; radius: Theme.windowRadius
+        width: 84
         // Cap by the desktop height (menu bar + Dock reserve):
         // a long recents list centred itself off both screen
         // edges with the end cells unreachable. The column
@@ -334,13 +503,21 @@ Window {
             damping: Theme.springDamping; epsilon: 0.25 } }
         onHeightChanged: win.trackStageRects()
         onYChanged: win.trackStageRects()
-        color: Theme.glassStrong
-        border.color: Theme.hairline; border.width: 1
+        // F7: Liquid Glass material stack (specular rim /
+        // inner glow / shade via GlassPanel) on the Dock
+        // chrome Clear whisper -- glassStrong was a flat
+        // 0.26/0.24 veil, Clear near-identical to Tinted.
+        // KWin effect still refracts the published rect;
+        // pieceShadow below stays. RT/IC solid via chromeBase.
+        GlassPanel { anchors.fill: parent; z: -2
+            radius: stageStrip.radius
+            color: Theme.chromeBase; clearPlate: true }
         opacity: win.stageOn && !ShellState.locked ? 1 : 0
         scale: win.stageOn && !ShellState.locked ? 1 : 0.96
-        transformOrigin: Item.Left
+        transformOrigin: win.stageRight ? Item.Right : Item.Left
         transform: Translate {
-            x: win.stageOn && !ShellState.locked ? 0 : -18
+            x: win.stageOn && !ShellState.locked ? 0
+               : win.stageRight ? 18 : -18
             Behavior on x { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
@@ -377,14 +554,69 @@ Window {
                                          stageStrip.radius - _inset)
                         color: Theme.pieceShadow
                         opacity: modelData } } } }
+        // F3: arrows/Home/End/type-ahead/Return/Space/Esc
+        // while the ring or context menu holds the keyboard;
+        // idle surface is Keyboard None (surfaces.h).
+        focus: win.keyboardHold !== ""
+        Keys.onPressed: function(event) {
+            var cells = win.cellList()
+            if (event.key === Qt.Key_Escape) {
+                if (win.contextKind !== "") win.closeContext()
+                else win.kbIndex = -1
+                event.accepted = true; return }
+            if (win.contextKind !== "") {
+                if (event.key === Qt.Key_Tab
+                        || event.key === Qt.Key_Backtab) {
+                    // Keyboard entry to the cell ring.
+                    win.closeContext(); win.kbMove(
+                        event.key === Qt.Key_Tab ? 1 : -1)
+                    event.accepted = true; return }
+                var items = win.contextItems()
+                if (event.key === Qt.Key_Down)
+                    win.contextHighlight = Math.min(items.length - 1,
+                        win.contextHighlight + 1)
+                else if (event.key === Qt.Key_Up)
+                    win.contextHighlight = Math.max(0,
+                        win.contextHighlight - 1)
+                else if (event.key === Qt.Key_Return
+                         || event.key === Qt.Key_Enter
+                         || event.key === Qt.Key_Space) {
+                    if (items[win.contextHighlight])
+                        win.runContext(items[win.contextHighlight].action) }
+                else return
+                event.accepted = true; return }
+            if (event.key === Qt.Key_Down || event.key === Qt.Key_Right
+                    || event.key === Qt.Key_Tab) win.kbMove(1)
+            else if (event.key === Qt.Key_Up || event.key === Qt.Key_Left
+                    || event.key === Qt.Key_Backtab) win.kbMove(-1)
+            else if (event.key === Qt.Key_Home) win.kbIndex = cells.length ? 0 : -1
+            else if (event.key === Qt.Key_End) win.kbIndex = cells.length - 1
+            else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Space) {
+                win.activateCell(cells[win.kbIndex]); win.kbIndex = -1 }
+            else if (event.text && event.text.length === 1) {
+                win.kbTypeBuffer = (win.kbTypeBuffer + event.text).toLowerCase()
+                kbTypeTimer.restart()
+                for (var i = 0; i < cells.length; ++i)
+                    if (cells[i].name.toLowerCase().indexOf(win.kbTypeBuffer) === 0) {
+                        win.kbIndex = i; break } }
+            else return
+            event.accepted = true }
+        Timer { id: kbTypeTimer; interval: 900
+                onTriggered: win.kbTypeBuffer = "" }
         Flickable { id: stageFlick; anchors.fill: parent
             anchors.margins: 12; clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentHeight: stageCol.implicitHeight
+            // F2: wheel on the strip background scrolls too
+            // (cells forward theirs via DwellArea.onWheel).
+            WheelHandler { onWheel: function(event) {
+                win.scrollStage(event) } }
         Column { id: stageCol
             width: stageFlick.width
             spacing: 10
             Text { width: parent.width; text: qsTr("Stage")
+                   textFormat: Text.PlainText
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    color: win.stageMuted
@@ -397,6 +629,9 @@ Window {
                    visible: !win.stageRecent && !win.stageItems
                             && !win.stageWidgets
                    text: qsTr("Nothing shown — turn on recent apps, items or widgets in Settings.")
+                   textFormat: Text.PlainText
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    wrapMode: Text.WordWrap
                    color: win.stageMuted
                    style: win.stageTextStyle
@@ -410,6 +645,9 @@ Window {
                 Text { width: parent.width
                        visible: win.stageRecents.length === 0
                        text: qsTr("No recent apps yet")
+                       textFormat: Text.PlainText
+                       Accessible.role: Accessible.StaticText
+                       Accessible.name: text
                        wrapMode: Text.WordWrap
                        color: win.stageMuted
                        style: win.stageTextStyle
@@ -421,6 +659,7 @@ Window {
                 Repeater { model: win.stageRecents
                     delegate: Item { id: stageApp
                         required property var modelData
+                        required property int index
                         width: stageCol.width
                         height: stageAppCol.implicitHeight
                         Column { id: stageAppCol
@@ -437,8 +676,14 @@ Window {
                                     visible: stageIcon.status
                                              !== Image.Ready
                                     Text { anchors.centerIn: parent
+                                        textFormat: Text.PlainText
+                                        // F10: codePointAt, not
+                                        // charAt (surrogate pairs).
                                         text: stageApp.modelData.name
-                                              .charAt(0).toUpperCase()
+                                            ? String.fromCodePoint(
+                                                stageApp.modelData.name
+                                                    .codePointAt(0))
+                                                .toUpperCase() : "?"
                                         color: Theme.text
                                         style: win.stageTextStyle
                                         styleColor: win.stageHalo
@@ -448,14 +693,22 @@ Window {
                                 Image { id: stageIcon
                                     anchors.fill: parent
                                     source: stageApp.modelData.icon
-                                        ? "file://"
-                                          + stageApp.modelData.icon : ""
+                                        ? "file://" + encodeURI(
+                                              stageApp.modelData.icon)
+                                        : ""
                                     sourceSize.width: 80
                                     sourceSize.height: 80
                                     asynchronous: true
                                     visible: status === Image.Ready } }
+                            // F9 running dot (Dock grammar).
+                            Rectangle { id: runningDot
+                                width: 4; height: 4; radius: 2
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                color: Theme.chromeInk
+                                visible: stageApp.modelData.running === true }
                             Text { width: parent.width
                                    Accessible.ignored: true
+                                   textFormat: Text.PlainText
                                    text: stageApp.modelData.name
                                    elide: Text.ElideRight
                                    color: Theme.text
@@ -466,25 +719,47 @@ Window {
                                    horizontalAlignment:
                                        Text.AlignHCenter } }
                         Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
-                            color: Theme.cardHover
-                            opacity: stageAppArea.containsMouse
-                                     && !ShellState.locked ? 1 : 0
+                            color: stageAppArea.containsPress
+                                   ? Theme.pressedShade : Theme.cardHover
+                            border.width: win.kbIndex === stageApp.index
+                                          && win.stageRecent ? 2 : 0
+                            border.color: Theme.focusRing
+                            opacity: (stageAppArea.containsMouse
+                                      || stageAppArea.containsPress
+                                      || border.width > 0)
+                                     && win.cellsLive ? 1 : 0
                             Behavior on opacity { NumberAnimation {
                                 duration: Theme.reduceMotion
                                           ? 0 : Theme.fadeMs } } }
+                        Timer { id: appTipTimer; interval: 650
+                            onTriggered: win.showTooltip(
+                                stageApp.modelData.name, stageApp) }
                         DwellArea { id: stageAppArea
                             anchors.fill: parent
-                            dwellArmed: win.stageOn
-                            onClicked: if (!ShellState.locked)
+                            dwellArmed: win.cellsLive
+                            onEntered: appTipTimer.restart()
+                            onExited: { appTipTimer.stop()
+                                        win.hideTooltip() }
+                            onWheel: function(event) {
+                                win.scrollStage(event) }
+                            onSecondary: win.openContext("app",
+                                stageApp.modelData.name,
+                                stageApp.modelData.exec,
+                                stageApp.modelData.running)
+                            onClicked: if (win.cellsLive)
                                 Apps.launchExec(
                                     stageApp.modelData.exec)
-                            onDwellActivated: Apps.launchExec(
-                                stageApp.modelData.exec) }
+                            onDwellActivated: if (win.cellsLive)
+                                Apps.launchExec(
+                                    stageApp.modelData.exec) }
                         Accessible.role: Accessible.Button
                         Accessible.name: stageApp.modelData.name
-                        Accessible.description: qsTr("Recent app")
+                        Accessible.description:
+                            stageApp.modelData.running === true
+                            ? qsTr("Recent app, running")
+                            : qsTr("Recent app")
                         Accessible.onPressAction:
-                            if (!ShellState.locked)
+                            if (win.cellsLive)
                                 Apps.launchExec(
                                     stageApp.modelData.exec) } } }
             Column { width: parent.width; spacing: 8
@@ -492,6 +767,10 @@ Window {
                 Repeater { model: ["Downloads", "Trash"]
                     delegate: Item { id: stageItem
                         required property string modelData
+                        required property int index
+                        readonly property int kbCellIndex:
+                            (win.stageRecent ? win.stageRecents.length : 0)
+                            + stageItem.index
                         width: stageCol.width
                         height: stageItemCol.implicitHeight
                         Column { id: stageItemCol
@@ -504,8 +783,17 @@ Window {
                                 width: 28; height: 28
                                 color: Theme.text
                                 haloColor: win.stageHalo }
+                            // F9: full Trash gets a filled
+                            // badge (vendored MacTahoe set has
+                            // no trash-full glyph to swap to).
+                            Rectangle { width: 6; height: 6; radius: 3
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                color: Theme.chromeInk
+                                visible: stageItem.modelData === "Trash"
+                                         && !Apps.trashEmpty }
                             Text { width: parent.width
                                    Accessible.ignored: true
+                                   textFormat: Text.PlainText
                                    text: stageItem.modelData
                                          === "Trash"
                                          && !Apps.trashEmpty
@@ -521,18 +809,53 @@ Window {
                                    horizontalAlignment:
                                        Text.AlignHCenter } }
                         Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
-                            color: Theme.cardHover
-                            opacity: stageItemArea.containsMouse
-                                     && !ShellState.locked ? 1 : 0
+                            color: stageItemArea.containsPress
+                                   ? Theme.pressedShade : Theme.cardHover
+                            border.width: (win.kbIndex === stageItem.kbCellIndex
+                                           || stageDrop.containsDrag) ? 2 : 0
+                            border.color: Theme.focusRing
+                            opacity: (stageItemArea.containsMouse
+                                      || stageItemArea.containsPress
+                                      || border.width > 0)
+                                     && win.cellsLive ? 1 : 0
                             Behavior on opacity { NumberAnimation {
                                 duration: Theme.reduceMotion
                                           ? 0 : Theme.fadeMs } } }
+                        // F6: drag files onto Trash/Downloads
+                        // (mac reflex); drop ring = border above.
+                        DropArea { id: stageDrop
+                            anchors.fill: parent
+                            enabled: win.cellsLive
+                            onDropped: function(drop) {
+                                if (!win.cellsLive) return
+                                for (var i = 0; i < drop.urls.length; ++i) {
+                                    var url = String(drop.urls[i])
+                                    var path = decodeURIComponent(
+                                        url.indexOf("file://") === 0
+                                            ? url.slice(7) : url)
+                                    if (stageItem.modelData === "Trash")
+                                        Apps.moveToTrash(path)
+                                    else Apps.moveToDownloads(path) }
+                                drop.acceptProposedAction() } }
+                        Timer { id: itemTipTimer; interval: 650
+                            onTriggered: win.showTooltip(
+                                stageItem.modelData, stageItem) }
                         DwellArea { id: stageItemArea
                             anchors.fill: parent
-                            dwellArmed: win.stageOn
-                            onClicked: if (!ShellState.locked)
+                            dwellArmed: win.cellsLive
+                            onEntered: itemTipTimer.restart()
+                            onExited: { itemTipTimer.stop()
+                                        win.hideTooltip() }
+                            onWheel: function(event) {
+                                win.scrollStage(event) }
+                            onSecondary: win.openContext(
+                                stageItem.modelData === "Trash"
+                                    ? "trash" : "downloads",
+                                stageItem.modelData, "", false)
+                            onClicked: if (win.cellsLive)
                                 stageItem.activate()
-                            onDwellActivated: stageItem.activate() }
+                            onDwellActivated: if (win.cellsLive)
+                                stageItem.activate() }
                         function activate() {
                             if (stageItem.modelData === "Trash")
                                 Apps.openTrash()
@@ -544,7 +867,7 @@ Window {
                             ? qsTr("Trash, %1 items").arg(Apps.trashCount)
                             : stageItem.modelData
                         Accessible.onPressAction:
-                            if (!ShellState.locked) stageItem.activate()
+                            if (win.cellsLive) stageItem.activate()
                         } } }
             Item { id: stageWidget
                 width: parent.width
@@ -554,6 +877,7 @@ Window {
                     anchors.fill: parent; spacing: 2
                     Text { width: parent.width
                            Accessible.ignored: true
+                           textFormat: Text.PlainText
                            text: win.stageClock
                            color: Theme.text
                            style: win.stageTextStyle
@@ -568,9 +892,13 @@ Window {
                     // parity).
                     Text { width: parent.width
                            Accessible.ignored: true
+                           textFormat: Text.PlainText
                            text: System.battery >= 0
-                               ? qsTr("Battery %1%").arg(
-                                     System.battery)
+                               ? (System.batteryCharging
+                                  ? qsTr("Battery %1%, charging").arg(
+                                        System.battery)
+                                  : qsTr("Battery %1%").arg(
+                                        System.battery))
                                : qsTr("No battery")
                            color: win.stageMuted
                            style: win.stageTextStyle
@@ -580,35 +908,111 @@ Window {
                            font.weight: win.stageMutedWeight
                            horizontalAlignment: Text.AlignHCenter } }
                 Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
-                    color: Theme.cardHover
-                    opacity: stageWidgetArea.containsMouse
-                             && !ShellState.locked ? 1 : 0
+                    color: stageWidgetArea.containsPress
+                           ? Theme.pressedShade : Theme.cardHover
+                    border.width: win.kbIndex >= 0
+                        && win.kbIndex === win.cellList().length - 1
+                        && win.stageWidgets ? 2 : 0
+                    border.color: Theme.focusRing
+                    opacity: (stageWidgetArea.containsMouse
+                              || stageWidgetArea.containsPress
+                              || border.width > 0)
+                             && win.cellsLive ? 1 : 0
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.reduceMotion
                                   ? 0 : Theme.fadeMs } } }
                 DwellArea { id: stageWidgetArea
                     anchors.fill: parent
-                    dwellArmed: win.stageOn && win.stageWidgets
-                    onClicked: if (!ShellState.locked)
+                    dwellArmed: win.cellsLive && win.stageWidgets
+                    onWheel: function(event) { win.scrollStage(event) }
+                    onSecondary: win.openContext("widgets",
+                        qsTr("Widgets"), "", false)
+                    onClicked: if (win.cellsLive)
                         ShellState.toggleWidgets()
-                    onDwellActivated: ShellState.toggleWidgets() }
+                    onDwellActivated: if (win.cellsLive)
+                        ShellState.toggleWidgets() }
                 Accessible.role: Accessible.Button
+                Accessible.checkable: true
+                Accessible.checked: ShellState.widgetsOpen
                 Accessible.name: qsTr("Widgets")
                 Accessible.description: (win.stageClock !== ""
                     ? win.stageClock + ", " : "")
                     + (System.battery >= 0
-                       ? qsTr("Battery %1%").arg(System.battery)
+                       ? (System.batteryCharging
+                          ? qsTr("Battery %1%, charging").arg(System.battery)
+                          : qsTr("Battery %1%").arg(System.battery))
                        : qsTr("No battery"))
                 Accessible.onPressAction:
-                    if (!ShellState.locked)
+                    if (win.cellsLive)
                         ShellState.toggleWidgets() }
         }
         }
         GlassScrollBar { target: stageFlick
-            anchors.right: parent.right; anchors.rightMargin: 2
+            anchors.right: parent.right; anchors.rightMargin: 0
             anchors.top: parent.top; anchors.topMargin: 12
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 12 }
     }
+    // F4 tooltip: full (unelided) name beside the strip,
+    // Dock 650ms delay; surface widens to hold it (width).
+    GlassPanel { id: stageTooltip; z: 3
+        visible: win.tooltipText !== "" && win.cellsLive
+        radius: Theme.radiusMedia
+        color: Theme.tooltipGlass
+        width: Math.min(160, tipText.implicitWidth + 20)
+        height: tipText.implicitHeight + 12
+        x: win.stageRight ? stageStrip.x - width - 8
+                          : stageStrip.x + stageStrip.width + 8
+        y: Math.max(4, Math.min(win.height - height - 4,
+                                win.tooltipY - height / 2))
+        Text { id: tipText; anchors.centerIn: parent
+            width: Math.min(140, implicitWidth)
+            textFormat: Text.PlainText
+            text: win.tooltipText; elide: Text.ElideRight
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.caption } }
+    // F4 context menu beside the strip; rows removed when
+    // inapplicable (contextItems), keyboard via strip Keys.
+    GlassPanel { id: stageContext; z: 4
+        visible: win.contextKind !== "" && win.cellsLive
+        radius: Theme.radiusMedia
+        color: Theme.menuGlass
+        width: 188
+        height: ctxCol.implicitHeight + 12
+        x: win.stageRight ? stageStrip.x - width - 8
+                          : stageStrip.x + stageStrip.width + 8
+        y: Math.max(4, Math.min(win.height - height - 4,
+                                stageStrip.y + 12))
+        Column { id: ctxCol; anchors.fill: parent
+            anchors.margins: 6; spacing: 2
+            Repeater { model: win.contextItems()
+                delegate: Rectangle { required property var modelData
+                    required property int index
+                    width: ctxCol.width; height: 26
+                    radius: Theme.radiusMedia
+                    color: win.contextHighlight === index
+                           || ctxArea.containsMouse
+                           ? Theme.cardHover : "transparent"
+                    Text { anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        text: modelData.label
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    MouseArea { id: ctxArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: win.contextHighlight = index
+                        onClicked: win.runContext(modelData.action) }
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: modelData.label
+                    Accessible.onPressAction:
+                        win.runContext(modelData.action) } } } }
+    // Click-away dismisses the context menu (keyboard Esc
+    // also does); only mapped while the menu is open.
+    MouseArea { z: 2; anchors.fill: parent
+        visible: win.contextKind !== ""
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: win.closeContext() }
 
 }

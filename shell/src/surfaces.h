@@ -20,11 +20,7 @@ namespace ShellSurfaces {
 enum class KeyboardMode { None, OnDemand, Exclusive };
 
 inline KeyboardMode keyboardModeFor(QStringView name, bool menuOpen) {
-    if (name == u"wallpaper" || name == u"banners"
-        || name == u"stage")
-        // Never take keys. Stage cells are click targets;
-        // Accessible press + dwell are their non-pointer routes,
-        // so a click must not steal focus from the app.
+    if (name == u"wallpaper" || name == u"banners")
         return KeyboardMode::None;
     if (name == u"lock" || name == u"welcome"
         || name == u"systemdialog")
@@ -33,7 +29,11 @@ inline KeyboardMode keyboardModeFor(QStringView name, bool menuOpen) {
         // SystemDialog: modal power alert owns keys (Esc
         // cancels, Return confirms) until answered.
         return KeyboardMode::Exclusive;
-    if (name == u"menubar" || name == u"dock")
+    // Stage (batch732 F3/F4): None while idle so clicks
+    // never steal keys; OnDemand only while its context
+    // menu / keyboard ring holds focus (keyboardHold),
+    // same flip as menubar/dock menus.
+    if (name == u"menubar" || name == u"dock" || name == u"stage")
         return menuOpen ? KeyboardMode::OnDemand : KeyboardMode::None;
     // search, launcher, notifications, widgets, controlcentre,
     // accessibility, and any future panel: focus on interaction.

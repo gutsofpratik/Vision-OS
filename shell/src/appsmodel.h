@@ -125,6 +125,9 @@ public:
     // Desktop-icon context menu: freedesktop trash via Qt
     // (recoverable), never a permanent delete.
     Q_INVOKABLE bool moveToTrash(const QString& path) const;
+    // Stage strip Downloads drop (batch732 F6): move into
+    // ~/Downloads under a unique name, never overwrite.
+    Q_INVOKABLE bool moveToDownloads(const QString& path) const;
     // Desktop context menu > New Folder (security batch67):
     // native QDir::mkdir, never a spawned bare "mkdir" -- a
     // ~/.local/bin PATH shadow must not run (with the full

@@ -100,7 +100,7 @@ Window {
             ShellState.showPanel("widgets")
         else if (root.surface === "accessibility")
             ShellState.showPanel("accessibility")
-        else if (root.surface === "lock") ShellState.locked = true
+        else if (root.surface === "lock") ShellState.qaLock()
         if (win.entered !== undefined) win.entered = true
         win.visible = true
         // No injected backdrop rectangle (batch4: the stretched

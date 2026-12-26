@@ -36,7 +36,7 @@ dock = read("shell/qml/Dock.qml")
 main = read("shell/qml/Main.qml")
 
 # --- ShellState: single owner registry ---
-check("state overlayOwner", 'property string overlayOwner: ""' in state)
+check("state overlayOwner", 'readonly property string overlayOwner' in state)
 check("state close signal",
       "signal closeOverlayRequested(string owner)" in state)
 check("state claim fn", "function claimOverlay(owner)" in state)
@@ -45,9 +45,9 @@ check("state claim sets owner before closing prev",
       state.index("overlayOwner = owner")
       < state.index("closeOverlayRequested(prev)"))
 check("state claim closes panel itself",
-      'if (prev === "panel") openPanel = ""' in state)
+      'if (prev === "panel") _openPanel = ""' in state)
 check("state release only by owner",
-      "if (overlayOwner === owner) overlayOwner" in state)
+      "if (_overlayOwner === owner) _overlayOwner" in state)
 check("state togglePanel claims before open",
       state.index('claimOverlay("panel")')
       < state.index("openPanel = id", state.index("function togglePanel")))
@@ -63,7 +63,7 @@ check("state closeOverlays dismisses all families",
       and 'closeOverlayRequested("desktop")' in state
       and 'closeOverlayRequested("dock")' in state)
 check("state lock closes overlays",
-      "onLockedChanged: if (locked) { closeOverlays()" in state)
+      "on_LockedChanged: if (_locked) {" in state and "closeOverlays()" in state)
 check("state outside race guard kept", "< 350" in state)
 
 # --- MenuBar: claim/release + close on request ---

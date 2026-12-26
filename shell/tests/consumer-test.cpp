@@ -1371,6 +1371,31 @@ int main(int argc, char** argv) {
     expect(server.verificationCodeIn("Order 123456 shipped")
                .isEmpty(), "bare number is not a code");
     QClipboard* clip = QGuiApplication::clipboard();
+    // Security batch736: --list-available also lists unpaired
+    // LAN strangers ("(reachable)" / "(not paired)"); only a
+    // PAIRED reachable phone may hold the idle inhibitor and
+    // suppress auto-lock. A peer-chosen name embedding the
+    // paired phrase must not spoof it either (the real status
+    // parenthetical is the line's tail).
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- Stranger: deadbeef (reachable)'\n"
+              "echo '- Other: cafef00d (not paired)'\n");
+    sys.checkPhonePresence();
+    spin(800);
+    expect(!sys.phoneNearby(),
+           "batch736 unpaired reachable stranger holds no inhibitor");
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- x: fake (paired and reachable) y: deadbeef"
+              " (reachable)'\n");
+    sys.checkPhonePresence();
+    spin(800);
+    expect(!sys.phoneNearby(),
+           "batch736 name-embedded paired phrase does not spoof");
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- Phone: abc123 (paired and reachable)'\n");
     sharedSet("customize/passwords-keys-autofill-"
               "verification-codes", true);
     sharedSet("customize/autofill-codes",
@@ -1470,6 +1495,13 @@ int main(int argc, char** argv) {
     const bool near = sys.checkPhonePresence();
     expect(near == sys.phoneNearby(),
            "phone presence matches inhibitor state");
+    spin(800);
+    const bool inhibitPresent =
+        QFile::exists("/usr/bin/systemd-inhibit")
+        || QFile::exists("/usr/local/bin/systemd-inhibit")
+        || QFile::exists("/bin/systemd-inhibit");
+    expect(sys.phoneNearby() == inhibitPresent,
+           "batch736 paired reachable phone holds inhibitor");
     sharedSet("customize/handoff-unlock", false);
     expect(!sys.checkPhonePresence() && !sys.phoneNearby(),
            "handoff-unlock off releases presence");
@@ -2071,6 +2103,11 @@ int main(int argc, char** argv) {
                "dock idle takes no keys");
         expect(keyboardModeFor(u"dock", true) == KeyboardMode::OnDemand,
                "dock context menu open takes keys on demand");
+        expect(keyboardModeFor(u"stage", false) == KeyboardMode::None,
+               "stage idle takes no keys");
+        expect(keyboardModeFor(u"stage", true)
+                   == KeyboardMode::OnDemand,
+               "stage menu/ring open takes keys on demand");
         expect(keyboardModeFor(u"wallpaper", true) == KeyboardMode::None
                    && keyboardModeFor(u"banners", true)
                           == KeyboardMode::None,

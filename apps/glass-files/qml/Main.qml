@@ -239,6 +239,46 @@ GlassWindow {
         && !openWithSheet.visible && !savedSearchSheet.visible
         && !emptyTrashAlert.shown && !deleteSavedAlert.shown
         && win.focusIsBare()
+    // Batch742 F1: a modal sheet/alert (or any EditableText
+    // focus) owns Ctrl+A/C/X/V/Z/... -- window Shortcuts win
+    // over the focused item, so ungated they acted on the
+    // files behind the sheet instead of the text in it.
+    readonly property bool sheetOpen:
+        newFolderSheet.visible || renameSheet.visible
+        || goToSheet.visible || batchSheet.visible
+        || compressSheet.visible || archiveSheet.visible
+        || checksumSheet.visible || openWithSheet.visible
+        || savedSearchSheet.visible
+        || emptyTrashAlert.shown || deleteSavedAlert.shown
+    readonly property bool editingText:
+        win.roleOf(win.activeFocusItem) === Accessible.EditableText
+    readonly property bool fileKeysLive:
+        !win.sheetOpen && !quickLook.visible && !win.editingText
+    // Batch742 F8: shared Edit menu for SheetFields (removal-
+    // based rows, never faded -- inapplicable rows are absent).
+    function openSheetEditMenu(field, x, y) {
+        const rows = []
+        if (field.hasSelection) {
+            rows.push({ label: qsTr("Cut"), id: "cut",
+                        shortcut: "Ctrl+X" })
+            rows.push({ label: qsTr("Copy"), id: "copy",
+                        shortcut: "Ctrl+C" })
+        }
+        if (field.canPaste) {
+            if (rows.length > 0) rows.push({ separator: true })
+            rows.push({ label: qsTr("Paste"), id: "paste",
+                        shortcut: "Ctrl+V" })
+        }
+        if (field.text.length > 0 && !field.allSelected) {
+            if (rows.length > 0) rows.push({ separator: true })
+            rows.push({ label: qsTr("Select All"),
+                        id: "select-all", shortcut: "Ctrl+A" })
+        }
+        if (rows.length === 0) return
+        sheetEditMenu.targetField = field
+        sheetEditMenu.model = rows
+        sheetEditMenu.openAt(x, y)
+    }
     property int activePane: 0
     property bool pane2Ready: false
     property real paneRatio: 0.5
@@ -1376,7 +1416,8 @@ GlassWindow {
                     win.refreshOtherPane()
                     folderName.text = ""; newFolderSheet.close() } } } }
     GlassSheet { id: renameSheet; title: qsTr("Rename")
-        sheetWidth: 440; sheetHeight: 244
+        sheetWidth: 440
+        sheetHeight: 244 + (renameField.showInvalid ? 18 : 0)
         property string original: ""
         property string meta: ""
         property string kind: ""
@@ -1388,7 +1429,7 @@ GlassWindow {
             renameSheet.isDir = m.isDir === true
             renameSheet.meta = (m.kind || "") + " · " + (m.size || "")
             renameField.text = renameSheet.original
-            renameField.focusBaseName() }
+            renameField.focusBaseName(renameSheet.isDir) }
         Column { spacing: 14; width: parent.width
             Row { width: parent.width; spacing: 12
                 FileIcon { width: 44; height: 44
@@ -1502,6 +1543,7 @@ GlassWindow {
                 primaryLabel: qsTr("Rename")
                 primaryEnabled: batchField.text.trim().length > 0
                     && !batchField.text.includes("/")
+                onInvalidAttempt: batchField.shake()
                 onCancelled: batchSheet.close()
                 onConfirmed: {
                     win.activeModel.batchRename(win.selectedPaths(),
@@ -1510,7 +1552,8 @@ GlassWindow {
                     win.refreshOtherPane()
                     batchSheet.close() } } } }
     GlassSheet { id: compressSheet; title: qsTr("Compress")
-        sheetWidth: 460; sheetHeight: 284
+        sheetWidth: 460
+        sheetHeight: 284 + (archiveField.showInvalid ? 18 : 0)
         onVisibleChanged: if (visible) {
             if (win.selectedRows.length === 1) {
                 const m = win.activeModel.infoMap(win.selected)
@@ -1519,7 +1562,7 @@ GlassWindow {
                 archiveField.text = (!m.isDir && dot > 0)
                     ? nm.substring(0, dot) : nm
             } else archiveField.text = qsTr("Archive")
-            archiveField.focusBaseName() }
+            archiveField.focusField() }
         Column { spacing: 12; width: parent.width
             Text { width: parent.width; wrapMode: Text.Wrap
                 color: Theme.muted; font.family: Theme.font
@@ -1546,6 +1589,7 @@ GlassWindow {
                 primaryLabel: qsTr("Compress")
                 primaryEnabled: archiveField.text.trim().length > 0
                     && !archiveField.text.includes("/")
+                onInvalidAttempt: archiveField.shake()
                 onCancelled: compressSheet.close()
                 onConfirmed: {
                     win.activeModel.compressPathsAs(win.selectedPaths(),
@@ -1730,7 +1774,8 @@ GlassWindow {
     GlassSheet { id: savedSearchSheet
         title: savedSearchSheet.editingName.length > 0
                ? qsTr("Edit Saved Search") : qsTr("Save Search")
-        sheetWidth: 520; sheetHeight: 580
+        sheetWidth: 520
+        sheetHeight: 580 + (savedNameField.showInvalid ? 18 : 0)
         property string editingName: ""
         property string kind: ""
         property int modifiedDays: 0
@@ -1829,9 +1874,13 @@ GlassWindow {
         component CriteriaRow: Row {
             property string label: ""
             spacing: 10; width: parent ? parent.width : 480
+            LayoutMirroring.enabled:
+                Qt.application.layoutDirection === Qt.RightToLeft
+            LayoutMirroring.childrenInherit: true
             Text { width: 128; text: parent.label
                 anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignRight
+                horizontalAlignment: LayoutMirroring.enabled
+                    ? Text.AlignLeft : Text.AlignRight
                 elide: Text.ElideRight
                 color: Theme.text; font.family: Theme.font
                 font.pixelSize: Theme.fontSize }
@@ -1907,6 +1956,7 @@ GlassWindow {
                     savedNameField.text.trim().length > 0
                     && !savedNameField.text.includes("/")
                     && savedSearchSheet.hasCriterion
+                onInvalidAttempt: savedNameField.shake()
                 onCancelled: savedSearchSheet.close()
                 onConfirmed: {
                     const name = savedNameField.text.trim()
@@ -2024,13 +2074,16 @@ GlassWindow {
             openWithFilter.text = ""
             open()
             resetChoice()
+            // Filter is the type-ahead surface (F6): typing
+            // filters at once, Up/Down move the list from it.
+            openWithFilter.focusField()
         }
         function resetChoice() {
             let idx = 0
             for (let i = 0; i < shownApps.length; ++i)
                 if (shownApps[i].isDefault) { idx = i; break }
             appList.currentIndex = shownApps.length > 0 ? idx : -1
-            appList.forceActiveFocus()
+            // Never steal focus from the filter field (F6).
         }
         function confirmChoice() {
             if (appList.currentIndex < 0
@@ -2065,8 +2118,17 @@ GlassWindow {
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.subhead } } }
             SheetField { id: openWithFilter; width: parent.width
+                label: qsTr("Filter applications")
                 placeholder: qsTr("Filter applications")
+                keyTarget: appList
                 onTextChanged: openWithSheet.filterText = text
+                onContextRequested: (field, x, y) =>
+                    win.openSheetEditMenu(field, x, y)
+                onWheelRequested: deltaY => {
+                    const maxY = Math.max(0,
+                        appList.contentHeight - appList.height)
+                    appList.contentY = Math.max(0, Math.min(maxY,
+                        appList.contentY - deltaY / 2)) }
                 onAccepted: openWithSheet.confirmChoice() }
             Rectangle { width: parent.width
                 // Flexible: fixed 252 clipped the Open/Cancel row
@@ -2209,6 +2271,17 @@ GlassWindow {
                 primaryEnabled: appList.currentIndex >= 0
                 onCancelled: openWithSheet.close()
                 onConfirmed: openWithSheet.confirmChoice() } } }
+    GlassContextMenu { id: sheetEditMenu
+        property var targetField: null
+        onTriggered: (index, id) => {
+            const f = sheetEditMenu.targetField
+            if (!f) return
+            if (id === "cut") f.cut()
+            else if (id === "copy") f.copy()
+            else if (id === "paste") f.paste()
+            else if (id === "select-all") f.selectAll()
+            f.focusCursor()
+        } }
     GlassSheet { id: checksumSheet; title: qsTr("Checksum")
         sheetWidth: 520; sheetHeight: 240
         Column { spacing: 10; width: parent.width
@@ -2342,14 +2415,20 @@ GlassWindow {
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
     // ---- Shortcuts ----
     Shortcut { sequence: "Ctrl+Shift+N"
-               enabled: !win.activeModel.inArchive
+               enabled: win.fileKeysLive
+                   && !win.activeModel.inArchive
                onActivated: newFolderSheet.open() }
-    Shortcut { sequence: "Ctrl+\\"; onActivated: win.toggleDualPane() }
-    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab() }
-    Shortcut { sequence: "Ctrl+W"; enabled: win.tabs.length > 1
+    Shortcut { sequence: "Ctrl+\\"; enabled: win.fileKeysLive
+               onActivated: win.toggleDualPane() }
+    Shortcut { sequence: "Ctrl+T"; enabled: win.fileKeysLive
+               onActivated: win.newTab() }
+    Shortcut { sequence: "Ctrl+W"
+               enabled: win.fileKeysLive && win.tabs.length > 1
                onActivated: win.closeTab(win.activeTab) }
-    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.cycleTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+Tab"; enabled: win.fileKeysLive
+               onActivated: win.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: win.fileKeysLive
+               onActivated: win.cycleTab(-1) }
     Shortcut { sequence: "Tab"; enabled: win.dualPane
         && !searchField.inputFocus && !quickLook.visible
         && !newFolderSheet.visible && !renameSheet.visible

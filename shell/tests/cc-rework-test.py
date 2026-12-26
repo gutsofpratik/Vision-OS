@@ -44,7 +44,7 @@ check("expandable property", "property bool expandable" in cc)
 check("arrow hit strip", "id: arrowArea" in cc)
 check("arrow width 36", "width: 36" in cc)
 check("arrow click expands only",
-      "onClicked: tile.expanded()" in cc)
+      "tile.expand()" in cc) # batch757 gated expand()
 check("arrow above tile area (declared after)",
       cc.index("id: tileArea") < cc.index("id: arrowArea"))
 check("arrow hover cancels dwell",
@@ -60,7 +60,7 @@ check("bluetooth arrow opens list",
       'onExpanded: win.view = "bluetooth"' in cc)
 check("focus arrow opens detail",
       'onExpanded: win.view = "focus"' in cc)
-check("right key alias", "Keys.onRightPressed" in cc)
+check("right key alias", "Qt.Key_Right" in cc) # batch757 Keys.onPressed
 check("back returns main", 'onClicked: win.view = "main"' in cc)
 
 # 3. Connectivity = Wi-Fi + Bluetooth only, no unavailable.
@@ -74,16 +74,21 @@ check("catalogue wifi", '{ key: "wifi"' in cc)
 check("catalogue bluetooth", '{ key: "bluetooth"' in cc)
 check("catalogue no nearby/mirror",
       '{ key: "nearby"' not in cc and '{ key: "mirror"' not in cc)
-check("wifi subtitle honest on/off",
-      'subtitle: System.wifiOn ? "On" : "Off"' in cc)
-check("bluetooth subtitle honest on/off",
-      'subtitle: System.bluetoothOn ? "On" : "Off"' in cc)
-check("detail subtitle honest on/off",
-      'subtitle: on ? "On" : "Off"' in cc)
-check("wifi tile not dimmed by availability",
-      "available: System.wifiAvailable" not in cc)
-check("bluetooth tile not dimmed by availability",
-      "available: System.bluetoothAvailable" not in cc)
+# Batch757 (Testing754 F4/F5): subtitles name the joined
+# SSID / connected device like macOS (On/Off fallback);
+# availability gates activation only -- never dims, never
+# an unavailable label (Dec 23 grammar kept).
+check("wifi subtitle ssid or on/off",
+      "System.wifiSsid" in cc and '"Off"' in cc)
+check("bluetooth subtitle device or on/off",
+      "bluetoothConnectedName" in cc)
+check("detail subtitle parity",
+      'slash: win.view !== "focus"' in cc)
+check("wifi availability gated not dimmed",
+      "available: System.wifiAvailable" in cc
+      and "menuDisabledOpacity" not in cc)
+check("bluetooth availability gated not dimmed",
+      "available: System.bluetoothAvailable" in cc)
 
 # 4. Device lists bound to the real backend.
 for token in ("System.wifiNetworks", "System.bluetoothDevices",

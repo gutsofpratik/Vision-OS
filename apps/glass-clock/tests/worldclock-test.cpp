@@ -234,6 +234,32 @@ int main(int argc, char** argv) {
                       .value("ok").toBool(),
           "worldclock meeting refuses impossible date/source");
 
+    // Batch743: city search keys fold the spelling a person
+    // actually types onto the ASCII tz-database spelling.
+    // "São Paulo"/"Zürich"/"Bogotá" (composed or decomposed),
+    // "N'Djamena", and hyphen/underscore separators must find
+    // Sao_Paulo / Zurich / Bogota / Ndjamena / New_York.
+    check(WorldClock::searchKey(QStringLiteral("São Paulo"))
+              == WorldClock::searchKey(QStringLiteral("Sao_Paulo"))
+          && WorldClock::searchKey(
+                 QString::fromUtf8("Sa\xcc\x83o Paulo"))
+                 == QStringLiteral("sao paulo")
+          && WorldClock::searchKey(QStringLiteral("Zürich"))
+                 == QStringLiteral("zurich")
+          && WorldClock::searchKey(QStringLiteral("Bogotá"))
+                 == QStringLiteral("bogota")
+          && WorldClock::searchKey(QStringLiteral("Reykjavík"))
+                 == QStringLiteral("reykjavik")
+          && WorldClock::searchKey(QStringLiteral("N'Djamena"))
+                 == WorldClock::searchKey(QStringLiteral("Ndjamena"))
+          && WorldClock::searchKey(QStringLiteral("New-York"))
+                 == WorldClock::searchKey(QStringLiteral("new_york"))
+          && WorldClock::searchKey(QStringLiteral("  Buenos   Aires "))
+                 == QStringLiteral("buenos aires")
+          && WorldClock::searchKey(QStringLiteral("America/New_York"))
+                 == QStringLiteral("america new york"),
+          "worldclock searchKey folds accents/separators (batch743)");
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;

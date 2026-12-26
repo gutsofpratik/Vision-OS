@@ -229,6 +229,74 @@ int main(int argc, char* argv[]) {
               "DTSTART;TZID=Customized Time Zone:20260701T090000")),
           "export round-trips each zone's original wall time");
 
+    // Batch753: an ordinal BYDAY in a YEARLY rule with no BYMONTH
+    // counts within the YEAR (RFC 5545: BYDAY=20MO is the 20th
+    // Monday of the year), not within each month. The old
+    // expansion ran the monthly ordinal in all 12 months, so
+    // 20MO never occurred again after DTSTART, 2TU fired on the
+    // 2nd Tuesday of every month, and -1FR on every month's last
+    // Friday. With BYMONTH the ordinal stays month-scoped, and
+    // MONTHLY ordinals are unchanged.
+    check(!b.addEventEx(QStringLiteral("YearMon"),
+                        QStringLiteral("2026-05-18"), QString(), QString(),
+                        QString(), QString(), QString(),
+                        QStringLiteral("FREQ=YEARLY;BYDAY=20MO;COUNT=3"),
+                        {}, QString()).isEmpty(),
+          "yearly 20MO event created");
+    check(countOn(b, "2026-05-18", "YearMon") == 1
+              && countOn(b, "2027-05-17", "YearMon") == 1
+              && countOn(b, "2028-05-15", "YearMon") == 1
+              && countOn(b, "2029-05-14", "YearMon") == 0,
+          "YEARLY BYDAY=20MO is the 20th Monday of each year");
+    check(!b.addEventEx(QStringLiteral("YearTue"),
+                        QStringLiteral("2026-01-13"), QString(), QString(),
+                        QString(), QString(), QString(),
+                        QStringLiteral("FREQ=YEARLY;BYDAY=2TU;COUNT=2"),
+                        {}, QString()).isEmpty(),
+          "yearly 2TU event created");
+    check(countOn(b, "2026-01-13", "YearTue") == 1
+              && countOn(b, "2026-02-10", "YearTue") == 0
+              && countOn(b, "2027-01-12", "YearTue") == 1,
+          "YEARLY BYDAY=2TU fires once a year, not monthly");
+    check(!b.addEventEx(QStringLiteral("YearFri"),
+                        QStringLiteral("2026-12-25"), QString(), QString(),
+                        QString(), QString(), QString(),
+                        QStringLiteral("FREQ=YEARLY;BYDAY=-1FR;COUNT=2"),
+                        {}, QString()).isEmpty(),
+          "yearly -1FR event created");
+    check(countOn(b, "2026-12-25", "YearFri") == 1
+              && countOn(b, "2027-01-29", "YearFri") == 0
+              && countOn(b, "2027-12-31", "YearFri") == 1,
+          "YEARLY BYDAY=-1FR is the last Friday of the year");
+    check(!b.addEventEx(QStringLiteral("JuneSun"),
+                        QStringLiteral("2026-06-07"), QString(), QString(),
+                        QString(), QString(), QString(),
+                        QStringLiteral(
+                            "FREQ=YEARLY;BYMONTH=6;BYDAY=1SU;COUNT=2"),
+                        {}, QString()).isEmpty(),
+          "yearly BYMONTH ordinal event created");
+    check(countOn(b, "2026-06-07", "JuneSun") == 1
+              && countOn(b, "2026-07-05", "JuneSun") == 0
+              && countOn(b, "2027-06-06", "JuneSun") == 1,
+          "YEARLY BYMONTH=6 BYDAY=1SU stays month-scoped");
+    check(!b.addEventEx(QStringLiteral("MonthTue"),
+                        QStringLiteral("2026-01-13"), QString(), QString(),
+                        QString(), QString(), QString(),
+                        QStringLiteral("FREQ=MONTHLY;BYDAY=2TU;COUNT=3"),
+                        {}, QString()).isEmpty(),
+          "monthly 2TU event created");
+    check(countOn(b, "2026-02-10", "MonthTue") == 1
+              && countOn(b, "2026-03-10", "MonthTue") == 1,
+          "MONTHLY BYDAY=2TU still fires monthly");
+    check(b.describeRecurrence(
+              QStringLiteral("FREQ=YEARLY;BYDAY=20MO"),
+              QStringLiteral("2026-05-18"))
+              .contains(QStringLiteral("20th Monday")),
+          "yearly ordinal description names the year ordinal: "
+              + b.describeRecurrence(
+                    QStringLiteral("FREQ=YEARLY;BYDAY=20MO"),
+                    QStringLiteral("2026-05-18")));
+
     const QVariantMap missing = b.importIcs(dir + "/nope.ics").toMap();
     check(!missing.value(QStringLiteral("ok")).toBool()
               && !missing.value(QStringLiteral("error")).toString().isEmpty(),

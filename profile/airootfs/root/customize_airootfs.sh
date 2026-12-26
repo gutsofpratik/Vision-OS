@@ -53,6 +53,7 @@ firewall-offline-cmd --zone=public --add-service=mdns >/dev/null
 # only on first use, which the panes report as not running).
 systemctl enable cups.service
 systemctl enable power-profiles-daemon.service
+systemctl enable cpupower.service
 # .local/mDNS + AirPrint/cast discovery; resolved for resolvectl rows.
 systemctl enable avahi-daemon.service
 # WWAN + disks + user accounts: packages are installed for Settings

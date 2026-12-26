@@ -244,6 +244,46 @@ int main() {
                      == QStringLiteral("/p/b.jpg"),
           "untagged cover dropped, duplicate cover adopted");
 
+    // Batch738: one person, two Unicode spellings. "Jose" with a
+    // composed U+00E9 and the same name typed decomposed
+    // (e + U+0301, what some keyboards/filesystems produce) are
+    // the same visible name: adding/renaming onto it must be
+    // refused as a duplicate, a stored file holding both
+    // spellings must merge into one person with tags unioned,
+    // and the stored name is the composed spelling.
+    const QString joseNfc = QStringLiteral("Jos\u00e9");
+    const QString joseNfd = QStringLiteral("Jose\u0301");
+    const QString joseUpperNfd = QStringLiteral("JOSE\u0301");
+    QList<Person> uni;
+    check(addPerson(uni, "id-jose", joseNfd), "add decomposed name");
+    check(uni[0].name == joseNfc,
+          "stored name is composed (NFC), not decomposed");
+    check(!addPerson(uni, "id-jose2", joseNfc),
+          "composed spelling of same name refused as duplicate");
+    check(!addPerson(uni, "id-jose3", joseUpperNfd),
+          "uppercase decomposed same name refused as duplicate");
+    check(uni.size() == 1, "duplicate spellings created nobody");
+    check(addPerson(uni, "id-ana", QStringLiteral("Ana")),
+          "add second person for rename check");
+    check(!renamePerson(uni, "id-ana", joseNfd),
+          "rename onto decomposed spelling refused");
+    check(renamePerson(uni, "id-jose", joseUpperNfd),
+          "rename own name, decomposed uppercase, allowed");
+    const QList<Person> uniParse = parsePeople(
+        QStringLiteral(
+            "{\"version\":1,\"people\":["
+            "{\"id\":\"1\",\"name\":\"%1\","
+            "\"paths\":[\"/p/a.jpg\"]},"
+            "{\"id\":\"2\",\"name\":\"%2\","
+            "\"paths\":[\"/p/b.jpg\"]}]}")
+            .arg(joseNfc, joseNfd)
+            .toUtf8(),
+        &ok);
+    check(ok && uniParse.size() == 1
+              && uniParse[0].paths
+                     == QStringList({"/p/a.jpg", "/p/b.jpg"}),
+          "stored composed+decomposed merge, tags unioned");
+
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;
 }

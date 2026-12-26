@@ -140,6 +140,27 @@ static QHash<QString,QString> buildIconIndex(){
     }
     return index;
 }
+// A resolved icon path is handed to a QML Image source, and
+// one caller feeds it sender-controlled data (notification
+// app_icon: any session-bus client, browsers republishing web
+// notifications). Only a real icon file may reach the decoder:
+// regular file (never a FIFO/device/directory the loader would
+// block or choke on), image extension, bounded size (mirrors
+// the MPRIS local-cover rule, batch441). Anything else resolves
+// empty and the caller shows its fallback tile.
+static bool isUsableIconFile(const QString& path){
+    const QFileInfo info(path);
+    if(!info.isFile() || info.size()<=0
+            || info.size()>16*1024*1024)
+        return false;
+    const QString suffix=info.suffix().toLower();
+    return suffix==QStringLiteral("svg")
+        || suffix==QStringLiteral("png")
+        || suffix==QStringLiteral("xpm")
+        || suffix==QStringLiteral("jpg")
+        || suffix==QStringLiteral("jpeg")
+        || suffix==QStringLiteral("webp");
+}
 // Resolve one icon name against a built index (+ pixmaps
 // fallback). Pure lookup: safe on any thread.
 static QString resolveWithIndex(
@@ -147,7 +168,11 @@ static QString resolveWithIndex(
         const QString& icon){
     if(icon.isEmpty()) return {};
     if(icon.startsWith(QLatin1Char('/')))
-        return QFile::exists(icon) ? icon : QString();
+        return isUsableIconFile(icon) ? icon : QString();
+    // A name is a name (freedesktop icon naming): a separator
+    // would let the pixmaps fallback candidate walk out of
+    // /usr/share/pixmaps to any file on disk.
+    if(icon.contains(QLatin1Char('/'))) return {};
     QString base=icon;
     for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")})
         if(base.endsWith(ext)) base.chop(ext.size());
@@ -155,10 +180,10 @@ static QString resolveWithIndex(
     if(found.isEmpty()){
         for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")}){
             const QString candidate=QStringLiteral("/usr/share/pixmaps/")+base+ext;
-            if(QFile::exists(candidate)){ found=candidate; break; }
+            if(isUsableIconFile(candidate)){ found=candidate; break; }
         }
     }
-    return found;
+    return isUsableIconFile(found) ? found : QString();
 }
 QString AppsModel::resolveIcon(const QString& icon){
     if(icon.isEmpty()) return {};
@@ -753,6 +778,25 @@ QVariantList AppsModel::recentApps() const {
 bool AppsModel::moveToTrash(const QString& path) const {
     if (path.isEmpty() || !QFileInfo::exists(path)) return false;
     return QFile::moveToTrash(path);
+}
+bool AppsModel::moveToDownloads(const QString& path) const {
+    const QFileInfo src(path);
+    if (path.isEmpty() || !src.exists() || src.isDir()) return false;
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::DownloadLocation);
+    if (dir.isEmpty() || !QDir().mkpath(dir)) return false;
+    QString dest = dir + QLatin1Char('/') + src.fileName();
+    if (QFileInfo(dest).absoluteFilePath() == src.absoluteFilePath())
+        return true; // already in Downloads
+    for (int n = 1; QFileInfo::exists(dest); ++n)
+        dest = dir + QLatin1Char('/') + src.completeBaseName()
+            + QStringLiteral(" (%1)").arg(n)
+            + (src.suffix().isEmpty() ? QString()
+               : QLatin1Char('.') + src.suffix());
+    if (QFile::rename(path, dest)) return true;
+    // Cross-device: copy then remove the original only on
+    // a complete copy.
+    return QFile::copy(path, dest) && QFile::remove(path);
 }
 bool AppsModel::makeFolder(const QString& path) const {
     // Security batch67: desktop New Folder used to spawn a

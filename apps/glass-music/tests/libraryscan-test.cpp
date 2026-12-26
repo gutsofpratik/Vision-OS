@@ -324,6 +324,56 @@ int main(int argc, char** argv) {
               .value(QStringLiteral("favourite")).toBool(),
           "worker-thread rows carry the favourite snapshot");
 
+    // ---- numeric artist names (batch748) -------------------------
+    // A leading number separated by a space is part of the artist
+    // segment in "Artist - Title" filenames ("3 Doors Down",
+    // "30 Seconds to Mars", "100 Gecs"), not a track number: the
+    // old strip renamed the artist. Zero-padded / dot / dash track
+    // prefixes and bare track numbers still strip.
+    const QDir names(tmp.filePath(QStringLiteral("Names")));
+    QDir().mkpath(names.path());
+    const QString doors = writeFile(
+        names, QStringLiteral("3 Doors Down - Kryptonite.mp3"), dummy);
+    const QString mars = writeFile(
+        names, QStringLiteral("30 Seconds to Mars - The Kill.mp3"),
+        dummy);
+    const QString gecs = writeFile(
+        names, QStringLiteral("100 Gecs - Money Machine.mp3"), dummy);
+    const QString padded = writeFile(
+        names, QStringLiteral("01 Someone - Padded Song.mp3"), dummy);
+    const QString dashed = writeFile(
+        names, QStringLiteral("3 - Someone - Dashed Song.mp3"), dummy);
+    const QString bare = writeFile(
+        names, QStringLiteral("01 Bare Song.mp3"), dummy);
+    const QString numericTitle = writeFile(
+        names, QStringLiteral("Someone - 7 Years.mp3"), dummy);
+    const LibraryScan::Result named =
+        LibraryScan::scan(names.path(), {}, {});
+    expect(QStringLiteral("numeric artist kept (3 Doors Down)"),
+           field(named.tracks, doors, QStringLiteral("artist")),
+           QStringLiteral("3 Doors Down"));
+    expect(QStringLiteral("numeric artist title"),
+           field(named.tracks, doors, QStringLiteral("title")),
+           QStringLiteral("Kryptonite"));
+    expect(QStringLiteral("numeric artist kept (30 Seconds)"),
+           field(named.tracks, mars, QStringLiteral("artist")),
+           QStringLiteral("30 Seconds to Mars"));
+    expect(QStringLiteral("numeric artist kept (100 Gecs)"),
+           field(named.tracks, gecs, QStringLiteral("artist")),
+           QStringLiteral("100 Gecs"));
+    expect(QStringLiteral("zero-padded track still stripped"),
+           field(named.tracks, padded, QStringLiteral("artist")),
+           QStringLiteral("Someone"));
+    expect(QStringLiteral("dash track still stripped"),
+           field(named.tracks, dashed, QStringLiteral("artist")),
+           QStringLiteral("Someone"));
+    expect(QStringLiteral("bare track number still stripped"),
+           field(named.tracks, bare, QStringLiteral("title")),
+           QStringLiteral("Bare Song"));
+    expect(QStringLiteral("numeric title kept"),
+           field(named.tracks, numericTitle, QStringLiteral("title")),
+           QStringLiteral("7 Years"));
+
     std::printf("%d checks, %s\n", checks,
                 failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;

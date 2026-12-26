@@ -3739,10 +3739,20 @@ bool SystemController::checkPhonePresence(){
                 for(const QString& line:out.split(
                         QLatin1Char('\n'),Qt::SkipEmptyParts)){
                     const QString t=line.trimmed();
-                    // "- Phone: <id> (paired and reachable)";
-                    // the "0 devices found" line is not one.
-                    if(t.contains(QLatin1Char(':'))
-                       && !t.startsWith(QLatin1String("0 ")))
+                    // Security batch736: --list-available also
+                    // lists unpaired LAN strangers ("(reachable)"
+                    // / "(not paired)"), and Settings promises
+                    // only the PAIRED phone suppresses auto-lock.
+                    // Any colon line used to count, so a stranger
+                    // in radio/LAN range held the idle inhibitor
+                    // indefinitely. Only the exact trailing
+                    // status counts; anchoring at the line tail
+                    // also defeats a peer-chosen name embedding
+                    // "(paired and reachable)" earlier in the line
+                    // (the real status parenthetical comes last).
+                    if(t.startsWith(QLatin1String("- "))
+                       && t.endsWith(QLatin1String(
+                              "(paired and reachable)")))
                         reachable=true;
                 }
             }

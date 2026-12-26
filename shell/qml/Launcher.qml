@@ -534,10 +534,9 @@ Window {
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
                 onPageNavigate: dir => win.pageSelection(dir)
                 onTabNavigate: dir => win.moveSelection(dir, 0)
-                onEscapePressed: ShellState.closeOverlays()
+                onEscapePressed: ShellState.closeTopmost()
                 onLookUp: word => {
-                    ShellState.pendingSearchText = word
-                    ShellState.toggleSearch() } }
+                    ShellState.openSearchWithText(word) } }
                 // Circled "…" top-right (video f-0208): real
                 // sort menu (name / category), persisted --
                 // not a dead control.
@@ -1122,7 +1121,7 @@ Window {
     // are gated on the field NOT being focused so they cannot double
     // with the field's own accepted/arrow handling.
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: ShellState.closeOverlays() }
+               onActivated: ShellState.closeTopmost() }
     Shortcut { sequence: "Return"; enabled: win.open && !field.fieldFocused
                onActivated: win.launchSelected() }
     Shortcut { sequence: "Enter"; enabled: win.open && !field.fieldFocused

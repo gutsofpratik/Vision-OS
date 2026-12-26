@@ -466,6 +466,46 @@ QList<QDate> monthCandidates(int year, int month, const RRule& rule,
     std::sort(out.begin(), out.end());
     return out;
 }
+// Candidate dates inside one YEAR for a YEARLY rule whose BYDAY
+// carries an ordinal and which has no BYMONTH (batch753): the
+// ordinal counts within the year, per RFC 5545 -- BYDAY=20MO is
+// the 20th Monday of the year, BYDAY=-1FR its last Friday.
+// Running the monthly ordinal in all 12 months instead made
+// 20MO never occur after DTSTART and 2TU / -1FR fire monthly.
+// With BYMONTH present the ordinal is month-scoped and
+// monthCandidates above is the right expansion. Plain BYDAY
+// entries still mean every such weekday of the year, and
+// BYMONTHDAY intersects exactly as in monthCandidates.
+QList<QDate> yearCandidates(int year, const RRule& rule) {
+    const QDate first(year, 1, 1);
+    if (!first.isValid()) return {};
+    QSet<QDate> byDay, byMonthDay;
+    for (const auto& bd : rule.byDay) {
+        QList<QDate> matches;
+        for (QDate d = first; d.year() == year; d = d.addDays(1))
+            if (d.dayOfWeek() == bd.first) matches.append(d);
+        if (bd.second == 0) {
+            for (const QDate& d : matches) byDay.insert(d);
+        } else {
+            const int idx = bd.second > 0 ? bd.second - 1
+                                          : matches.size() + bd.second;
+            if (idx >= 0 && idx < matches.size()) byDay.insert(matches[idx]);
+        }
+    }
+    for (int m = 1; m <= 12; ++m) {
+        const int dim = QDate(year, m, 1).daysInMonth();
+        for (int md : rule.byMonthDay) {
+            const int day = md > 0 ? md : dim + md + 1;
+            if (day >= 1 && day <= dim)
+                byMonthDay.insert(QDate(year, m, day));
+        }
+    }
+    const QSet<QDate> result = rule.byMonthDay.isEmpty()
+        ? byDay : (byDay & byMonthDay);
+    QList<QDate> out(result.begin(), result.end());
+    std::sort(out.begin(), out.end());
+    return out;
+}
 QList<QDate> applySetPos(QList<QDate> dates, const QList<int>& positions) {
     if (positions.isEmpty()) return dates;
     std::sort(dates.begin(), dates.end());
@@ -582,13 +622,27 @@ QList<QDate> expandDates(const QDate& dtstart, const QTime& eventTime,
         } else { // YEARLY
             const int year = dtstart.year() + int(p * rule.interval);
             periodStart = QDate(year, 1, 1);
-            QList<int> months = rule.byMonth;
-            if (months.isEmpty())
-                months = (rule.byDay.isEmpty() && rule.byMonthDay.isEmpty())
-                    ? QList<int>{dtstart.month()}
-                    : QList<int>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-            for (int m : months)
-                candidates += monthCandidates(year, m, rule, dtstart.day());
+            bool yearOrdinal = rule.byMonth.isEmpty();
+            if (yearOrdinal) {
+                yearOrdinal = false;
+                for (const auto& bd : rule.byDay)
+                    if (bd.second != 0) yearOrdinal = true;
+            }
+            if (yearOrdinal) {
+                // Batch753: ordinal BYDAY with no BYMONTH counts
+                // within the year, not within each month.
+                candidates = yearCandidates(year, rule);
+            } else {
+                QList<int> months = rule.byMonth;
+                if (months.isEmpty())
+                    months = (rule.byDay.isEmpty()
+                              && rule.byMonthDay.isEmpty())
+                        ? QList<int>{dtstart.month()}
+                        : QList<int>{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+                for (int m : months)
+                    candidates += monthCandidates(year, m, rule,
+                                                  dtstart.day());
+            }
             candidates = applySetPos(candidates, rule.bySetPos);
         }
         if (!periodStart.isValid() || periodStart > hardEnd.addDays(366))
@@ -644,7 +698,42 @@ QString describeRule(const RRule& rule, const QDate& dtstart) {
             base += QStringLiteral(" on day %1").arg(dtstart.day());
         }
     } else if (rule.freq == QStringLiteral("YEARLY")) {
-        base += QStringLiteral(" on %1").arg(dtstart.toString(QStringLiteral("d MMMM")));
+        // Batch753: an ordinal BYDAY with no BYMONTH is the nth
+        // weekday of the YEAR; naming DTSTART's month/day instead
+        // described a different series than the one expanded.
+        const auto ordinal = std::find_if(
+            rule.byDay.begin(), rule.byDay.end(),
+            [](const QPair<int, int>& bd) { return bd.second != 0; });
+        if (rule.byMonth.isEmpty() && ordinal != rule.byDay.end()) {
+            const int ord = ordinal->second;
+            QString ordText;
+            if (ord == -1) ordText = QStringLiteral("last");
+            else if (ord == 1) ordText = QStringLiteral("first");
+            else if (ord == 2) ordText = QStringLiteral("second");
+            else if (ord == 3) ordText = QStringLiteral("third");
+            else if (ord < 0)
+                ordText = QStringLiteral("%1th last").arg(-ord);
+            else {
+                const int tens = ord % 100;
+                const QString suffix =
+                    (tens >= 11 && tens <= 13) ? QStringLiteral("th")
+                    : ord % 10 == 1 ? QStringLiteral("st")
+                    : ord % 10 == 2 ? QStringLiteral("nd")
+                    : ord % 10 == 3 ? QStringLiteral("rd")
+                                    : QStringLiteral("th");
+                ordText = QString::number(ord) + suffix;
+            }
+            static const QStringList fullNames = {
+                QStringLiteral("Monday"), QStringLiteral("Tuesday"),
+                QStringLiteral("Wednesday"), QStringLiteral("Thursday"),
+                QStringLiteral("Friday"), QStringLiteral("Saturday"),
+                QStringLiteral("Sunday")};
+            base += QStringLiteral(" on the %1 %2 of the year")
+                        .arg(ordText, fullNames[ordinal->first - 1]);
+        } else {
+            base += QStringLiteral(" on %1")
+                        .arg(dtstart.toString(QStringLiteral("d MMMM")));
+        }
     }
     if (rule.count >= 0)
         base += QStringLiteral(" · %1 time%2")

@@ -82,6 +82,12 @@ QProcessEnvironment scrubbedEnvironment() {
                             "BASHOPTS", "IFS", "CDPATH",
                             "PYTHONPATH", "PYTHONHOME",
                             "PYTHONSTARTUP", "PERL5LIB",
+// Backend batch733: the daemon negates in place --
+// "(paired but not reachable)" and "(not paired)" both contain
+// the positive substring, so a substring check read an offline
+// paired phone as reachable (shown Connected, battery probed)
+// and a nearby unpaired stranger as paired (Pair never
+// offered). A negated phrase wins over the bare word.
                             "PERL5OPT", "RUBYLIB", "RUBYOPT",
                             "NODE_OPTIONS", "GIT_SSH",
                             "GIT_SSH_COMMAND", "SUDO_ASKPASS",
@@ -175,8 +181,10 @@ QList<CliDevice> parseCli(const QString& out) {
         d.name = m.captured(1).trimmed();
         d.id = m.captured(2);
         const QString flags = m.captured(3);
-        d.paired = flags.contains(QLatin1String("paired"));
-        d.reachable = flags.contains(QLatin1String("reachable"));
+        d.paired = flags.contains(QLatin1String("paired"))
+            && !flags.contains(QLatin1String("not paired"));
+        d.reachable = flags.contains(QLatin1String("reachable"))
+            && !flags.contains(QLatin1String("not reachable"));
         list << d;
     }
     return list;
@@ -272,7 +280,8 @@ void MirrorBackend::finishRefresh(const QString& pairedOut,
     m_daemonAvailable = ok;
     QMap<QString, QVariantMap> byId;
     QStringList order;
-    auto merge = [&](const QList<CliDevice>& list) {
+    auto merge = [&](const QList<CliDevice>& list,
+                     bool listImpliesReachable = false) {
         for (const CliDevice& d : list) {
             if (!byId.contains(d.id)) {
                 order << d.id;
@@ -289,14 +298,18 @@ void MirrorBackend::finishRefresh(const QString& pairedOut,
             }
             QVariantMap& m = byId[d.id];
             if (d.paired) m[QStringLiteral("paired")] = true;
-            if (d.reachable)
+            // --list-available only lists reachable devices, and
+            // its "(not paired)" phrase carries no reachable
+            // word (batch733): presence in that list is the
+            // reachability fact.
+            if (d.reachable || listImpliesReachable)
                 m[QStringLiteral("reachable")] = true;
             if (!d.name.isEmpty())
                 m[QStringLiteral("name")] = d.name;
         }
     };
     merge(parseCli(pairedOut));
-    merge(parseCli(availableOut));
+    merge(parseCli(availableOut), true);
     // Paired devices the daemon did not list (daemon just
     // started) still exist in config; show them as paired and
     // not reachable rather than pretending they are gone.

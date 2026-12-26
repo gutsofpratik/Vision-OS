@@ -61,10 +61,28 @@ Result scan(const QString& musicDir, const QStringList& favourites,
         // with an honest Unknown Artist, album = containing folder.
         QString base = fi.completeBaseName();
         // Strip a leading track number ("01. ", "01 - ", "1 ") so it
-        // is never mistaken for the artist.
+        // is never mistaken for the artist. Batch748: a bare
+        // (non-zero-padded) number separated by a space from an
+        // "Artist - Title" remainder is part of the artist segment
+        // ("3 Doors Down - Kryptonite", "30 Seconds to Mars - …",
+        // "100 Gecs - …"), not a track number -- stripping it
+        // renamed the artist. Zero-padded, dot and dash prefixes
+        // are unambiguous track numbers and still strip, as does a
+        // bare number with no artist separator after it.
         int digits = 0;
         while (digits < base.size() && base[digits].isDigit()) digits++;
-        if (digits > 0 && digits <= 3 && digits < base.size()
+        bool numericArtist = false;
+        if (digits > 0 && digits < base.size()
+                && base[digits] == QLatin1Char(' ')
+                && base[0] != QLatin1Char('0')) {
+            const QString after = base.mid(digits).trimmed();
+            numericArtist = !after.isEmpty()
+                && after[0] != QLatin1Char('-')
+                && after[0] != QLatin1Char('.')
+                && after.indexOf(QStringLiteral(" - ")) > 0;
+        }
+        if (!numericArtist && digits > 0 && digits <= 3
+                && digits < base.size()
                 && (base[digits] == QLatin1Char('.')
                     || base[digits] == QLatin1Char('-')
                     || base[digits] == QLatin1Char(' '))) {

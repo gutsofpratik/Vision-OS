@@ -117,6 +117,29 @@ Window {
     // real On/Off under the circle).
     property bool nightShiftOn: false
     readonly property bool editing: win.view === "edit" || win.view === "add"
+    // Batch757 (Testing754 F7): one cross-instance action
+    // stamp -- the detail Capsule replaces the main one under
+    // the same pointer, so a double-click on the arrow must
+    // not toggle the radio on its second click, and a
+    // double-click on the pill toggles once (macOS detail
+    // transition absorbs the second click).
+    property double lastCapsuleActionMs: 0
+    function capsuleActionAllowed() {
+        var now = Date.now()
+        if (now - win.lastCapsuleActionMs < 400) return false
+        win.lastCapsuleActionMs = now
+        return true
+    }
+    // Batch757 (F4): Bluetooth subtitle names the connected
+    // device like macOS, not a bare On. Binding-tracked.
+    readonly property string bluetoothConnectedName: {
+        var ds = System.bluetoothDevices
+        for (var i = 0; i < ds.length; ++i)
+            if (ds[i].connected)
+                return ds[i].name !== "" ? ds[i].name
+                                         : ds[i].address
+        return ""
+    }
     // Staggered content cascade on open / pane change (interruptible:
     // restarting mid-flight continues from the current value).
     property real cascade: 1
@@ -391,6 +414,11 @@ Window {
         // pale Dark over lavender, same-wallpaper harness).
         // Disc-seated glyphs leave it transparent.
         property color haloColor: "transparent"
+        // Batch752 F10: RTL mirror (stage strip / dark-mode
+        // half-disc flip with layout direction).
+        property bool mirror: false
+        scale: mirror ? -1 : 1
+        transformOrigin: Item.Center
         width: 24; height: 24
         antialiasing: true
         onKindChanged: requestPaint()
@@ -490,7 +518,9 @@ Window {
                               ? Theme.popInMs : Theme.popOutMs
                               easing.type: Easing.OutQuint } }
         z: 5; width: 21; height: 21; radius: 11
-        x: -6; y: -6
+        x: LayoutMirroring.enabled
+            ? parent.width - width + 6 : -6
+        y: -6
         color: win.ccGlass
         border.color: activeFocus ? Theme.focusRing : win.ccBorder
         border.width: activeFocus ? 1 : 1
@@ -516,11 +546,16 @@ Window {
     }
 
     // Glyph-only glass circle (stage / quick controls).
-    // ON = blue filled + white glyph; OFF = grey + muted.
-    // Plain click only -- no press-and-press gesture.
+    // ON = blue filled + white glyph; OFF = grey disc
+    // (ccOffDisc, Pratik Dec 23) + ink glyph. Plain click
+    // only -- no press-and-press gesture. Batch752
+    // (testing batch749 F1-F10): one live gate
+    // (!editing && available && enabled && presented)
+    // drives mouse/Keys/AT/dwell/focus, so edit mode,
+    // unavailable circles and cascade-invisible circles
+    // are inert on every input path, not just the mouse.
     component CircleBtn: Rectangle {
         id: circ
-        property bool glassPill: true
         property string icon: ""        // GlassIcon name, or…
         property string glyph: ""       // …original Glyph kind
         property string macGlyph: ""    // …or MacGlyph kind
@@ -530,62 +565,124 @@ Window {
         property string name: ""
         property string description: ""
         property string editKey: ""
-        property bool whiteDisc: false
-        property bool bareDisc: false
-        // Floating circles cast (batch87).
-        property bool castShadow: true
+        // F5: false while the open/detail cascade still has
+        // this circle transparent/offset; inert until settled.
+        property bool presented: true
+        readonly property bool live: !win.editing
+            && circ.available && circ.enabled && circ.presented
         signal clicked()
         width: 60; height: 60; radius: width / 2
-        // ON = blue disc; OFF = clear glass circle (grey
-        // glyph disc grammar, Pratik Dec 23). Hover is a
-        // glass step only, never a white/dark inversion
-        // that reads as a state change.
-        color: circ.on && circ.available
-               ? Theme.accent
-               : circArea.containsMouse && !win.editing
-                 ? win.ccGlassHover : win.ccGlass
-        border.color: circ.activeFocus ? Theme.focusRing
-                      : win.ccBorder
-        border.width: circ.activeFocus ? 1 : 1
-        // Off never greys the circle (Pratik Dec 23): the
-        // glass + glyph stay full strength; only the disc
-        // colour carries on (blue) / off (grey-glass).
+        // Hover is one veil step up on the same disc, never
+        // a white/dark inversion that reads as a state
+        // change; CcGlass stays mounted so Clear refraction
+        // never pops off under the pointer (F6/F7).
+        readonly property color offDisc: !circ.available
+                || !circ.enabled
+            ? win.ccGlass
+            : circArea.hoverInside && circ.live
+            ? Qt.rgba(win.ccOffDisc.r, win.ccOffDisc.g,
+                      win.ccOffDisc.b,
+                      Math.min(1, win.ccOffDisc.a + 0.12))
+            : win.ccOffDisc
+        color: circ.on && circ.available ? Theme.accent
+                                         : circ.offDisc
+        border.color: win.ccBorder
+        border.width: 1
+        // Off never greys the circle (Pratik Dec 23); an
+        // unavailable circle loses the grey disc instead
+        // (clear glass, F2) -- glyph stays full strength.
         opacity: 1.0
-        scale: circArea.pressed ? Theme.pressScale : 1.0
+        readonly property bool pressedVisual: circArea.pressed
+            && circArea.containsMouse && circArea.hoverInside
+        scale: circ.pressedVisual ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on color { ColorAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
         Accessible.role: circ.checkable ? Accessible.CheckBox
                                         : Accessible.Button
         Accessible.name: circ.name
         Accessible.description: circ.description
-        Accessible.checked: circ.on
-        Accessible.onPressAction: circ.clicked()
-        activeFocusOnTab: Theme.keyboardNavigation && circ.available
-        Keys.onSpacePressed: circ.clicked()
-        Keys.onReturnPressed: circ.clicked()
-        Keys.onEnterPressed: circ.clicked() // keypad Enter
-        // Dwell control (Theme, live): circles/capsules were the
-        // panel's click/keyboard-only controls (PillButton and
-        // ToggleTile already dwell). Resting 1.2 s clicks through
-        // the same clicked() as tap/Space/Accessible press.
-        // Moving >8px restarts, leaving cancels,
-        // once per entry; the open guard stops a pause outliving
-        // the panel from toggling into a closed Control Centre.
+        Accessible.checked: circ.checkable
+            ? circ.on && circ.available : false
+        Accessible.checkable: circ.checkable
+        Accessible.disabled: !circ.available || !circ.enabled
+        Accessible.focusable: circ.live
+        Accessible.ignored: !circ.presented
+        Accessible.onPressAction: if (circ.live) circ.clicked()
+        activeFocusOnTab: Theme.keyboardNavigation && circ.live
+        property bool spaceArmed: false
+        onLiveChanged: if (!circ.live) {
+            circ.spaceArmed = false; circ.dwellCancel() }
+        Keys.onPressed: event => {
+            if (event.isAutoRepeat
+                    || (event.modifiers
+                        & (Qt.ControlModifier | Qt.MetaModifier
+                           | Qt.AltModifier)))
+                return
+            if (event.key === Qt.Key_Escape) {
+                circ.spaceArmed = false; circ.dwellCancel()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Left
+                       || event.key === Qt.Key_Right) {
+                var fwd = (event.key === Qt.Key_Right)
+                    !== LayoutMirroring.enabled
+                var nxt = circ.nextItemInFocusChain(fwd)
+                if (nxt) nxt.forceActiveFocus()
+                event.accepted = true
+            } else if (!circ.live) {
+                return
+            } else if (event.key === Qt.Key_Space) {
+                circ.spaceArmed = true; circ.dwellCancel()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Return
+                       || event.key === Qt.Key_Enter) {
+                circ.dwellCancel(); circ.clicked()
+                event.accepted = true
+            }
+        }
+        Keys.onReleased: event => {
+            if (event.key === Qt.Key_Space && circ.spaceArmed) {
+                circ.spaceArmed = false
+                if (circ.live && !event.isAutoRepeat)
+                    circ.clicked()
+                event.accepted = true
+            }
+        }
+        // Dwell control (Theme, live): resting 1.2 s clicks
+        // through the same clicked() as tap/Space/AT press.
+        // Cancelled by press/Keys/wheel/live-gate loss; a
+        // dwell click suppresses the release click of a
+        // press-hold (F4), and after a stillness beat the
+        // circle can dwell again on movement, no exit needed.
         property real dwellProgress: 0
         property bool dwellDone: false
+        property bool dwellSuppressClick: false
         property real dwellX: 0
         property real dwellY: 0
         NumberAnimation { id: circDwellAnim; target: circ
-            property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
-            onFinished: { circ.dwellDone = true
-                if (Theme.dwellControl
-                        && ShellState.controlCentreOpen)
-                    circ.clicked() } }
+            property: "dwellProgress"; from: 0; to: 1
+            duration: Theme.dwellMs
+            onFinished: {
+                circ.dwellDone = true
+                if (Theme.dwellControl && circ.live
+                        && ShellState.controlCentreOpen) {
+                    circ.dwellSuppressClick = true
+                    circ.clicked()
+                    circDwellReset.restart()
+                }
+            } }
+        Timer { id: circDwellReset; interval: 600
+            onTriggered: {
+                circ.dwellDone = false
+                if (!circArea.pressed)
+                    circ.dwellSuppressClick = false
+            } }
         function dwellStart(x, y) {
             circ.dwellX = x; circ.dwellY = y
-            if (Theme.dwellControl && !circ.dwellDone)
+            if (Theme.dwellControl && circ.live
+                    && !circ.dwellDone)
                 circDwellAnim.restart()
         }
         function dwellCancel() {
@@ -594,73 +691,143 @@ Window {
         }
         property color glyphColor: circ.on && circ.available
             ? "white" : win.ccInk
-        // Batch63: off/hover/white-disc glyphs sit on the
-        // translucent ccGlass/ccOnDisc disc, not a saturated
-        // fill -- white Stage/Screenshot glyphs
-        // washed pale Dark over lavender/white stripe in the
-        // same-wallpaper harness while haloed labels beside
-        // them stayed crisp. Batch43 ccHalo, except where the
-        // disc itself carries contrast: blue ON disc, and
-        // Light white glyph on the dark ccOnDisc (white-disc
-        // ON / hover inversion). Disabled dim unchanged.
+        // Batch63 halo: off-disc glyphs sit on translucent
+        // glass, not a saturated fill; blue ON disc carries
+        // its own contrast.
         readonly property color glyphHalo:
-            circ.on && circ.available && !circ.whiteDisc
-            ? "transparent"
-            : Theme.light
-              && ((circ.on && circ.available && circ.whiteDisc)
-                  || (circArea.containsMouse && !win.editing
-                      && !(circ.on && circ.available)))
-              ? "transparent" : win.ccHalo
-        CcPieceShadow { visible: circ.castShadow
-            hostHeight: circ.height; hostRadius: circ.radius }
-        // Glass finish over the veil / blue disc; the white
-        // hover + white-disc fills are already lit, skip them.
+            circ.on && circ.available ? "transparent"
+                                      : win.ccHalo
+        // Glass finish over the disc; backdrop blur/refraction
+        // for the off disc, sheen only over blue ON. Always
+        // mounted -- hover steps the veil, never unmounts (F6).
         CcGlass { anchors.fill: parent; radius: circ.radius
             veil: circ.color
             backdrop: !(circ.on && circ.available)
-            strength: circ.on && circ.available ? 0.65 : 1.0
-            visible: !(circ.on && circ.available && circ.whiteDisc)
-                     && !(circArea.containsMouse && !win.editing
-                          && !(circ.on && circ.available)) }
+            strength: circ.on && circ.available ? 0.65 : 1.0 }
         Item { anchors.fill: parent
             scale: circ.on && circ.available ? 1.0 : 0.94
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
-            GlassUI.GlassIcon { visible: circ.icon !== ""; name: circ.icon
-                weight: circ.on && circ.available ? "fill" : "bold"
+            GlassUI.GlassIcon { visible: circ.icon !== ""
+                name: circ.icon
+                weight: circ.on && circ.available
+                    ? "fill" : "bold"
                 anchors.centerIn: parent
-                width: circ.width * 0.52; height: circ.height * 0.52
-                color: circ.glyphColor; haloColor: circ.glyphHalo }
+                width: circ.width * 0.52
+                height: circ.height * 0.52
+                color: circ.glyphColor
+                haloColor: circ.glyphHalo }
             Glyph { visible: circ.glyph !== ""; kind: circ.glyph
                 anchors.centerIn: parent
-                width: circ.width * 0.50; height: circ.height * 0.50
-                tint: circ.glyphColor; haloColor: circ.glyphHalo }
-            MacGlyph { visible: circ.macGlyph !== ""; kind: circ.macGlyph
+                width: circ.width * 0.50
+                height: circ.height * 0.50
+                tint: circ.glyphColor
+                haloColor: circ.glyphHalo }
+            MacGlyph { visible: circ.macGlyph !== ""
+                kind: circ.macGlyph
+                mirror: LayoutMirroring.enabled
                 anchors.centerIn: parent
-                width: circ.width * 0.58; height: circ.height * 0.58
+                width: circ.width * 0.58
+                height: circ.height * 0.58
                 tint: circ.glyphColor; fill: circ.color
                 haloColor: circ.glyphHalo } }
-        // Dwell pause bar along the circle's lower chord (white
-        // on the blue ON fill, like the Search chip).
+        // Dwell pause bar along the circle's lower chord.
         Rectangle { height: 2; radius: 1
-            color: circ.on && circ.available ? "white" : Theme.accent
+            color: circ.on && circ.available
+                ? "white" : Theme.accent
             anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 9
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 9
             width: 34 * circ.dwellProgress
             visible: circ.dwellProgress > 0 && !circ.dwellDone }
-        MinusBadge { editKey: circ.editKey; editName: circ.name }
+        // F3: focus ring topmost above CcGlass, 2px, so Tab
+        // focus reads Dark+Light+Tinted+Clear (the old root
+        // border was painted under the backdrop canvas).
+        Rectangle { id: circFocusRing; z: 4
+            anchors.fill: parent; anchors.margins: 1
+            radius: circ.radius - 1; color: "transparent"
+            border.color: Theme.focusRing; border.width: 2
+            visible: circ.activeFocus || circ.spaceArmed }
+        // F8: glyph-only circles teach their name on hover.
+        Rectangle { id: circTip; z: 6
+            visible: opacity > 0.01
+            opacity: circTipTimer.fired && circArea.hoverInside
+                && circ.live && circ.name !== "" ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.reduceMotion ? 0 : 90 } }
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.bottom; anchors.topMargin: 6
+            width: circTipText.implicitWidth + 16; height: 22
+            radius: 6; color: win.ccGlass
+            border.color: win.ccBorder; border.width: 1
+            Text { id: circTipText; anchors.centerIn: parent
+                text: circ.name; color: win.ccInk
+                font.family: Theme.font
+                font.pixelSize: Theme.subhead } }
+        Timer { id: circTipTimer; interval: 600
+            property bool fired: false
+            onTriggered: fired = true }
+        MinusBadge { editKey: circ.editKey
+            editName: circ.name }
         MouseArea { id: circArea; anchors.fill: parent
-            enabled: !win.editing
+            enabled: circ.live
             hoverEnabled: true
-            // Plain click toggles/acts at once (Pratik Dec 23).
-            onEntered: circ.dwellStart(mouseX, mouseY)
-            onExited: circ.dwellCancel()
+            acceptedButtons: Qt.LeftButton
+                | Qt.RightButton | Qt.MiddleButton
+            cursorShape: circ.live && hoverInside
+                ? Qt.PointingHandCursor : Qt.ArrowCursor
+            // F8: circular hit area -- corners outside the
+            // disc are dead and fall through to the gaps;
+            // right/middle inside are swallowed, never
+            // reaching whatever is behind.
+            property bool hoverInside: false
+            function insideCircle(x, y) {
+                var dx = x - circ.width / 2
+                var dy = y - circ.height / 2
+                var r = circ.width / 2
+                return dx * dx + dy * dy <= r * r
+            }
+            onEntered: {
+                hoverInside = insideCircle(mouseX, mouseY)
+                if (hoverInside) {
+                    circ.dwellStart(mouseX, mouseY)
+                    circTipTimer.restart() } }
+            onExited: {
+                hoverInside = false
+                circTipTimer.stop(); circTipTimer.fired = false
+                circ.dwellCancel()
+                circ.dwellSuppressClick = false }
             onPositionChanged: mouse => {
-                if (Math.abs(mouse.x - circ.dwellX) > 8
+                var was = hoverInside
+                hoverInside = insideCircle(mouse.x, mouse.y)
+                if (!hoverInside) {
+                    circ.dwellCancel()
+                    circTipTimer.stop()
+                    circTipTimer.fired = false
+                } else if (!was) {
+                    circ.dwellStart(mouse.x, mouse.y)
+                    circTipTimer.restart()
+                } else if (Math.abs(mouse.x - circ.dwellX) > 8
                         || Math.abs(mouse.y - circ.dwellY) > 8)
                     circ.dwellStart(mouse.x, mouse.y) }
-            onClicked: circ.clicked() }
+            onPressed: mouse => {
+                if (!insideCircle(mouse.x, mouse.y)) {
+                    mouse.accepted = false; return }
+                circ.dwellCancel() }
+            onWheel: wheel => {
+                if (!insideCircle(wheel.x, wheel.y)) {
+                    wheel.accepted = false; return }
+                circ.dwellCancel(); wheel.accepted = true }
+            onClicked: mouse => {
+                if (mouse.button !== Qt.LeftButton
+                        || !insideCircle(mouse.x, mouse.y))
+                    return
+                if (circ.dwellSuppressClick) {
+                    circ.dwellSuppressClick = false; return }
+                if (Theme.keyboardNavigation)
+                    circ.forceActiveFocus()
+                circ.clicked() } }
     }
 
     // Labelled capsule (Wi-Fi / Bluetooth / Focus / detail
@@ -673,7 +840,6 @@ Window {
     // arrow; there is no press-and-press gesture.
     component Capsule: Rectangle {
         id: tile
-        property bool glassPill: true
         property string label: ""
         property string subtitle: ""
         property string icon: "check"
@@ -683,64 +849,136 @@ Window {
         // AT name for the arrow, e.g. "Wi-Fi networks".
         property string expandName: ""
         property string editKey: ""
-        property bool whiteDisc: false
-        property bool bareDisc: false
-        property string macGlyph: ""    // MacGlyph kind, replaces icon
-        // Off slash: Wi-Fi/Bluetooth carry it on macOS.
+        // Batch757 (F1/F5/F6): presented = cascade settled in
+        // the owning pane; live is the ONE gate every route
+        // (mouse, Keys, AT, dwell) reads -- Edit Controls and
+        // a missing radio are inert everywhere, not just for
+        // the mouse. Off/unavailable never greys the tile
+        // (Pratik Dec 23): glass + label stay full strength.
+        property bool presented: true
+        // Detail capsule: Back key returns to main (F9).
+        property bool detailBack: false
+        // Off slash: Wi-Fi/Bluetooth carry it on macOS;
+        // Focus never does (callers set slash:false).
         property bool slash: true
+        readonly property bool rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property bool live: tile.presented
+            && tile.available && !win.editing
+            && ShellState.controlCentreOpen
+        LayoutMirroring.enabled: tile.rtl
+        LayoutMirroring.childrenInherit: true
         signal clicked()
         signal expanded()
+        function activate() {
+            if (!tile.live) return
+            if (!win.capsuleActionAllowed()) return
+            tile.dwellCancel()
+            tile.clicked()
+        }
+        function expand() {
+            if (!tile.live || !tile.expandable) return
+            if (!win.capsuleActionAllowed()) return
+            tile.dwellCancel()
+            tile.expanded()
+        }
+        onLiveChanged: if (!tile.live) {
+            tile.dwellCancel(); tile.spaceArmed = false }
+        property bool spaceArmed: false
         height: 60; radius: height / 2
-        color: tileArea.containsMouse ? win.ccGlassHover : win.ccGlass
-        border.color: tile.activeFocus ? Theme.focusRing
-                      : win.ccBorder
-        border.width: tile.activeFocus ? 1 : 1
-        // Off never greys the tile (Pratik Dec 23): glass
-        // and label stay full strength always; only the
-        // icon circle is blue on / grey off.
+        color: (tileArea.containsMouse
+                || arrowArea.containsMouse) && tile.live
+               ? win.ccGlassHover : win.ccGlass
+        border.color: win.ccBorder
+        border.width: 1
         opacity: 1.0
-        scale: tileArea.pressed ? Theme.pressScale : 1.0
+        scale: (tileArea.pressed || arrowArea.pressed)
+               && tile.live ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on color { ColorAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
         Accessible.role: Accessible.CheckBox
+        Accessible.checkable: true
+        Accessible.checked: tile.on && tile.available
+        Accessible.disabled: !tile.live
+        Accessible.focusable: tile.live
         Accessible.name: tile.label
+            + (tile.subtitle !== "" ? ", " + tile.subtitle : "")
         Accessible.description: tile.expandable
-            ? (tile.subtitle !== "" ? tile.subtitle + ". " : "")
-              + "Click to turn " + (tile.on ? "off" : "on")
+            ? "Click to turn " + (tile.on ? "off" : "on")
               + ". Click the arrow, right-click, or press "
-              + "Right when focused, for "
+              + (tile.rtl ? "Left" : "Right")
+              + " when focused, for "
               + (tile.expandName !== "" ? tile.expandName
                                          : "details") + "."
-            : tile.subtitle
-        Accessible.checked: tile.on
-        Accessible.onPressAction: tile.clicked()
-        // Right key = arrow route, keyboard-reachable.
-        activeFocusOnTab: Theme.keyboardNavigation
-        Keys.onSpacePressed: tile.clicked()
-        Keys.onReturnPressed: tile.clicked()
-        Keys.onEnterPressed: tile.clicked() // keypad Enter
-        Keys.onRightPressed: event => {
-            if (tile.expandable) tile.expanded()
-            else event.accepted = false }
-        // Dwell control: same 1.2 s rest-to-click as CircleBtn
-        // above (see its comment). The arrow strip below is
-        // exempt: aiming at the arrow must never dwell-toggle
-        // the radio first (audit Dec 23).
+            : "Click to turn " + (tile.on ? "off" : "on") + "."
+        Accessible.onPressAction: tile.activate()
+        activeFocusOnTab: Theme.keyboardNavigation && tile.live
+        // Batch757 (F9): Space arms on press, fires on
+        // release (Esc cancels); no auto-repeat strobe, no
+        // Ctrl/Cmd/Alt activation. Forward key expands (or
+        // moves focus when not expandable), Back key returns
+        // from detail / moves focus back. RTL swaps both.
+        Keys.onPressed: event => {
+            if (event.isAutoRepeat) { event.accepted = true; return }
+            if (event.modifiers & (Qt.ControlModifier
+                    | Qt.MetaModifier | Qt.AltModifier)) {
+                event.accepted = false; return }
+            tile.dwellCancel()
+            var fwd = tile.rtl ? Qt.Key_Left : Qt.Key_Right
+            var back = tile.rtl ? Qt.Key_Right : Qt.Key_Left
+            if (event.key === Qt.Key_Space) {
+                tile.spaceArmed = true; event.accepted = true
+            } else if (event.key === Qt.Key_Return
+                       || event.key === Qt.Key_Enter) {
+                tile.activate(); event.accepted = true
+            } else if (event.key === fwd) {
+                if (tile.expandable) tile.expand()
+                else {
+                    var n = tile.nextItemInFocusChain(true)
+                    if (n) n.forceActiveFocus() }
+                event.accepted = true
+            } else if (event.key === back) {
+                if (tile.detailBack) win.view = "main"
+                else {
+                    var b = tile.nextItemInFocusChain(false)
+                    if (b) b.forceActiveFocus() }
+                event.accepted = true
+            } else if (event.key === Qt.Key_Escape) {
+                tile.spaceArmed = false; event.accepted = false
+            } else event.accepted = false
+        }
+        Keys.onReleased: event => {
+            if (event.key === Qt.Key_Space && tile.spaceArmed) {
+                tile.spaceArmed = false
+                tile.activate()
+                event.accepted = true
+            }
+        }
+        // Dwell control: same 1.2 s rest-to-click as CircleBtn.
+        // Batch757 (F6): press/Keys/wheel/gate-loss cancel, a
+        // dwell fire suppresses the following click (no
+        // rest-then-click double toggle), leaving the arrow
+        // strip back onto the pill re-arms, >8px movement
+        // after a fire re-arms without exit.
         property real dwellProgress: 0
         property bool dwellDone: false
+        property bool dwellSuppressClick: false
         property real dwellX: 0
         property real dwellY: 0
         NumberAnimation { id: tileDwellAnim; target: tile
-            property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
+            property: "dwellProgress"; from: 0; to: 1
+            duration: Theme.dwellMs
             onFinished: { tile.dwellDone = true
-                if (Theme.dwellControl
-                        && ShellState.controlCentreOpen)
-                    tile.clicked() } }
+                if (Theme.dwellControl && tile.live) {
+                    tile.dwellSuppressClick = true
+                    tile.activate() } } }
         function dwellStart(x, y) {
             tile.dwellX = x; tile.dwellY = y
-            if (Theme.dwellControl && !tile.dwellDone)
+            if (Theme.dwellControl && tile.live
+                    && !tile.dwellDone)
                 tileDwellAnim.restart()
         }
         function dwellCancel() {
@@ -757,127 +995,200 @@ Window {
             // and label never change (Pratik Dec 23).
             color: tile.on && tile.available
                    ? Theme.accent : win.ccOffDisc
-            border.color: tile.bareDisc && !tile.on ? "transparent"
-                          : win.ccBorder
+            border.color: win.ccBorder
             border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
-            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-            CcGlass { anchors.fill: parent; radius: 20; strength: 0.8
+            Behavior on color { ColorAnimation {
+                duration: Theme.reduceMotion ? 0
+                                             : Theme.fadeMs } }
+            CcGlass { anchors.fill: parent; radius: 20
+                strength: 0.8
                 veil: circle.color
-                backdrop: !(tile.on && tile.available)
-                visible: !(tile.on && tile.available && tile.whiteDisc)
-                         && !tile.bareDisc }
-            Rectangle { visible: !tile.on && !tile.bareDisc && tile.slash
+                backdrop: !(tile.on && tile.available) }
+            Rectangle { visible: !tile.on && tile.slash
                 anchors.centerIn: parent; width: 24; height: 2
                 radius: 1; rotation: -45; color: win.ccInk; z: 2 }
-            // Batch63: bareDisc glyphs (Focus moon) float on
-            // the pill glass with no disc at all, and whiteDisc
-            // ON in Dark is translucent white -- same wash as
-            // CircleBtn above, same ccHalo. Blue ON, dark
-            // ccOffDisc, and Light white-on-dark-disc carry
-            // their own contrast: no halo.
-            readonly property color glyphHalo:
-                tile.bareDisc
-                ? (Theme.light && tile.on && tile.available
-                   ? "transparent" : win.ccHalo)
-                : tile.on && tile.available && tile.whiteDisc
-                  && !Theme.light ? win.ccHalo : "transparent"
-            GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
-                   visible: tile.macGlyph === ""
-                   weight: tile.on && tile.available ? "fill" : "bold"
+            GlassUI.GlassIcon { anchors.centerIn: parent
+                   name: tile.icon
+                   weight: tile.on && tile.available
+                           ? "fill" : "bold"
                    width: 24; height: 24
-                   haloColor: circle.glyphHalo
                    color: tile.on && tile.available
-                          ? (tile.whiteDisc ? win.ccOnInk : "white")
-                          : win.ccInk }
-            MacGlyph { anchors.centerIn: parent; kind: tile.macGlyph
-                   visible: tile.macGlyph !== ""
-                   width: 27; height: 27
-                   haloColor: circle.glyphHalo
-                   tint: tile.on && tile.available
-                         ? (tile.whiteDisc ? win.ccOnInk : "white")
-                         : win.ccInk
-                   fill: circle.color } }
+                          ? "white" : win.ccInk } }
+        // Batch757 (F8): one elided label line + subtitle
+        // always fit the 60px pill; the arrow strip's 36px
+        // is reserved so text never runs under the chevron.
         Column { anchors.left: circle.right
-                 anchors.leftMargin: tile.bareDisc ? -2 : 10
-                 anchors.right: parent.right; anchors.rightMargin: 8
-                 anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                 anchors.leftMargin: 10
+                 anchors.right: parent.right
+                 anchors.rightMargin: tile.expandable ? 36 : 8
+                 anchors.verticalCenter: parent.verticalCenter
+                 spacing: 1; clip: true
             Text { text: tile.label; color: win.ccInk
                 style: win.ccTextStyle; styleColor: win.ccHalo
-                   wrapMode: Text.Wrap; maximumLineCount: 2
-                   Accessible.ignored: true // name/description on tile
+                   elide: Text.ElideRight; maximumLineCount: 1
+                   Accessible.ignored: true
                    width: parent.width
-                   font.family: Theme.font; font.pixelSize: 16; font.bold: true }
-            Text { text: tile.subtitle; visible: tile.subtitle !== ""
+                   font.family: Theme.font; font.pixelSize: 16
+                   font.bold: true }
+            Text { text: tile.subtitle
+                visible: tile.subtitle !== ""
                 style: win.ccTextStyle; styleColor: win.ccHalo
                 font.weight: win.ccMutedWeight
                    Accessible.ignored: true
-                   color: win.ccMuted; elide: Text.ElideRight; width: parent.width
+                   color: win.ccMuted; elide: Text.ElideRight
+                   maximumLineCount: 1; width: parent.width
                    font.family: Theme.font; font.pixelSize: 14 } }
-        // Dwell pause filling along the capsule foot.
+        // Dwell pause filling along the capsule foot
+        // (mirrored in RTL by LayoutMirroring above).
         Rectangle { height: 2; radius: 1; color: Theme.accent
             anchors.left: parent.left; anchors.leftMargin: 18
             anchors.bottom: parent.bottom; anchors.bottomMargin: 4
             width: (parent.width - 36) * tile.dwellProgress
             visible: tile.dwellProgress > 0 && !tile.dwellDone }
-        // Hover-reveal expand chevron (video 01:52); none at
-        // rest. Batch64: bare ccMuted glyph on pill glass
-        // washed pale Dark over lavender/white stripe
-        // (hover-forced scout, same study wallpaper) while
-        // haloed labels beside it stayed crisp -- batch43
-        // ccHalo, same as CircleBtn. Dec 23 (Pratik): the
-        // arrow is a real button now -- its own 36px hit
-        // strip above the pill MouseArea, click opens the
-        // available-devices list, never toggles.
-        GlassUI.GlassIcon { name: "chevron-right"; width: 14; height: 14
+        // Batch757 (F2): the arrow boundary is visible at
+        // rest (hairline divider + muted chevron), full
+        // strength on hover/focus/press -- touch and
+        // no-hover users see where toggle ends and the
+        // detail list begins (Pratik Dec 23 arrow grammar).
+        Rectangle { id: arrowDivider; width: 1
+            height: parent.height - 24
+            anchors.right: parent.right
+            anchors.rightMargin: 36
+            anchors.verticalCenter: parent.verticalCenter
+            color: win.ccBorder
+            opacity: tile.expandable && !win.editing ? 0.7 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.reduceMotion ? 0
+                                             : Theme.fadeMs } } }
+        GlassUI.GlassIcon { name: "chevron-right"
+            width: 14; height: 14
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             haloColor: win.ccHalo
-            color: arrowArea.containsMouse ? win.ccInk : win.ccMuted
-            opacity: tile.expandable
-                     && (tileArea.containsMouse
-                         || arrowArea.containsMouse)
-                     && !win.editing ? 1 : 0
+            rotation: tile.rtl ? 180 : 0
+            color: arrowArea.containsMouse || arrowBtn.activeFocus
+                   || arrowArea.pressed
+                   ? win.ccInk : win.ccMuted
+            opacity: tile.expandable && !win.editing
+                     ? (tileArea.containsMouse
+                        || arrowArea.containsMouse
+                        || arrowBtn.activeFocus
+                        || arrowArea.pressed ? 1 : 0.55)
+                     : 0
             Behavior on opacity { NumberAnimation {
-                duration: Theme.fadeMs } } }
-        MinusBadge { editKey: tile.editKey; editName: tile.label }
+                duration: Theme.reduceMotion ? 0
+                                             : Theme.fadeMs } } }
+        // Batch757 (F10): focus ring above the CcGlass
+        // backdrop canvas, never the root 1px border under it.
+        Rectangle { id: capsuleFocusRing
+            anchors.fill: parent; anchors.margins: -2
+            radius: tile.radius + 2; color: "transparent"
+            border.color: Theme.focusRing; border.width: 2
+            visible: tile.activeFocus || tile.spaceArmed
+            z: 10 }
+        MinusBadge { editKey: tile.editKey; editName: tile.label
+            x: tile.rtl ? tile.width - 15 : -6 }
         MouseArea { id: tileArea; anchors.fill: parent
-            enabled: !win.editing
+            enabled: tile.live
             hoverEnabled: true
             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                             | Qt.MiddleButton
             onEntered: tile.dwellStart(mouseX, mouseY)
-            onExited: tile.dwellCancel()
+            onExited: { tile.dwellCancel()
+                        tile.dwellSuppressClick = false }
             onPositionChanged: mouse => {
                 if (Math.abs(mouse.x - tile.dwellX) > 8
-                        || Math.abs(mouse.y - tile.dwellY) > 8)
-                    tile.dwellStart(mouse.x, mouse.y) }
+                        || Math.abs(mouse.y - tile.dwellY) > 8) {
+                    tile.dwellDone = false
+                    tile.dwellStart(mouse.x, mouse.y) } }
+            onPressed: tile.dwellCancel()
+            onWheel: wheel => { tile.dwellCancel()
+                                wheel.accepted = true }
+            onDoubleClicked: mouse => { mouse.accepted = true }
             // Plain click toggles at once; right-click is an
-            // alias for the arrow. No press gesture.
+            // alias for the arrow; middle is swallowed.
             onClicked: mouse => {
-                if (mouse.button === Qt.RightButton) {
-                    if (tile.expandable) tile.expanded() }
-                else tile.clicked() } }
-        // Arrow hit strip: above tileArea so the click can
-        // never fall through and toggle. Hovering it cancels
-        // dwell (aiming at the arrow is not resting on the
-        // toggle). Accessible as its own button.
-        MouseArea { id: arrowArea
+                if (mouse.button === Qt.MiddleButton) return
+                if (tile.dwellSuppressClick) {
+                    tile.dwellSuppressClick = false; return }
+                if (mouse.button === Qt.RightButton) tile.expand()
+                else tile.activate() } }
+        // Arrow button: focusable Item + hit strip above
+        // tileArea so the click can never fall through and
+        // toggle. Hovering it cancels dwell (aiming at the
+        // arrow is not resting on the toggle); leaving it
+        // back onto the pill re-arms dwell (F6).
+        Item { id: arrowBtn
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: 36
-            enabled: tile.expandable && !win.editing
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
+            visible: tile.expandable
+            property bool spaceArmed: false
+            activeFocusOnTab: Theme.keyboardNavigation
+                              && tile.live && tile.expandable
             Accessible.role: Accessible.Button
             Accessible.name: tile.expandName !== ""
                 ? tile.expandName : tile.label + " details"
-            Accessible.onPressAction: tile.expanded()
-            onEntered: tile.dwellCancel()
-            onClicked: tile.expanded() }
+            Accessible.disabled: !tile.live
+            Accessible.focusable: tile.live && tile.expandable
+            Accessible.onPressAction: tile.expand()
+            Keys.onPressed: event => {
+                if (event.isAutoRepeat) {
+                    event.accepted = true; return }
+                if (event.modifiers & (Qt.ControlModifier
+                        | Qt.MetaModifier | Qt.AltModifier)) {
+                    event.accepted = false; return }
+                tile.dwellCancel()
+                if (event.key === Qt.Key_Space) {
+                    arrowBtn.spaceArmed = true
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Return
+                           || event.key === Qt.Key_Enter) {
+                    tile.expand(); event.accepted = true
+                } else if (event.key === (tile.rtl
+                           ? Qt.Key_Right : Qt.Key_Left)) {
+                    tile.forceActiveFocus()
+                    event.accepted = true
+                } else event.accepted = false
+            }
+            Keys.onReleased: event => {
+                if (event.key === Qt.Key_Space
+                        && arrowBtn.spaceArmed) {
+                    arrowBtn.spaceArmed = false
+                    tile.expand()
+                    event.accepted = true
+                }
+            }
+            Rectangle { anchors.fill: parent
+                anchors.margins: 2; radius: 18
+                color: "transparent"
+                border.color: Theme.focusRing; border.width: 2
+                visible: arrowBtn.activeFocus
+                         || arrowBtn.spaceArmed
+                z: 10 }
+            MouseArea { id: arrowArea; anchors.fill: parent
+                enabled: tile.live && tile.expandable
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                onEntered: tile.dwellCancel()
+                onExited: mouse => {
+                    if (tileArea.containsMouse && tile.live)
+                        tile.dwellStart(arrowBtn.x + mouse.x,
+                                        mouse.y) }
+                onPressed: tile.dwellCancel()
+                onWheel: wheel => { tile.dwellCancel()
+                                    wheel.accepted = true }
+                onDoubleClicked: mouse => {
+                    mouse.accepted = true }
+                onClicked: mouse => {
+                    if (mouse.button === Qt.MiddleButton) return
+                    tile.expand() } } }
     }
 
     // One available-device row in the Wi-Fi / Bluetooth
@@ -1031,13 +1342,12 @@ Window {
                             // beside Now Playing).
                             width: win.isShown("wifi")
                                    || win.isShown("bluetooth") ? 153 : 0
-                            // Click toggles at once; hover arrow
-                            // opens the networks list. Tiles show
-                            // with honest On/Off even when no
-                            // radio is present (VM): the toggle
-                            // attempt reports through status, the
-                            // list reads "No networks found" --
-                            // never an unavailable label.
+                            // Click toggles at once; arrow opens
+                            // the networks list. No radio (VM):
+                            // pill stays full strength, never an
+                            // unavailable label, but inert
+                            // (batch757 F5); list reads
+                            // "No networks found".
                             Capsule { width: parent.width
                                 visible: win.isShown("wifi")
                                 editKey: "wifi"
@@ -1045,7 +1355,14 @@ Window {
                                 expandable: true
                                 expandName: "available Wi-Fi networks"
                                 on: System.wifiOn
-                                subtitle: System.wifiOn ? "On" : "Off"
+                                available: System.wifiAvailable
+                                presented: win.view === "main"
+                                           && win.stages[0] > 0.99
+                                // Batch757 (F4): joined SSID
+                                // like macOS, else On/Off.
+                                subtitle: !System.wifiOn ? "Off"
+                                    : System.wifiSsid !== ""
+                                      ? System.wifiSsid : "On"
                                 onClicked: win.status =
                                     System.setWifi(!System.wifiOn) ? ""
                                     : "Wi-Fi couldn't change"
@@ -1057,7 +1374,15 @@ Window {
                                 expandable: true
                                 expandName: "available Bluetooth devices"
                                 on: System.bluetoothOn
-                                subtitle: System.bluetoothOn ? "On" : "Off"
+                                available: System.bluetoothAvailable
+                                presented: win.view === "main"
+                                           && win.stages[0] > 0.99
+                                subtitle: !System.bluetoothOn
+                                    ? "Off"
+                                    : win.bluetoothConnectedName
+                                          !== ""
+                                      ? win.bluetoothConnectedName
+                                      : "On"
                                 onClicked: win.status =
                                     System.setBluetooth(!System.bluetoothOn)
                                     ? "" : "Bluetooth couldn't change"
@@ -1275,13 +1600,13 @@ Window {
                         opacity: win.stages[1]
                         transform: Translate { y: (1 - win.stages[1]) * 12 }
                         CircleBtn { width: 60; height: 60
+                            presented: win.stages[1] > 0.99
                             visible: win.isShown("stage")
                             editKey: "stage"
                             macGlyph: "stage"
                             name: "Stage"
-                            description: win.stageOn
-                                ? "On. Recent-apps strip on the desktop."
-                                : "Off"
+                            description:
+                                "Recent-apps strip on the desktop"
                             on: win.stageOn
                             onClicked: {
                                 ShellPrefs.sharedSet(
@@ -1289,15 +1614,19 @@ Window {
                                     !win.stageOn)
                                 win.loadPrefs() } }
                         CircleBtn { width: 60; height: 60
+                            presented: win.stages[1] > 0.99
                             visible: win.isShown("dark")
                             editKey: "dark"
                             macGlyph: "darkmode"; name: "Dark Mode"
-                            description: Theme.light ? "Off" : "On"
+                            description: Theme.light
+                                ? "Turn on Dark Mode"
+                                : "Turn off Dark Mode"
                             on: !Theme.light
                             onClicked: {
                                 Theme.light = !Theme.light
                                 ShellPrefs.setAppearanceLight(Theme.light) } }
                         CircleBtn { width: 60; height: 60
+                            presented: win.stages[1] > 0.99
                             visible: win.isShown("screenshot")
                             editKey: "screenshot"
                             icon: "screenshot"; name: "Screenshot"
@@ -1312,18 +1641,19 @@ Window {
                                 - (win.isShown("screenshot") ? 70 : 0)
                             visible: win.isShown("focus")
                             editKey: "focus"
-                            // Off: "Focus" one line, grey moon
-                            // disc. On: blue moon disc + "On"
-                            // (Pratik Dec 23 on/off grammar).
-                            // Checked state still announces off.
+                            // Grey moon disc off, blue on;
+                            // subtitle always present so the
+                            // label never jumps (batch757 F4).
                             label: Notifications.focusMode
                                    && Notifications.focusModeName !== ""
                                    ? Notifications.focusModeName : "Focus"
                             icon: "focus"; expandable: true; slash: false
                             expandName: "Focus details"
                             on: Notifications.focusMode
+                            presented: win.view === "main"
+                                       && win.stages[1] > 0.99
                             subtitle: Notifications.focusMode
-                                      ? "On" : ""
+                                      ? "On" : "Off"
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
                             onExpanded: win.view = "focus" }
@@ -1705,14 +2035,42 @@ Window {
                         transform: Translate { y: (1 - win.detailStages[1]) * 10 }
                         visible: win.view === "wifi" || win.view === "bluetooth"
                                  || win.view === "focus"
+                        // Batch757 (F3/F4/F5): detail speaks
+                        // the main pill's grammar -- Focus
+                        // keeps its mode name, no slash, and
+                        // subtitles name SSID/device.
                         label: win.view === "wifi" ? "Wi-Fi"
-                             : win.view === "bluetooth" ? "Bluetooth" : "Focus"
+                             : win.view === "bluetooth"
+                               ? "Bluetooth"
+                               : Notifications.focusMode
+                                 && Notifications.focusModeName
+                                        !== ""
+                                 ? Notifications.focusModeName
+                                 : "Focus"
                         icon: win.view === "wifi" ? "wifi"
                             : win.view === "bluetooth" ? "bluetooth" : "focus"
+                        slash: win.view !== "focus"
+                        detailBack: true
+                        available: win.view === "wifi"
+                            ? System.wifiAvailable
+                            : win.view === "bluetooth"
+                              ? System.bluetoothAvailable : true
+                        presented: win.detailStages[1] > 0.99
                         on: win.view === "wifi" ? System.wifiOn
                           : win.view === "bluetooth" ? System.bluetoothOn
                           : Notifications.focusMode
-                        subtitle: on ? "On" : "Off"
+                        subtitle: win.view === "wifi"
+                            ? (!System.wifiOn ? "Off"
+                               : System.wifiSsid !== ""
+                                 ? System.wifiSsid : "On")
+                            : win.view === "bluetooth"
+                              ? (!System.bluetoothOn ? "Off"
+                                 : win.bluetoothConnectedName
+                                       !== ""
+                                   ? win.bluetoothConnectedName
+                                   : "On")
+                              : (Notifications.focusMode
+                                 ? "On" : "Off")
                         onClicked: {
                             if (win.view === "focus")
                                 Notifications.setFocusMode(
@@ -1927,8 +2285,12 @@ Window {
                         anchors.horizontalCenter: parent.horizontalCenter
                         Column { spacing: 5
                             CircleBtn { width: 60; height: 60
+                                presented: win.detailStages[3] > 0.99
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 macGlyph: "darkmode"; name: "Dark Mode"
+                                description: Theme.light
+                                    ? "Turn on Dark Mode"
+                                    : "Turn off Dark Mode"
                                 on: !Theme.light
                                 onClicked: {
                                     Theme.light = !Theme.light
@@ -1948,10 +2310,13 @@ Window {
                                    font.pixelSize: Theme.subhead } }
                         Column { spacing: 5
                             CircleBtn { width: 60; height: 60
+                                presented: win.detailStages[3] > 0.99
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 icon: "night"; name: "Night Shift"
                                 on: win.nightShiftOn
-                                    description: "Toggle Night Shift"
+                                description: win.nightShiftOn
+                                    ? "Turn Night Shift off"
+                                    : "Turn Night Shift on"
                                 onClicked: {
                                     if (System.setNightShift(!win.nightShiftOn))
                                         win.status = ""
@@ -2008,6 +2373,7 @@ Window {
                     // own blurred backdrop + ccInk DemiBold at
                     // the same 24h size. No scrim/slab.
                     PillButton { opacity: win.detailStages[5]
+                        enabled: win.detailStages[5] > 0.99
                         floating: true; compact: true
                         backdropSurface: "controlcentre"
                         label: (win.view === "wifi" ? "Wi-Fi"
@@ -2238,7 +2604,7 @@ Window {
                                    font.weight: win.ccMutedWeight
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            PillButton { id: donePick; label: "Done"
+                            PillButton { id: donePick; label: qsTr("Done")
                                 primary: true
                                 onClicked: win.view = "edit" } }
                     } }
