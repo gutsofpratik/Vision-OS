@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
-qt_add_executable(glass-files src/main.cpp src/filesmodel.cpp src/contextmenu.cpp src/pathsafety.cpp src/appinstall.cpp src/archivebrowse.cpp src/openwith.cpp src/savedsearch.cpp src/grouping.cpp src/permissions.cpp src/filekind.cpp src/contentsniff.cpp src/tagscan.cpp src/mimeicon.cpp src/mimeiconprovider.cpp)
+qt_add_executable(glass-files src/main.cpp src/filesmodel.cpp src/contextmenu.cpp src/pathsafety.cpp src/appinstall.cpp src/archivebrowse.cpp src/openwith.cpp src/savedsearch.cpp src/grouping.cpp src/permissions.cpp src/filekind.cpp src/contentsniff.cpp src/tagscan.cpp src/mimeicon.cpp src/mimeiconprovider.cpp src/docview.cpp)
 qt_add_qml_module(glass-files
     URI GlassFiles VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassFiles
@@ -34,15 +34,12 @@ install(FILES data/org.glassos.Files.metainfo.xml
 # Vision picker instead of the raw KDE/GTK chooser. Own D-Bus
 # service binary; PortalPicker.qml is embedded in THIS binary
 # as qrc:/GlassFiles/qml/PortalPicker.qml (batch644 F1: it was
+# in no target at all, so the service exited on empty
+# rootObjects and the portal fell back to the KDE chooser).
 # The GlassFiles QML module's resources live in the glass-files
 # binary only; the standalone portal/preview binaries must embed
 # their own QML or qrc:/GlassFiles/qml/... does not exist in
 # them (verified offscreen Dec 26: engine load failed).
-qt_add_resources(glass-file-portal "glass-portal-qml"
-    PREFIX "/GlassFiles/qml" BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml"
-    FILES qml/PortalPicker.qml)
-# in no target at all, so the service exited on empty
-# rootObjects and the portal fell back to the KDE chooser).
 qt_add_executable(glass-file-portal src/portalmain.cpp)
 qt_add_resources(glass-file-portal "portal-picker"
     PREFIX "/GlassFiles/qml"

@@ -4362,12 +4362,6 @@ QString SystemController::voiceCommandFor(
             return QStringLiteral("open:")+apps.value(name);
     }
     return QString();
-    if(m_locked){
-        setDictation(QStringLiteral("unavailable"),
-            QStringLiteral("Voice control is unavailable "
-                           "while the screen is locked"));
-        return false;
-    }
 }
 bool SystemController::runVoiceCommand(const QString& transcript){
     // Security batch995: re-check at execution, so a transcript

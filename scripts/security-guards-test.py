@@ -7366,9 +7366,25 @@ check("D492 music album key NFC + case-fold identity",
 _mime323 = read("profile/airootfs/etc/xdg/mimeapps.list")
 _shell323 = read("packaging/glass-shell/PKGBUILD")
 check("D493 mimeapps external handlers in glass-shell depends",
-      all(h in _mime323 for h in ("mpv.desktop", "org.kde.okular.desktop",
-                                  "org.kde.gwenview.desktop"))
+      all(h in _mime323 for h in ("mpv.desktop",
+                                  "org.kde.gwenview.desktop",
+                                  "application/pdf=org.glassos.Preview.desktop",
+                                  "application/epub+zip=org.glassos.Preview.desktop"))
+      and "org.kde.okular.desktop" not in _mime323
       and all(f"'{p}'" in _shell323 for p in ("mpv", "okular", "gwenview")))
+
+# --- DocViewer Dec 26: hidden system Preview handler ---
+# glass-preview must stay NoDisplay (never Launcher/app lists),
+# trusted-only like every glass-* program, the mimeapps
+# default for documents, and OpenWith must keep NoDisplay
+# handlers launchable while allApps excludes them.
+check("DocViewer hidden Preview handler, document defaults",
+      "NoDisplay=true" in read("apps/glass-files/data/org.glassos.Preview.desktop")
+      and 'QStringLiteral("glass-preview")' in shell_trusted
+      and "application/pdf=org.glassos.Preview.desktop" in read("profile/airootfs/etc/xdg/mimeapps.list")
+      and "org.kde.okular.desktop" not in read("profile/airootfs/etc/xdg/mimeapps.list")
+      and "scanCached(roots)" in read("apps/glass-files/src/openwith.cpp")
+      and "if (!app.noDisplay) out.append(app)" in read("apps/glass-files/src/openwith.cpp"))
 
 # batch611 guard
 # --- (renumbered, batch611) Store catalog image URLs judged (security611):

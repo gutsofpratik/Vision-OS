@@ -23,7 +23,6 @@ Rectangle {
     property color borderColor: "transparent"
     property real borderWidth: 0
     // color / gradient are Rectangle's own, set by GlassWindow.
-    antialiasing: true // see GlassWindowCornerRect (Dec 26)
     // Decorative chrome paint only (batch852 F2/F8): antialiased
     // arcs (Rectangle defaults AA off; the 22px corners stair-
     // stepped over contrasting wallpaper, worst Clear/light and

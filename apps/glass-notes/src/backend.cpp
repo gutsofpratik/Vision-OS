@@ -2952,8 +2952,6 @@ bool atomicWriteFile(const QString& path, const QByteArray& data,
     return true;
 }
 // Sync-folder content is untrusted: an attachment entry may be a
-    if (isSymlinkPath(src)) return false; // never import a target
-    if (isSymlinkPath(dst) && !QFile::remove(dst)) return false;
 // symlink to a FIFO (open blocks sync forever), /dev/zero (copy
 // never ends) or a file far past the 25 MB attachment cap. Only a
 // regular file within the stored-attachment bound may be hashed
@@ -2963,6 +2961,8 @@ bool syncAttachmentOk(const QString& path) {
     return info.isFile() && info.size() <= kMaxStoredAttachmentBytes;
 }
 bool atomicCopyFile(const QString& src, const QString& dst) {
+    if (isSymlinkPath(src)) return false; // never import a target
+    if (isSymlinkPath(dst) && !QFile::remove(dst)) return false;
     if (!syncAttachmentOk(src)) return false;
     if (QFileInfo(src).canonicalFilePath()
         == QFileInfo(dst).canonicalFilePath()
@@ -2970,7 +2970,6 @@ bool atomicCopyFile(const QString& src, const QString& dst) {
         return true;
     QFile in(src);
     if (!in.open(QIODevice::ReadOnly)) return false;
-    if (isSymlinkPath(path)) return QString();
     QSaveFile out(dst);
     if (!out.open(QIODevice::WriteOnly)) return false;
     char buf[65536];
@@ -2987,6 +2986,7 @@ bool atomicCopyFile(const QString& src, const QString& dst) {
     return out.commit();
 }
 QString fileHash(const QString& path) {
+    if (isSymlinkPath(path)) return QString();
     if (!syncAttachmentOk(path)) return QString();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return QString();

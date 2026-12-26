@@ -573,7 +573,6 @@ Item {
                             required property int index
                             width: list.width; height: Theme.sidebarRow
                             radius: Theme.radiusRow
-                            activeFocusOnTab: true
                             readonly property bool isMulti:
                                 column.colIndex === root.activeColumn
                                 && root.multiPaths.indexOf(

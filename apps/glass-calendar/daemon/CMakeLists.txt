@@ -11,13 +11,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core DBus Qml Network)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus Qml Network)
 
 add_executable(glass-calendard main.cpp
     ../src/backend.cpp ../src/caldav.cpp ../src/icalendar.cpp)
-target_include_directories(glass-calendard PRIVATE ../src ../../common)
+target_include_directories(glass-calendard PRIVATE ../src ${CMAKE_CURRENT_SOURCE_DIR}/../../../common)
 target_link_libraries(glass-calendard PRIVATE
-    Qt6::Core Qt6::DBus Qt6::Qml Qt6::Network)
+    Qt6::Core Qt6::Gui Qt6::DBus Qt6::Qml Qt6::Network)
 
 install(TARGETS glass-calendard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # The preset enables the unit in every user session by default

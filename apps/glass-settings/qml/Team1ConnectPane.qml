@@ -2984,13 +2984,6 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
     // Destructive + live: confirm before deleting a saved profile.
     // Destructive + live: confirm before deleting the profile.
     GlassDialog { id: serviceDeleteDialog; destructive: true
-        Repeater { model: root.sections
-            delegate: T1Section { id: s
-                enabled: !(root.sub === "net-iface" && !root.ifaceIsPrimary)
-                required property var modelData
-                title: s.modelData[0]; rows: s.modelData[1]
-                ctx: root.subTitle
-                onNavClicked: (t, tg) => root.goSub(t, tg) } }
         title: qsTr("Delete “%1”?").arg(
             root.mapVal(Backend.networkInfo, "connection") || "")
         message: qsTr("This saved NetworkManager profile is removed and the connection drops. You can add the service again later.")

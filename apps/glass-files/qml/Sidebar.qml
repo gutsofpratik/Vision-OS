@@ -731,12 +731,6 @@ GlassSidebar {
                     required property string modelData
                     LayoutMirroring.enabled:
                         Qt.application.layoutDirection === Qt.RightToLeft
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: qsTr("%1 tag").arg(tagItem.modelData)
-                    Accessible.selected: root.model.tagFilter
-                                         === tagItem.modelData
-                    Accessible.onPressAction:
-                        root.model.showTag(tagItem.modelData)
                     readonly property bool sidebarRow: true
                     readonly property string rowLabel: tagItem.modelData
                     visible: !root._hideTags

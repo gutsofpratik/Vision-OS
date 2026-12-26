@@ -195,11 +195,6 @@ public:
 
     bool active() const { return m_current.has_value(); }
     QString mode() const { return m_current ? m_current->mode : QString(); }
-        // Security batch985: master turned OFF while the picker
-        // was open -- the pick must not become a grant.
-        if (m_current && !portalprivacy::filesAndFoldersMasterOn()) {
-            finish(2, {}); return;
-        }
     QString title() const { return m_current ? m_current->title : QString(); }
     QString acceptLabel() const {
         if (!m_current) return QString();
@@ -274,12 +269,6 @@ public:
             m[QStringLiteral("label")] = tr(r.label);
             m[QStringLiteral("path")] = p;
             m[QStringLiteral("icon")] = QString::fromLatin1(r.icon);
-        // Security batch985: Files and Folders master OFF -- no
-        // picker, no queue slot, no URIs; answer at once.
-        if (!portalprivacy::filesAndFoldersMasterOn()) {
-            reply(r, 2, {});
-            return;
-        }
             out << m;
         }
         return out;
@@ -339,6 +328,11 @@ public:
     // deleted target folder (batch644 F3/F9).
     Q_INVOKABLE bool accept(const QStringList& paths) {
         if (!m_current || paths.isEmpty()) return false;
+        // Security batch985: master turned OFF while the picker
+        // was open -- the pick must not become a grant.
+        if (!portalprivacy::filesAndFoldersMasterOn()) {
+            finish(2, {}); return false;
+        }
         QStringList uris;
         if (m_current->mode == QLatin1String("save")) {
             const QFileInfo fi(paths.first());
@@ -482,6 +476,12 @@ private:
         r.sender = message().service();
         r.handle = handle;
         r.mode = mode;
+        // Security batch985: Files and Folders master OFF -- no
+        // picker, no queue slot, no URIs; answer at once.
+        if (!portalprivacy::filesAndFoldersMasterOn()) {
+            reply(r, 2, {});
+            return;
+        }
         // The handle path is caller-named. Refuse the portal's
         // own object path and duplicates of in-flight handles:
         // registering over them fails silently, and the later

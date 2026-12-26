@@ -1011,7 +1011,7 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
             Rectangle { id: notifItem; required property var modelData
                 required property int index
                 property real entered: 0
-                opacity: entered
+                opacity: entered * (win.authBusy ? 0.45 : 1) // batch887 F4
                 transform: Translate { x: (1 - notifItem.entered) * -24 }
                 SequentialAnimation {
                     PauseAnimation { duration: win.reduceMotion ? 0 : notifItem.index * 60 }
@@ -1085,7 +1085,6 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 // first need it. One activate() for mouse, keys
                 // and Accessible press, confirm step included.
                 activeFocusOnTab: ShellState.locked
-                opacity: win.authBusy ? 0.45 : 1 // batch887 F4
                 Keys.onDownPressed: nextItemInFocusChain().forceActiveFocus()
                 Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
                 function activate() {

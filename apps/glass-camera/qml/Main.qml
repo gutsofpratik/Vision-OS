@@ -618,7 +618,6 @@ GlassWindow {
                        : Camera.previewError ? Camera.previewError
                        : qsTr("%1 is ready. The shutter saves a photo "
                               + "to Pictures.").arg(win.device.name)
-                   textFormat: Text.PlainText
                    color: Qt.rgba(1, 1, 1,
                                   Theme.increaseContrast ? 0.92 : 0.68)
                    font.family: Theme.font; font.pixelSize: Theme.fontSize

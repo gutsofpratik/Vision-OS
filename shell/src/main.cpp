@@ -352,7 +352,7 @@ Window {
             QStringLiteral(
                 "customize/desktop-dock-automatically-hide-and-show-the-dock"),
             QString()).toString();
-    auto reanchorDock = [&dockWatcher, dockWindow, sharedPath,
+    auto reanchorDock = [&dockWatcher, dockWindow, stageWindow, sharedPath,
                          dockStamp, &lastDockStamp, &lastDockPos]() {
         if (QFileInfo::exists(sharedPath)
             && !dockWatcher.files().contains(sharedPath))

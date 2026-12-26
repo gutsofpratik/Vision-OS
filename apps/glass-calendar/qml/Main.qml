@@ -1148,7 +1148,6 @@ GlassWindow {
                anchors.rightMargin: Theme.space10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
-               textFormat: Text.PlainText
                text: field.placeholder
                color: field.enabled ? Theme.muted : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -4246,30 +4245,6 @@ GlassWindow {
                     Row { spacing: 8
                         GlassButton { label: qsTr("Export…")
                                       onClicked: win.exportIcs() }
-    GlassDialog {
-        id: discardDialog
-        title: qsTr("Discard unsaved changes?")
-        message: qsTr("This event has unsaved changes.")
-        confirmLabel: qsTr("Discard"); cancelLabel: qsTr("Keep Editing")
-        onConfirmed: win.runPending() }
-    // Event menu: existing Edit/Duplicate/Delete only (F5)
-    MouseArea { anchors.fill: parent; z: 210; visible: win.eventMenuOpen
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onClicked: win.eventMenuOpen = false }
-    GlassPanel { visible: win.eventMenuOpen; z: 211
-        x: Math.max(6, Math.min(win.eventMenuX, win.width - 196))
-        y: Math.max(6, Math.min(win.eventMenuY, win.height - 130))
-        width: 188; height: 118; radius: Theme.radiusMenu
-        color: Theme.panelColor
-        Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
-            GlassButton { width: parent.width; label: qsTr("Edit")
-                onClicked: { win.eventMenuOpen = false; win.openEdit(win.eventMenuEv) } }
-            GlassButton { width: parent.width; label: qsTr("Duplicate")
-                onClicked: { win.eventMenuOpen = false
-                    win.openEdit(win.eventMenuEv); win.duplicateInspector() } }
-            GlassButton { width: parent.width; label: qsTr("Delete"); danger: true
-                onClicked: { win.eventMenuOpen = false
-                    win.openEdit(win.eventMenuEv); win.askDelete() } } } }
                         GlassButton { label: qsTr("Import…")
                                       onClicked: win.importIcs() } }
                     Text { width: parent.width; wrapMode: Text.Wrap

@@ -2770,7 +2770,7 @@ GlassWindow {
                                             win.openPhoto(
                                                 tile.modelData.item.path)
                                         Image {
-                                            id: tileImg
+                                            id: tileImgAlt
                                             anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
@@ -2782,7 +2782,7 @@ GlassWindow {
                                         // broken tile, not a blank.
                                         Icon { anchors.centerIn: parent
                                             kind: "image"
-                                            visible: tileImg.status === Image.Error
+                                            visible: tileImgAlt.status === Image.Error
                                             width: 28; height: 28
                                             stroke: Theme.muted }
                                         Rectangle {

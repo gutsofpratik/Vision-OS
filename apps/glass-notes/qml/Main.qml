@@ -2562,8 +2562,6 @@ GlassWindow {
                                Accessible.role: Accessible.AlertMessage
                                Accessible.name: Notes.error
                                text: Notes.error; color: Theme.dangerText
-                               Accessible.role: Accessible.AlertMessage
-                               Accessible.name: Notes.error
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                width: parent.width; wrapMode: Text.Wrap }

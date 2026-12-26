@@ -2,13 +2,14 @@
 # Build on Arch:  cd packaging/glass-files && makepkg -f
 pkgname=glass-files
 pkgver=0.1.0
-pkgrel=60
+pkgrel=61
 pkgdesc="Vision OS Files: Finder-like file manager"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # bsdtar (libarchive) extract + unzip/tar fallback, udisksctl eject
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libarchive' 'unzip' 'tar' 'udisks2'
+# poppler: system Preview viewer PDF rendering (pdftoppm/pdfinfo/pdftotext)
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libarchive' 'unzip' 'tar' 'udisks2' 'poppler'
          'glass-terminal' 'xdg-utils' 'xdg-terminal-exec'
          'xdg-user-dirs')  # standard home folders + user-dirs.dirs at login on installed systems (batch760)
 optdepends=('glass-icon-theme: icon-theme mimetype artwork (drawn icons without it)'

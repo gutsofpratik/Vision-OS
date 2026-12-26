@@ -2288,12 +2288,6 @@ void FilesModel::navigateStandard(const QString& kind) {
     // locations (home, computer, applications) are never created.
     static const QStringList kUserKinds = {
         QStringLiteral("desktop"), QStringLiteral("documents"),
-    if (PathSafety::isProtected(oldPath)) {
-        emit error(tr("\u201c%1\u201d is a system folder and "
-                      "cannot be renamed.")
-                       .arg(displayPathName(oldPath)));
-        return false;
-    }
         QStringLiteral("downloads"), QStringLiteral("pictures"),
         QStringLiteral("music"), QStringLiteral("movies")};
     if (!p.isEmpty() && kUserKinds.contains(kind)
@@ -2386,6 +2380,12 @@ bool FilesModel::renamePath(const QString& path, const QString& newName) {
         return false;
     }
     const QString oldPath = path;
+    if (PathSafety::isProtected(oldPath)) {
+        emit error(tr("\u201c%1\u201d is a system folder and "
+                      "cannot be renamed.")
+                       .arg(displayPathName(oldPath)));
+        return false;
+    }
     const QString newPath = QFileInfo(oldPath).absoluteDir().filePath(trimmed);
     if (newPath == oldPath) return true;
     const QString parentDir = QFileInfo(oldPath).absolutePath();
@@ -5193,10 +5193,6 @@ bool FilesModel::copyText(const QString& text) {
     QGuiApplication::clipboard()->setText(text);
     emit notice(tr("Copied."));
     return true;
-}
-void FilesModel::copyText(const QString& text) {
-    QGuiApplication::clipboard()->setText(text);
-    emit notice(tr("Copied."));
 }
 bool FilesModel::makeAlias(const QStringList& paths) {
     QString archiveOf;

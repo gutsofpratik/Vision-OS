@@ -69,12 +69,6 @@ struct Context {
     // none of those destroy the folder. anyProtected is the
     // multi-selection form: one protected item removes
     // Cut / Rename Items / Move to Trash for the batch.
-    bool protectedPath = false;
-    bool anyProtected = false;
-    // Downloaded app bundle/image (src/appinstall.*): the
-    // menu carries Install… next to Open, opening the same
-    // drag-to-Applications sheet a double-click opens.
-    bool installable = false;
     bool regularFile = false; // false: folder/special/broken link
     bool allCopyable = true;
 };

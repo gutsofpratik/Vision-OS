@@ -192,6 +192,12 @@ Window {
         if (win.open) {
         if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
         else detailCascadeAnim.restart() }
+        // Batch662 F1: view switch hides sliders by ancestor;
+        // drop their focus/dwell so arrows cannot step a hidden
+        // instance and no dwell finishes with the pane gone.
+        brightSlider.cancelInteraction()
+        volSlider.cancelInteraction()
+        detailSlider.cancelInteraction()
         win.lastView = win.view }
     onOpenChanged: { win.nightShiftOn = System.nightShiftEnabled()
                       }
@@ -2927,12 +2933,6 @@ Window {
                    else if (win.view !== "main" && win.view !== "edit") win.goBack()
                    else if (win.view === "edit") win.view = "main"
                    else ShellState.closeTopmost() } }
-    // Batch662 F1: view switch hides sliders by ancestor;
-    // drop their focus/dwell so arrows cannot step a hidden
-    // instance and no dwell finishes with the pane gone.
-    onViewChanged: { brightSlider.cancelInteraction()
-                     volSlider.cancelInteraction()
-                     detailSlider.cancelInteraction() }
     Component.onCompleted: {
         Theme.light = ShellPrefs.appearanceLight()
         win.loadPrefs()

@@ -1033,7 +1033,6 @@ QVariantList CalendarBackend::upcoming(const QString& fromDate, int limit) const
     return out;
 }
 // Backend batch883: search compared contains(CaseInsensitive)
-    if (!calendarsMasterOn() || !ensureLoaded()) return {};
 // only, so an unaccented query never found an accented event
 // -- "cafe" missed "Café with Zoë", "sao paulo" missed the
 // São Paulo location, and a composed query missed a decomposed
@@ -1082,6 +1081,7 @@ static QString eventSearchKey(const QString& in) {
     return out;
 }
 QVariantList CalendarBackend::search(const QString& query) const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return {};
     const QString q = eventSearchKey(query);
     // Empty, or a query of only combining marks (folds to
     // nothing): no hits, never everything (contains("") is

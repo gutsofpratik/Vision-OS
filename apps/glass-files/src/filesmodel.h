@@ -141,9 +141,6 @@ public:
     // untitled.txt/.md/.html (uniquified) in the open folder.
     Q_INVOKABLE bool createFile(const QString& kind);
     Q_INVOKABLE bool renameIndex(int row, const QString& newName);
-    // batch702 F3: path-based rename/duplicate for columns
-    // selections, whose items may not be pane-model rows.
-    Q_INVOKABLE bool renamePath(const QString& path, const QString& newName);
     Q_INVOKABLE bool trashIndex(int row);  // QFile::moveToTrash, never hard-delete
     Q_INVOKABLE QString infoFor(int row) const; // Get Info text, real stat only
     Q_INVOKABLE QString fileUrl(const QString& path) const;
@@ -305,7 +302,6 @@ public:
     // extracting (same tool detection as extractPath: bsdtar
     // -tf, else unzip -Z1 / tar -tf). Returns {entries:
     // [{name, dir, depth, unsafe}], total, truncated,
-    Q_INVOKABLE void copyText(const QString& text);
     // unsafeCount, error}. name is the archive-internal path
     // ("./" stripped), depth its nesting level (0 = top).
     // Folder rows are synthesised for archives that store only

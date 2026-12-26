@@ -63,13 +63,6 @@ QtObject {
         else if (prev !== "") closeOverlayRequested(prev)
         // F9 reentrancy: a prev close handler that itself
         // claimed/toggled leaves owner != requested; abort so
-    // batch887 F1: shared lock login state, mirrored on
-    // every output's LockScreen (one state, mac grammar).
-    property string lockError: ""
-    property int lockAttempts: 0
-    property bool lockMoreOpen: false
-    property bool lockA11yOpen: false
-    property string lockConfirmAction: ""
         // the caller does not map believing it owns (two live
         // overlays, the Dec 23 crash family).
         if (_overlayOwner !== owner) return false // owner changed under us
@@ -78,6 +71,13 @@ QtObject {
     function releaseOverlay(owner) {
         if (_overlayOwner === owner) _overlayOwner = ""
     }
+    // batch887 F1: shared lock login state, mirrored on
+    // every output's LockScreen (one state, mac grammar).
+    property string lockError: ""
+    property int lockAttempts: 0
+    property bool lockMoreOpen: false
+    property bool lockA11yOpen: false
+    property string lockConfirmAction: ""
     property string _openPanel: ""
     readonly property string openPanel: _openPanel
     // F5: partial swipe travel never leaks across panels.

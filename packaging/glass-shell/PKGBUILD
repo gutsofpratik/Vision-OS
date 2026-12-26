@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=293
+pkgrel=294
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
@@ -30,7 +30,9 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell
          'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole' 'plymouth'
          'plasma-integration' 'breeze' 'sddm' 'polkit-kde-agent' 'polkit-qt6' 'xorg-server' 'xf86-input-libinput'
          # mimeapps.list defaults shipped by this package (etc/xdg):
-         # mpv video/audio, okular PDF/EPUB, gwenview TIFF/AVIF/HEIC.
+         # mpv video/audio, gwenview TIFF/AVIF/HEIC; documents now
+         # default to glass Preview (glass-files), okular stays as
+         # installed-hidden Open With fallback only.
          # They were profile-only, so installed systems dead-ended
          # 19/43 defaults; depends pulls them into the install
          # closure and onto existing installs via update.
@@ -380,7 +382,7 @@ package() {
     || { echo "glass-shell retired CSD client-preference rule back"; return 1; }
   ! grep -qE '^wmclass=.*(firefox|chromium|google-chrome|brave|org\\.gnome)' "$pkgdir/etc/xdg/kwinrulesrc" \
     || { echo "glass-shell foreign rule keyed to app ids again"; return 1; }
-  grep -q 'glass_scrub_retired_kwin_rules' "$pkgdir/usr/local/bin/glass-session" \
+  grep -q 'glass_scrub_retired_kwin_rules' "$pkgdir/usr/share/glassos/defaults/usr/local/bin/glass-session" \
     || { echo "glass-shell retired-rule user-config scrub missing"; return 1; }
   grep -q '^decorationpolicy=server$' "$pkgdir/etc/xdg/kwinrulesrc" \
     || { echo "glass-shell foreign server-decoration rule missing"; return 1; }
