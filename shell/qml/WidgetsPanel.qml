@@ -6,9 +6,12 @@ import QtQuick.Window
 import GlassShell
 import GlassUI as GlassUI
 // Widgets panel: clock, calendar, weather, battery. Edit mode (Edit
-// pill or long-press a card) drag-reorders via the grip, removes via
-// the minus badge / Remove pill, and resizes; order, removal and size
-// persist via QSettings (ShellPrefs). Honest data only: weather
+// pill or long-press a card) drag-reorders via the grip or the
+// Up/Down pills, removes via the minus badge, and resizes via the
+// Small/Large pill (batch667, testing664 F1: these controls were
+// promised here but did not exist; large was persisted yet
+// unreachable); order, removal and size persist via QSettings
+// (ShellPrefs). Honest data only: weather
 // reads glass-weather's saved snapshot (selected place, labelled
 // with its updated stamp, never presented as live) and says so
 // when no place/forecast exists yet; battery appears only when the
@@ -26,7 +29,8 @@ Window {
     property string dimMode: "Automatically"
     property bool panelHovered: false
     readonly property real dimOpacity:
-        win.dimMode === "Always" ? 0.55
+        win.editing ? 1 // batch667 F12: never edit half-dimmed
+        : win.dimMode === "Always" ? 0.55
         : win.dimMode === "Never" ? 1
         : win.panelHovered || win.editing ? 1 : 0.7
     property bool open: ShellState.widgetsOpen && win.enabledPref
@@ -51,7 +55,8 @@ Window {
     // no surface) -- no Loader, no entered gate.
     visible: open
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 372
+    // Batch667 F8: cap width like height on narrow displays.
+    width: Math.min(372, Math.max(240, Screen.width - 24))
     // Cap by screen (NC grammar): fixed 720 overflowed
     // short displays (800p VM) past the Dock.
     height: Math.min(720, Math.max(240, Screen.height - 48))
@@ -89,6 +94,10 @@ Window {
     // a keyboard-activated grip would lose focus on every move:
     // remember which widget's grip to refocus on recreation.
     property string pendingGripFocus: ""
+    // Batch667 F1/F4: same refocus contract for the edit
+    // pills (size/up/down recreate delegates) and Add.
+    property string pendingControlFocus: ""
+    property bool pendingAddFocus: false
     property var layout: []
     property string clockText: ""
     property string dateText: ""
@@ -96,6 +105,7 @@ Window {
     property var cellBuffer: []
     property string calendarDayKey: ""
     property string monthText: ""
+    property var weekdayLetters: ["S","M","T","W","T","F","S"]
     property var weather: ({})
     // Derived weather strings computed once per snapshot, not
     // per binding evaluation (icon/temp/hi/lo were re-derived
@@ -105,10 +115,16 @@ Window {
     property string weatherHiText: "—"
     property string weatherLoText: "—"
     function weatherTemp(c) {
-        if (c === undefined || c === null) return "—"
+        // Batch667 F11: NaN/non-numeric rendered "NaN°".
+        var n = Number(c)
+        if (c === undefined || c === null || !isFinite(n))
+            return "—"
         return Math.round(win.weather.fahrenheit
-                          ? c * 9 / 5 + 32 : c) + "°"
+                          ? n * 9 / 5 + 32 : n) + "°"
     }
+    function weatherText(v) { // F11: objects stringified raw
+        return (v === undefined || v === null
+                || typeof v === "object") ? "" : String(v) }
     function refreshWeather() {
         win.weather = System.weatherWidget()
         var c = String(win.weather.condition || "").toLowerCase()
@@ -273,6 +289,7 @@ Window {
     property int dragTarget: -1
     property real dragOffsetY: 0
     property real dragHeight: 0
+    property bool dragCancelled: false // batch667 F6
     // Cards that already played their entry stagger; layout changes
     // recreate delegates, and replaying the stagger on every
     // reorder/remove reads as a jump.
@@ -324,10 +341,15 @@ Window {
         return 0
     }
     function beginDrag(id, index, height) {
+        win.dragCancelled = false
         win.dragId = id; win.dragFrom = index; win.dragTarget = index
         win.dragOffsetY = 0; win.dragHeight = height
     }
     function updateDrag(offsetY) {
+        // Batch667 F6: Esc-cancel left the grip pressed;
+        // ys[-1] poisoned drag state with NaN.
+        if (win.dragId === "" || win.dragFrom < 0
+                || win.dragCancelled) return
         // Keep the dragged card inside the column. One slotYs
         // pass per pointer tick instead of four slotY walks
         // plus dragTargetFor's per-card walks.
@@ -339,6 +361,8 @@ Window {
         win.dragTarget = win.dragTargetFor(win.dragOffsetY, ys)
     }
     function endDrag(commit) {
+        if (win.dragId === "") { win.dragCancelled = false; return }
+        if (!commit) win.dragCancelled = true
         var from = win.dragFrom, to = win.dragTarget
         if (commit && from >= 0 && to >= 0 && from !== to) {
             // FLIP from where the pointer actually left the card,
@@ -364,7 +388,13 @@ Window {
     }
     function refreshClock() {
         var now = new Date()
-        win.clockText = Qt.formatDateTime(now, "h:mm AP")
+        // Batch667 F10: shared 24-hour pref (MenuBar/Lock
+        // key), not hardcoded 12-hour.
+        var c24 = ShellPrefs.sharedGet(
+            "customize/datetime-24-hour-time", "")
+        win.clockText = Qt.formatDateTime(now,
+            (c24 === true || c24 === "true" || c24 === 1
+             || c24 === "1") ? "HH:mm" : "h:mm AP")
         // Calendar grid only changes at midnight; rebuilding the
         // cell array on every tick recreated ~42 delegates in
         // the open panel for identical content.
@@ -375,13 +405,23 @@ Window {
         win.dateText = Qt.formatDateTime(now, "dddd, d MMMM yyyy")
         win.monthText = Qt.formatDateTime(now, "MMMM yyyy")
         var first = new Date(now.getFullYear(), now.getMonth(), 1)
+        // Batch667 F10: locale first-day-of-week (Qt:
+        // Mon=1..Sun=7; JS getDay Sun=0) + narrow names.
+        var firstDow = Qt.locale().firstDayOfWeek % 7
+        var letters = []
+        for (var d = 0; d < 7; ++d) {
+            var jsDow = (firstDow + d) % 7
+            letters.push(Qt.locale().standaloneDayName(
+                jsDow === 0 ? 7 : jsDow, Locale.NarrowFormat))
+        }
+        win.weekdayLetters = letters
         var days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
         // Build into a var property: local [] of objects makes qmllint
         // infer void* (push warning) and index-assignment segfaults
         // qmlcachegen on Qt 6.4. Property var pushes cleanly.
         win.cellBuffer = []
         var i
-        for (i = 0; i < first.getDay(); ++i)
+        for (i = 0; i < (first.getDay() - firstDow + 7) % 7; ++i)
             win.cellBuffer.push({ day: 0, today: false, weekend: false })
         for (i = 1; i <= days; ++i) {
             var dow = (first.getDay() + i - 1) % 7
@@ -413,6 +453,12 @@ Window {
     MouseArea { anchors.fill: parent; z: -1
                 onClicked: ShellState.closePanel("widgets") }
     GlassPanel { id: panel; radius: Theme.radiusControlCard
+        // Batch667 F12: RTL locales mirror badge/grip/Add
+        // geometry (anchors flip); calendar Grid below
+        // takes layoutDirection explicitly.
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         color: "transparent"; borderColor: "transparent"
         shadow: false; material: false
         swipePages: win.open
@@ -443,13 +489,16 @@ Window {
                     contentHeight: widgetCol.implicitHeight
                     interactive: win.dragId === ""
                     Column { id: widgetCol; width: flick.width; spacing: 10
-                        leftPadding: 6; rightPadding: 6; topPadding: 6
+                        // Batch667 F12: 12 so the remove
+                        // badge hit area is not clipped.
+                        leftPadding: 12; rightPadding: 12
+                        topPadding: 12
                         Repeater { model: win.shown()
                             // Slot stays in the Column; the card inside
                             // offsets for drag/preview (see beginDrag).
                             Item { id: slot; required property var modelData
                                 required property int index
-                                width: widgetCol.width - 12
+                                width: widgetCol.width - 24
                                 height: win.slotHeight(slot.modelData)
                                 Behavior on height { enabled: !Theme.reduceMotion
                                     SpringAnimation {
@@ -594,9 +643,18 @@ Window {
                                     && Theme.keyboardNavigation
                                 function activate() {
                                     if (card.modelData.id === "weather"
-                                            && !win.editing)
+                                            && !win.editing) {
+                                        // Batch667 F7: opening
+                                        // the app dismisses the
+                                        // panel (mac grammar).
+                                        card.dwellCancel()
                                         Apps.launchExec("glass-weather")
+                                        ShellState.closePanel("widgets")
+                                    }
                                 }
+                                onActiveFocusChanged:
+                                    if (card.activeFocus)
+                                        win.ensureVisible(card)
                                 // Dwell control (Theme, live): the
                                 // weather card was the panel's one
                                 // click-to-open card Dwell could not
@@ -649,15 +707,18 @@ Window {
                                              && !card.dwellDone }
                                 Accessible.onPressAction: card.activate()
                                 Keys.onSpacePressed: event => {
-                                    if (card.activeFocus) {
+                                    if (card.activeFocus
+                                            && !event.isAutoRepeat) {
                                         card.activate()
                                         event.accepted = true } }
                                 Keys.onReturnPressed: event => {
-                                    if (card.activeFocus) {
+                                    if (card.activeFocus
+                                            && !event.isAutoRepeat) {
                                         card.activate()
                                         event.accepted = true } }
                                 Keys.onEnterPressed: event => { // keypad
-                                    if (card.activeFocus) {
+                                    if (card.activeFocus
+                                            && !event.isAutoRepeat) {
                                         card.activate()
                                         event.accepted = true } }
                                 MouseArea { anchors.fill: parent; z: -1
@@ -682,9 +743,11 @@ Window {
                                 Accessible.name: card.modelData.id
                                                  === "weather"
                                     ? (!!win.weather.available
-                                       ? "Weather, " + win.weather.name
+                                       ? "Weather, "
+                                         + win.weatherText(win.weather.name)
                                          + ", " + win.weatherTempText
-                                         + ", " + win.weather.condition
+                                         + ", "
+                                         + win.weatherText(win.weather.condition)
                                          + ". Open Weather"
                                        : "Weather. Open Weather to add a place")
                                     : card.modelData.title
@@ -697,7 +760,8 @@ Window {
                                       + win.dateText
                                     : card.modelData.id === "battery"
                                     ? (System.battery >= 0
-                                       ? System.battery
+                                       ? Math.min(100, Math.max(0,
+                                             System.battery))
                                          + " percent"
                                        : "No battery")
                                     : card.modelData.id === "weather"
@@ -726,7 +790,9 @@ Window {
                                            font.family: Theme.font; font.weight: Font.Medium
                                            font.pixelSize: card.modelData.large ? 52 : 38 }
                                     Text { visible: card.modelData.id === "clock"
-                                           text: win.dateText;
+                                           text: win.dateText
+                                           width: parent.width
+                                           elide: Text.ElideRight
                                            Accessible.ignored: true
                                            color: win.floatMuted
                                            style: win.floatTextStyle
@@ -735,15 +801,19 @@ Window {
                                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                     // Calendar
                                     Text { visible: card.modelData.id === "calendar"
-                                           text: win.monthText;
+                                           text: win.monthText
+                                           width: parent.width
+                                           elide: Text.ElideRight
                                            Accessible.ignored: true
                                            color: Theme.text
                                            font.family: Theme.font; font.pixelSize: 14
                                            font.bold: true }
                                     Grid { visible: card.modelData.id === "calendar"
                                            anchors.horizontalCenter: parent.horizontalCenter
+                                           layoutDirection:
+                                               Qt.application.layoutDirection
                                            columns: 7; spacing: 6
-                                           Repeater { model: ["S","M","T","W","T","F","S"]
+                                           Repeater { model: win.weekdayLetters
                                                Text { required property string modelData
                                                    width: 30;
                                            Accessible.ignored: true
@@ -782,7 +852,8 @@ Window {
                                                name: win.weatherIconName
                                                width: 30; height: 30
                                                color: Theme.text }
-                                        Text { Accessible.ignored: true
+                                        Text { id: weatherTempLabel
+                                               Accessible.ignored: true
                                                text: win.weatherTempText
                                                color: Theme.text
                                                font.family: Theme.font
@@ -791,17 +862,24 @@ Window {
                                                    ? 40 : 30 }
                                         Column { anchors.verticalCenter:
                                                      parent.verticalCenter
+                                                 // Batch667 F8: bound
+                                                 // to card, not 180.
+                                                 width: Math.max(60,
+                                                     card.width - 28
+                                                     - 30 - 10
+                                                     - weatherTempLabel.implicitWidth
+                                                     - 10)
                                                  spacing: 1
                                             Text { Accessible.ignored: true
-                                                   text: win.weather.name || ""
+                                                   text: win.weatherText(win.weather.name)
                                                    color: Theme.text
                                                    font.family: Theme.font
                                                    font.bold: true
                                                    font.pixelSize: Theme.fontSize
                                                    elide: Text.ElideRight
-                                                   width: 180 }
+                                                   width: parent.width }
                                             Text { Accessible.ignored: true
-                                                   text: win.weather.condition || ""
+                                                   text: win.weatherText(win.weather.condition)
                                                    color: win.floatMuted
                                                    style: win.floatTextStyle
                                                    styleColor: win.floatHalo
@@ -809,7 +887,7 @@ Window {
                                                    font.family: Theme.font
                                                    font.pixelSize: Theme.callout
                                                    elide: Text.ElideRight
-                                                   width: 180 } } }
+                                                   width: parent.width } } }
                                     Text { visible: card.modelData.id === "weather"
                                                    && !!win.weather.available
                                                    && card.modelData.large
@@ -851,7 +929,9 @@ Window {
                                     Text { visible: card.modelData.id === "battery"
                                            Accessible.ignored: true
                                            text: System.battery >= 0
-                                                 ? System.battery + "%" : "No battery"
+                                                 ? Math.min(100, Math.max(0,
+                                                       System.battery))
+                                                   + "%" : "No battery"
                                            color: Theme.text; font.family: Theme.font
                                            font.bold: true
                                            font.pixelSize: card.modelData.large ? 40 : 30 }
@@ -865,7 +945,9 @@ Window {
                                                            ? Theme.danger
                                                            : Theme.accent
                                                     width: parent.width
-                                                           * Math.max(0, System.battery) / 100
+                                                           * Math.min(100,
+                                                               Math.max(0,
+                                                                   System.battery)) / 100
                                                     Behavior on width {
                                                         enabled: !Theme.reduceMotion
                                                         SpringAnimation {
@@ -952,12 +1034,18 @@ Window {
                                                      + card.modelData.title
                                     Accessible.onPressAction:
                                         removeBadge.activate()
-                                    Keys.onSpacePressed:
-                                        removeBadge.activate()
-                                    Keys.onReturnPressed:
-                                        removeBadge.activate()
-                                    Keys.onEnterPressed:
-                                        removeBadge.activate() // keypad
+                                    onActiveFocusChanged:
+                                        if (removeBadge.activeFocus)
+                                            win.ensureVisible(removeBadge)
+                                    Keys.onSpacePressed: event => {
+                                        if (!event.isAutoRepeat)
+                                            removeBadge.activate() }
+                                    Keys.onReturnPressed: event => {
+                                        if (!event.isAutoRepeat)
+                                            removeBadge.activate() }
+                                    Keys.onEnterPressed: event => {
+                                        if (!event.isAutoRepeat)
+                                            removeBadge.activate() }
                                     // Batch60: same floating badge
                                     // class as CC minus/check --
                                     // glyph half over raw wallpaper,
@@ -1016,14 +1104,23 @@ Window {
                                     // the Up/Down pills move either
                                     // way. Ring drawn as an outline
                                     // since the grip has no plate.
-                                    function activate() {
+                                    function activate(dir) {
                                         if (!win.editing) return
-                                        if (card.index
+                                        var d = dir === -1 ? -1 : 1
+                                        // Batch667 F5: last slot
+                                        // is not a silent dead
+                                        // end -- press moves up.
+                                        if (d === 1 && card.index
                                                 >= win.shown().length - 1)
-                                            return // already last
+                                            d = -1
+                                        if (d === -1 && card.index <= 0)
+                                            return
                                         win.pendingGripFocus =
                                             card.modelData.id
-                                        win.move(card.modelData.id, 1) }
+                                        win.move(card.modelData.id, d) }
+                                    onActiveFocusChanged:
+                                        if (grip.activeFocus)
+                                            win.ensureVisible(grip)
                                     Component.onCompleted: {
                                         grip.enter =
                                             win.editing ? 1 : 0
@@ -1035,15 +1132,29 @@ Window {
                                     Accessible.name: "Drag to reorder "
                                                      + card.modelData.title
                                     Accessible.description:
-                                        "Press to move down. "
-                                        + "Up and Down buttons "
-                                        + "also reorder."
+                                        card.index
+                                            >= win.shown().length - 1
+                                        ? "Last widget. Press to "
+                                          + "move up. Shift+Space "
+                                          + "also moves up."
+                                        : "Press to move down. "
+                                          + "Shift+Space moves up. "
+                                          + "Up and Down buttons "
+                                          + "also reorder."
                                     Accessible.onPressAction:
                                         grip.activate()
-                                    Keys.onSpacePressed: grip.activate()
-                                    Keys.onReturnPressed: grip.activate()
-                                    Keys.onEnterPressed:
-                                        grip.activate() // keypad
+                                    Keys.onSpacePressed: event => {
+                                        if (!event.isAutoRepeat)
+                                            grip.activate(
+                                                event.modifiers
+                                                & Qt.ShiftModifier
+                                                ? -1 : 1) }
+                                    Keys.onReturnPressed: event => {
+                                        if (!event.isAutoRepeat)
+                                            grip.activate(1) }
+                                    Keys.onEnterPressed: event => {
+                                        if (!event.isAutoRepeat)
+                                            grip.activate(1) }
                                     Rectangle { anchors.fill: parent
                                         radius: Theme.radiusSmall; color: "transparent"
                                         border.color: Theme.focusRing
@@ -1071,7 +1182,9 @@ Window {
                                                 card.modelData.id,
                                                 card.index, slot.height) }
                                         onPositionChanged: mouse => {
-                                            if (!gripArea.pressed) return
+                                            if (!gripArea.pressed
+                                                    || win.dragId === "")
+                                                return // F6
                                             win.updateDrag(
                                                 gripArea.mapToItem(
                                                     null, mouse.x,
@@ -1079,6 +1192,78 @@ Window {
                                                 - gripArea.startY) }
                                         onReleased: win.endDrag(true)
                                         onCanceled: win.endDrag(false) } }
+                                // Batch667 F1: the promised edit
+                                // controls, real at last --
+                                // Up/Down (inapplicable one
+                                // removed, never faded) and
+                                // Small/Large writing w.large
+                                // through mutate() so size
+                                // persists like order/removal.
+                                Row { visible: win.editing; z: 3
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.rightMargin: 10
+                                    anchors.bottomMargin: 8
+                                    spacing: 6
+                                    PillButton { id: upPill; label: "Up"
+                                        visible: card.index > 0
+                                        accessibleName: "Move "
+                                            + card.modelData.title
+                                            + " up"
+                                        Component.onCompleted:
+                                            win.claimControlFocus(
+                                                upPill, card.modelData.id
+                                                + ":up")
+                                        onActiveFocusChanged:
+                                            if (activeFocus)
+                                                win.ensureVisible(upPill)
+                                        onClicked: {
+                                            win.pendingControlFocus =
+                                                card.modelData.id + ":up"
+                                            win.move(card.modelData.id,
+                                                     -1) } }
+                                    PillButton { id: downPill; label: "Down"
+                                        visible: card.index
+                                            < win.shown().length - 1
+                                        accessibleName: "Move "
+                                            + card.modelData.title
+                                            + " down"
+                                        Component.onCompleted:
+                                            win.claimControlFocus(
+                                                downPill, card.modelData.id
+                                                + ":down")
+                                        onActiveFocusChanged:
+                                            if (activeFocus)
+                                                win.ensureVisible(downPill)
+                                        onClicked: {
+                                            win.pendingControlFocus =
+                                                card.modelData.id
+                                                + ":down"
+                                            win.move(card.modelData.id,
+                                                     1) } }
+                                    PillButton { id: sizePill
+                                        label: card.modelData.large
+                                               ? "Small" : "Large"
+                                        accessibleName: "Make "
+                                            + card.modelData.title
+                                            + (card.modelData.large
+                                               ? " small" : " large")
+                                        Component.onCompleted:
+                                            win.claimControlFocus(
+                                                sizePill, card.modelData.id
+                                                + ":size")
+                                        onActiveFocusChanged:
+                                            if (activeFocus)
+                                                win.ensureVisible(sizePill)
+                                        onClicked: {
+                                            win.pendingControlFocus =
+                                                card.modelData.id
+                                                + ":size"
+                                            win.mutate(
+                                                card.modelData.id,
+                                                function(w) {
+                                                    w.large = !w.large
+                                                }) } } }
                             } } }
                         Text { visible: win.editing && win.hidden().length > 0
                                Accessible.role: Accessible.StaticText
@@ -1090,7 +1275,7 @@ Window {
                                font.bold: true }
                         Repeater { model: win.editing ? win.hidden() : []
                             Row { id: hiddenRow; required property var modelData
-                                width: widgetCol.width - 12; spacing: 8
+                                width: widgetCol.width - 24; spacing: 8
                                 Text { text: hiddenRow.modelData.title; color: Theme.text
                                        style: win.floatTextStyle
                                        styleColor: win.floatHalo
@@ -1102,23 +1287,49 @@ Window {
                                 // wallpaper, not in a card -- the
                                 // in-card wash read white-on-pale
                                 // in Dark (batch42 proof).
-                                PillButton { label: "Add"
+                                PillButton { id: addPill; label: "Add"
                                     floating: true; compact: true
                                     backdropSurface: "widgets"
                                     accessibleName: "Add "
                                         + hiddenRow.modelData.title
-                                    onClicked: win.mutate(hiddenRow.modelData.id,
-                                        function(w) { w.visible = true }) } } }
+                                    // Batch667 F4: Add used to
+                                    // strand focus at the root.
+                                    Component.onCompleted: {
+                                        if (win.pendingAddFocus) {
+                                            win.pendingAddFocus = false
+                                            forceActiveFocus() } }
+                                    onActiveFocusChanged:
+                                        if (activeFocus)
+                                            win.ensureVisible(addPill)
+                                    onClicked: {
+                                        win.pendingAddFocus = true
+                                        win.mutate(
+                                            hiddenRow.modelData.id,
+                                            function(w) {
+                                                w.visible = true })
+                                        Qt.callLater(function() {
+                                            if (win.hidden().length
+                                                    === 0) {
+                                                win.pendingAddFocus =
+                                                    false
+                                                editPill
+                                                    .forceActiveFocus()
+                                            } }) } } } }
                         Text { visible: win.shown().length === 0 && !win.editing
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
-                               text: "All widgets are removed. Tap Edit to add them back."
+                               // Batch667 F9: battery-only on a
+                               // battery-less machine removed
+                               // nothing -- say so honestly.
+                               text: win.hidden().length > 0
+                                   ? "All widgets are removed. Tap Edit to add them back."
+                                   : "The battery card appears when a battery is present."
                                color: win.floatMuted; font.family: Theme.font
                                style: win.floatTextStyle
                                styleColor: win.floatHalo
                                font.weight: win.floatWeight
                                font.pixelSize: Theme.callout; wrapMode: Text.Wrap
-                               width: widgetCol.width - 12 }
+                               width: widgetCol.width - 24 }
                     }
                 }
                 GlassScrollBar { target: flick
@@ -1152,6 +1363,24 @@ Window {
     // Centre): the panel holds focus while open, but only
     // Escape worked and a long widget list was mouse-only.
     // Off while editing, where keys belong to the jiggle mode.
+    // Batch667 F2: Tab focus must never land below the
+    // fold unseen (short displays, edit badges/grips/Add).
+    function ensureVisible(item) {
+        if (!item || !flick) return
+        var y = item.mapToItem(widgetCol, 0, 0).y
+        if (y < flick.contentY)
+            flick.contentY = Math.max(0, y - 6)
+        else if (y + item.height
+                 > flick.contentY + flick.height)
+            flick.contentY = Math.min(
+                Math.max(0, flick.contentHeight - flick.height),
+                y + item.height - flick.height + 6)
+    }
+    function claimControlFocus(item, key) {
+        if (win.pendingControlFocus === key) {
+            win.pendingControlFocus = ""
+            item.forceActiveFocus() }
+    }
     function scrollBy(dy) {
         var maxY = Math.max(0, flick.contentHeight - flick.height)
         flick.contentY = Math.max(0, Math.min(maxY,
@@ -1161,9 +1390,9 @@ Window {
                onActivated: win.scrollBy(56) }
     Shortcut { sequence: "Up"; enabled: win.open && !win.editing
                onActivated: win.scrollBy(-56) }
-    Shortcut { sequence: "PgDown"; enabled: win.open && !win.editing
+    Shortcut { sequence: "PgDown"; enabled: win.open
                onActivated: win.scrollBy(flick.height * 0.9) }
-    Shortcut { sequence: "PgUp"; enabled: win.open && !win.editing
+    Shortcut { sequence: "PgUp"; enabled: win.open
                onActivated: win.scrollBy(-flick.height * 0.9) }
     Shortcut { sequence: "Home"; enabled: win.open && !win.editing
                onActivated: flick.contentY = 0 }

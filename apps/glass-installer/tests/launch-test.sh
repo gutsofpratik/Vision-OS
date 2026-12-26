@@ -175,6 +175,22 @@ mkdir "$dest/usr/local/bin/glass-installer-root"
   _install_launch_defaults "$base" "$dest" ) 2>/dev/null; rc=$?
 [ $rc != 0 ]; check "scriptlet refuses directory dest honestly" $?
 
+# 6b. Removal cleanup (packaging batch685): pre_remove deletes
+# byte-identical staged copies (the pacman -Rns path on installed
+# systems), leaves admin-modified copies, refuses directories.
+rmdir "$dest/usr/local/bin/glass-installer-root"
+cp "$base/usr/local/bin/glass-installer-root" "$dest/usr/local/bin/glass-installer-root"
+echo "admin edit" > "$dest/etc/polkit-1/rules.d/49-vision-live-installer.rules"
+( . "$repo/packaging/glass-installer/glass-installer.install"
+  _remove_launch_defaults "$base" "$dest" ) 2>"$work/remove.log"; rc=$?
+[ $rc = 0 ] && [ ! -e "$dest/usr/local/bin/glass-installer-root" ] && \
+[ ! -e "$dest/usr/local/bin/glass-installer-autostart" ] && \
+[ ! -e "$dest/usr/share/polkit-1/actions/org.glassos.Installer.policy" ]
+check "pre_remove deletes identical staged launch files" $?
+grep -q "admin edit" "$dest/etc/polkit-1/rules.d/49-vision-live-installer.rules" && \
+grep -q "differs from the staged copy" "$work/remove.log"
+check "pre_remove leaves admin-modified rule with warning" $?
+
 # 7. PATH shadow: without the harness opt-in, a planted pkexec
 #    early in PATH must never run (batch71); the wrapper pins
 #    the trusted PATH, so in this sandbox (no trusted pkexec)

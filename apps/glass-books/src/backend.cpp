@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <sys/stat.h>
 
 namespace {
@@ -153,9 +154,53 @@ QVariantMap BooksBackend::readBook(const QString& path) const {
     if (!f.open(QIODevice::ReadOnly))
         return {{QStringLiteral("ok"), false},
                 {QStringLiteral("text"), QStringLiteral("Could not open this file.")}};
-    QByteArray data = f.read(512 * 1024);
-    QString text = QString::fromUtf8(data);
-    if (fi.size() > data.size())
+    // Backend batch693: every book was decoded as UTF-8, so a
+    // BOM-marked UTF-16 book (Windows Notepad's .txt default)
+    // rendered NUL-separated garble and the 512 KB cut could
+    // split a multi-byte character into U+FFFD. Sniff the BOM
+    // the way Text does (UTF-16 only with one; no BOM stays
+    // UTF-8), read one byte past the cap so truncation is
+    // judged from the bytes actually read, and drop a partial
+    // character the cut left behind instead of showing it.
+    constexpr qint64 kCap = 512 * 1024;
+    QByteArray data = f.read(kCap + 1);
+    const bool truncated = data.size() > kCap;
+    if (truncated) data.chop(data.size() - kCap);
+    QStringConverter::Encoding encoding = QStringConverter::Utf8;
+    int bomBytes = 0;
+    if (data.startsWith(QByteArray("\xff\xfe\x00\x00", 4))
+        || data.startsWith(QByteArray("\x00\x00\xfe\xff", 4)))
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("text"), QStringLiteral("UTF-32 books are not supported by the built-in reader yet.")}};
+    if (data.startsWith(QByteArray("\xff\xfe", 2))) {
+        encoding = QStringConverter::Utf16LE; bomBytes = 2;
+    } else if (data.startsWith(QByteArray("\xfe\xff", 2))) {
+        encoding = QStringConverter::Utf16BE; bomBytes = 2;
+    } else if (data.startsWith(QByteArray("\xef\xbb\xbf", 3))) {
+        bomBytes = 3;
+    }
+    QByteArray body = data.mid(bomBytes);
+    if (truncated && encoding == QStringConverter::Utf8) {
+        // Back off an incomplete trailing UTF-8 sequence (lead
+        // byte whose continuation bytes the cut took).
+        int i = body.size() - 1, cont = 0;
+        while (i >= 0 && cont < 3
+               && (uchar(body.at(i)) & 0xC0) == 0x80) { --i; ++cont; }
+        if (i >= 0) {
+            const uchar lead = uchar(body.at(i));
+            const int need = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2
+                             : lead >= 0xC0 ? 1 : 0;
+            if (need > cont) body.chop(body.size() - i);
+        }
+    }
+    if (encoding != QStringConverter::Utf8 && body.size() % 2 != 0)
+        body.chop(1); // cut (or file) ends mid code unit
+    QStringDecoder decoder(encoding);
+    QString text = decoder.decode(body);
+    if (truncated && !text.isEmpty()
+        && text.back().isHighSurrogate())
+        text.chop(1); // cut between surrogate halves
+    if (truncated)
         text += QStringLiteral("\n\n[Showing the first 512 KB only.]");
     return {{QStringLiteral("ok"), true}, {QStringLiteral("text"), text}};
 }

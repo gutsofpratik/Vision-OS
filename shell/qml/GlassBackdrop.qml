@@ -83,9 +83,12 @@ Item {
         || surface === "wallpaper"
     property string liveSource: ""
     property bool effectPainting: false
-    readonly property string effSource: root.source !== ""
-        ? root.source
-        : (root.effectPainting ? "" : root.liveSource)
+    // Explicit source stands down too when the KWin effect
+    // paints a core surface (batch682 F10): a caller passing
+    // source+surface without Dock's manual gate double-blurred.
+    readonly property string effSource:
+        root.effectPainting && root.coreSurface ? ""
+        : root.source !== "" ? root.source : root.liveSource
     function refreshLive() {
         if (root.surface === "") return
         var qa = ShellPrefs.getString("qa/wallpaper", "")
@@ -111,7 +114,23 @@ Item {
                       root.refreshLive() } }
     Connections { target: Theme
                   function onLightChanged() {
-                      root.refreshLive() } }
+                      root.refreshLive() }
+                  // batch682 F8: IC flips VM specular/rim alphas,
+                  // Tinted (glassAlpha->tintT) and colour filter
+                  // are paint inputs too -- repaint on change,
+                  // not only when geometry next moves. Leaving
+                  // _solid (RT/IC off) also needs the source
+                  // images loadImages skipped while solid (F3).
+                  function onIncreaseContrastChanged() {
+                      root.loadImages(); root.schedule() }
+                  function onReduceTransparencyChanged() {
+                      root.loadImages(); root.schedule() }
+                  function onGlassAlphaChanged() {
+                      root.schedule() }
+                  function onColourFilterTypeChanged() {
+                      root.schedule() }
+                  function onColourFilterIntensityChanged() {
+                      root.schedule() } }
     // Plate position can move under us (entrance springs,
     // cascade transforms, window resize): re-check the
     // mapped position a few times a second while visible and
@@ -131,7 +150,17 @@ Item {
     // plate can actually move. Entrance springs move every
     // tick, so tracking during animation is unchanged.
     property int _plateSettleTicks: 0
-    Timer { id: plateTimer; interval: 100; repeat: true
+    // batch682 F2: settle used to stop() the timer, re-armed
+    // only by root x/y -- an ancestor scroll/cascade/transform
+    // (NC list scroll, entrance transform, Dock magnification
+    // parent) then moved the plate on screen with root x/y
+    // unchanged and the sample stayed where the plate USED to
+    // be, stripes discontinuous with the desktop. Settled now
+    // drops to a 1 s slow tick while visible (one mapToItem/s
+    // per instance); any >1px move restores the 100 ms tick.
+    property bool _plateSlow: false
+    Timer { id: plateTimer
+            interval: root._plateSlow ? 1000 : 100; repeat: true
             running: root.canvasEnabled && root.surface !== ""
                      && root.visible && root.winVisible
             onTriggered: {
@@ -141,17 +170,34 @@ Item {
                         || Math.abs(py - root.lastPlateY) > 1) {
                     root.lastPlateX = px; root.lastPlateY = py
                     root._plateSettleTicks = 0
+                    root._plateSlow = false
                     root.schedule()
                 } else if (++root._plateSettleTicks >= 20) {
-                    stop() } } }
+                    root._plateSlow = true } } }
     function rearmPlateTimer() {
         root._plateSettleTicks = 0
+        root._plateSlow = false
         if (root.surface !== "" && root.visible && root.winVisible)
             plateTimer.restart() }
     onWinVisibleChanged: { if (root.winVisible) {
                                root.refreshLive()
-                               root.loadImages()
-                               root.schedule() }
+                               root.refreshPlate()
+                               // batch682 F9: bitmap kept across
+                               // hide (releaseImages), so a settled
+                               // reopen with a matching key and
+                               // intact layer bitmap is zero-work:
+                               // no decode, no repaint, no pop-in
+                               // after the entrance.
+                               if (!(root.painted
+                                     && root.paintKey()
+                                        === root.lastPaintKey
+                                     && blurCanvas.width
+                                        === root.layerPaintedW
+                                     && blurCanvas.height
+                                        === root.layerPaintedH
+                                     && blurCanvas.canvasSize.width > 0)) {
+                                   root.loadImages()
+                                   root.schedule() } }
                            else root.releaseImages()
                            root.rearmPlateTimer() }
     onXChanged: root.rearmPlateTimer()
@@ -161,12 +207,31 @@ Item {
         var p = s.split("x")
         return p.length === 2 ? [Number(p[0]), Number(p[1])]
                               : [0, 0] }
+    // batch682 F7: the window's OWN screen (multi-monitor:
+    // a panel on the non-primary display sampled the primary
+    // screen's geometry), its virtual origin and DPR ride
+    // the paint key + layer scale below.
+    readonly property var winScreen: root.Window.window
+        ? root.Window.window.screen : null
     readonly property real effScreenW: root.screenW > 0
         ? root.screenW
-        : root.qaScreen[0] > 0 ? root.qaScreen[0] : Screen.width
+        : root.qaScreen[0] > 0 ? root.qaScreen[0]
+        : root.winScreen ? root.winScreen.width : Screen.width
     readonly property real effScreenH: root.screenH > 0
         ? root.screenH
-        : root.qaScreen[1] > 0 ? root.qaScreen[1] : Screen.height
+        : root.qaScreen[1] > 0 ? root.qaScreen[1]
+        : root.winScreen ? root.winScreen.height : Screen.height
+    readonly property real screenOriginX: root.winScreen
+        ? root.winScreen.virtualX : Screen.virtualX
+    readonly property real screenOriginY: root.winScreen
+        ? root.winScreen.virtualY : Screen.virtualY
+    // Fractional scaling / HiDPI: hardware layer scales with
+    // DPR (capped 2) instead of a fixed soft 0.5; VM keeps
+    // the calibrated half-res single draw untouched.
+    readonly property real effDpr: root.vmCheap ? 1
+        : Math.max(1, Math.min(2,
+            (root.winScreen ? root.winScreen.devicePixelRatio
+                            : Screen.devicePixelRatio) || 1))
     readonly property var surfaceOffset: {
         if (root.surface === "") return [0, 0]
         var qa = ShellPrefs.getString(
@@ -186,6 +251,21 @@ Item {
             return [(root.effScreenW - ww) / 2,
                     root.effScreenH - wh]
         return [0, 0] }
+    // "full" (menu bar/wallpaper) and "" (explicit plate
+    // coords) legitimately sit at [0,0]; anything else is a
+    // caller typo sampling the wallpaper's top-left corner
+    // -- warn once in QA instead of failing silent (F10).
+    property bool _anchorWarned: false
+    function checkAnchorKind() {
+        var known = ["", "full", "top-right", "top-centre",
+                     "centre", "bottom-centre"]
+        if (known.indexOf(root.anchorKind) < 0
+                && !root._anchorWarned) {
+            root._anchorWarned = true
+            console.warn("GlassBackdrop: unknown anchorKind",
+                         root.anchorKind, "for surface",
+                         root.surface) } }
+    onAnchorKindChanged: root.checkAnchorKind()
     // NOT bindings: mapToItem() is a function call, not a
     // reactive dependency, so a binding evaluated once
     // before layout settled (mapToItem ~0,0) and never
@@ -242,7 +322,14 @@ Item {
     // (gentler, wider bend).
     property real rimExponent: 2.6
     property bool painted: false
+    // batch682 F3: gate on Theme._solid (RT || IC) HERE, not
+    // only !reduceTransparency at each host -- IC users got a
+    // solid veil over a live blur layer (wasted paints, veil
+    // alpha <1 leaking the contrast IC exists to remove).
+    // Hosts that assign visible: override the binding below,
+    // so ready/mainCanvas carry the gate, not visible alone.
     readonly property bool ready: root.canvasEnabled
+        && !Theme._solid
         && root.effSource !== ""
         && root.effScreenW > 0 && root.effScreenH > 0
         && root.width > 4 && root.height > 4
@@ -250,9 +337,17 @@ Item {
     // Margin around the plate in the pre-blurred layer: blur
     // kernel reach + rim sample travel, so edge pixels blend
     // wallpaper from outside the plate like real glass.
-    readonly property real margin: Math.ceil(root.rimShift
+    // batch682 F5: margin covers the VM 1.25x effRimShift +
+    // 3px fringe travel, not only the hardware rimShift, so
+    // rim/fringe strips never sample past the painted layer.
+    readonly property real margin: Math.ceil(
+        Math.max(root.rimShift, root.effRimShift + 3)
         + (root.vmCheap ? 6 : root.blurSigma * 2.5))
-    visible: root.ready
+    // Painted bitmap stays up across hide/reopen (F9) even
+    // while the probe reloads; _solid always hides it (F3).
+    visible: (root.ready || root.painted) && !Theme._solid
+    // Decorative layer (batch682 F10): no AT nodes per panel.
+    Accessible.ignored: true
 
     // Natural size probe: implicit size must be the image's
     // own pixels (Canvas drawImage source rects are natural
@@ -260,6 +355,7 @@ Item {
     // stretched over the plate, Dec 20 proof). Same process
     // as the wallpaper window, so the decode is cache-shared.
     Image { id: probe; visible: false; asynchronous: true
+        Accessible.ignored: true
         source: root.winVisible ? root.effSource : ""
         onStatusChanged: root.schedule() }
     // Lane H: loadImage decodes the FULL wallpaper into
@@ -270,7 +366,8 @@ Item {
     // every canvas image + bitmap on hide so a closed
     // panel holds no backdrop memory.
     function loadImages() {
-        if (!root.winVisible || root.effSource === "") return
+        if (!root.winVisible || root.effSource === ""
+                || Theme._solid) return
         blurCanvas.loadImage(root.effSource)
         if (!root.vmCheap) {
             sharpCanvas.loadImage(root.effSource)
@@ -280,12 +377,22 @@ Item {
             blurCanvas.unloadImage(root.effSource)
             sharpCanvas.unloadImage(root.effSource)
             tempCanvas.unloadImage(root.effSource) }
-        root.painted = false
-        root.lastPaintKey = ""
+        // batch682 F9: keep the painted bitmap + key across
+        // hide (source decodes above are released); reopen
+        // with a matching key is zero-work, a size/source
+        // change while hidden invalidates via onWidthChanged
+        // / onEffSourceChanged / layer-size gate as before.
         root.paintInFlight = false }
-    onEffSourceChanged: { root.loadImages(); root.schedule() }
+    onEffSourceChanged: { root.refreshPlate()
+        // Stale-source bitmap must not ride the entrance:
+        // key mismatch drops painted so schedule() takes the
+        // immediate first-paint path (batch682 F9).
+        if (root.painted && root.paintKey() !== root.lastPaintKey)
+            root.painted = false
+        root.loadImages(); root.schedule() }
     // Initial source arrives with creation, no change signal.
-    Component.onCompleted: { root.refreshLive()
+    Component.onCompleted: { root.checkAnchorKind()
+                             root.refreshLive()
                              root.loadImages()
                              root.schedule() }
     // Large jumps (menu switch, context dialog open at a new
@@ -366,7 +473,19 @@ Item {
             // was likewise missing from the key.
             + "|" + root.rimExponent + "|" + root.vmCheap
             + "|" + Theme.light
-            + "|" + Theme.reduceTransparency }
+            + "|" + Theme.reduceTransparency
+            // batch682 F8: IC (specular/rim alphas), Tinted
+            // (tintT, 0.05 steps so slider drags debounce to
+            // one repaint) and colour filter are paint inputs.
+            + "|" + Theme.increaseContrast
+            + "|" + Math.round(Theme.tintT * 20)
+            + "|" + Theme.colourFilterType
+            + "|" + Math.round(Theme.colourFilterIntensity * 20)
+            // batch682 F7: monitor origin + DPR (plate/size
+            // above are whole logical px; at 125/150% that
+            // keyed a soft, up-to-1px-off sample as settled).
+            + "|" + root.screenOriginX + "," + root.screenOriginY
+            + "|" + root.effDpr }
     onWidthChanged: { if (root.painted
             && Math.abs(root.width - root.lastPaintW) > 1)
             root.painted = false
@@ -390,7 +509,10 @@ Item {
         // Settled reopen / 4s refreshLive / prefs poke with an
         // unchanged key: the painted canvas is already correct.
         if (root.painted) { root.refreshPlate()
-            if (root.paintKey() === root.lastPaintKey) return }
+            if (root.paintKey() === root.lastPaintKey
+                    && blurCanvas.width === root.layerPaintedW
+                    && blurCanvas.height === root.layerPaintedH
+                    && blurCanvas.canvasSize.width > 0) return }
         // First paint: immediate once startup is over
         // (debouncing it landed the blur ~120ms after the
         // 110ms entrance ended, visible pop-in); during the
@@ -411,17 +533,26 @@ Item {
                            root.repaint() } }
     function repaint() {
         if (!root.winVisible) return
-        if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))
-            return
+        if (!root.ready) return
+        if (!blurCanvas.isImageLoaded(root.effSource)) {
+            root.loadImages(); return }
         root.refreshPlate()
         // Re-check after refreshPlate: the movement timer may
         // have scheduled mid-spring, but by debounce time the
         // plate is back at the keyed settled position.
         var key = root.paintKey()
-        if (root.painted && key === root.lastPaintKey) return
+        if (root.painted && key === root.lastPaintKey
+                && blurCanvas.width === root.layerPaintedW
+                && blurCanvas.height === root.layerPaintedH
+                && blurCanvas.canvasSize.width > 0) return
         if (root.paintInFlight && key === root.pendingPaintKey
-                && Date.now() - root.paintStartedMs < 1000)
-            return
+                && Date.now() - root.paintStartedMs < 1000) {
+            // batch682 F1: arm the retry -- returning bare
+            // deadlocked a blank backdrop when the in-flight
+            // paint was the size-mismatch skip below and the
+            // plate then sat still (no timer re-scheduled
+            // after the 1 s window).
+            debounce.restart(); return }
         // Paint-storm cap (Lane A Dec 22 crash/black on panel
         // open): entrance springs move every pill >1px per
         // movement tick, so CC's ~15 backdrops each repainted
@@ -458,15 +589,48 @@ Item {
         return (Math.exp(-k * (1 - t)) - e) / (1 - e)
     }
     // Wallpaper source rect (natural px) for a desktop rect.
+    // Mirrors Wallpaper.qml fillMode exactly (batch682 F4):
+    // fill/unknown = PreserveAspectCrop, fit =
+    // PreserveAspectFit (letterbox spills past the image;
+    // prefillLayer paints the pad colour there), centre =
+    // Pad (1:1 centred), stretch = Stretch. The old code
+    // treated fit/centre as stretch, so glass showed
+    // wallpaper content that was not behind the plate.
     function sourceRect(dx, dy, dw, dh) {
         var iw = probe.implicitWidth, ih = probe.implicitHeight
-        if (root.effFill !== "fill")
+        if (root.effFill === "stretch")
             return [dx / root.effScreenW * iw, dy / root.effScreenH * ih,
                     dw / root.effScreenW * iw, dh / root.effScreenH * ih]
-        var s = Math.max(root.effScreenW / iw, root.effScreenH / ih)
+        var s = root.effFill === "centre" ? 1
+            : root.effFill === "fit"
+              ? Math.min(root.effScreenW / iw, root.effScreenH / ih)
+              : Math.max(root.effScreenW / iw, root.effScreenH / ih)
         var ox = (root.effScreenW - iw * s) / 2
         var oy = (root.effScreenH - ih * s) / 2
         return [(dx - ox) / s, (dy - oy) / s, dw / s, dh / s]
+    }
+    // batch682 F5/F4: pre-fill a layer before the tap passes.
+    // Clamping the source rect used to shrink the dest rect,
+    // leaving the clamped strip transparent (alpha <1 band
+    // along screen edges: Dock bottom / menu bar top / CC
+    // right read veil-only). Prefill covers the whole layer
+    // -- pad colour for fit/centre letterbox (Wallpaper.qml
+    // window colour), edge-stretched clamped sample
+    // otherwise -- then tap 1 (alpha 1 where it covers)
+    // overwrites the interior and later taps blend over the
+    // prefill only in the edge strip: clamp-sampled glass,
+    // alpha 1 everywhere, interior math unchanged.
+    function prefillLayer(ctx, sr, lw, lh) {
+        if (root.effFill === "fit" || root.effFill === "centre") {
+            try { ctx.filter = "none" } catch (e) {}
+            ctx.fillStyle = Theme.light ? "#e8e2da" : "#141824"
+            ctx.fillRect(0, 0, lw, lh)
+            try { ctx.filter = "saturate(" + root.saturation + ")" }
+            catch (e) {}
+        } else {
+            ctx.drawImage(root.effSource, sr[0], sr[1],
+                          sr[2], sr[3], 0, 0, lw, lh)
+        }
     }
 
     // Half-resolution offscreen layers (Dec 20 perf: 49 full-size
@@ -479,7 +643,8 @@ Item {
     // Tinted milk, so Clear stays clear in both modes. VM
     // layer px = hardware layer px, but ONE draw, no taps,
     // and sharp/temp stay 1x1 (below) -- one bitmap total.
-    readonly property real layerScale: 0.5
+    readonly property real layerScale: 0.5 * root.effDpr
+    onLayerScaleChanged: { root.painted = false; root.schedule() }
     // Layer sizes are integer-ceiled: pill widths are
     // fractional (label implicitWidth), so a fractional
     // Canvas width left tempCanvas.width (74.4375) wider
@@ -493,6 +658,7 @@ Item {
     // memory (no RAM cap; this is one bitmap per surface
     // instead of hardware's three).
     Canvas { id: sharpCanvas; visible: false
+        Accessible.ignored: true
         width: root.vmCheap ? 1
             : Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
         height: root.vmCheap ? 1
@@ -500,12 +666,14 @@ Item {
         onImageLoaded: root.repaint() }
     // Horizontal-pass target for smoothBlur (1x1 when off/VM).
     Canvas { id: tempCanvas; visible: false
+        Accessible.ignored: true
         width: root.smoothBlur && !root.vmCheap
             ? Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale)) : 1
         height: root.smoothBlur && !root.vmCheap
             ? Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale)) : 1
         onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
+        Accessible.ignored: true
         width: Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
         height: Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
         onImageLoaded: root.repaint()
@@ -559,6 +727,7 @@ Item {
                 sctx.imageSmoothingEnabled = true
                 sctx.imageSmoothingQuality = "medium"
                 try { sctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
+                root.prefillLayer(sctx, sr, lw, lh)
                 sctx.drawImage(root.effSource, sr[0], sr[1],
                                sr[2], sr[3], dx, dy, dw, dh)
                 root.sharpPaintedW = sharpCanvas.width
@@ -574,6 +743,7 @@ Item {
                 // "none": VM colour then ignored the token
                 // every other renderer honours). One filtered
                 // draw at layer px, settled + staggered only.
+                root.prefillLayer(ctx, sr, lw, lh)
                 ctx.drawImage(root.effSource, sr[0], sr[1],
                               sr[2], sr[3], dx, dy, dw, dh)
                 root.markLayerPainted()
@@ -600,6 +770,7 @@ Item {
                 tctx.imageSmoothingEnabled = true
                 tctx.imageSmoothingQuality = "medium"
                 try { tctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
+                root.prefillLayer(tctx, sr, lw, lh)
                 for (var i = 0; i < weights.length; ++i) {
                     cum += weights[i][1]
                     tctx.globalAlpha = Math.min(1,
@@ -616,6 +787,17 @@ Item {
                 if (tempCanvas.canvasSize.width <= 0
                         || tempCanvas.canvasSize.height <= 0) {
                     root.paintInFlight = false; return }
+                // Edge prefill from temp (F5): vertical taps
+                // alone left top/bottom strips alpha <1.
+                ctx.globalAlpha = 1
+                ctx.drawImage(tempCanvas, 0, 0,
+                              Math.min(tempCanvas.width,
+                                  Math.floor(
+                                      tempCanvas.canvasSize.width)),
+                              Math.min(tempCanvas.height,
+                                  Math.floor(
+                                      tempCanvas.canvasSize.height)),
+                              0, 0, lw, lh)
                 cum = 0
                 for (var j = 0; j < weights.length; ++j) {
                     cum += weights[j][1]
@@ -655,6 +837,7 @@ Item {
                     tctx.imageSmoothingQuality = "medium"
                     try { tctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
                     cum = 0
+                    root.prefillLayer(tctx, sr, lw, lh)
                     for (var ri = 0; ri < rw.length; ++ri) {
                         cum += rw[ri][1]
                         tctx.globalAlpha = Math.min(1,
@@ -675,6 +858,15 @@ Item {
                             || tempCanvas.canvasSize.height <= 0) {
                         root.markLayerPainted()
                         mainCanvas.requestPaint(); return }
+                    sctx2.globalAlpha = 1
+                    sctx2.drawImage(tempCanvas, 0, 0,
+                                    Math.min(tempCanvas.width,
+                                        Math.floor(
+                                            tempCanvas.canvasSize.width)),
+                                    Math.min(tempCanvas.height,
+                                        Math.floor(
+                                            tempCanvas.canvasSize.height)),
+                                    0, 0, lw, lh)
                     cum = 0
                     for (var rj = 0; rj < rw.length; ++rj) {
                         cum += rw[rj][1]
@@ -718,6 +910,7 @@ Item {
             // average at alpha 1. (Remaining-weight alphas let
             // the last tap overwrite everything -- Dec 20
             // proof: sharp stripes shifted by the corner tap.)
+            root.prefillLayer(ctx, sr, lw, lh)
             var cumulative = 0
             for (var i = 0; i < taps.length; ++i) {
                 cumulative += taps[i][2]
@@ -732,6 +925,12 @@ Item {
         }
     }
     Canvas { id: mainCanvas; anchors.fill: parent; smooth: true
+        Accessible.ignored: true
+        // Hosts assigning visible: on the backdrop override
+        // its binding; the composite itself carries the
+        // _solid gate (batch682 F3) and the kept-bitmap
+        // reopen state (F9).
+        visible: root.painted && !Theme._solid
         onPaint: {
             if (!root.ready || width <= 0 || height <= 0
                     || blurCanvas.canvasSize.width <= 0
@@ -745,6 +944,10 @@ Item {
             if (blurCanvas.width !== root.layerPaintedW
                     || blurCanvas.height !== root.layerPaintedH) {
                 root.painted = false
+                // batch682 F1: clear in-flight or schedule()
+                // -> repaint() hits the same-key guard and
+                // nothing ever repaints the blank backdrop.
+                root.paintInFlight = false
                 root.schedule()
                 return }
             root.painted = true
@@ -802,7 +1005,18 @@ Item {
             // them; corners take the top/bottom bend (the
             // stripe crossing a corner bends mostly vertically
             // in the video too).
-            var bez = Math.min(root.bezel, h / 2 - 1)
+            // batch682 F6: clamp by BOTH dimensions -- a pill
+            // narrower than 2*bezel had left/right strips
+            // crossing the centre and sampling past the
+            // opposite edge (double-bent middle). Rim shift
+            // fades as the narrow dimension approaches
+            // 2*bezel so the bend dies instead of crossing.
+            var bez = Math.max(0,
+                Math.min(root.bezel, Math.min(w, h) / 2 - 1))
+            var rimFade = root.bezel > 0
+                ? Math.max(0, Math.min(1,
+                    (Math.min(w, h) / 2) / root.bezel)) : 1
+            var effShift = root.effRimShift * rimFade
             // VM strips are 1px (hardware 2px): the bend
             // gradient then steps every pixel instead of
             // banding in 2px stairs over a mush sample.
@@ -814,7 +1028,7 @@ Item {
             var stripStep = root.vmCheap ? 1 : 2
             for (var inset = 0; inset < bez; inset += stripStep) {
                 var t = 1 - (inset + 1) / bez
-                var shift = root.strength(t) * root.effRimShift
+                var shift = root.strength(t) * effShift
                 var sh = Math.min(stripStep, bez - inset)
                 var st = Math.max(2, sh * ls)
                 // top: sample below (toward centre)
@@ -861,7 +1075,11 @@ Item {
                     }
                 }
             }
-            if (root.vmCheap && bez >= 4 && w > 8 && h > 8) {
+            // batch682 F6: specular/shade fallback for small
+            // plates (w/h <= 8 or bez < 4 used to drop fringe
+            // AND specular silently); fringe keeps its gate.
+            if (root.vmCheap && w > 4 && h > 4) {
+              if (bez >= 4 && w > 8 && h > 8) {
                 // Chromatic fringe, wallpaper-derived: the
                 // outer 1px re-sampled 3px further inward
                 // at low alpha -- a displaced ghost edge
@@ -869,7 +1087,7 @@ Item {
                 // band boundaries) with no tinted curve and
                 // no filter pass. Four thin draws total.
                 var edgeShift = root.strength(1 - 1 / bez)
-                    * root.effRimShift + 3
+                    * effShift + 3
                 var fst = Math.max(2, ls)
                 ctx.globalAlpha = 0.20
                 ctx.drawImage(blurCanvas, m, m + edgeShift * ls,
@@ -890,6 +1108,7 @@ Item {
                                   w - 1, bez, 1, fMidH)
                 }
                 ctx.globalAlpha = 1
+              }
                 // Specular rim + inner shade, stroked in
                 // this composite so the bright top rim
                 // wraps the corners and fades down the

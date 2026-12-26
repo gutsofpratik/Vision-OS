@@ -33,19 +33,38 @@ struct Grid {
                 void skip() { while (pos < s.size() && s[pos].isSpace()) ++pos; }
                 bool eat(QChar c) { skip(); if (pos < s.size() && s[pos] == c) { ++pos; return true; } return false; }
                 bool cellRef(int& idx) {
-                    skip(); int save = pos; int col = 0; bool any = false;
-                    while (pos < s.size() && s[pos].isLetter()) {
-                        col = col * 26 + (s[pos].toUpper().unicode() - 'A' + 1); ++pos; any = true;
+                    // Backend batch683: references are ASCII
+                    // A-Z + 0-9, accumulated saturating in
+                    // qint64. The old plain-int col/row wrapped
+                    // past INT_MAX (signed overflow), so
+                    // =A4294967297 silently read A1 instead of
+                    // #REF; isLetter/isDigit also let non-ASCII
+                    // lookalikes in (=A<arabic-1> read A1).
+                    // Keep consuming the whole reference so a
+                    // huge one still parses as one #REF.
+                    skip(); int save = pos; qint64 col = 0; bool any = false;
+                    while (pos < s.size()
+                           && ((s[pos] >= QLatin1Char('A')
+                                && s[pos] <= QLatin1Char('Z'))
+                               || (s[pos] >= QLatin1Char('a')
+                                   && s[pos] <= QLatin1Char('z')))) {
+                        if (col <= INT_MAX)
+                            col = col * 26
+                                + (s[pos].toUpper().unicode() - 'A' + 1);
+                        ++pos; any = true;
                     }
-                    int row = 0; bool digits = false;
-                    while (pos < s.size() && s[pos].isDigit()) {
-                        row = row * 10 + s[pos].digitValue(); ++pos; digits = true;
+                    qint64 row = 0; bool digits = false;
+                    while (pos < s.size() && s[pos] >= QLatin1Char('0')
+                           && s[pos] <= QLatin1Char('9')) {
+                        if (row <= INT_MAX)
+                            row = row * 10 + (s[pos].unicode() - '0');
+                        ++pos; digits = true;
                     }
                     if (!any || !digits) { pos = save; return false; }
                     if (col < 1 || col > g.cols || row < 1 || row > g.rows) {
                         err = QStringLiteral("#REF"); idx = -1; return true;
                     }
-                    idx = (row - 1) * g.cols + (col - 1); return true;
+                    idx = int((row - 1) * g.cols + (col - 1)); return true;
                 }
                 double expr() {
                     double v = term();

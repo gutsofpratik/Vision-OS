@@ -1343,31 +1343,145 @@ Window {
     component DeskSlider: Item {
         id: deskSlider
         property string label: ""
+        property string unit: ""
         property int value: 0
         property int minValue: 0
         property int maxValue: 100
         signal moved(int v)
+        signal released(int v)
         width: parent ? parent.width : 220; height: 34
+        // Batch687 (testing684 F1-F10): this was a bare
+        // Item+MouseArea -- mouse-only in an otherwise
+        // AT-complete panel, dwell ignored, press in the
+        // expanded hit padding slammed min/max, moved()
+        // spammed per pixel into saveDeskPref, flat knob,
+        // Theme.off track near-invisible Light/IC/RT, hard
+        // LTR, knob half outside the track, no value
+        // readout, no wheel. Mirror SliderLike grammar;
+        // Clear truly clear + blur/refraction untouched,
+        // no scrim/slab, jo hai wahi kro.
+        readonly property bool rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property int range:
+            Math.max(0, maxValue - minValue)
+        readonly property int clampedValue:
+            Math.max(minValue, Math.min(maxValue, value))
+        // F8: frac clamped once; fill + knob derive from it,
+        // an out-of-range value can no longer overflow the
+        // panel and maxValue<=minValue parks at the start.
+        readonly property real frac: range > 0
+            ? Math.max(0, Math.min(1,
+                (clampedValue - minValue) / range)) : 0
+        readonly property int stepSize:
+            Math.max(1, Math.round(range / 20))
+        function setTo(v) {
+            var next = Math.max(minValue,
+                                Math.min(maxValue, Math.round(v)))
+            // F4: changed-only emit, commit on released --
+            // holding an arrow at an end never re-persists.
+            if (next === deskSlider.clampedValue) return
+            deskSlider.moved(next)
+            deskSlider.released(next) }
+        function step(d) { setTo(clampedValue + d) }
+        // F1: full slider AT/keyboard grammar (SliderLike),
+        // gated on Theme.keyboardNavigation.
+        Accessible.role: Accessible.Slider
+        Accessible.name: deskSlider.label
+        Accessible.description: deskSlider.clampedValue
+            + (deskSlider.unit !== "" ? " " + deskSlider.unit : "")
+        Accessible.onIncreaseAction: deskSlider.step(stepSize)
+        Accessible.onDecreaseAction: deskSlider.step(-stepSize)
+        activeFocusOnTab: Theme.keyboardNavigation
+        Keys.onLeftPressed: event => deskSlider.step(
+            (event.modifiers & Qt.AltModifier ? 1 : stepSize)
+            * (deskSlider.rtl ? 1 : -1))
+        Keys.onRightPressed: event => deskSlider.step(
+            (event.modifiers & Qt.AltModifier ? 1 : stepSize)
+            * (deskSlider.rtl ? -1 : 1))
+        Keys.onDownPressed: event => deskSlider.step(
+            event.modifiers & Qt.AltModifier ? -1 : -stepSize)
+        Keys.onUpPressed: event => deskSlider.step(
+            event.modifiers & Qt.AltModifier ? 1 : stepSize)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_PageUp) {
+                deskSlider.step(stepSize * 5); event.accepted = true }
+            else if (event.key === Qt.Key_PageDown) {
+                deskSlider.step(-stepSize * 5); event.accepted = true }
+            else if (event.key === Qt.Key_Home) {
+                deskSlider.setTo(minValue); event.accepted = true }
+            else if (event.key === Qt.Key_End) {
+                deskSlider.setTo(maxValue); event.accepted = true } }
+        // F2: dwell rest-to-set (SliderLike recipe): rest
+        // 1.2 s on the track sets the value at the pointer
+        // through setTo(); press consumes the entry, leaving
+        // / hiding / disabling cancels, finish re-checks the
+        // panel is still open. Padding rest never sets.
+        property real dwellProgress: 0
+        property bool dwellDone: false
+        property real dwellX: 0
+        property real dwellY: 0
+        NumberAnimation { id: dwellAnim; target: deskSlider
+            property: "dwellProgress"; from: 0; to: 1
+            duration: Theme.dwellMs
+            onFinished: { deskSlider.dwellDone = true
+                if (!Theme.dwellControl || !deskSlider.enabled
+                        || !win.viewOptionsOpen || area.pressed)
+                    return
+                var mx = area.mouseX - 8
+                if (mx < 0 || mx > track.width) return
+                var f = mx / Math.max(1, track.width)
+                deskSlider.setTo(minValue
+                    + (deskSlider.rtl ? 1 - f : f) * range) } }
+        function dwellStart(x, y) {
+            if (area.pressed) return
+            dwellX = x; dwellY = y
+            if (Theme.dwellControl && enabled && !dwellDone)
+                dwellAnim.restart() }
+        function dwellCancel() {
+            dwellAnim.stop(); dwellProgress = 0; dwellDone = false }
+        function dwellConsume() {
+            dwellAnim.stop(); dwellProgress = 0; dwellDone = true }
+        onEnabledChanged: if (!enabled) dwellCancel()
+        onVisibleChanged: if (!visible) dwellCancel()
+        // F7/F9: label elides inside the panel, mirrors in
+        // RTL; value readout opposite (also the
+        // differentiateWithoutColour text cue, F6).
+        Text { id: valueText; text: deskSlider.clampedValue
+               anchors.right: deskSlider.rtl ? undefined : parent.right
+               anchors.left: deskSlider.rtl ? parent.left : undefined
+               color: win.deskMenuMuted
+               style: win.deskMenuTextStyle
+               styleColor: win.deskMenuHalo
+               font.family: Theme.font; font.pixelSize: Theme.callout }
         Text { text: deskSlider.label; color: Theme.text
+               anchors.left: deskSlider.rtl ? undefined : parent.left
+               anchors.right: deskSlider.rtl ? parent.right : undefined
+               width: parent.width - valueText.width - 8
+               elide: Text.ElideRight
+               horizontalAlignment: deskSlider.rtl
+                   ? Text.AlignRight : Text.AlignLeft
                style: win.deskMenuTextStyle
                styleColor: win.deskMenuHalo
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { id: track; anchors.bottom: parent.bottom
-            width: parent.width; height: 4; radius: 2
-            color: Theme.off
-            Rectangle { height: parent.height; radius: 2
+            width: parent.width; height: 6; radius: 3
+            // F5/F6: canonical 6px rail; SliderLike non-CC
+            // alphas (0.18/0.34), strengthened under IC/RT so
+            // Light Clear/Tinted and the RT solid panel keep
+            // a readable unfilled track. No scrim -- Clear
+            // stays clear.
+            color: Theme.increaseContrast
+                   || Theme.reduceTransparency
+                ? (Theme.light ? Qt.rgba(0, 0, 0, 0.45)
+                               : Qt.rgba(1, 1, 1, 0.55))
+                : Theme.light ? Qt.rgba(0, 0, 0, 0.18)
+                              : Qt.rgba(1, 1, 1, 0.34)
+            Rectangle { height: parent.height; radius: 3
                 color: Theme.accent
-                width: parent.width * (deskSlider.value - deskSlider.minValue)
-                       / Math.max(1, deskSlider.maxValue - deskSlider.minValue) }
-            // Batch76: the white knob carried only its
-            // hairline border (Light black 0.15) on the pale
-            // glassStrong panel + Theme.off track, so its
-            // right edge washed out over the study
-            // wallpaper's pale band in Light (same class
-            // SliderLike fixed in batch72; this custom
-            // DeskSlider never got the recipe). Same
-            // knobShadow underside, sized to the knob.
-            // Track/fill/drag untouched.
+                anchors.left: deskSlider.rtl ? undefined : parent.left
+                anchors.right: deskSlider.rtl ? parent.right : undefined
+                width: parent.width * deskSlider.frac }
+            // Batch76 knobShadow underside, kept.
             Rectangle { width: 16; height: 16; radius: 8
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.verticalCenterOffset: 2
@@ -1375,18 +1489,110 @@ Window {
                 opacity: Theme.knobShadowOpacity }
             Rectangle { id: deskKnob
                 width: 16; height: 16; radius: 8
-                color: "white"; border.color: Theme.hairline
-                border.width: 1; anchors.verticalCenter: parent.verticalCenter
-                x: parent.width * (deskSlider.value - deskSlider.minValue)
-                   / Math.max(1, deskSlider.maxValue - deskSlider.minValue) - 8 }
-            MouseArea { anchors.fill: parent; anchors.margins: -8
-                onPressed: mouse => dragTo(mouse.x)
-                onPositionChanged: mouse => { if (pressed) dragTo(mouse.x) }
-                function dragTo(mx) {
+                color: "white"
+                // F1/F5: focus ring border, hover/pressed
+                // lift (RM-gated), GlassEdge specular.
+                border.color: deskSlider.activeFocus
+                    ? Theme.focusRing : Theme.hairline
+                border.width: deskSlider.activeFocus ? 2 : 1
+                anchors.verticalCenter: parent.verticalCenter
+                scale: area.pressed ? 1.14
+                     : area.containsMouse ? 1.06 : 1.0
+                Behavior on scale { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springSnap
+                    damping: Theme.springDamping; epsilon: 0.002 } }
+                // F8: knob clamped inside the track both ends.
+                x: Math.max(0, Math.min(track.width - 16,
+                    (deskSlider.rtl ? 1 - deskSlider.frac
+                                    : deskSlider.frac)
+                    * track.width - 8))
+                GlassEdge { anchors.fill: parent; radius: 8 } }
+            // Dwell pause filling along the track foot.
+            Loader { anchors.fill: parent
+                active: deskSlider.dwellProgress > 0
+                        && !deskSlider.dwellDone
+                sourceComponent: Item {
+                    Rectangle { height: 2; radius: 1
+                        color: Theme.focusRing
+                        y: parent.height - 3
+                        width: parent.width
+                               * deskSlider.dwellProgress } } }
+            MouseArea { id: area; anchors.fill: parent
+                anchors.margins: -8
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: Qt.PointingHandCursor
+                property real grabOffset: 0
+                property real pressX: 0
+                property int pressValue: 0
+                property bool dragMoved: false
+                // mx is in track coords (area starts 8px left).
+                function valueAt(mx) {
                     var f = Math.max(0, Math.min(1,
-                        (mx - 8) / Math.max(1, track.width)))
-                    deskSlider.moved(Math.round(deskSlider.minValue
-                          + f * (deskSlider.maxValue - deskSlider.minValue))) } } } }
+                        mx / Math.max(1, track.width)))
+                    return Math.round(minValue
+                        + (deskSlider.rtl ? 1 - f : f) * range) }
+                function dragTo(mx, modifiers) {
+                    var next
+                    if (modifiers & Qt.AltModifier) {
+                        // F10: Option fine drag, quarter rate
+                        // from the press anchor.
+                        var d = (mx - pressX) * range
+                                / Math.max(1, track.width) * 0.25
+                        next = Math.round(pressValue
+                            + (deskSlider.rtl ? -d : d))
+                        next = Math.max(minValue,
+                                        Math.min(maxValue, next))
+                    } else next = valueAt(mx - grabOffset)
+                    // F4: emit only on rounded change.
+                    if (next !== deskSlider.clampedValue) {
+                        dragMoved = true
+                        deskSlider.moved(next) } }
+                onEntered: if (!pressed) {
+                    deskSlider.dwellDone = false
+                    deskSlider.dwellStart(mouseX, mouseY) }
+                onExited: if (!pressed) deskSlider.dwellCancel()
+                onPressed: mouse => {
+                    deskSlider.dwellConsume()
+                    deskSlider.forceActiveFocus()
+                    var mx = mouse.x - 8
+                    // F3: padding/gap press never slams
+                    // min/max; only track/knob presses act.
+                    if (mx < 0 || mx > track.width) return
+                    pressX = mx; dragMoved = false
+                    // F3: knob grab preserves offset, track
+                    // press jumps to the pointer (existing).
+                    grabOffset = (mx >= deskKnob.x
+                                  && mx <= deskKnob.x + 16)
+                        ? mx - (deskKnob.x + 8) : 0
+                    if (grabOffset === 0)
+                        dragTo(mx, mouse.modifiers)
+                    pressValue = deskSlider.clampedValue }
+                onPositionChanged: mouse => {
+                    if (pressed) dragTo(mouse.x - 8,
+                                         mouse.modifiers)
+                    else if (Math.abs(mouse.x - deskSlider.dwellX) > 8
+                            || Math.abs(mouse.y - deskSlider.dwellY) > 8)
+                        deskSlider.dwellStart(mouse.x, mouse.y) }
+                onReleased: {
+                    // F4: persist once, on release.
+                    if (dragMoved)
+                        deskSlider.released(
+                            deskSlider.clampedValue)
+                    dragMoved = false }
+                onCanceled: { deskSlider.dwellConsume()
+                    if (dragMoved)
+                        deskSlider.released(
+                            deskSlider.clampedValue)
+                    dragMoved = false }
+                // F10: wheel-over-slider step (GlassSlider
+                // grammar), same changed-only commit.
+                onWheel: wheel => {
+                    var d = wheel.angleDelta.y !== 0
+                        ? wheel.angleDelta.y : wheel.pixelDelta.y
+                    if (d === 0) return
+                    deskSlider.step(d > 0 ? stepSize : -stepSize)
+                    wheel.accepted = true } } } }
     GlassPanel { id: viewOpts; z: 45
         visible: win.viewOptionsOpen || opacity > 0.01
         enabled: win.viewOptionsOpen
@@ -1490,14 +1696,14 @@ Window {
                             var i = opts.indexOf(win.deskSort)
                             win.setDeskSort(opts[(i + 1) % opts.length]) }
                         onClicked: activate() } } }
-            DeskSlider { label: "Icon size"
+            DeskSlider { label: "Icon size"; unit: "pixels"
                 value: win.deskIconSize; minValue: 32; maxValue: 72
-                onMoved: v => { win.deskIconSize = v
-                                win.saveDeskPref("icon-size", v) } }
-            DeskSlider { label: "Grid spacing"
+                onMoved: v => { win.deskIconSize = v }
+                onReleased: v => win.saveDeskPref("icon-size", v) }
+            DeskSlider { label: "Grid spacing"; unit: "pixels"
                 value: win.deskGridSpacing; minValue: 2; maxValue: 32
-                onMoved: v => { win.deskGridSpacing = v
-                                win.saveDeskPref("grid-spacing", v) } }
+                onMoved: v => { win.deskGridSpacing = v }
+                onReleased: v => win.saveDeskPref("grid-spacing", v) }
             Row { width: parent.width; spacing: 8
                 Text { text: "Text size"; width: 76; color: Theme.text
                        style: win.deskMenuTextStyle

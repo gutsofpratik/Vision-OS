@@ -163,6 +163,25 @@ int main(int argc, char** argv) {
     check(applied(t, op(t, QStringLiteral("fold-accents")))
               == QStringLiteral("Cafe AEsop sstrasse Lodz thing"),
           "fold accents");
+    // batch663: folding Latin accents must not rewrite other
+    // scripts. The old whole-string KD decomposition split a
+    // Hangul syllable into jamo and dropped Thai/Hindi
+    // combining marks (they are letters, not accents), so
+    // mixed text came back as different words.
+    t = QStringLiteral("Café 한");
+    check(applied(t, op(t, QStringLiteral("fold-accents")))
+              == QStringLiteral("Cafe 한"),
+          "fold accents keeps Hangul syllable");
+    t = QStringLiteral("Café กำ क़");
+    check(applied(t, op(t, QStringLiteral("fold-accents")))
+              == QStringLiteral("Cafe กำ क़"),
+          "fold accents keeps Thai/Hindi marks");
+    // Latin still folds, precomposed or decomposed, including
+    // Latin Extended Additional (Vietnamese stacked marks).
+    t = QStringLiteral("Café Tiếng Việt");
+    check(applied(t, op(t, QStringLiteral("fold-accents")))
+              == QStringLiteral("Cafe Tieng Viet"),
+          "fold accents decomposed/Vietnamese Latin");
 
     // Wrap at column: 40 works, out-of-range refused.
     t = QStringLiteral(

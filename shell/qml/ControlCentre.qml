@@ -228,10 +228,17 @@ Window {
                 if (win.view === "main" || win.view === "display")
                     win.status = "Brightness couldn't change"
                 brightSlider.revertToBackend()
+                // Batch662 F3: the detail instance too -- it
+                // was the one being dragged, the hidden main
+                // slider reverting left its knob lying.
+                if (win.view === "display")
+                    detailSlider.revertToBackend()
             } else if (kind === "volume") {
                 if (win.view === "main" || win.view === "sound")
                     win.status = "Volume couldn't change"
                 volSlider.revertToBackend()
+                if (win.view === "sound")
+                    detailSlider.revertToBackend()
             } else if (kind === "wifi") {
                 if (win.view === "main" || win.view === "wifi")
                     win.status = "Wi-Fi couldn't change"
@@ -245,7 +252,11 @@ Window {
                 if (win.view === "bluetooth")
                     win.status = "Couldn't connect to that device"
             } } }
+    // Batch662 F3: source = the slider instance that moved
+    // (main or detail); failure reverts that one, not always
+    // the hidden main instance.
     Timer { id: brightTimer; interval: Theme.sliderApplyMs; property int pending: 0
+            property var source: null
             onTriggered: { var okB = System.setBrightness(pending)
                 // Deferred commit may land after a view change;
                 // only surface it in a pane that owns brightness
@@ -255,14 +266,18 @@ Window {
                 // Failed commit: knob returns to the real backend
                 // value instead of staying at the optimistic drag
                 // position with only a toast (batch3 P2).
-                if (!okB) brightSlider.revertToBackend() } }
+                if (!okB) (brightTimer.source
+                    ? brightTimer.source : brightSlider)
+                    .revertToBackend() } }
     Timer { id: volTimer; interval: Theme.sliderApplyMs; property int pending: 0
+            property var source: null
             onTriggered: {
                 var ok = System.setVolume(pending)
                 if (win.view === "main" || win.view === "sound")
                     win.status = ok ? "" : "Volume couldn't change"
                 if (ok) System.playEarcon("volume")
-                else volSlider.revertToBackend() } }
+                else (volTimer.source ? volTimer.source
+                    : volSlider).revertToBackend() } }
     function openSettings(pane) {
         ShellState.closeOverlays()
         Apps.launchExec("glass-settings --pane=" + pane)
@@ -1347,11 +1362,21 @@ Window {
                             icon: "sun"; iconRight: "sun"
                             label: "Display brightness"
                             enabled: System.brightness >= 0 && !win.editing
+                            editing: win.editing
                             unavailable: System.brightness < 0
                             value: System.brightness >= 0 ? System.brightness : 0
                             // Backend set*() runs CLIs synchronously;
                             // debounce drags, commit on release.
-                            onMoved: v => { brightTimer.pending = v; if (!brightTimer.running) brightTimer.start() }
+                            onMoved: v => { brightTimer.pending = v
+                                brightTimer.source = brightSlider
+                                if (!brightTimer.running) brightTimer.start() }
+                            // Batch662 F2: Esc/cancel restores
+                            // the pre-drag value, timer stopped
+                            // so no debounced commit lands after.
+                            onCancelled: v => { brightTimer.stop()
+                                if (System.brightness !== v)
+                                    win.status = System.setBrightness(v)
+                                        ? "" : "Brightness couldn't change" }
                             whiteFill: true
                             ink: win.ccInk; haloColor: win.ccHalo
                             fillColor: win.ccSliderFill
@@ -1404,14 +1429,28 @@ Window {
                             icon: System.volumeMuted ? "sound-mute" : "sound"
                             iconRight: "sound"
                             enabled: System.volume >= 0 && !win.editing
+                            editing: win.editing
                             unavailable: System.volume < 0
                             value: System.volume >= 0 ? System.volume : 0
-                            onMoved: v => { volTimer.pending = v; if (!volTimer.running) volTimer.start() }
+                            onMoved: v => { volTimer.pending = v
+                                volTimer.source = volSlider
+                                // Batch662 F4: adjusting volume
+                                // unmutes (macOS); was silent at
+                                // 80% with the mute glyph showing.
+                                if (v > 0 && System.volumeMuted)
+                                    System.setMuted(false)
+                                if (!volTimer.running) volTimer.start() }
+                            onCancelled: v => { volTimer.stop()
+                                if (System.volume !== v)
+                                    win.status = System.setVolume(v)
+                                        ? "" : "Volume couldn't change" }
                             whiteFill: true
                             ink: win.ccInk; haloColor: win.ccHalo
                             fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             onReleased: v => { volTimer.stop()
+                                if (v > 0 && System.volumeMuted)
+                                    System.setMuted(false)
                                 var okV = System.setVolume(v)
                                 win.status = okV
                                     ? "" : "Volume couldn't change"
@@ -1801,7 +1840,8 @@ Window {
                                text: win.view === "display" ? "Brightness" : "Volume"
                                color: win.ccInk; font.family: Theme.font
                                font.pixelSize: Theme.fontSize; font.bold: true }
-                        SliderLike { anchors.left: parent.left
+                        SliderLike { id: detailSlider
+                            anchors.left: parent.left
                             anchors.leftMargin: 16
                             anchors.right: parent.right; anchors.rightMargin: 16
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
@@ -1813,7 +1853,10 @@ Window {
                             fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
                             label: win.view === "display"
-                                   ? "Display brightness" : "Sound volume"
+                                   ? "Display brightness"
+                                   : System.volumeMuted
+                                     ? "Sound volume, muted"
+                                     : "Sound volume"
                             enabled: win.view === "display"
                                      ? System.brightness >= 0 : System.volume >= 0
                             unavailable: win.view === "display"
@@ -1823,17 +1866,45 @@ Window {
                                    : Math.max(0, System.volume)
                             onMoved: v => {
                                 if (win.view === "display") {
-                                    brightTimer.pending = v; brightTimer.restart()
+                                    brightTimer.pending = v
+                                    brightTimer.source = detailSlider
+                                    brightTimer.restart()
                                 } else { volTimer.pending = v
+                                         volTimer.source = detailSlider
+                                         // Batch662 F4: unmute on adjust.
+                                         if (v > 0 && System.volumeMuted)
+                                             System.setMuted(false)
                                          volTimer.restart() } }
-                            onReleased: v => {
+                            // Batch662 F2: cancel restores.
+                            onCancelled: v => {
                                 if (win.view === "display") {
                                     brightTimer.stop()
-                                    win.status = System.setBrightness(v)
-                                        ? "" : "Brightness couldn't change"
+                                    if (System.brightness !== v)
+                                        win.status = System.setBrightness(v)
+                                            ? "" : "Brightness couldn't change"
                                 } else { volTimer.stop()
-                                    win.status = System.setVolume(v)
-                                        ? "" : "Volume couldn't change" } }
+                                    if (System.volume !== v)
+                                        win.status = System.setVolume(v)
+                                            ? "" : "Volume couldn't change" } }
+                            onReleased: v => {
+                                // Batch662 F3: failed detail
+                                // commit reverts this knob (was
+                                // status-only, knob kept lying).
+                                if (win.view === "display") {
+                                    brightTimer.stop()
+                                    var okD = System.setBrightness(v)
+                                    win.status = okD
+                                        ? "" : "Brightness couldn't change"
+                                    if (!okD)
+                                        detailSlider.revertToBackend()
+                                } else { volTimer.stop()
+                                    if (v > 0 && System.volumeMuted)
+                                        System.setMuted(false)
+                                    var okS = System.setVolume(v)
+                                    win.status = okS
+                                        ? "" : "Volume couldn't change"
+                                    if (!okS)
+                                        detailSlider.revertToBackend() } }
                             onLeadingClicked: if (win.view === "sound")
                                 win.status = System.setMuted(!System.volumeMuted)
                                     ? "" : "Sound couldn't change" } }
@@ -2161,9 +2232,23 @@ Window {
     Timer { id: refreshTimer; interval: 900
             onTriggered: if (win.visible) System.refresh() }
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: if (win.view === "add") win.view = "edit"
-                            else if (win.view !== "main") win.view = "main"
-                            else ShellState.closePanel("controlcentre") }
+               onActivated: {
+                   // Batch662 F2: Esc mid-drag cancels the
+                   // drag and restores the pre-drag value;
+                   // it must not close/back out instead.
+                   if (brightSlider.pressed) brightSlider.cancelDrag()
+                   else if (volSlider.pressed) volSlider.cancelDrag()
+                   else if (detailSlider.pressed)
+                       detailSlider.cancelDrag()
+                   else if (win.view === "add") win.view = "edit"
+                   else if (win.view !== "main") win.view = "main"
+                   else ShellState.closePanel("controlcentre") } }
+    // Batch662 F1: view switch hides sliders by ancestor;
+    // drop their focus/dwell so arrows cannot step a hidden
+    // instance and no dwell finishes with the pane gone.
+    onViewChanged: { brightSlider.cancelInteraction()
+                     volSlider.cancelInteraction()
+                     detailSlider.cancelInteraction() }
     Component.onCompleted: {
         Theme.light = ShellPrefs.appearanceLight()
         win.loadPrefs()
@@ -2188,8 +2273,13 @@ Window {
             // instantly; slices update when probes land.
             refreshTimer.restart()
             cascadeAnim.restart()
-        } else if (ShellPrefs.getString("qa/cc-view", "") === "") {
-            win.view = "main"; win.status = ""
+        } else {
+            brightSlider.cancelInteraction()
+            volSlider.cancelInteraction()
+            detailSlider.cancelInteraction()
+            if (ShellPrefs.getString("qa/cc-view", "") === "") {
+                win.view = "main"; win.status = ""
+            }
         }
     }
 }

@@ -11,7 +11,8 @@
 //
 // Sources, in the order they are scanned:
 //   * $GLASS_STORE_APPSTREAM_DIRS (colon-separated, QA/fixture override:
-//     each entry may be a file or a directory scanned non-recursively)
+//     each entry may be a file or a directory scanned non-recursively;
+//     security batch666: honoured only under GLASS_STORE_TEST_HARNESS=1)
 //   * per-user + system metainfo/appdata dirs (XDG_DATA_HOME,
 //     XDG_DATA_DIRS, /usr/share/metainfo, /usr/share/appdata,
 //     Flatpak exports share/metainfo) — one <component> per file

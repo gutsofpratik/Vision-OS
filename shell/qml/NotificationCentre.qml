@@ -35,7 +35,8 @@ Window {
     property var weather: ({})
     function refreshWeather() { win.weather = System.weatherWidget() }
     function weatherTemp(c) {
-        if (c === undefined || c === null) return "\u2014"
+        if (c === undefined || c === null || !isFinite(c))
+            return "\u2014"
         return Math.round(win.weather.fahrenheit
                           ? c * 9 / 5 + 32 : c) + "\u00b0" }
     // Card stagger plays on open only; a dismiss/arrival while open
@@ -70,15 +71,47 @@ Window {
         ? Font.Normal : Font.DemiBold
     Timer { id: primeTimer; interval: 450
             onTriggered: win.primed = true }
+    // Batch672 F7: rebuild recreates every delegate, so Tab
+    // focus vanished on any arrival/dismissal. Track the
+    // focused notification id / group key; after a rebuild
+    // while open, restore to the same card, else its
+    // surviving neighbour, else the group Clear pill.
+    property int focusRestoreId: -1
+    property string focusRestoreGroup: ""
+    property bool focusRestorePending: false
     function rebuild() {
         var byApp = {}, order = []
         var list = Notifications.items
+        if (win.focusRestorePending && win.focusRestoreId >= 0) {
+            var alive = {}
+            for (var a = 0; a < list.length; ++a)
+                alive[list[a].id] = true
+            if (!alive[win.focusRestoreId]) {
+                var oldFlat = []
+                for (var g = 0; g < win.groups.length; ++g)
+                    for (var k = 0;
+                         k < win.groups[g].items.length; ++k)
+                        oldFlat.push(win.groups[g].items[k].id)
+                var at = oldFlat.indexOf(win.focusRestoreId)
+                var pick = -1
+                for (var n = at + 1; n < oldFlat.length; ++n)
+                    if (alive[oldFlat[n]]) { pick = oldFlat[n]; break }
+                if (pick < 0)
+                    for (var m = at - 1; m >= 0; --m)
+                        if (alive[oldFlat[m]]) { pick = oldFlat[m]; break }
+                win.focusRestoreId = pick
+            }
+        }
         for (var i = 0; i < list.length; ++i) {
             // Per-app grouping (Settings > Notifications > app):
             // "Off" lists each notification under its own header;
-            // Automatic / By app group by app as before.
+            // Automatic / By app group by app+desktopEntry
+            // (batch672 F1: same display name, different app
+            // must not merge or clear together).
             var app = list[i].grouping === "Off"
-                ? list[i].app + "\u0001" + list[i].id : list[i].app
+                ? list[i].app + "\u0001" + list[i].id
+                : list[i].app + "\u0001"
+                  + (list[i].desktopEntry || "")
             if (!byApp[app]) { byApp[app] = []; order.push(app) }
             byApp[app].push(list[i])
         }
@@ -86,6 +119,15 @@ Window {
         for (var j = 0; j < order.length; ++j)
             out.push({ app: order[j], items: byApp[order[j]] })
         win.groups = out
+        win.clampScroll()
+    }
+    // Batch672 F6: contentY was only bounded in scrollBy, so
+    // clearing while scrolled deep left blank glass.
+    function clampScroll() {
+        if (typeof flick === "undefined" || !flick) return
+        var maxY = Math.max(0, flick.contentHeight - flick.height)
+        if (flick.contentY > maxY) flick.contentY = maxY
+        if (flick.contentY < 0) flick.contentY = 0
     }
     // Rebuilding groups (and restarting the rect timer) on
     // every arrival while the centre is closed is invisible
@@ -99,6 +141,9 @@ Window {
     // path below still rebuilds synchronously when dirty.
     property bool rebuildQueued: false
     function queueRebuild() {
+        win.focusRestorePending = win.open
+            && (win.focusRestoreId >= 0
+                || win.focusRestoreGroup !== "")
         if (win.rebuildQueued) return
         win.rebuildQueued = true
         Qt.callLater(function() {
@@ -133,8 +178,25 @@ Window {
         property bool interactive: false
         property string accessibleName: ""
         signal activated()
-        radius: 20; color: Theme.card
-        border.color: Theme.hairline; border.width: 1
+        radius: 20
+        // Batch672 F4: interactive cards were mouse/AT-only
+        // and hover-identical to the inert Clock card.
+        color: card.interactive && cardArea.containsMouse
+               ? Theme.cardHover : Theme.card
+        border.color: card.activeFocus ? Theme.focusRing
+                                       : Theme.hairline
+        border.width: 1
+        activeFocusOnTab: card.interactive
+                          && Theme.keyboardNavigation
+        Keys.onSpacePressed: event => {
+            if (card.activeFocus && !event.isAutoRepeat) {
+                card.activated(); event.accepted = true } }
+        Keys.onReturnPressed: event => {
+            if (card.activeFocus && !event.isAutoRepeat) {
+                card.activated(); event.accepted = true } }
+        Keys.onEnterPressed: event => {
+            if (card.activeFocus && !event.isAutoRepeat) {
+                card.activated(); event.accepted = true } }
         // Batch86: mini-cards float in the transparent NC
         // column but cast no shadow -- hairline-only, flat
         // pasted-on in both modes (video f-0060/f-0090 CC
@@ -210,9 +272,23 @@ Window {
                    font.pixelSize: Theme.callout
                    elide: Text.ElideRight
                    width: parent.width } }
-        MouseArea { anchors.fill: parent
+        MouseArea { id: cardArea; anchors.fill: parent
                     enabled: card.interactive
-                    onClicked: card.activated() }
+                    hoverEnabled: card.interactive
+                    cursorShape: card.interactive
+                        ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        // Batch672 F10: right-click offers the
+                        // existing Edit Widgets action, no
+                        // invented menu options.
+                        if (mouse.button === Qt.RightButton) {
+                            ShellState.closePanel("notifications")
+                            ShellState.showPanel("widgets")
+                        } else card.activated() } }
+        Rectangle { anchors.fill: parent; radius: 20
+                    visible: cardArea.pressed
+                    color: Theme.pressedShade }
     }
 
     // Click-away (mac grammar): a click on the panel surface
@@ -251,12 +327,31 @@ Window {
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } } anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
+        // Batch672 F2: inert areas inside the plate (Clock
+        // card, date, gaps, empty state) fell through to the
+        // click-away area and closed the centre; macOS only
+        // closes on a click outside. Swallow plate clicks.
+        MouseArea { id: plateSwallow; anchors.fill: parent; z: -1
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: {} }
+        // Batch672 F10: wheel over header/widgets/footer did
+        // nothing; forward vertical wheel to the list. The
+        // Flickable accepts its own wheel first, so this
+        // only sees non-list areas (no double scroll).
+        WheelHandler { onWheel: event => {
+            var dy = event.pixelDelta.y !== 0
+                ? -event.pixelDelta.y
+                : -event.angleDelta.y / 120 * 56
+            if (dy !== 0) { win.scrollBy(dy); event.accepted = true }
+        } }
         Column { anchors.fill: parent; anchors.margins: 16; spacing: 10
-            Row { width: parent.width
-                Column { width: parent.width
-                                 - (focusPill.visible
-                                    ? focusPill.width : 0); spacing: 1
+            Row { id: headerRow; width: parent.width
+                  height: headerCol.implicitHeight
+                Column { id: headerCol; width: parent.width
+                                 - focusPill.width - 8; spacing: 1
                     Text { id: dateLine; color: Theme.text
+                           width: parent.width
+                           elide: Text.ElideRight
                            style: win.floatTextStyle
                            styleColor: win.floatHalo
                            Accessible.role: Accessible.StaticText
@@ -272,15 +367,28 @@ Window {
                            text: !Notifications.serviceRegistered
                                ? "Another app is handling notifications"
                                : Notifications.focusMode
-                               ? "Focus is on" : ""
+                               ? (Notifications.focusModeName !== ""
+                                  ? Notifications.focusModeName
+                                  : "Focus") + " is on" : ""
                            color: win.floatMuted; font.family: Theme.font
                            style: win.floatTextStyle
                            styleColor: win.floatHalo
                            font.weight: win.floatWeight
                            font.pixelSize: Theme.callout } }
+                // Batch672 F3: pill was visible only when
+                // Focus was already on (could never enable it
+                // here) and never named the active mode.
                 PillButton { id: focusPill
-                    visible: Notifications.focusMode
-                    label: "Focus On"
+                    label: Notifications.focusMode
+                        ? (Notifications.focusModeName !== ""
+                           ? Notifications.focusModeName : "Focus")
+                          + " On"
+                        : "Focus"
+                    accessibleName: Notifications.focusMode
+                        ? (Notifications.focusModeName !== ""
+                           ? Notifications.focusModeName : "Focus")
+                          + " on"
+                        : "Focus off"
                     accessibleDescription: Notifications.focusMode
                         ? "Banners are held. Press to turn Focus off."
                         : "Press to hold banners with Focus."
@@ -291,7 +399,7 @@ Window {
             // Merge direction (mac NC): date, widgets, then
             // notifications in ONE column. Compact widget cards
             // live here; Edit Widgets opens the full editor.
-            Row { width: parent.width; spacing: 8
+            Row { id: widgetRow; width: parent.width; spacing: 8
                 NcWidgetCard { id: ncClockCard
                     width: (parent.width - 8) / 2; height: 76
                     valueSize: 24
@@ -319,21 +427,35 @@ Window {
                     valueText: win.weatherTemp(win.weather.temp)
                     labelText: win.weather.name || ""
                     accessibleName:
-                        "Weather, " + win.weather.name + ", "
-                        + win.weatherTemp(win.weather.temp)
+                        "Weather"
+                        + (win.weather.name
+                           ? ", " + win.weather.name : "")
+                        + ", " + win.weatherTemp(win.weather.temp)
+                        + (isFinite(win.weather.temp)
+                           ? (win.weather.fahrenheit
+                              ? " Fahrenheit" : " Celsius") : "")
                         + ". Open Weather"
-                    onActivated: Apps.launchExec("glass-weather") }
+                    // Batch672 F5: close before launch like
+                    // Calendar/Edit Widgets, else the panel
+                    // kept focus above the launched app.
+                    onActivated: {
+                        ShellState.closePanel("notifications")
+                        Apps.launchExec("glass-weather") } }
             }
-            Item { width: parent.width
-                // 262 = header + clock/calendar row + weather
-                // row + footer + spacings; without a real
-                // forecast the weather row collapses, so the
-                // list reclaims its 64 + 8 spacing.
-                height: parent.height - 262
-                        + (ncWeatherRow.visible ? 0 : 72)
+            Item { id: listItem; width: parent.width
+                // Batch672 F8: fixed 262 arithmetic ignored
+                // the optional subtitle row and went negative
+                // at the 240px minimum height. Derive from
+                // actual header/widget/weather/footer heights.
+                height: Math.max(0, parent.height
+                        - headerRow.height - widgetRow.height
+                        - ncWeatherRow.height - footerItem.height
+                        - 40) // 4 Column gaps of 10
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     contentHeight: groupCol.implicitHeight
+                    onContentHeightChanged: win.clampScroll()
+                    onHeightChanged: win.clampScroll()
                     Column { id: groupCol; width: flick.width; spacing: 14
                         Repeater { model: win.groups
                             Column { id: group; required property var modelData
@@ -360,6 +482,20 @@ Window {
                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
                                     PillButton { id: clearPill; label: "Clear"
+                                        onActiveFocusChanged:
+                                            if (clearPill.activeFocus) {
+                                                win.focusRestoreGroup =
+                                                    group.modelData.app
+                                                win.focusRestoreId = -1 }
+                                        Component.onCompleted:
+                                            if (win.open
+                                                && win.focusRestorePending
+                                                && win.focusRestoreId < 0
+                                                && win.focusRestoreGroup
+                                                   === group.modelData.app)
+                                                Qt.callLater(function() {
+                                                    clearPill.forceActiveFocus()
+                                                    win.focusRestorePending = false })
                                         floating: true; compact: true
                                         backdropSurface: "notifications"
                                         accessibleName: "Clear "
@@ -369,10 +505,25 @@ Window {
                                             ? Notifications.dismiss(
                                                   group.modelData.items[0].id)
                                             : Notifications.dismissGroup(
-                                                  group.appName) } }
+                                                  group.appName,
+                                                  group.modelData.items[0].desktopEntry || "") } }
                                 Repeater { model: group.modelData.items
-                                    NotificationCard { property bool glassPill: true
+                                    NotificationCard { id: notifCard
+                                        property bool glassPill: true
                                         required property var modelData
+                                        onActiveFocusChanged:
+                                            if (notifCard.activeFocus) {
+                                                win.focusRestoreId =
+                                                    notifCard.modelData.id
+                                                win.focusRestoreGroup = "" }
+                                        Component.onCompleted:
+                                            if (win.open
+                                                && win.focusRestorePending
+                                                && win.focusRestoreId
+                                                   === notifCard.modelData.id)
+                                                Qt.callLater(function() {
+                                                    notifCard.forceActiveFocus()
+                                                    win.focusRestorePending = false })
                                         required property int index
                                         staggerIndex: win.primed ? -1 : index
                                         width: group.width; item: modelData
@@ -393,14 +544,18 @@ Window {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
-                Column { anchors.horizontalCenter: parent.horizontalCenter
-                         anchors.top: parent.top; anchors.topMargin: 36
+                Column { anchors.centerIn: parent
                          spacing: 10
                          visible: Notifications.count === 0
                     GlassUI.GlassIcon { name: "bell"; width: 34; height: 34
                         color: win.floatMuted; haloColor: win.floatHalo
                         anchors.horizontalCenter: parent.horizontalCenter }
-                    Text { text: "No notifications"; color: win.floatMuted
+                    Text { text: !Notifications.serviceRegistered
+                               ? "Notifications unavailable"
+                               : Notifications.snoozedCount > 0
+                               ? "No new notifications"
+                               : "No notifications"
+                           color: win.floatMuted
                            style: win.floatTextStyle
                            styleColor: win.floatHalo
                            Accessible.role: Accessible.StaticText
@@ -409,7 +564,7 @@ Window {
                            font.weight: win.floatWeight
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
-            Item { width: parent.width; height: 32
+            Item { id: footerItem; width: parent.width; height: 32
                 PillButton { label: "Edit Widgets"
                              floating: true
                              backdropSurface: "notifications"
@@ -432,7 +587,7 @@ Window {
                        font.weight: win.floatWeight
                        anchors.left: parent.left
                        anchors.verticalCenter: parent.verticalCenter }
-                PillButton { label: "Clear all"
+                PillButton { id: clearAllPill; label: "Clear all"
                              floating: true
                              backdropSurface: "notifications"
                              anchors.right: parent.right
@@ -490,6 +645,9 @@ Window {
         // bar -- without this, typing/Escape went to the app
         // behind until the panel itself was clicked.
         win.requestActivate()
+        flick.contentY = 0
+        win.focusRestoreId = -1; win.focusRestoreGroup = ""
+        win.focusRestorePending = false
         win.primed = false; primeTimer.restart()
         win.refreshCards(); win.refreshWeather()
         // onOpenChanged already rebuilt if items changed while

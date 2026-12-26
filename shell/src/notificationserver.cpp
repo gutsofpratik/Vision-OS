@@ -1,9 +1,12 @@
 #include "notificationserver.h"
 #include "trustedtool.h"
+#include "speecharg.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusMessage>
 #include <QRegularExpression>
 #include <QProcess>
 #include <QSettings>
@@ -27,7 +30,8 @@
 #endif
 
 // org.freedesktop.Notifications adaptor (spec 1.2 surface we implement).
-class NotificationAdaptor : public QDBusAbstractAdaptor {
+class NotificationAdaptor : public QDBusAbstractAdaptor,
+                            protected QDBusContext {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.Notifications")
 public:
@@ -43,10 +47,15 @@ public slots:
                 const QString& summary, const QString& body,
                 const QStringList& actions, const QVariantMap& hints,
                 int expire_timeout) {
+        // Batch671: bind the item to this connection's unique
+        // name; app_name/desktop-entry are sender-supplied text.
         return m_server->notify(app_name, replaces_id, app_icon, summary, body,
-                                actions, hints, expire_timeout);
+                                actions, hints, expire_timeout,
+                                message().service());
     }
-    void CloseNotification(uint id) { m_server->closeNotification(id); }
+    void CloseNotification(uint id) {
+        m_server->closeNotification(id, message().service());
+    }
     QStringList GetCapabilities() { return {QStringLiteral("body"), QStringLiteral("actions"),
                                 QStringLiteral("icon-static")}; }
     QString GetServerInformation(QString& vendor, QString& version, QString& spec_version) {
@@ -313,6 +322,11 @@ QVariantMap NotificationServer::toMap(const Item& it, bool forLock) const {
             {QStringLiteral("time"), time},
             {QStringLiteral("urgency"), it.urgency},
             {QStringLiteral("grouping"), it.grouping},
+            // Batch672 F1: grouping/clear keyed by app name
+            // alone merged distinct apps sharing a display
+            // name; expose the desktop entry so the centre
+            // can key groups by app+desktopEntry.
+            {QStringLiteral("desktopEntry"), it.desktopEntry},
             {QStringLiteral("sound"), it.sound}};
 }
 
@@ -541,16 +555,35 @@ void NotificationServer::removeItem(uint id, uint reason) {
         return;
     }
 }
-void NotificationServer::closeNotification(uint id) { removeItem(id, 3); }
+void NotificationServer::closeNotification(uint id,
+                                           const QString& sender) {
+    // Batch671: a foreign CloseNotification (sequential ids are
+    // guessable) must not withdraw another sender's item.
+    const Item* it = find(id);
+    if (!it) return;
+    if (!sender.isEmpty() && it->sender != sender) return;
+    removeItem(id, 3);
+}
 void NotificationServer::dismiss(uint id) { removeItem(id, 2); }
-void NotificationServer::dismissGroup(const QString& app) {
+// Batch672 F1: Clear removes only what the centre shows
+// (items()/count(): unsnoozed + showCentre). Snoozed and
+// centre-hidden items survive Clear all / group Clear,
+// matching macOS; group identity is app+desktopEntry so
+// distinct apps sharing a display name never clear together.
+void NotificationServer::dismissGroup(const QString& app,
+                                      const QString& desktopEntry) {
     QVector<uint> ids;
-    for (const Item& it : m_items) if (it.app == app) ids.append(it.id);
+    for (const Item& it : m_items)
+        if (it.app == app && it.desktopEntry == desktopEntry
+                && it.snoozedUntilMs == 0 && it.showCentre)
+            ids.append(it.id);
     for (uint id : ids) removeItem(id, 2);
 }
 void NotificationServer::clearAll() {
     QVector<uint> ids;
-    for (const Item& it : m_items) ids.append(it.id);
+    for (const Item& it : m_items)
+        if (it.snoozedUntilMs == 0 && it.showCentre)
+            ids.append(it.id);
     for (uint id : ids) removeItem(id, 2);
 }
 void NotificationServer::snooze(uint id, int minutes) {
@@ -748,7 +781,7 @@ void NotificationServer::speakAnnouncement(const Item& it) const {
             if (!lang.isEmpty())
                 args << QStringLiteral("-v") << lang;
         }
-        args << text;
+        args << GlassShellSpeech::guardedSpeechArgument(text);
         if (GlassTrusted::startDetachedTrusted(tool, args))
             return;
         qWarning() << "glass-shell: speech tool" << tool

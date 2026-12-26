@@ -39,6 +39,8 @@ int main(int argc, char** argv) {
     qputenv("HOME", home.toUtf8());
     qputenv("XDG_DATA_HOME", data.toUtf8());
     qputenv("XDG_DATA_DIRS", (tmp.path() + QStringLiteral("/xdg")).toUtf8());
+    // Security batch666: fixture override needs the harness opt-in.
+    qputenv("GLASS_STORE_TEST_HARNESS", "1");
     qputenv("GLASS_STORE_APPSTREAM_DIRS", overrideDir.toUtf8());
 
     // Real Flatpak catalog under a configured remote dir whose

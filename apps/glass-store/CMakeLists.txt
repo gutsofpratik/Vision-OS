@@ -54,6 +54,18 @@ if(GLASS_STORE_TESTS)
         target_link_libraries(appstream-test PRIVATE ZLIB::ZLIB)
     endif()
     add_test(NAME appstream COMMAND appstream-test)
+    add_executable(appstream-override-gate-test
+        tests/appstream-override-gate-test.cpp src/appstream.cpp)
+    target_include_directories(appstream-override-gate-test PRIVATE src)
+    target_link_libraries(appstream-override-gate-test PRIVATE Qt6::Core)
+    if(ZLIB_FOUND)
+        target_compile_definitions(appstream-override-gate-test
+            PRIVATE GLASS_HAVE_ZLIB)
+        target_link_libraries(appstream-override-gate-test
+            PRIVATE ZLIB::ZLIB)
+    endif()
+    add_test(NAME appstream-override-gate
+        COMMAND appstream-override-gate-test)
     add_executable(trustedexe-test tests/trustedexe_test.cpp)
     target_include_directories(trustedexe-test PRIVATE src)
     target_link_libraries(trustedexe-test PRIVATE Qt6::Core)

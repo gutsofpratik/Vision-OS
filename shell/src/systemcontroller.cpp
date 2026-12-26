@@ -3,9 +3,12 @@
 #include "paneldata.h"
 #include "glasswallpaper.h"
 #include "lockstate.h"
+#include "dictationarg.h"
 #include "trustedtool.h"
+#include "speecharg.h"
 #include <QCoreApplication>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QClipboard>
 #include <QMimeData>
 #include <QDir>
@@ -1617,7 +1620,7 @@ bool SystemController::speakText(const QString& text){
                 <<QString::number(int(80+rate*240));
             if(!lang.isEmpty()) args<<QStringLiteral("-v")<<lang;
         }
-        args<<text;
+        args<<GlassShellSpeech::guardedSpeechArgument(text);
         if(GlassTrusted::startDetachedTrusted(tool,args))
             return true;
         qWarning()<<"glass-shell: speech tool"<<tool
@@ -2267,6 +2270,10 @@ bool SystemController::setBrightness(int pct){
             emit panelDataChanged(); emit changed();
         });
     return true;
+}
+QString SystemController::clipboardText() const{
+    QClipboard* clip=QGuiApplication::clipboard();
+    return clip ? clip->text() : QString();
 }
 bool SystemController::copyText(const QString& text){
     QClipboard* clip=QGuiApplication::clipboard();
@@ -3868,11 +3875,31 @@ bool SystemController::startRecording(bool voice){
                      missing.join(QStringLiteral(", "))));
         return false;
     }
-    m_dictWav=QStandardPaths::writableLocation(
-                  QStandardPaths::TempLocation)
-              +QStringLiteral("/glass-dictation.wav");
-    // Never transcribe a previous session's wav as new speech.
-    QFile::remove(m_dictWav);
+    // Security batch661: the wav holds the user's speech in
+    // the shared temp dir, so it must start life as a fresh
+    // private file. The old fixed name let another local
+    // account pre-plant it in sticky /tmp (where a remove
+    // cannot clear their plant): a world-readable file to
+    // copy the speech from, or a symlink pw-record would
+    // truncate-write through onto a victim file -- and a
+    // previous session's wav was only ever removed, never
+    // made private. QTemporaryFile creates an unpredictable
+    // O_EXCL owner-only (0600) regular file; pw-record's
+    // truncate-write keeps that inode and mode.
+    {
+        QTemporaryFile wav(
+            QStandardPaths::writableLocation(
+                QStandardPaths::TempLocation)
+            +QStringLiteral("/glass-dictation-XXXXXX.wav"));
+        wav.setAutoRemove(false);
+        if(!wav.open()){
+            setDictation(QStringLiteral("unavailable"),
+                QStringLiteral("Could not create a private "
+                               "temporary file for dictation"));
+            return false;
+        }
+        m_dictWav=wav.fileName();
+    }
     m_dictStopRequested=false;
     m_dictProc=new QProcess(this);
     QProcess* rec=m_dictProc;
@@ -4003,7 +4030,8 @@ void SystemController::finishDictation(){
             // trusted wtype = clipboard fallback below.
             if(!GlassTrusted::trustedExe(
                     QStringLiteral("wtype")).isEmpty()
-                    && run(QStringLiteral("wtype"),{text},
+                    && run(QStringLiteral("wtype"),
+                           GlassDictation::wtypeArguments(text),
                            nullptr,4000)){
                 setDictation(QStringLiteral("idle"),
                     QStringLiteral("Typed: %1").arg(text));

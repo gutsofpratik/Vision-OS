@@ -1234,6 +1234,7 @@ Window {
                 glyphName: win.introOpen ? "search"
                     : win.modeGlyph(win.mode)
                 gridArrows: win.appsGrid
+                navigateKeys: true; pageKeys: true; quickKeys: true // batch677 F8
                 fontSize: 18 // capsule type at video scale
                 backdropSurface: "search"
                 backdropAnchor: "top-centre"

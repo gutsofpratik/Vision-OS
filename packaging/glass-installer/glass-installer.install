@@ -52,3 +52,36 @@ _install_launch_defaults() {
 }
 post_install() { _install_launch_defaults; }
 post_upgrade() { _install_launch_defaults; }
+# Removal cleanup (packaging batch685): the staged copies above are
+# unowned, so pacman -R leaves them forever -- and removal is the
+# SUPPORTED path on installed systems (glass-remove-installer.service
+# runs pacman -Rns glass-installer; Pratik Dec 21: installer must not
+# exist there). Without this, the root launcher, autostart script,
+# polkit policy and the live-user polkit YES rule all survived
+# removal. pre_remove (not post_remove): the staged defaults are
+# still on disk, so only byte-identical copies are removed -- an
+# admin-modified file at the same path is left with a warning.
+# Args are for the test harness only; pacman passes the version to
+# pre_remove, which deliberately forwards nothing.
+_remove_launch_defaults() {
+  base="${1:-/usr/share/glassos/defaults}"
+  destroot="${2:-}"
+  for f in usr/local/bin/glass-installer-root \
+           usr/local/bin/glass-installer-autostart \
+           usr/share/polkit-1/actions/org.glassos.Installer.policy \
+           etc/polkit-1/rules.d/49-vision-live-installer.rules; do
+    dest="$destroot/$f"
+    [ -e "$dest" ] || [ -L "$dest" ] || continue
+    if [ -d "$dest" ] && [ ! -L "$dest" ]; then
+      echo "glass-installer: $dest is a directory; leaving it on removal" >&2
+      continue
+    fi
+    if [ -f "$base/$f" ] && cmp -s "$base/$f" "$dest"; then
+      rm -f "$dest" || echo "glass-installer: WARNING could not remove staged $dest" >&2
+    else
+      echo "glass-installer: $dest differs from the staged copy; leaving it on removal" >&2
+    fi
+  done
+  return 0
+}
+pre_remove() { _remove_launch_defaults; }

@@ -419,6 +419,7 @@ Window {
                        font.pixelSize: Theme.fontSize; font.bold: true }
                 Row { width: parent.width; spacing: 8
                     TextFieldLike { id: field; showIcon: false
+                        proseTransforms: true // batch677 F2: prose host
                         width: parent.width - speakPill.width - 8
                         height: 40; placeholder: "Type, then Enter"
                         accessibleName: "Type to speak"

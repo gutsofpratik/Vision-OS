@@ -117,7 +117,8 @@ Category browsing ranks AppStream category matches first and the
 status line reports metadata coverage ("AppStream metadata for X of
 Y"); rows without metadata are ranked, never hidden.
 `GLASS_STORE_APPSTREAM_DIRS` (colon-separated files/dirs) overrides
-the scan for QA fixtures. Still missing: ratings/reviews (no local
+the scan for QA fixtures, honoured only under
+`GLASS_STORE_TEST_HARNESS=1` (security batch666). Still missing: ratings/reviews (no local
 source), per-app permissions editor, offline queue, AUR review.
 Builder note: `zlib` should join the PKGBUILD depends so gzip
 catalogs parse in the ISO; the app still builds/runs without it.

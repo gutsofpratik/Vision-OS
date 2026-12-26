@@ -9,6 +9,27 @@
 #include <QStandardPaths>
 
 PresentationBackend::PresentationBackend(QObject* parent) : QObject(parent) {}
+namespace {
+// Backend batch678: a deck entry is title/body text or it is not
+// a slide. loadDeck coerced every entry with toObject()/
+// toString(), so non-object entries and numeric title/body in a
+// shared deck loaded as blank slides with ok=true -- and the
+// next Save overwrote the file with those blanks. The 2 MB byte
+// cap also still admitted ~100k empty-object slides into the
+// slide list. Refuse malformed entries and over-cap decks
+// honestly, and refuse the same shapes on save so saveDeck
+// never writes a deck loadDeck would refuse (previous deck
+// left byte-exact). Missing title/body keys stay blank (a
+// partial slide is still a slide); present-but-not-text is not.
+constexpr int kMaxSlides = 2000;
+bool jsonTextField(const QJsonObject& o, const QString& key) {
+    return !o.contains(key) || o.value(key).isString();
+}
+bool variantTextField(const QVariantMap& m, const QString& key) {
+    return !m.contains(key)
+        || m.value(key).typeId() == QMetaType::QString;
+}
+} // namespace
 static QString expandPath(const QString& path) {
     QString p = path.trimmed();
     QString home = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
@@ -25,9 +46,22 @@ QVariant PresentationBackend::saveDeck(const QString& path, const QVariantList& 
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QStringLiteral("Folder does not exist: ")
                     + QFileInfo(p).absolutePath()}};
+    if (slides.size() > kMaxSlides)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("That deck has over 2000 slides and was not saved.")}};
     QJsonArray arr;
     for (const QVariant& v : slides) {
+        if (v.typeId() != QMetaType::QVariantMap)
+            return QVariantMap{{QStringLiteral("ok"), false},
+                    {QStringLiteral("error"),
+                     QStringLiteral("A slide is not title/body text; the deck was not saved.")}};
         QVariantMap s = v.toMap();
+        if (!variantTextField(s, QStringLiteral("title"))
+            || !variantTextField(s, QStringLiteral("body")))
+            return QVariantMap{{QStringLiteral("ok"), false},
+                    {QStringLiteral("error"),
+                     QStringLiteral("A slide is not title/body text; the deck was not saved.")}};
         arr << QJsonObject{{QStringLiteral("title"), s.value(QStringLiteral("title")).toString()},
                            {QStringLiteral("body"), s.value(QStringLiteral("body")).toString()}};
     }
@@ -71,9 +105,24 @@ QVariant PresentationBackend::loadDeck(const QString& path) const {
         || !doc.object().value(QStringLiteral("slides")).isArray())
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QStringLiteral("That file is not a saved deck (JSON with a slides list).")}};
+    const QJsonArray stored =
+        doc.object().value(QStringLiteral("slides")).toArray();
+    if (stored.size() > kMaxSlides)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("That deck has over 2000 slides and was not opened.")}};
     QVariantList slides;
-    for (const QJsonValue& v : doc.object().value(QStringLiteral("slides")).toArray()) {
+    for (const QJsonValue& v : stored) {
+        if (!v.isObject())
+            return QVariantMap{{QStringLiteral("ok"), false},
+                    {QStringLiteral("error"),
+                     QStringLiteral("That file is not a saved deck (a slide is not title/body text).")}};
         QJsonObject o = v.toObject();
+        if (!jsonTextField(o, QStringLiteral("title"))
+            || !jsonTextField(o, QStringLiteral("body")))
+            return QVariantMap{{QStringLiteral("ok"), false},
+                    {QStringLiteral("error"),
+                     QStringLiteral("That file is not a saved deck (a slide is not title/body text).")}};
         slides << QVariantMap{{QStringLiteral("title"), o.value(QStringLiteral("title")).toString()},
                               {QStringLiteral("body"), o.value(QStringLiteral("body")).toString()}};
     }

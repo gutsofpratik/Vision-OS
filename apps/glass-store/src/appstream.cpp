@@ -917,7 +917,19 @@ void AppStreamIndex::load(bool force) {
 
     // QA/fixture override first (also the only way tests can point
     // the index at sample catalogs without touching system dirs).
-    const QString overrideDirs = qEnvironmentVariable("GLASS_STORE_APPSTREAM_DIRS");
+    // Security batch666: inert unless the harness explicitly opts
+    // in. Honoured unconditionally, a leaked/planted session env
+    // (environment.d is user-writable) pointing at a planted
+    // catalog injected fake Discover rows -- kind "override" only
+    // stops Flatpak posing, a fixture <pkgname> still became an
+    // installable Arch row under the fixture's chosen name/icon,
+    // scanned first for enrich(). Same GLASS_STORE_TEST_HARNESS=1
+    // opt-in as the other Store QA vars (batch491).
+    const QString overrideDirs =
+        qEnvironmentVariable("GLASS_STORE_TEST_HARNESS")
+                == QStringLiteral("1")
+            ? qEnvironmentVariable("GLASS_STORE_APPSTREAM_DIRS")
+            : QString();
     if (!overrideDirs.isEmpty()) {
         for (const QString& entry :
              overrideDirs.split(QLatin1Char(':'), Qt::SkipEmptyParts)) {

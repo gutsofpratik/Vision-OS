@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QElapsedTimer>
 #include <QProcess>
 #include <QDir>
 #include <QFile>

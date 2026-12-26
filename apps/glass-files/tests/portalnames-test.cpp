@@ -43,6 +43,20 @@ int main(int argc, char* argv[]) {
     check(saveFileUris(QStringLiteral("/home/user/Downloads"),
                        {QStringLiteral("..")}).isEmpty(),
           "all-invalid savefiles yields no grant");
+    // batch681: only the xdg-desktop-portal frontend connection
+    // (owner of org.freedesktop.portal.Desktop) may drive the
+    // impl picker; any other session-bus caller is refused.
+    check(callerIsPortalFrontend(":1.42", ":1.42"),
+          "frontend owner accepted");
+    check(!callerIsPortalFrontend(":1.99", ":1.42"),
+          "foreign session caller refused");
+    check(!callerIsPortalFrontend("", ":1.42"),
+          "no sender refused");
+    check(!callerIsPortalFrontend(":1.42", ""),
+          "no frontend owner refused");
+    check(!callerIsPortalFrontend("org.freedesktop.portal.Desktop",
+                                  "org.freedesktop.portal.Desktop"),
+          "well-known name is not a connection identity");
     // batch644 F3: user-typed save name must be one plain name
     // inside the shown folder, refused (not reduced) otherwise.
     check(saveTarget("/home/user/Downloads", "photo.png")
@@ -66,6 +80,15 @@ int main(int argc, char* argv[]) {
     check(boundedLabel(QString(5000, QLatin1Char('x'))).size()
               == kMaxLabelChars,
           "label bounded");
+    // Security batch676: Request.Close is sender-bound. The
+    // handle path is caller-named and enumerable, so only the
+    // connection that opened the request may close it.
+    check(closeAllowed(":1.42", ":1.42"), "owner may Close its request");
+    check(!closeAllowed(":1.42", ":1.99"),
+          "foreign sender may not Close another request");
+    check(!closeAllowed(":1.42", ""), "no-sender Close refused");
+    check(!closeAllowed("", ":1.42"), "ownerless request not closable");
+    check(!closeAllowed("", ""), "empty/empty Close refused");
     std::printf(failures ? "FAILURES %d\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;
 }

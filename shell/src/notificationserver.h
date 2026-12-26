@@ -110,11 +110,20 @@ public:
     QString serviceError() const { return m_serviceError; }
 
     // Called by the D-Bus adaptor (freedesktop spec signatures).
+    // Security batch671: sender is the D-Bus unique name of the
+    // calling connection (empty only for in-process callers --
+    // test notification, login-item and restart banners). A
+    // replaces_id / CloseNotification from a different sender
+    // must never replace or withdraw another sender's item:
+    // ids are sequential, so any session process could guess
+    // one and hijack or delete e.g. a mail/bank notification.
     uint notify(const QString& appName, uint replacesId, const QString& appIcon,
                 const QString& summary, const QString& body,
                 const QStringList& actions, const QVariantMap& hints,
-                int expireTimeoutMs);
-    void closeNotification(uint id); // reason 3
+                int expireTimeoutMs,
+                const QString& sender = QString());
+    void closeNotification(uint id,
+                           const QString& sender = QString()); // reason 3
 
     Q_INVOKABLE void setFocusMode(bool on);
     // Timed Focus (menu-bar Focus dropdown: For 1 hour / Until
@@ -122,7 +131,8 @@ public:
     // setFocusMode clears the deadline.
     Q_INVOKABLE void setFocusForMinutes(int minutes);
     Q_INVOKABLE void dismiss(uint id);          // reason 2 (user)
-    Q_INVOKABLE void dismissGroup(const QString& app);
+    Q_INVOKABLE void dismissGroup(const QString& app,
+                                  const QString& desktopEntry = QString());
     Q_INVOKABLE void clearAll();
     Q_INVOKABLE void snooze(uint id, int minutes);
     Q_INVOKABLE void dismissBanner(uint id);    // toast only; stays in centre
@@ -166,6 +176,7 @@ private:
         int urgency = 1;             // 0 low, 1 normal, 2 critical
         bool resident = false;
         QString category, desktopEntry;
+        QString sender; // D-Bus unique name; "" = in-process (batch671)
         bool timeSensitive = false;
         // Per-app policy snapshot taken at notify() (see header note).
         bool showDesktop = true;   // banner surface allowed

@@ -1,5 +1,5 @@
 NAME="Vision OS"
-PRETTY_NAME="Vision OS v0.1 (live)"
+PRETTY_NAME="Vision OS v0.1"
 ID=glassos
 ID_LIKE=arch
 BUILD_ID=rolling

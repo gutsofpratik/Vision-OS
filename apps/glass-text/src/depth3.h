@@ -468,14 +468,55 @@ inline EditResult foldAccents(const QString& text, int selStart,
         {QChar(0x00DE), QStringLiteral("Th")},  // Þ
         {QChar(0x00F0), QStringLiteral("d")},   // ð
         {QChar(0x00D0), QStringLiteral("D")}};  // Ð
-    const QString decomposed =
-        in.normalized(QString::NormalizationForm_KD);
+    // batch663: fold per character, Latin only. Decomposing
+    // the whole string (KD) and dropping every non-spacing
+    // mark also rewrote other scripts: a Hangul syllable
+    // split into jamo, and Thai/Hindi combining marks --
+    // letters, not accents -- were deleted, changing the
+    // words. Non-Latin characters now pass through byte-
+    // exact; a combining mark is dropped only when it
+    // follows a Latin letter (decomposed é, Vietnamese
+    // stacked marks).
+    auto isLatin = [](ushort u) {
+        return u < 0x0250                    // ASCII..Latin Ext-B
+            || (u >= 0x1E00 && u <= 0x1EFF)  // Latin Ext Additional
+            || (u >= 0x2C60 && u <= 0x2C7F)  // Latin Ext-C
+            || (u >= 0xA720 && u <= 0xA7FF)  // Latin Ext-D
+            || (u >= 0xAB30 && u <= 0xAB6F)  // Latin Ext-E
+            || (u >= 0xFF21 && u <= 0xFF3A)  // fullwidth A-Z
+            || (u >= 0xFF41 && u <= 0xFF5A); // fullwidth a-z
+    };
     QString out;
-    for (QChar c : decomposed) {
-        if (c.category() == QChar::Mark_NonSpacing) continue;
+    bool afterLatin = false;
+    for (int i = 0; i < in.size(); ++i) {
+        const QChar c = in[i];
+        if (c.isHighSurrogate() && i + 1 < in.size()
+            && in[i + 1].isLowSurrogate()) {
+            out += c;
+            out += in[++i];
+            afterLatin = false;
+            continue;
+        }
+        if (c.category() == QChar::Mark_NonSpacing) {
+            if (!afterLatin) out += c;
+            continue;
+        }
         const auto it = special.constFind(c);
-        if (it != special.constEnd()) out += it.value();
-        else out += c;
+        if (it != special.constEnd()) {
+            out += it.value();
+            afterLatin = true;
+        } else if (isLatin(c.unicode())) {
+            const QString decomposed =
+                QString(c).normalized(
+                    QString::NormalizationForm_KD);
+            for (const QChar d : decomposed)
+                if (d.category() != QChar::Mark_NonSpacing)
+                    out += d;
+            afterLatin = c.isLetter();
+        } else {
+            out += c;
+            afterLatin = false;
+        }
     }
     r.affected = 1;
     return d::finish(r, text, out);

@@ -110,9 +110,15 @@ Rectangle {
     Accessible.onPressAction: root.clicked()
     // Full Keyboard Access / Keyboard navigation (Theme, live).
     activeFocusOnTab: Theme.keyboardNavigation && root.inputEnabled
-    Keys.onSpacePressed: root.clicked()
-    Keys.onReturnPressed: root.clicked()
-    Keys.onEnterPressed: root.clicked() // keypad Enter
+    // Batch667 (testing664 F3): held-key auto-repeat must
+    // not re-fire -- Remove handing focus to Done turned
+    // one held Space into remove+exit-edit.
+    Keys.onSpacePressed: event => {
+        if (!event.isAutoRepeat) root.clicked() }
+    Keys.onReturnPressed: event => {
+        if (!event.isAutoRepeat) root.clicked() }
+    Keys.onEnterPressed: event => { // keypad Enter
+        if (!event.isAutoRepeat) root.clicked() }
     // Dwell control (Theme, live): resting the pointer here clicks
     // after a pause; moving restarts it, leaving cancels, once per
     // entry. Same pattern as ToggleTile/Dock.

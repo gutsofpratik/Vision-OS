@@ -41,6 +41,7 @@
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusVariant>
+#include <QDBusPendingCallWatcher>
 #include <QDBusArgument>
 #include <QVariantMap>
 #include <QQueue>
@@ -69,6 +70,7 @@ struct Request {
     bool directory = false;
     bool modal = true;
     bool handleRegistered = false; // we own handle.path() on the bus
+    QString sender;            // unique name that opened it (batch676)
 };
 
 // ay / aay options arrive as QByteArray with a trailing NUL.
@@ -358,13 +360,19 @@ public:
     Q_INVOKABLE void cancel() { finish(1, {}); }
 
 public slots:
-    // org.freedesktop.impl.portal.FileChooser
+    // org.freedesktop.impl.portal.FileChooser. Caller must be
+    // the xdg-desktop-portal frontend itself (batch681, see
+    // portalnames::callerIsPortalFrontend): resolve the owner
+    // of org.freedesktop.portal.Desktop async (a synchronous
+    // query inside a D-Bus slot deadlocks Qt dispatch) and
+    // refuse anyone else with response 2, no picker shown.
     void OpenFile(const QDBusObjectPath& handle, const QString& appId,
                   const QString& parentWindow, const QString& title,
                   const QVariantMap& options, uint& response,
                   QVariantMap& results) {
         Q_UNUSED(appId); Q_UNUSED(parentWindow);
-        enqueue(handle, QStringLiteral("open"), title, options);
+        authenticateThenEnqueue(handle, QStringLiteral("open"),
+                                title, options);
         setDelayedReply(true);
         response = 2; results.clear();
     }
@@ -373,7 +381,8 @@ public slots:
                   const QVariantMap& options, uint& response,
                   QVariantMap& results) {
         Q_UNUSED(appId); Q_UNUSED(parentWindow);
-        enqueue(handle, QStringLiteral("save"), title, options);
+        authenticateThenEnqueue(handle, QStringLiteral("save"),
+                                title, options);
         setDelayedReply(true);
         response = 2; results.clear();
     }
@@ -382,7 +391,8 @@ public slots:
                    const QVariantMap& options, uint& response,
                    QVariantMap& results) {
         Q_UNUSED(appId); Q_UNUSED(parentWindow);
-        enqueue(handle, QStringLiteral("savefiles"), title, options);
+        authenticateThenEnqueue(handle, QStringLiteral("savefiles"),
+                                title, options);
         setDelayedReply(true);
         response = 2; results.clear();
     }
@@ -391,12 +401,20 @@ public slots:
     // handle path while its request is in flight or queued.
     void Close() {
         const QString path = message().path();
-        if (m_current && m_current->handle.path() == path) {
+        // Sender-bound (security batch676): only the connection
+        // that opened this request may close it; a foreign
+        // Close on an enumerated/guessed handle is ignored.
+        const QString caller = message().service();
+        if (m_current && m_current->handle.path() == path
+                && portalnames::closeAllowed(m_current->sender,
+                                             caller)) {
             finish(1, {});
             return;
         }
         for (int i = 0; i < m_queue.size(); ++i) {
-            if (m_queue[i].handle.path() == path) {
+            if (m_queue[i].handle.path() == path
+                    && portalnames::closeAllowed(m_queue[i].sender,
+                                                 caller)) {
                 Request r = m_queue.takeAt(i);
                 reply(r, 1, {});
                 unregisterRequest(r);
@@ -409,10 +427,47 @@ signals:
     void changed();
 
 private:
+    void authenticateThenEnqueue(const QDBusObjectPath& handle,
+                                 const QString& mode,
+                                 const QString& title,
+                                 const QVariantMap& options) {
+        const QDBusMessage msg = message();
+        const QString sender = msg.service();
+        QDBusMessage query = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("/org/freedesktop/DBus"),
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("GetNameOwner"));
+        query << QStringLiteral("org.freedesktop.portal.Desktop");
+        auto* watcher = new QDBusPendingCallWatcher(
+            QDBusConnection::sessionBus().asyncCall(query, 2000),
+            this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                [this, watcher, msg, sender, handle, mode, title,
+                 options] {
+            watcher->deleteLater();
+            const QString owner =
+                !watcher->isError()
+                        && !watcher->reply().arguments().isEmpty()
+                    ? watcher->reply().arguments().at(0).toString()
+                    : QString();
+            if (!portalnames::callerIsPortalFrontend(sender,
+                                                     owner)) {
+                Request refused;
+                refused.message = msg;
+                reply(refused, 2, {});
+                return;
+            }
+            enqueue(handle, mode, title, options, msg);
+        });
+    }
+
     void enqueue(const QDBusObjectPath& handle, const QString& mode,
-                 const QString& title, const QVariantMap& options) {
+                 const QString& title, const QVariantMap& options,
+                 const QDBusMessage& msg) {
         Request r;
-        r.message = message();
+        r.message = msg;
+        r.sender = message().service();
         r.handle = handle;
         r.mode = mode;
         // The handle path is caller-named. Refuse the portal's

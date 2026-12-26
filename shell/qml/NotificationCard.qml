@@ -72,6 +72,10 @@ Rectangle {
         && root.bannerActions.length > 0
     property real dragX: 0 // F6 swipe-to-dismiss offset
     property int staggerIndex: -1
+    // Batch672 F10: right-click in the centre reveals the
+    // existing Snooze/Dismiss/action pills (mac per-
+    // notification options); no invented actions.
+    property bool contextActions: false
     property real entered: staggerIndex >= 0 ? 0 : 1
     opacity: entered
     transform: [ Translate { x: root.dragX },
@@ -419,6 +423,7 @@ Rectangle {
         Accessible.role: Accessible.Button
         Accessible.ignored: !root.bannerMode // F2: AT reaches Close unhovered
         Accessible.name: "Close: " + (root.item.summary
+                         || root.contextActions
                                        || "notification")
         Accessible.onPressAction: root.closeClicked()
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "x"

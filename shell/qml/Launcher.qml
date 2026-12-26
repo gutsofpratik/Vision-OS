@@ -526,7 +526,7 @@ Window {
                 // typing still filters the grid.
                 placeholder: "Applications"
                 accessibleName: qsTr("Search applications")
-                gridArrows: true
+                gridArrows: true; pageKeys: true // batch677 F8
                 onTextChanged: {
                     grid.currentIndex = field.text !== ""
                         && grid.count > 0 ? 0 : -1 }

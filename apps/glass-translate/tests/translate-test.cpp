@@ -1067,6 +1067,31 @@ int main(int argc, char** argv) {
     const QString wavPath = readFile(recLogPath)
                                 .trimmed().split(QLatin1Char('\n'))
                                 .last();
+    // Security batch661: the recording holds the user's speech
+    // in the shared temp dir. It must be a fresh private file
+    // (unpredictable name, owner-only, never a planted symlink
+    // or the pid-predictable name another local account can
+    // pre-create world-readable / link at a victim file --
+    // sticky /tmp means the old QFile::remove could not even
+    // clear another account's plant).
+    {
+        const QFileInfo wavInfo(wavPath);
+        check(!wavInfo.isSymLink()
+                  && wavInfo.fileName()
+                         != QStringLiteral(
+                                "glass-translate-dictation-%1.wav")
+                                .arg(QCoreApplication::
+                                         applicationPid())
+                  && !(wavInfo.permissions()
+                       & (QFileDevice::ReadGroup
+                          | QFileDevice::WriteGroup
+                          | QFileDevice::ExeGroup
+                          | QFileDevice::ReadOther
+                          | QFileDevice::WriteOther
+                          | QFileDevice::ExeOther)),
+              "batch661 dictation wav is a private "
+              "unpredictable temp file");
+    }
     b.stopDictation();
     check(waitFor(app, [&] { return dictSignals == 1; })
               && dictText == QStringLiteral("hello friend")

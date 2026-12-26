@@ -23,6 +23,21 @@ namespace portalnames {
 // no business carrying thousands of names, filters or a
 // megabyte title into the shell-facing dialog.
 inline constexpr int kMaxSaveNames = 256;
+
+// Request.Close is sender-bound (security batch676): the
+// handle path is caller-named and the registered request
+// objects are enumerable by any session-bus process, so
+// knowing/guessing a handle must not let a foreign process
+// cancel another app's picker (the user would see their
+// Open/Save dialog vanish, and the requesting app a cancel
+// it never asked for). Only the unique connection that
+// opened the request -- xdg-desktop-portal, which also
+// sends Close -- may close it. Empty on either side (no
+// bus caller, ownerless record) never closes.
+inline bool closeAllowed(const QString& ownerSender,
+                         const QString& callerSender) {
+    return !ownerSender.isEmpty() && ownerSender == callerSender;
+}
 inline constexpr int kMaxFilters = 256;
 inline constexpr int kMaxQueuedRequests = 32;
 inline constexpr int kMaxLabelChars = 512;
@@ -81,6 +96,26 @@ inline QString saveTarget(const QString& folder, const QString& rawName) {
         || plainFileName(name) != name)
         return QString();
     return QDir(folder).filePath(name);
+}
+
+// Caller authentication (security batch681): the impl
+// interface is a private contract between xdg-desktop-portal
+// (the frontend, owner of org.freedesktop.portal.Desktop) and
+// this backend -- the frontend is what authenticates the
+// requesting app, applies portal policy and turns our URIs
+// into document-portal grants. OpenFile/SaveFile/SaveFiles
+// previously accepted any session-bus caller, so any local
+// process could pop the trusted Vision picker directly with a
+// spoofed title/accept label (no requesting-app identity is
+// shown) and collect the path the user picked, bypassing the
+// frontend entirely. Only the frontend's own unique connection
+// may drive the picker; a well-known name is not a connection
+// identity and empty either side is refused.
+inline bool callerIsPortalFrontend(const QString& sender,
+                                   const QString& frontendOwner) {
+    return sender.startsWith(QLatin1Char(':'))
+        && frontendOwner.startsWith(QLatin1Char(':'))
+        && sender == frontendOwner;
 }
 
 // App-supplied dialog text, bounded for display.

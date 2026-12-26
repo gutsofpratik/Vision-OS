@@ -230,6 +230,9 @@ public:
     Q_INVOKABLE bool setMuted(bool muted);
     Q_INVOKABLE bool setBrightness(int pct);       // clamped 5..100, never black-screen
     Q_INVOKABLE bool copyText(const QString& text);
+    // batch677 F5: edit-menu Paste row shows only when the
+    // clipboard actually holds text (inapplicable = removed).
+    Q_INVOKABLE QString clipboardText() const;
     // Settings > Desktop & Dock > Click wallpaper to reveal
     // desktop: ask KWin (kglobalaccel "Show Desktop") to minimise
     // windows to the desktop. False when KWin/the shortcut is not

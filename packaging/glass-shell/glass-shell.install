@@ -32,7 +32,8 @@ _install_session_defaults() {
   destroot="${2:-}"
   [ -d "$base" ] || return 0
   rc=0
-  for f in etc/xdg/xdg-desktop-portal/glass-portals.conf \
+  for f in etc/nsswitch.conf \
+           etc/xdg/xdg-desktop-portal/glass-portals.conf \
            usr/local/bin/glass-session \
            usr/local/bin/glass-session-shell \
            usr/share/wayland-sessions/glass.desktop \
@@ -389,5 +390,38 @@ _mark_restart_needed() {
   fi
   return 0
 }
+# Removal cleanup (packaging batch685): the staged session copies
+# are unowned, so pacman -R left a live glass.desktop session entry
+# plus supervisor scripts pointing at a removed shell (SDDM offered
+# a session that black-screens). pre_remove: staged defaults are
+# still on disk, so only byte-identical copies are removed; an
+# admin-modified file is left with a warning. Unlinking the running
+# supervisor is safe (its inode lives until the session ends),
+# unlike the truncating cp the install path avoids. Args are for
+# the test harness only; pacman passes the version to pre_remove,
+# which deliberately forwards nothing.
+_remove_session_defaults() {
+  base="${1:-/usr/share/glassos/defaults}"
+  destroot="${2:-}"
+  for f in etc/xdg/xdg-desktop-portal/glass-portals.conf \
+           usr/local/bin/glass-session \
+           usr/local/bin/glass-session-shell \
+           usr/share/wayland-sessions/glass.desktop \
+           usr/lib/systemd/user/glass-session.target; do
+    dest="$destroot/$f"
+    [ -e "$dest" ] || [ -L "$dest" ] || continue
+    if [ -d "$dest" ] && [ ! -L "$dest" ]; then
+      echo "glass-shell: $dest is a directory; leaving it on removal" >&2
+      continue
+    fi
+    if [ -f "$base/$f" ] && cmp -s "$base/$f" "$dest"; then
+      rm -f "$dest" || echo "glass-shell: WARNING could not remove staged $dest" >&2
+    else
+      echo "glass-shell: $dest differs from the staged copy; leaving it on removal" >&2
+    fi
+  done
+  return 0
+}
+pre_remove() { _remove_session_defaults; }
 post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; return $rc; }
 post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; _mark_restart_needed "$1"; return $rc; }

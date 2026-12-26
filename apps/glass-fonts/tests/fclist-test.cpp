@@ -14,6 +14,8 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QThread>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <cstdio>
 #include <cstdlib>
 #include <csignal>
@@ -24,6 +26,12 @@ static int failures = 0;
 static void check(bool ok, const QString& what) {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
     if (!ok) ++failures;
+}
+static void waitIdle(QGuiApplication& app, FontsBackend& b) {
+    for (int i = 0; i < 2000 && b.busy(); ++i) {
+        app.processEvents();
+        QThread::msleep(5);
+    }
 }
 static bool writeExe(const QString& path, const QByteArray& body) {
     QFile f(path);
@@ -45,13 +53,14 @@ int main(int argc, char* argv[]) {
     qputenv("GLASS_FONTS_TEST_TIMEOUT_MS", "400");
 
     FontsBackend b; // ctor refresh runs against whatever fake exists
+    waitIdle(app, b);
 
     // 1. Partial output then nonzero exit: never a fake full list.
     check(writeExe(fake,
         "#!/bin/sh\nprintf 'PartialFamily\\n'\n"
         "printf 'fontconfig boom\\n' >&2\nexit 3\n"),
         "failing fake fc-list written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     check(b.families().isEmpty(),
           "nonzero fc-list: partial list not presented");
     check(b.error().contains(QStringLiteral("failed"))
@@ -61,7 +70,7 @@ int main(int argc, char* argv[]) {
     // 2. Unstartable tool: could-not-start, not a fake timeout.
     check(writeExe(fake, "#!/nonexistent/interp\nexit 0\n"),
           "bad-interpreter fake written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     check(b.families().isEmpty()
               && b.error().contains(QStringLiteral("could not start")),
           "unstartable fc-list: honest could-not-start: " + b.error());
@@ -72,7 +81,7 @@ int main(int argc, char* argv[]) {
         "#!/bin/sh\nprintf '%s' \"$$\" > \"" + pidFile.toUtf8()
         + "\"\nexec /bin/sleep 30\n"),
         "hung fake fc-list written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     check(b.error().contains(QStringLiteral("did not finish")),
           "hung fc-list: timeout error: " + b.error());
     QFile pf(pidFile);
@@ -89,7 +98,7 @@ int main(int argc, char* argv[]) {
     check(writeExe(fake,
         "#!/bin/sh\nprintf 'Alpha\\nBeta\\nAlpha\\n'\n"),
         "good fake fc-list written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     check(b.error().isEmpty() && b.families().size() == 2,
           "good fc-list: families delivered, no error");
 
@@ -104,7 +113,7 @@ int main(int argc, char* argv[]) {
         "#!/bin/sh\ndd if=/dev/zero bs=1024 count=8192 2>/dev/null"
         " | tr '\\0' 'A'\nprintf '\\n'\n"),
         "oversize-stdout fake fc-list written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     check(b.families().isEmpty(),
           "oversize fc-list stdout: no partial list presented");
     check(b.error().contains(QStringLiteral("too much")),
@@ -117,7 +126,7 @@ int main(int argc, char* argv[]) {
         "#!/bin/sh\ndd if=/dev/zero bs=1024 count=1024 2>/dev/null"
         " | tr '\\0' 'E' >&2\nexit 3\n"),
         "oversize-stderr fake fc-list written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     check(b.families().isEmpty()
               && b.error().contains(QStringLiteral("failed"))
               && b.error().size() < 1000,
@@ -130,7 +139,7 @@ int main(int argc, char* argv[]) {
     check(writeExe(fake,
         "#!/bin/sh\nprintf 'Evil\\342\\200\\256fdp\\033[31m\\n'\n"),
         "bidi/control fake fc-list written");
-    b.refresh();
+    b.refresh(); waitIdle(app, b);
     const QString fam = b.families().isEmpty() ? QString()
         : b.families().first().toMap()
               .value(QStringLiteral("family")).toString();
@@ -138,6 +147,29 @@ int main(int argc, char* argv[]) {
               && !fam.contains(QChar(0x202e))
               && !fam.contains(QChar(0x1b)),
           "bidi/control stripped from family name: " + fam);
+
+    // 8. Backend batch688 (testing569 F13, frontend572 left
+    // backend async): refresh must not block the GUI thread
+    // for the whole fc-list run (up to 10 s in production).
+    check(writeExe(fake,
+        "#!/bin/sh\nsleep 1\nprintf 'SlowFamily\\n'\n"),
+        "slow fake fc-list written");
+    qputenv("GLASS_FONTS_TEST_TIMEOUT_MS", "5000");
+    bool timerFired = false;
+    QTimer::singleShot(50, &app, [&] { timerFired = true; });
+    QElapsedTimer elapsed; elapsed.start();
+    b.refresh();
+    const qint64 refreshMs = elapsed.elapsed();
+    check(refreshMs < 300 && !timerFired,
+          "slow fc-list: refresh returns without blocking GUI, "
+          + QString::number(refreshMs) + " ms");
+    for (int i = 0; i < 100 && (b.busy() || b.families().isEmpty()); ++i) {
+        app.processEvents();
+        QThread::msleep(50);
+    }
+    check(timerFired && b.families().size() == 1
+              && b.error().isEmpty(),
+          "slow fc-list: GUI timer fired, families delivered");
 
     std::printf(failures ? "%d FAIL\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;

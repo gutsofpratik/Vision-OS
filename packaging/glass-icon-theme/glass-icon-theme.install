@@ -36,3 +36,36 @@ _install_hicolor_aliases() {
 }
 post_install() { _install_hicolor_aliases; }
 post_upgrade() { _install_hicolor_aliases; }
+# Removal cleanup (packaging batch685): the hicolor aliases are
+# unowned staged copies, so pacman -R left them as broken symlinks
+# into the removed MacTahoe tree (and as unowned-file conflicts for
+# any later theme shipping the same alias name). pre_remove: the
+# staged aliases are still on disk, so only copies identical to
+# them (same symlink target, or byte-identical regular file) are
+# removed; anything else is left with a warning. Args are for the
+# test harness only; pacman passes the version to pre_remove,
+# which deliberately forwards nothing.
+_remove_hicolor_aliases() {
+  src="${1:-/usr/share/glassos/icon-defaults/hicolor/scalable/apps}"
+  dst="${2:-/usr/share/icons/hicolor/scalable/apps}"
+  [ -d "$src" ] || return 0
+  for f in "$src"/*.svg; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    name=${f##*/}
+    dest="$dst/$name"
+    [ -e "$dest" ] || [ -L "$dest" ] || continue
+    if [ -L "$f" ]; then
+      if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$(readlink "$f")" ]; then
+        rm -f "$dest" || echo "glass-icon-theme: WARNING could not remove alias $dest" >&2
+      else
+        echo "glass-icon-theme: $dest differs from the staged alias; leaving it on removal" >&2
+      fi
+    elif [ -f "$dest" ] && [ ! -L "$dest" ] && cmp -s "$f" "$dest"; then
+      rm -f "$dest" || echo "glass-icon-theme: WARNING could not remove alias $dest" >&2
+    else
+      echo "glass-icon-theme: $dest differs from the staged alias; leaving it on removal" >&2
+    fi
+  done
+  return 0
+}
+pre_remove() { _remove_hicolor_aliases; }

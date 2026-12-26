@@ -23,6 +23,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QTimer>
 #include <QUrl>
 #include <algorithm>
@@ -5272,14 +5273,36 @@ bool TranslateBackend::startDictation(const QString& lang) {
     m_dictationLang = GlassDictation::languageCode(lang).isEmpty()
         ? QStringLiteral("en")
         : lang.trimmed().toLower();
-    m_dictationWav = QStandardPaths::writableLocation(
-                         QStandardPaths::TempLocation)
-        + QStringLiteral("/glass-translate-dictation-%1.wav")
-              .arg(QCoreApplication::applicationPid());
-    QFile::remove(m_dictationWav);
+    // Security batch661: the wav holds the user's speech in
+    // the shared temp dir, so it must start life as a fresh
+    // private file. The old pid-predictable name let another
+    // local account pre-plant it in sticky /tmp (where the
+    // QFile::remove below could not clear their plant):
+    // a world-readable file to copy the speech from, or a
+    // symlink pw-record would truncate-write through onto a
+    // victim file. QTemporaryFile creates an unpredictable
+    // O_EXCL owner-only (0600) regular file; pw-record's
+    // truncate-write keeps that inode and mode.
+    {
+        QTemporaryFile wav(
+            QStandardPaths::writableLocation(
+                QStandardPaths::TempLocation)
+            + QStringLiteral(
+                  "/glass-translate-dictation-XXXXXX.wav"));
+        wav.setAutoRemove(false);
+        if (!wav.open())
+            return refuse(tr("Dictation cannot start: no "
+                             "private temporary file could be "
+                             "created for the recording."));
+        m_dictationWav = wav.fileName();
+    }
     const GlassDictation::Command cmd =
         GlassDictation::recordCommandFor(recorder, m_dictationWav);
-    if (!cmd.isValid()) return false;
+    if (!cmd.isValid()) {
+        QFile::remove(m_dictationWav);
+        m_dictationWav.clear();
+        return false;
+    }
     m_error.clear();
     emit changed();
     m_dictationStopping = false;

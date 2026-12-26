@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
@@ -14,6 +15,7 @@ class StickiesBackend : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     explicit StickiesBackend(QObject* parent = nullptr);
+    ~StickiesBackend() override;
     QVariantList stickies() const { return m_stickies; }
     QString error() const { return m_error; }
     Q_INVOKABLE QString createSticky();
@@ -23,5 +25,7 @@ public:
 signals: void changed();
 private:
     void persist();
+    void schedulePersist();
     QVariantList m_stickies; QString m_error;
+    QTimer m_persistTimer; bool m_dirty = false;
 };
