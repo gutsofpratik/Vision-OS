@@ -1,5 +1,7 @@
 #include "filesmodel.h"
+#include "appinstall.h"
 #include "archivebrowse.h"
+#include "pathsafety.h"
 #include "contextmenu.h"
 #include "glasswallpaper.h"
 #include "contentsniff.h"
@@ -431,6 +433,17 @@ static QSet<QString> foldedNamesIn(const QString& dirPath) {
 }
 static QString cleanAbs(const QString& path) {
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+static QString displayPathName(const QString& path);
+// Protected root/system paths (src/pathsafety.*, Dec 26):
+// trash/rename/cut/move refuse these in the backend even
+// when the UI is bypassed. Returns the display names of
+// the protected subset, for the honest refusal message.
+static QStringList protectedNames(const QStringList& paths) {
+    QStringList names;
+    for (const QString& p : PathSafety::protectedAmong(paths))
+        names.append(displayPathName(p));
+    return names;
 }
 // Symlink-resolved form for identity comparisons (drop guards must
 // see through a symlinked destination folder, or a folder can be
@@ -928,6 +941,8 @@ QStringList FilesModel::contextMenuIds(
     ctx.inArchive = inArchive()
         || isArchiveEntryPath(paths.first());
     if (paths.size() > 1) {
+        ctx.anyProtected =
+            !PathSafety::protectedAmong(paths).isEmpty();
         if (ctx.inArchive) {
             // Copy out is real only when every selected entry
             // is a plain file (folders/links/specials refuse).
@@ -990,6 +1005,15 @@ QStringList FilesModel::contextMenuIds(
     }
     ctx.isDir = fi.isDir();
     ctx.regularFile = fi.isFile();
+    ctx.protectedPath = PathSafety::isProtected(path);
+    // Shallow only: a right-click never lists an archive.
+    {
+        const AppInstall::Candidate cand =
+            AppInstall::inspectShallow(path);
+        ctx.installable = cand.ok
+            && !AppInstall::isInstalledLocation(
+                   cand, AppInstall::systemRoots());
+    }
     ctx.kind = kindOf(fi);
     ctx.isImage = isImageEntry(fi);
     ctx.browsableArchive = ctx.regularFile
@@ -1013,6 +1037,77 @@ QStringList FilesModel::backgroundMenuIds(int tabCount) const {
             || m_special == QStringLiteral("saved"));
     ctx.tagScanRunning = tagScanRunning();
     return FileContextMenu::backgroundItemIds(ctx);
+}
+bool FilesModel::pathsProtected(
+        const QStringList& paths) const {
+    return !PathSafety::protectedAmong(paths).isEmpty();
+}
+QVariantMap FilesModel::appInstallInfo(
+        const QString& path) const {
+    const AppInstall::Candidate cand = AppInstall::inspect(path);
+    const AppInstall::Roots roots = AppInstall::systemRoots();
+    QVariantMap m;
+    m[QStringLiteral("candidate")] = cand.ok;
+    m[QStringLiteral("path")] = path;
+    m[QStringLiteral("name")] = cand.appName;
+    m[QStringLiteral("kind")] = cand.kind;
+    m[QStringLiteral("error")] = cand.error;
+    m[QStringLiteral("alreadyInstalled")] =
+        cand.ok && AppInstall::alreadyInstalled(cand, roots);
+    m[QStringLiteral("installedLocation")] =
+        cand.ok && AppInstall::isInstalledLocation(cand, roots);
+    m[QStringLiteral("applicationsDir")] =
+        roots.applicationsDir;
+    // The sheet's app icon: the payload's own artwork when
+    // it carries one, else the theme's executable artwork
+    // (never a guessed path).
+    QString iconUrl;
+    if (cand.ok && !cand.iconRel.isEmpty()
+        && cand.kind == QStringLiteral("appdir")) {
+        const QString iconPath =
+            QDir(path).filePath(cand.iconRel);
+        if (QFileInfo(iconPath).isFile())
+            iconUrl = QUrl::fromLocalFile(iconPath).toString();
+    }
+    if (iconUrl.isEmpty() && cand.ok)
+        iconUrl = iconUrlFor(QFileInfo(path).fileName(),
+                             QFileInfo(path).isDir());
+    m[QStringLiteral("iconUrl")] = iconUrl;
+    return m;
+}
+QVariantMap FilesModel::installApp(const QString& path) {
+    const AppInstall::Candidate cand = AppInstall::inspect(path);
+    const AppInstall::Result res = AppInstall::install(cand);
+    QVariantMap m;
+    m[QStringLiteral("ok")] = res.ok;
+    m[QStringLiteral("error")] = res.error;
+    m[QStringLiteral("installedPath")] = res.installedPath;
+    m[QStringLiteral("replaced")] = res.replaced;
+    m[QStringLiteral("name")] = cand.appName;
+    if (res.ok) {
+        emit notice(tr("%1 is in Applications and the "
+                       "Launcher.")
+                        .arg(cand.appName));
+        reload();
+    } else if (!res.error.isEmpty()) {
+        emit error(res.error);
+    }
+    return m;
+}
+bool FilesModel::openInstalledApp(const QString& path) {
+    const AppInstall::Candidate cand = AppInstall::inspect(path);
+    if (!cand.ok) return false;
+    const QString exe = AppInstall::launchPathFor(
+        cand, AppInstall::systemRoots());
+    if (exe.isEmpty() || !QFileInfo(exe).isExecutable()) {
+        emit error(tr("%1 could not be opened.").arg(cand.appName));
+        return false;
+    }
+    if (!QProcess::startDetached(exe, {})) {
+        emit error(tr("%1 could not be opened.").arg(cand.appName));
+        return false;
+    }
+    return true;
 }
 bool FilesModel::setAsWallpaper(const QString& path,
                                 const QString& target) {
@@ -1410,6 +1505,28 @@ void FilesModel::openPath(const QString& path) {
     }
     const QFileInfo fi(path);
     if (!fi.exists()) { emit error(tr("\u201c%1\u201d could not be found.").arg(displayPathName(path))); return; }
+    // Downloaded app (Dec 26): opening an AppImage/.app
+    // bundle, or an archive containing one, shows the
+    // drag-to-Applications install sheet instead of
+    // navigating into it / launching it uninstalled. An
+    // app already in ~/Applications launches, mac-style.
+    // A Mach-O-only .app is not a candidate and keeps
+    // opening as a folder below.
+    {
+        const AppInstall::Candidate cand =
+            AppInstall::inspect(fi.absoluteFilePath());
+        if (cand.ok) {
+            if (AppInstall::isInstalledLocation(
+                    cand, AppInstall::systemRoots())) {
+                if (openInstalledApp(fi.absoluteFilePath()))
+                    recordRecent(fi.absoluteFilePath());
+                return;
+            }
+            emit appInstallRequested(
+                appInstallInfo(fi.absoluteFilePath()));
+            return;
+        }
+    }
     if (fi.isDir()) navigate(fi.absoluteFilePath());
     else if (ArchiveBrowse::isArchiveName(fi.fileName()))
         navigate(fi.absoluteFilePath()); // browse inside it
@@ -2072,6 +2189,12 @@ void FilesModel::navigateStandard(const QString& kind) {
     // locations (home, computer, applications) are never created.
     static const QStringList kUserKinds = {
         QStringLiteral("desktop"), QStringLiteral("documents"),
+    if (PathSafety::isProtected(oldPath)) {
+        emit error(tr("\u201c%1\u201d is a system folder and "
+                      "cannot be renamed.")
+                       .arg(displayPathName(oldPath)));
+        return false;
+    }
         QStringLiteral("downloads"), QStringLiteral("pictures"),
         QStringLiteral("music"), QStringLiteral("movies")};
     if (!p.isEmpty() && kUserKinds.contains(kind)
@@ -2169,6 +2292,12 @@ bool FilesModel::trashIndex(int row) {
         return false;
     if (row < 0 || row >= m_entries.size()) return false;
     const QString p = m_entries.at(row).absoluteFilePath();
+    if (PathSafety::isProtected(p)) {
+        emit error(tr("\u201c%1\u201d is a system folder and "
+                      "cannot be moved to Trash.")
+                       .arg(displayPathName(p)));
+        return false;
+    }
     const QString trashFiles = standardPath(QStringLiteral("trash"));
     QDir().mkpath(trashFiles);
     QDir().mkpath(QFileInfo(trashFiles).absolutePath()
@@ -2583,7 +2712,15 @@ bool FilesModel::trashPathsInternal(const QStringList& paths, int* doneOut) {
                   + QStringLiteral("/info"));
     int done = 0;
     QStringList from, to, failed;
-    for (const QString& pth : filterDescendants(paths)) {
+    // Protected roots refuse here too (drag onto Trash,
+    // Delete key, stale menu): named in the failure list,
+    // never moved.
+    for (const QString& name : protectedNames(paths))
+        failed.append(tr("%1 (system folder)").arg(name));
+    QStringList work;
+    for (const QString& pth : filterDescendants(paths))
+        if (!PathSafety::isProtected(pth)) work.append(pth);
+    for (const QString& pth : work) {
         QString trashed;
         if (!QFile::moveToTrash(pth, &trashed)) {
             failed.append(QFileInfo(pth).fileName());
@@ -2609,6 +2746,15 @@ bool FilesModel::clipboardHasFiles() const {
     return md && md->hasUrls();
 }
 void FilesModel::copyPaths(const QStringList& paths, bool cut) {
+    if (cut) {
+        const QStringList names = protectedNames(paths);
+        if (!names.isEmpty()) {
+            emit error(tr("\u201c%1\u201d is a system folder "
+                          "and cannot be cut.")
+                           .arg(names.join(QStringLiteral(", "))));
+            return;
+        }
+    }
     QStringList effective;
     for (const QString& pth : paths) {
         QString archive, inner;
@@ -2920,6 +3066,8 @@ QVariantMap FilesModel::infoMap(int row) const {
     m[QStringLiteral("created")] = fi.birthTime().isValid()
         ? fi.birthTime().toString("d MMM yyyy, h:mm AP") : QStringLiteral("—");
     m[QStringLiteral("where")] = fi.absolutePath();
+    m[QStringLiteral("protected")] =
+        PathSafety::isProtected(fi.absoluteFilePath());
     m[QStringLiteral("readable")] = fi.isReadable();
     m[QStringLiteral("writable")] = fi.isWritable();
     // Sharing & Permissions facts from a fresh stat (QFileInfo may
@@ -4120,6 +4268,13 @@ bool FilesModel::undoLast() {
     const QString trashFiles = cleanAbs(standardPath(QStringLiteral("trash")));
     for (int i = e.to.size() - 1; i >= 0; --i) {
         const QString cur = e.to.at(i), orig = e.from.value(i);
+        // Undo must never move/trash a protected root away
+        // (e.g. an entry recorded before this guard existed).
+        if (PathSafety::isProtected(cur)) {
+            failedFrom.append(orig); failedTo.append(cur);
+            failedNames.append(QFileInfo(cur).fileName());
+            continue;
+        }
         if (!lexists(cur)) {
             failedFrom.append(orig); failedTo.append(cur);
             failedNames.append(QFileInfo(cur).fileName());
@@ -4811,6 +4966,15 @@ bool FilesModel::batchRename(const QStringList& paths, const QString& base, int 
     }
     const QString stem = base.trimmed();
     if (paths.isEmpty() || stem.isEmpty()) return false;
+    {
+        const QStringList names = protectedNames(paths);
+        if (!names.isEmpty()) {
+            emit error(tr("\u201c%1\u201d is a system folder "
+                          "and cannot be renamed.")
+                           .arg(names.join(QStringLiteral(", "))));
+            return false;
+        }
+    }
     if (stem.contains(QLatin1Char('/'))) {
         emit error(tr("A name cannot contain \u201c/\u201d."));
         return false;
@@ -5197,7 +5361,12 @@ QString FilesModel::dropActionFor(const QStringList& urls,
         }
         const QString parentCanon =
             canonicalOrClean(fi.absolutePath());
-        if (toTrash) {
+        if (PathSafety::isProtected(src)) {
+            // A system folder is never drag-moved or
+            // drag-trashed; a copy drag stays real.
+            if (toTrash) continue;
+            anyCopy = true;
+        } else if (toTrash) {
             if (parentCanon == destCanon) continue; // already trashed
             anyMove = true;
         } else if (forceCopy) {
@@ -5287,6 +5456,11 @@ bool FilesModel::transferPaths(const QStringList& urls,
         }
         const bool move = mode == QStringLiteral("move")
             || (mode == QStringLiteral("auto") && sameVolume(src, destAbs));
+        if (move && PathSafety::isProtected(src)) {
+            failed.append(tr("%1 (system folder)")
+                              .arg(displayPathName(src)));
+            continue;
+        }
         if (move && canonicalOrClean(fi.absolutePath()) == destCanon) {
             skipped++; // already here (possibly via a symlinked path)
             continue;

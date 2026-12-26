@@ -1183,7 +1183,10 @@ GlassPanel {
             GlassButton { width: parent.width
                 label: qsTr("Open With…")
                 onClicked: root.openWithRequested() }
+            // Protected system folder: no Move to Trash
+            // button at all (removed, not faded).
             GlassButton { visible: root.info.inArchiveEntry !== true
+                        && root.info.protected !== true
                 width: parent.width
                 label: qsTr("Move to Trash"); danger: true
                 onClicked: { root.model.trashIndex(root.row); root.trashed() } }

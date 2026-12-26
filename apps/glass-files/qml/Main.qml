@@ -88,6 +88,12 @@ GlassWindow {
                         pos.x + item.width - n.width + 8)
             }
             return
+    // Protected root/system folder in the selection: the
+    // menu bar fades Move to Trash/Cut with the reason
+    // (menu-bar grammar); the context menu removes them.
+    readonly property bool selectionProtected:
+        (win.selected, win.hasSelection
+         && win.activeModel.pathsProtected(win.selectedPaths()))
         }
     }
     width: 1120; height: 680; minimumWidth: 720; minimumHeight: 440 // video f-0934 narrow state must be reachable
@@ -126,18 +132,24 @@ GlassWindow {
             { sep: true },
             { label: qsTr("Move to Trash"), action: "app:trash",
               enabled: win.hasSelection
-                       && !win.activeModel.inArchive,
+                       && !win.activeModel.inArchive
+                       && !win.selectionProtected,
               detail: win.activeModel.inArchive
-                      ? qsTr("Archives are read-only") : "" },
+                      ? qsTr("Archives are read-only")
+                      : win.selectionProtected
+                        ? qsTr("System folder") : "" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close",
               detail: "Ctrl+W" } ] },
         { title: qsTr("Edit"), items: [
             { label: qsTr("Cut"), action: "app:cut",
               enabled: win.hasSelection
-                       && !win.activeModel.inArchive,
+                       && !win.activeModel.inArchive
+                       && !win.selectionProtected,
               detail: win.activeModel.inArchive
-                      ? qsTr("Archives are read-only") : "Ctrl+X" },
+                      ? qsTr("Archives are read-only")
+                      : win.selectionProtected
+                        ? qsTr("System folder") : "Ctrl+X" },
             { label: qsTr("Copy"), action: "app:copy",
               enabled: win.hasSelection, detail: "Ctrl+C" },
             { label: qsTr("Paste"), action: "app:paste",
@@ -247,6 +259,7 @@ GlassWindow {
         || renameSheet.visible || goToSheet.visible
         || batchSheet.visible || compressSheet.visible
         || archiveSheet.visible || checksumSheet.visible
+        && !installSheet.visible
         || openWithSheet.visible || savedSearchSheet.visible
         || emptyTrashAlert.shown || deleteSavedAlert.shown
     readonly property bool textEditing: searchField.inputFocus
@@ -1237,6 +1250,7 @@ GlassWindow {
         const ids = win.activeModel.contextMenuIds(paths)
         const labels = {
             "open": { label: qsTr("Open"), shortcut: "Return" },
+            "install": { label: qsTr("Install…") },
             "quicklook": { label: qsTr("Quick Look"),
                            shortcut: "Space" },
             "duplicate": { label: qsTr("Duplicate"),
@@ -1398,6 +1412,9 @@ GlassContextMenu { id: tabMenu
                     savedSearchSheet.openEdit(
                         win.activeModel.activeSavedSearch)
                 else savedSearchSheet.openCreate() }
+        else if (id === "install")
+            installSheet.openFor(win.activeModel.appInstallInfo(
+                                     selectedPaths()[0]))
             else if (id === "findtags") win.activeModel.findTagsOnThisComputer()
             else if (id === "terminal") win.activeModel.openTerminalHere()
             else if (id === "undo") { win.activeModel.undoLast(); win.refreshOtherPane() }
@@ -1822,6 +1839,190 @@ GlassContextMenu { id: tabMenu
                         renameField.text.trim())
                     win.refreshOtherPane()
                     renameSheet.close() } } } }
+    // Downloaded-app install sheet (Dec 26, macOS DMG
+    // grammar): app icon, arrow, Applications folder.
+    // Drag the app onto Applications, or click Install --
+    // both run the same backend install (payload to
+    // ~/Applications, .desktop registration the Launcher
+    // scans). Success state offers Open/Done; failure
+    // keeps the sheet up with the real error.
+    GlassSheet { id: installSheet
+        title: installSheet.state === "done"
+               ? qsTr("%1 is installed").arg(installSheet.appName)
+               : qsTr("Install %1").arg(installSheet.appName)
+        sheetWidth: 560; sheetHeight: 400
+        property var info: ({})
+        property string state: "ready" // ready | done | failed
+        property string errorText: ""
+        readonly property string appName:
+            info.name ? String(info.name) : ""
+        function openFor(map) {
+            installSheet.info = map
+            installSheet.state = "ready"
+            installSheet.errorText = ""
+            appTile.x = appTile.homeX; appTile.y = appTile.homeY
+            installSheet.open()
+        }
+        function doInstall() {
+            const res = win.activeModel.installApp(
+                            String(installSheet.info.path))
+            if (res.ok === true) {
+                installSheet.state = "done"
+                win.refreshOtherPane()
+            } else {
+                installSheet.state = "failed"
+                installSheet.errorText = String(res.error || "")
+                appTile.x = appTile.homeX
+                appTile.y = appTile.homeY
+            }
+        }
+        Column { spacing: 16; width: parent.width
+            Text { width: parent.width; wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.callout; lineHeight: 1.35
+                text: installSheet.state === "done"
+                    ? qsTr("%1 is in Applications and the Launcher.")
+                          .arg(installSheet.appName)
+                    : installSheet.state === "failed"
+                      ? installSheet.errorText
+                      : installSheet.info.alreadyInstalled === true
+                        ? qsTr("%1 is already in Applications. Drag it there again to replace it with this copy.")
+                              .arg(installSheet.appName)
+                        : qsTr("Drag %1 to Applications to install it.")
+                              .arg(installSheet.appName) }
+            Item { id: installStage; width: parent.width
+                height: 176
+                // Applications target (drop + click fallback).
+                Item { id: applicationsTile; width: 128; height: 152
+                    x: installStage.width - width - 48; y: 8
+                    Rectangle { anchors.fill: parent
+                        radius: 24
+                        color: dropHover.containsDrag
+                               ? Theme.selection : Theme.capsule
+                        border.width: dropHover.containsDrag
+                                      ? 2 : 1
+                        border.color: dropHover.containsDrag
+                                      ? Theme.accent : Theme.hairline
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.fadeMs } } }
+                    GlassIcon { anchors.horizontalCenter:
+                                    parent.horizontalCenter
+                        y: 26; name: "folder"; size: 64
+                        color: Theme.accentText }
+                    Text { anchors.horizontalCenter:
+                               parent.horizontalCenter
+                        y: 104; text: qsTr("Applications")
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.bold: true }
+                    // Hover highlight only; the install
+                    // itself is judged by tile overlap on
+                    // release (below), so drop-event vs
+                    // release ordering can never double-run
+                    // or lose it.
+                    DropArea { id: dropHover; anchors.fill: parent }
+                    MouseArea { anchors.fill: parent
+                        enabled: installSheet.state !== "done"
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: installSheet.doInstall() } }
+                Text { anchors.centerIn: parent; text: "→"
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: 40 }
+                // The app, draggable onto Applications.
+                Item { id: appTile; width: 128; height: 152
+                    readonly property real homeX: 48
+                    readonly property real homeY: 8
+                    x: homeX; y: homeY; z: 2
+                    Drag.active: appDrag.drag.active
+                    Drag.hotSpot.x: width / 2
+                    Drag.hotSpot.y: height / 2
+                    Behavior on x { enabled: !appDrag.drag.active
+                        NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                    Behavior on y { enabled: !appDrag.drag.active
+                        NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                    Rectangle { anchors.fill: parent; radius: 24
+                        color: Theme.capsule
+                        border.width: 1
+                        border.color: Theme.hairline }
+                    Image { anchors.horizontalCenter:
+                                parent.horizontalCenter
+                        y: 22; width: 72; height: 72
+                        fillMode: Image.PreserveAspectFit
+                        smooth: true
+                        visible: installSheet.info.iconUrl
+                                 && String(installSheet.info
+                                               .iconUrl).length > 0
+                        source: visible
+                                ? String(installSheet.info.iconUrl)
+                                : "" }
+                    GlassIcon { anchors.horizontalCenter:
+                                    parent.horizontalCenter
+                        y: 26; name: "app-window"; size: 64
+                        color: Theme.accentText
+                        visible: !(installSheet.info.iconUrl
+                            && String(installSheet.info.iconUrl)
+                                   .length > 0) }
+                    Text { anchors.horizontalCenter:
+                               parent.horizontalCenter
+                        y: 104; width: parent.width - 12
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: installSheet.appName
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.bold: true }
+                    MouseArea { id: appDrag; anchors.fill: parent
+                        enabled: installSheet.state !== "done"
+                        cursorShape: Qt.OpenHandCursor
+                        drag.target: appTile
+                        drag.axis: Drag.XAndYAxis
+                        onReleased: {
+                            const cx = appTile.x + appTile.width / 2
+                            const cy = appTile.y + appTile.height / 2
+                            const onTarget =
+                                cx >= applicationsTile.x
+                                && cx <= applicationsTile.x
+                                         + applicationsTile.width
+                                && cy >= applicationsTile.y
+                                && cy <= applicationsTile.y
+                                         + applicationsTile.height
+                            if (onTarget
+                                    && installSheet.state
+                                       !== "done")
+                                installSheet.doInstall()
+                            if (installSheet.state !== "done") {
+                                appTile.x = appTile.homeX
+                                appTile.y = appTile.homeY
+                            } } } }
+                GlassIcon { anchors.horizontalCenter:
+                                parent.horizontalCenter
+                    y: 8; name: "check"; size: 44
+                    color: Theme.accentText
+                    visible: installSheet.state === "done" } }
+            SheetButtons { anchors.right: parent.right
+                cancelLabel: installSheet.state === "done"
+                             ? qsTr("Done") : qsTr("Cancel")
+                primaryLabel: installSheet.state === "done"
+                              ? qsTr("Open")
+                              : installSheet.info
+                                    .alreadyInstalled === true
+                                ? qsTr("Replace")
+                                : qsTr("Install")
+                onCancelled: installSheet.close()
+                onConfirmed: {
+                    if (installSheet.state === "done") {
+                        win.activeModel.openInstalledApp(
+                            String(installSheet.info.path))
+                        installSheet.close()
+                    } else {
+                        installSheet.doInstall()
+                    } } } } }
     GlassSheet { id: goToSheet; title: qsTr("Go to Folder")
         sheetWidth: 460
         sheetHeight: 216 + (goToField.showInvalid ? 18 : 0)
@@ -2756,6 +2957,7 @@ GlassContextMenu { id: tabMenu
         function open() {
             qlPaths = win.selectedPaths()
             if (qlPaths.length === 0) return
+        && !installSheet.visible
             showAt(0)
             visible = true; forceActiveFocus()
         }

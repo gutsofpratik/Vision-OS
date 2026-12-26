@@ -43,6 +43,20 @@ struct Context {
     // Set as Wallpaper item rather than a broken one.
     bool wallpaperEligible = false;
     bool executable = false;
+    // Protected root/system path (src/pathsafety.*): home
+    // itself, /, /usr, the Desktop/Documents/Downloads
+    // roots, Applications, ... Move to Trash / Rename / Cut
+    // are REMOVED for it (Dec 26 rule), never faded; copy,
+    // duplicate, compress, alias, Get Info and Open stay,
+    // none of those destroy the folder. anyProtected is the
+    // multi-selection form: one protected item removes
+    // Cut / Rename Items / Move to Trash for the batch.
+    bool protectedPath = false;
+    bool anyProtected = false;
+    // Downloaded app bundle/image (src/appinstall.*): the
+    // menu carries Install… next to Open, opening the same
+    // drag-to-Applications sheet a double-click opens.
+    bool installable = false;
     bool regularFile = false; // false: folder/special/broken link
     bool allCopyable = true;
 };

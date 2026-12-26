@@ -377,6 +377,25 @@ public:
     Q_INVOKABLE QStringList contextMenuIds(
         const QStringList& paths) const;
     Q_INVOKABLE QStringList backgroundMenuIds(int tabCount) const;
+    // Protected root/system path (src/pathsafety.*): the
+    // menu bar fades Move to Trash/Cut with the reason for
+    // such a selection; the context menu removes them.
+    Q_INVOKABLE bool pathsProtected(
+        const QStringList& paths) const;
+    // Downloaded-app install (src/appinstall.*, Dec 26):
+    // opening an AppImage/.app bundle/archive-with-app
+    // emits appInstallRequested instead of navigating or
+    // launching, and Main.qml shows the drag-to-
+    // Applications sheet. appInstallInfo is the same
+    // recognition as a map for the sheet/menu;
+    // installApp performs the install (payload to
+    // ~/Applications, .desktop registration the Launcher
+    // scans) and reports {ok,error,installedPath,replaced};
+    // openInstalledApp launches an installed candidate.
+    Q_INVOKABLE QVariantMap appInstallInfo(
+        const QString& path) const;
+    Q_INVOKABLE QVariantMap installApp(const QString& path);
+    Q_INVOKABLE bool openInstalledApp(const QString& path);
     // Set as Wallpaper (image context menu): imports the
     // picture exactly like Settings' Wallpaper pane (copy to
     // GenericData/GlassOS/wallpapers, content-hash name, so
@@ -404,6 +423,9 @@ signals:
     void dualPaneChanged(); void savedSearchesChanged();
     void tagScanRunningChanged();
     void tagScanFinished(int found, int added, bool truncated);
+    // A downloaded app was opened: show the install sheet
+    // for this appInstallInfo map (Main.qml).
+    void appInstallRequested(const QVariantMap& info);
     // In-place reorder (tag edit while grouped by tags): the same
     // entries, new order. A pane captures its selected paths on
     // Will and remaps them with rowForPath() on Did, so the

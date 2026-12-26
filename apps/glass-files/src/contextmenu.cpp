@@ -80,14 +80,18 @@ QStringList itemIds(const Context& ctx) {
         }
         b.add("duplicate");
         b.add("copy");
-        b.add("cut");
+        // One protected root in the batch removes the
+        // destructive batch verbs entirely (pathsafety).
+        b.addIf(!ctx.anyProtected, "cut");
         b.sep();
         b.add("compress");
         b.add("alias");
         b.add("copypath");
-        b.add("batchrename");
-        b.sep();
-        b.add("trash");
+        b.addIf(!ctx.anyProtected, "batchrename");
+        if (!ctx.anyProtected) {
+            b.sep();
+            b.add("trash");
+        }
         return b.done();
     }
 
@@ -131,19 +135,22 @@ QStringList itemIds(const Context& ctx) {
         // previewing it can block forever, checksum/compress
         // have nothing to read. Name/path verbs stay real.
         b.add("copy");
-        b.addIf(!ctx.inTrash, "cut");
-        b.addIf(!ctx.inTrash, "rename");
+        b.addIf(!ctx.inTrash && !ctx.protectedPath, "cut");
+        b.addIf(!ctx.inTrash && !ctx.protectedPath, "rename");
         b.sep();
         b.add("info");
         b.sep();
         b.addIf(!ctx.inTrash, "alias");
         b.add("copypath");
-        b.sep();
-        b.add(ctx.inTrash ? "putback" : "trash");
+        if (ctx.inTrash || !ctx.protectedPath) {
+            b.sep();
+            b.add(ctx.inTrash ? "putback" : "trash");
+        }
         return b.done();
     }
 
     b.add("open");
+    b.addIf(ctx.installable && !ctx.inTrash, "install");
     b.add("openwith");
     b.add("quicklook");
     // Set as Wallpaper: images only, and only formats the
@@ -153,8 +160,9 @@ QStringList itemIds(const Context& ctx) {
     if (!ctx.inTrash) {
         b.add("duplicate");
         b.add("copy");
-        b.add("cut");
-        b.add("rename");
+        // Protected root: Cut/Rename removed, not faded.
+        b.addIf(!ctx.protectedPath, "cut");
+        b.addIf(!ctx.protectedPath, "rename");
     } else {
         // In Trash the mutating verbs would act inside the
         // trash folder; Put Back (below) is the real verb.
@@ -173,8 +181,11 @@ QStringList itemIds(const Context& ctx) {
     // Checksum reads file bytes: regular files only, never
     // folders.
     b.addIf(ctx.regularFile, "checksum");
-    b.sep();
-    b.add(ctx.inTrash ? "putback" : "trash");
+    // Protected root: no Move to Trash row at all.
+    if (ctx.inTrash || !ctx.protectedPath) {
+        b.sep();
+        b.add(ctx.inTrash ? "putback" : "trash");
+    }
     return b.done();
 }
 
