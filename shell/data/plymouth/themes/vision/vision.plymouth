@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Vision
+Description=Vision OS boot: centred logo slot + progress bar on black, no text lines. Logo file is user-supplied (see README.md beside this theme); until then the slot is blank and only the progress bar shows.
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/vision
+ScriptFile=/usr/share/plymouth/themes/vision/vision.script

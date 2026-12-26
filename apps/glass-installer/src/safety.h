@@ -1150,18 +1150,47 @@ inline constexpr int kEspPart = 2;
 inline constexpr int kRootPart = 3;
 
 // Kernel command line shared by systemd-boot and GRUB entries
-// so both firmwares boot the identical system. NO "quiet":
-// Pratik's first UEFI boot was a silent black screen (Dec 21
-// 20:00 IST) -- a failing first boot must show its log, never
-// hide behind quiet forever. loglevel=3 keeps it readable
-// (errors + systemd status, not debug spam).
+// so both firmwares boot the identical system. Normal boot is
+// Apple-like (Pratik, Dec 26 22:02 IST): NO text lines --
+// quiet + splash (Plymouth "vision" theme: centred logo slot
+// + progress bar on black), systemd status hidden, cursor
+// off. Errors stay reachable, never hidden forever: Esc
+// during Plymouth toggles the details console, and the
+// hidden boot menu's Recovery entry (below) boots fully
+// verbose -- no quiet, no splash, loglevel=7, status shown,
+// nomodeset. (Dec 21's silent-black first boot was quiet
+// WITHOUT a splash theme or a verbose recovery path; both
+// exist now, and the theme ships in glass-shell so updates
+// carry it to existing installs -- see glass-shell.install
+// _sync_boot_animation.)
 inline QString kernelCmdline(bool recovery) {
-    QString cmd = QStringLiteral(
-        "root=PARTLABEL=VISION_ROOT rootflags=subvol=@ rw "
-        "loglevel=3 systemd.show_status=true");
     if (recovery)
-        cmd += QStringLiteral(" nomodeset");
-    return cmd;
+        return QStringLiteral(
+            "root=PARTLABEL=VISION_ROOT rootflags=subvol=@ rw "
+            "loglevel=7 systemd.show_status=true nomodeset");
+    return QStringLiteral(
+        "root=PARTLABEL=VISION_ROOT rootflags=subvol=@ rw "
+        "quiet splash loglevel=3 systemd.show_status=false "
+        "rd.udev.log_level=3 vt.global_cursor_default=0");
+}
+
+// systemd-boot loader.conf: zero visible menu by default
+// (Pratik, Dec 26: straight into Vision; options only on a
+// continuous key press). timeout 0 hides the menu; holding a
+// key (e.g. Space) while systemd-boot starts reveals it,
+// including Vision Recovery. F2/F11/F12 are firmware keys
+// (setup/boot-device), not systemd-boot's -- the firmware
+// decides what they open. editor no: the revealed menu must
+// not become a kernel-cmdline editor (root= bypass); the
+// verbose Recovery entry is the supported error path.
+// console-mode keep, NOT max: forcing the firmware GOP to
+// its max mode can leave VMware on a black screen with no
+// text at all (Pratik, Dec 21 20:00 IST).
+inline QString loaderConf() {
+    return QStringLiteral("default vision.conf\n"
+                          "timeout 0\n"
+                          "editor no\n"
+                          "console-mode keep\n");
 }
 
 inline QString systemdBootEntry(bool recovery) {
@@ -1180,11 +1209,23 @@ inline QString systemdBootEntry(bool recovery) {
 // embeds them via grub-install --modules, listed again here
 // so a hand-repaired core still finds the config's fs.
 inline QString grubCfg() {
+    // Hidden menu, same contract as loader.conf: timeout 0 +
+    // timeout_style hidden (the grub.cfg spelling of
+    // GRUB_TIMEOUT=0 / GRUB_TIMEOUT_STYLE=hidden; this file
+    // is hand-written, not grub-mkconfig output). Holding
+    // Shift continuously from power-on reveals the menu
+    // (keystatus is the only pre-menu key GRUB script can
+    // read; F2/F11/F12 belong to the firmware). Recovery
+    // stays in the revealed menu, verbose.
     return QStringLiteral(
-               "set timeout=3\n"
+               "set timeout=0\n"
+               "set timeout_style=hidden\n"
                "set default=0\n"
                "insmod part_gpt\n"
                "insmod fat\n"
+               "insmod keystatus\n"
+               "if keystatus --shift; then set timeout=-1; "
+               "set timeout_style=menu; fi\n"
                "menuentry \"Vision\" {\n"
                "    linux /vmlinuz-linux %1\n"
                "    initrd /initramfs-linux.img\n"

@@ -1591,10 +1591,18 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // needs to find root or light the display -- silent black
     // first boot (Pratik, Dec 21 20:00 IST). Generic image,
     // ESP is 1GiB, size is not a constraint.
+    // plymouth hook before block/filesystems: the splash
+    // (logo slot + progress bar, no text lines) must be up
+    // before root mounts. Theme files ship in glass-shell
+    // (pacstrap closure); plymouthd.conf selects the theme
+    // and must land BEFORE mkinitcpio embeds it.
+    fileStep(sysLabel, "644", "/mnt/etc/plymouth/plymouthd.conf",
+             QStringLiteral("[Daemon]\nTheme=vision\n"
+                            "ShowDelay=0\n"));
     fileStep(sysLabel, "644", "/mnt/etc/mkinitcpio.conf.d/vision.conf",
              QStringLiteral("HOOKS=(base systemd microcode "
-                            "modconf kms keyboard sd-vconsole block "
-                            "filesystems fsck)\n"));
+                            "modconf kms keyboard sd-vconsole "
+                            "plymouth block filesystems fsck)\n"));
     add(sysLabel, {"arch-chroot", "/mnt", "mkinitcpio", "-P"}, {}, 6);
     // Automatic system updates ON by default in the installed
     // system (Pratik, Dec 21 19:52 IST: "system update bhi
@@ -1729,17 +1737,15 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     }
     add(bootLabel, {"mkdir", "-p", "/mnt/boot/loader/entries",
                     "/mnt/boot/grub"});
-    // console-mode keep, NOT max: forcing the firmware GOP to
-    // its max mode can leave VMware on a black screen with no
-    // text at all (Pratik, Dec 21 20:00 IST).
+    // Hidden menu + splash boot (safety.h loaderConf /
+    // kernelCmdline): timeout 0, editor no, console-mode
+    // keep; normal entry quiet+splash, Recovery verbose.
     fileStep(bootLabel, "644", "/mnt/boot/loader/loader.conf",
-             QStringLiteral("default vision.conf\ntimeout 3\n"
-                            "console-mode keep\n"));
+             installer_safety::loaderConf());
     // root=PARTLABEL (the sgdisk name above) instead of a blkid
     // UUID lookup: no shell command substitution, and the entry
     // stays correct if the filesystem is ever recreated.
-    // Entries + grub.cfg share safety.h kernelCmdline (no
-    // quiet: first boot must never be silent black).
+    // Entries + grub.cfg share safety.h kernelCmdline.
     fileStep(bootLabel, "644", "/mnt/boot/loader/entries/vision.conf",
              installer_safety::systemdBootEntry(false));
     fileStep(bootLabel, "644",

@@ -67,6 +67,7 @@ pkgbase = glass-shell
 	depends = kdeconnect
 	depends = inter-font
 	depends = konsole
+	depends = plymouth
 	depends = plasma-integration
 	depends = breeze
 	depends = sddm

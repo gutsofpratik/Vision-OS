@@ -424,5 +424,212 @@ _remove_session_defaults() {
   return 0
 }
 pre_remove() { _remove_session_defaults; }
-post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; return $rc; }
-post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; _mark_restart_needed "$1"; return $rc; }
+# Boot animation + hidden menu (Pratik, Dec 26 2026): Apple-like
+# boot -- Plymouth logo slot + progress bar, no text lines,
+# zero visible boot menu (key-hold reveals, incl. Recovery).
+# Fresh installs get this from the installer; EXISTING installs
+# get it here, on update, or quiet+splash would never reach
+# them: sync plymouthd.conf, add the plymouth mkinitcpio hook,
+# rewrite loader.conf (timeout 0, editor no), the systemd-boot
+# entries (normal quiet+splash / recovery verbose) and
+# grub.cfg (timeout 0 + timeout_style hidden + hold-Shift
+# reveal), then regenerate the initramfs so the theme is
+# embedded. Installed systems only (vision mkinitcpio drop-in
+# or vision boot entry present; the live ISO is configured by
+# its profile and has no installed bootloader to rewrite).
+# Every rewrite is idempotent and atomic (temp + rename, like
+# _install_session_defaults); a failure warns and retries next
+# upgrade, never fails the transaction -- the old config still
+# boots. Args are for the test harness only: $1 = destroot,
+# $2 = defaults base. With a destroot, no mkinitcpio/bootctl.
+_boot_destroot=""
+# Replace $2 with file $1 if they differ. Returns 0 = changed,
+# 1 = already identical, 2 = failed (previous copy kept).
+_boot_replace_if_changed() {
+  src="$1"; dest="$2"
+  if cmp -s "$src" "$dest" 2>/dev/null; then rm -f "$src"; return 1; fi
+  if [ -d "$dest" ] || [ -L "$dest" ]; then
+    echo "glass-shell: WARNING $dest is not a plain file; boot config not synced" >&2
+    rm -f "$src"; return 2
+  fi
+  dir=$(dirname "$dest")
+  mkdir -p "$dir" 2>/dev/null || { rm -f "$src"; return 2; }
+  tmp="$dir/.glass-boot-$$-$(basename "$dest")"
+  rm -f "$tmp" 2>/dev/null
+  if [ -n "$_boot_destroot" ]; then
+    install -m644 "$src" "$tmp" 2>/dev/null
+  else
+    install -m644 -o root -g root "$src" "$tmp" 2>/dev/null
+  fi
+  if [ $? -ne 0 ]; then rm -f "$src" "$tmp"; return 2; fi
+  sync "$tmp" 2>/dev/null || true
+  if mv -f "$tmp" "$dest" 2>/dev/null; then rm -f "$src"; return 0; fi
+  rm -f "$src" "$tmp"; return 2
+}
+_sync_boot_animation() {
+  destroot="${1:-}"
+  defaults="${2:-$destroot/usr/share/glassos/defaults}"
+  _boot_destroot="$destroot"
+  if [ ! -f "$destroot/etc/mkinitcpio.conf.d/vision.conf" ] \
+      && [ ! -f "$destroot/boot/loader/entries/vision.conf" ]; then
+    return 0
+  fi
+  changed=0
+  # Theme selection (plymouth package owns the real path, so
+  # the package stages ours in defaults; sync it here).
+  if [ -f "$defaults/etc/plymouth/plymouthd.conf" ]; then
+    tmp=$(mktemp "${TMPDIR:-/tmp}/glass-boot.XXXXXX") || tmp=""
+    if [ -n "$tmp" ] && cp "$defaults/etc/plymouth/plymouthd.conf" "$tmp" 2>/dev/null; then
+      _boot_replace_if_changed "$tmp" "$destroot/etc/plymouth/plymouthd.conf"
+      case $? in 0) changed=1 ;; 2) echo "glass-shell: WARNING plymouthd.conf not synced; boot splash theme may stay stock" >&2 ;; esac
+    else
+      [ -n "$tmp" ] && rm -f "$tmp"
+    fi
+  fi
+  # mkinitcpio: plymouth hook before block (splash up before
+  # root mounts), inserted once.
+  mconf="$destroot/etc/mkinitcpio.conf.d/vision.conf"
+  if [ -f "$mconf" ] && ! grep -qw plymouth "$mconf" 2>/dev/null; then
+    tmp=$(mktemp "${TMPDIR:-/tmp}/glass-boot.XXXXXX") || tmp=""
+    if [ -n "$tmp" ]; then
+      sed -E 's/([[:space:]])block([[:space:])])/\1plymouth block\2/' \
+          "$mconf" > "$tmp" 2>/dev/null
+      if ! grep -qw plymouth "$tmp" 2>/dev/null; then
+        sed -E 's/([[:space:]])systemd([[:space:])])/\1systemd plymouth\2/' \
+            "$mconf" > "$tmp" 2>/dev/null
+      fi
+      if grep -qw plymouth "$tmp" 2>/dev/null; then
+        _boot_replace_if_changed "$tmp" "$mconf"
+        case $? in 0) changed=1 ;; 2) echo "glass-shell: WARNING mkinitcpio plymouth hook not added; splash will not show" >&2 ;; esac
+      else
+        rm -f "$tmp"
+        echo "glass-shell: WARNING could not add plymouth hook to $mconf; splash will not show" >&2
+      fi
+    fi
+  fi
+  # systemd-boot loader.conf: timeout 0 (hold a key to reveal),
+  # editor no, console-mode keep; other lines preserved.
+  lconf="$destroot/boot/loader/loader.conf"
+  if [ -f "$lconf" ]; then
+    tmp=$(mktemp "${TMPDIR:-/tmp}/glass-boot.XXXXXX") || tmp=""
+    if [ -n "$tmp" ]; then
+      awk '/^(timeout|editor|default|console-mode)[[:space:]]/ { next }
+           { print }
+           END { print "default vision.conf"; print "timeout 0";
+                 print "editor no"; print "console-mode keep" }' \
+          "$lconf" > "$tmp" 2>/dev/null
+      _boot_replace_if_changed "$tmp" "$lconf"
+      case $? in 0) changed=1 ;; 2) echo "glass-shell: WARNING loader.conf not synced; boot menu may stay visible" >&2 ;; esac
+    fi
+  fi
+  # systemd-boot entries: normal = quiet+splash, recovery =
+  # verbose. Root/other tokens preserved; only the boot-noise
+  # tokens are normalised, so re-runs are no-ops.
+  for entry in vision vision-recovery; do
+    econf="$destroot/boot/loader/entries/$entry.conf"
+    [ -f "$econf" ] || continue
+    grep -q '^options[[:space:]]' "$econf" 2>/dev/null || continue
+    if [ "$entry" = vision ]; then mode=normal; else mode=recovery; fi
+    tmp=$(mktemp "${TMPDIR:-/tmp}/glass-boot.XXXXXX") || tmp=""
+    [ -n "$tmp" ] || continue
+    awk -v mode="$mode" '
+      function clean(tok,   n, a, i, out) {
+        n = split(tok, a, " "); out = ""
+        for (i = 1; i <= n; i++) {
+          if (a[i] == "quiet" || a[i] == "splash" \
+              || a[i] == "nomodeset" || a[i] ~ /^loglevel=/ \
+              || a[i] ~ /^systemd\.show_status=/ \
+              || a[i] ~ /^rd\.udev\.log_level=/ \
+              || a[i] ~ /^vt\.global_cursor_default=/) continue
+          out = out (out ? " " : "") a[i]
+        }
+        return out
+      }
+      /^options[[:space:]]/ {
+        sub(/^options[[:space:]]+/, ""); base = clean($0)
+        if (mode == "normal")
+          print "options " base " quiet splash loglevel=3 systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
+        else
+          print "options " base " loglevel=7 systemd.show_status=true nomodeset"
+        next
+      }
+      { print }' "$econf" > "$tmp" 2>/dev/null
+    _boot_replace_if_changed "$tmp" "$econf"
+    case $? in 0) changed=1 ;; 2) echo "glass-shell: WARNING $entry entry not synced" >&2 ;; esac
+  done
+  # GRUB (BIOS): timeout 0 + timeout_style hidden, hold-Shift
+  # reveal; first linux line normal, later lines recovery.
+  gconf="$destroot/boot/grub/grub.cfg"
+  if [ -f "$gconf" ] && grep -q 'menuentry "Vision"' "$gconf" 2>/dev/null; then
+    tmp=$(mktemp "${TMPDIR:-/tmp}/glass-boot.XXXXXX") || tmp=""
+    if [ -n "$tmp" ]; then
+      awk '
+        function clean(tok,   n, a, i, out) {
+          n = split(tok, a, " "); out = ""
+          for (i = 1; i <= n; i++) {
+            if (a[i] == "quiet" || a[i] == "splash" \
+                || a[i] == "nomodeset" || a[i] ~ /^loglevel=/ \
+                || a[i] ~ /^systemd\.show_status=/ \
+                || a[i] ~ /^rd\.udev\.log_level=/ \
+                || a[i] ~ /^vt\.global_cursor_default=/) continue
+            out = out (out ? " " : "") a[i]
+          }
+          return out
+        }
+        function block() {
+          print "set timeout=0"
+          print "set timeout_style=hidden"
+          print "insmod keystatus"
+          print "if keystatus --shift; then set timeout=-1; set timeout_style=menu; fi"
+        }
+        /^set timeout=/ { if (!done) { block(); done = 1 } next }
+        /^set timeout_style=/ { next }
+        /^insmod keystatus$/ { next }
+        /^if keystatus --shift;/ { next }
+        /^[[:space:]]*linux[[:space:]]/ {
+          count++
+          indent = $0; sub(/linux.*/, "", indent)
+          kernel = $2; rest = ""
+          for (i = 3; i <= NF; i++) rest = rest (rest ? " " : "") $i
+          base = clean(rest)
+          if (count == 1)
+            print indent "linux " kernel " " base " quiet splash loglevel=3 systemd.show_status=false rd.udev.log_level=3 vt.global_cursor_default=0"
+          else
+            print indent "linux " kernel " " base " loglevel=7 systemd.show_status=true nomodeset"
+          next
+        }
+        { print }
+        END { if (!done) block() }' "$gconf" > "$tmp" 2>/dev/null
+      _boot_replace_if_changed "$tmp" "$gconf"
+      case $? in 0) changed=1 ;; 2) echo "glass-shell: WARNING grub.cfg not synced; BIOS boot menu may stay visible" >&2 ;; esac
+    fi
+  fi
+  # Embed the theme: regenerate initramfs on real systems when
+  # anything changed (a kernel update in the same transaction
+  # would do it via its hook, but a glass-shell-only update
+  # must not leave quiet+splash pointing at a themeless
+  # initramfs -- black screen until the greeter). Best-effort
+  # bootctl update keeps the ESP systemd-boot binary current
+  # for the timeout-0 key-hold reveal. Failures warn honestly;
+  # the previous initramfs/bootloader still boots.
+  if [ "$changed" -eq 1 ] && [ -z "$destroot" ]; then
+    if [ -e /run/archiso/bootmnt ]; then
+      :
+    elif command -v mkinitcpio >/dev/null 2>&1; then
+      if mkinitcpio -P; then
+        echo "glass-shell: boot animation synced; initramfs regenerated (logo slot + progress bar, hidden boot menu)"
+      else
+        echo "glass-shell: WARNING mkinitcpio -P failed; boot splash may not show until it succeeds (run: sudo mkinitcpio -P)" >&2
+      fi
+      if [ -d /sys/firmware/efi ] && command -v bootctl >/dev/null 2>&1; then
+        bootctl update >/dev/null 2>&1 || \
+          echo "glass-shell: WARNING bootctl update failed; systemd-boot binary on the ESP may be old" >&2
+      fi
+    else
+      echo "glass-shell: WARNING mkinitcpio not found; boot splash theme not embedded" >&2
+    fi
+  fi
+  return 0
+}
+post_install() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; _sync_boot_animation; return $rc; }
+post_upgrade() { _install_session_defaults; rc=$?; _drop_input_group; _fix_sddm_home; _enable_greeter_watchdog; _migrate_auto_update; _sync_boot_animation; _mark_restart_needed "$1"; return $rc; }

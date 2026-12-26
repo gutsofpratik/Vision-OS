@@ -28,7 +28,11 @@ VirtualBox/VMware: 8 GB RAM, 4 vCPU, 128 MB VRAM, EFI on, ISO attached.
 
 ## 3. VM checklist (all must pass before USB)
 
-- [ ] systemd-boot menu shows Vision OS entries; default boots.
+- [ ] Boot is hidden-menu + splash: straight into Vision (logo slot +
+      progress bar, no text lines); holding a key at systemd-boot /
+      Shift at GRUB reveals the menu incl. verbose Vision Recovery;
+      Esc during the splash shows the details console. (F2/F11/F12
+      are firmware keys.)
 - [ ] Kernel + initramfs find the live medium (no archiso mount failure).
 - [ ] SDDM autologins `glass`; KWin Wayland session starts on virtio/llvmpipe.
 - [ ] Bare-KWin fallback message appears if `glass-shell` absent (skeleton),

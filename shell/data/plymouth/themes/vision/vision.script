@@ -1,0 +1,97 @@
+// Vision OS boot animation (Plymouth script theme).
+// Apple-like: black background, centred logo slot, thin
+// progress bar under it, NO text lines (Pratik, Dec 26
+// 2026). The logo is NOT invented here: logo.png in this
+// directory is a 1x1 transparent placeholder -- a clean
+// slot. Drop Pratik's real logo file in as logo.png
+// (transparent PNG, light-on-transparent for the black
+// background), rebuild glass-shell, and it appears centred
+// above the bar, scaled to at most 160px wide. Until then
+// only the progress bar shows. See ../README.md.
+// Errors: Esc during boot toggles Plymouth's details
+// console; the hidden boot menu's Recovery entry boots
+// verbose. Password prompts (encrypted disk) still show.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+
+// Scale the bar on hiDPI so it keeps its visual weight.
+scale = screen_w / 1920;
+if (scale < 1) scale = 1;
+if (scale > 2) scale = 2;
+bar_w = Math.Int(240 * scale);
+bar_h = Math.Int(6 * scale);
+if (bar_h < 4) bar_h = 4;
+bar_x = Math.Int(screen_w / 2 - bar_w / 2);
+bar_y = Math.Int(screen_h / 2 + 72 * scale);
+
+track_image = Image("bar-track.png").Scale(bar_w, bar_h);
+track_sprite = Sprite(track_image);
+track_sprite.SetPosition(bar_x, bar_y, 1);
+
+fill_sprite = Sprite();
+fill_sprite.SetPosition(bar_x, bar_y, 2);
+fill_image = Image("bar-fill.png");
+
+// Logo slot: placeholder is 1x1 transparent, so nothing is
+// drawn. A real logo.png is centred above the bar.
+logo_image = Image("logo.png");
+if (logo_image.GetWidth() > 1) {
+    logo_w = logo_image.GetWidth();
+    logo_h = logo_image.GetHeight();
+    max_w = Math.Int(160 * scale);
+    if (logo_w > max_w) {
+        logo_h = Math.Int(logo_h * max_w / logo_w);
+        logo_w = max_w;
+    }
+    logo_sprite = Sprite(logo_image.Scale(logo_w, logo_h));
+    logo_sprite.SetPosition(Math.Int(screen_w / 2 - logo_w / 2),
+                            Math.Int(bar_y - 56 * scale - logo_h), 1);
+}
+
+fun boot_progress(duration, progress) {
+    fill_w = Math.Int(bar_w * progress);
+    if (fill_w < 1) fill_w = 1;
+    if (fill_w > bar_w) fill_w = bar_w;
+    fill_sprite.SetImage(fill_image.Scale(fill_w, bar_h));
+}
+Plymouth.SetBootProgressFunction(boot_progress);
+
+// No boot text lines: status/fsck messages are suppressed
+// in the splash (Esc shows the details console instead).
+fun message_callback(text) {
+}
+Plymouth.SetMessageFunction(message_callback);
+
+// Password prompt must never be hidden (encrypted disk):
+// prompt + bullets centred under the bar.
+prompt_sprite = Sprite();
+prompt_sprite.SetPosition(0, 0, 3);
+fun display_password_callback(prompt, bullets) {
+    bullet_text = "";
+    for (i = 0; i < bullets; i++) {
+        bullet_text = bullet_text + "*";
+    }
+    text_image = Image.Text(prompt + " " + bullet_text, 1, 1, 1);
+    prompt_sprite.SetImage(text_image);
+    prompt_sprite.SetPosition(
+        Math.Int(screen_w / 2 - text_image.GetWidth() / 2),
+        Math.Int(bar_y + bar_h + 24 * scale), 3);
+    prompt_sprite.SetOpacity(1);
+}
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+fun display_normal_callback() {
+    prompt_sprite.SetOpacity(0);
+}
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+fun quit_callback() {
+    track_sprite.SetOpacity(0);
+    fill_sprite.SetOpacity(0);
+    prompt_sprite.SetOpacity(0);
+}
+Plymouth.SetQuitFunction(quit_callback);

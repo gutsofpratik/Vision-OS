@@ -11,8 +11,10 @@ import GlassUI as GlassUI
 // pale-grey wash in Light / black dim in Dark, centred
 // near-opaque card (radius 20, hairline, no shadow),
 // left-aligned Inter title/message, STACKED full-width pill
-// buttons (primary accent on top, Cancel grey below), plain
-// Vision mark at top-left -- no "!" disc, no stock dialog.
+// buttons (primary accent on top, Cancel grey below) --
+// NO Vision logo in this dialog (Pratik, Dec 26 22:02 IST:
+// shutdown/restart dialog must not carry the logo; it lives
+// on hello + About only), no "!" disc, no stock dialog.
 // Mac countdown: the primary action fires after 60 s unless
 // Cancel/Esc; the remaining seconds ride the primary label.
 // Confirm keeps the batch25 lock-first contract: raise the
@@ -135,9 +137,6 @@ Window {
         Accessible.description: win.body
         Column { id: col; anchors.fill: parent; anchors.margins: 22
                  spacing: 8
-            GlassUI.VisionLogo { width: 40; height: 40
-                                 dark: !Theme.light
-                                 Accessible.ignored: true }
             Text { width: parent.width; wrapMode: Text.Wrap
                    text: win.heading; color: Theme.text
                    font.family: Theme.font; font.pixelSize: 15

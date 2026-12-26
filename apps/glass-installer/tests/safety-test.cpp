@@ -945,9 +945,23 @@ int main(int argc, char** argv) {
         const QString cmd = kernelCmdline(false);
         CHECK(cmd.contains("root=PARTLABEL=VISION_ROOT"));
         CHECK(cmd.contains("rootflags=subvol=@"));
-        CHECK(!cmd.contains("quiet"));
+        // Normal boot: no text lines (quiet+splash, status
+        // hidden). Recovery: fully verbose error path.
+        CHECK(cmd.contains("quiet"));
+        CHECK(cmd.contains("splash"));
+        CHECK(cmd.contains("systemd.show_status=false"));
         CHECK(kernelCmdline(true).contains("nomodeset"));
         CHECK(!kernelCmdline(true).contains("quiet"));
+        CHECK(!kernelCmdline(true).contains("splash"));
+        CHECK(kernelCmdline(true).contains(
+            "systemd.show_status=true"));
+        // Hidden menu: timeout 0, no cmdline editor.
+        const QString lc = loaderConf();
+        CHECK(lc.contains("default vision.conf"));
+        CHECK(lc.contains("timeout 0"));
+        CHECK(!lc.contains("timeout 3"));
+        CHECK(lc.contains("editor no"));
+        CHECK(lc.contains("console-mode keep"));
         const QString e = systemdBootEntry(false);
         CHECK(e.contains("linux /vmlinuz-linux"));
         CHECK(e.contains("initrd /initramfs-linux.img"));
@@ -963,7 +977,13 @@ int main(int argc, char** argv) {
         CHECK(g.contains("initrd /initramfs-linux-fallback.img"));
         CHECK(g.contains("insmod part_gpt"));
         CHECK(g.contains("insmod fat"));
-        CHECK(!g.contains("quiet"));
+        // GRUB hidden menu + hold-Shift reveal; normal entry
+        // quiet+splash, recovery line verbose.
+        CHECK(g.contains("set timeout=0"));
+        CHECK(g.contains("set timeout_style=hidden"));
+        CHECK(g.contains("keystatus --shift"));
+        CHECK(g.contains("linux /vmlinuz-linux " + cmd));
+        CHECK(!g.contains("set timeout=3"));
         // MBR: protective-only (signature, no GRUB) must fail;
         // GRUB boot.img sector must pass.
         QByteArray prot(512, '\0');
