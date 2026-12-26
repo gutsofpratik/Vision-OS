@@ -28,12 +28,25 @@
 # Store/Activity Monitor above; accessories-image-viewer
 # was a lens jar), TextEditor -> apps/text-editor (the
 # repo's T| tile; accessories-text-editor was blank lined
-# paper). Other Apple-trademark glyphs (Tue/1 calendar,
-# Apple-logo drive) are still not aliased.
+# paper).
+# Calendar + Translate + Reminders (Pratik, Dec 26, 2026:
+# "Calendar icon is Google Calendar's icon", Translate icon
+# issue + "unnecessary black fading"): calendar-blue-31 was a
+# link to upstream google-calendar (multicolour 31) and
+# translator chained to preferences-desktop-locale (UN emblem
+# on a dark-fading blue tile) — both wrong-brand/wrong-identity.
+# Calendar -> apps/calendar (the repo's macOS-style white page,
+# red weekday, black date; generic weekday/date, no Apple logo),
+# Translate -> apps/gtranslator (repo A/character speech
+# bubbles, clean tile, no black fade; artwork carries no brand
+# mark, same repo-as-is call as Photos/Store), Reminders ->
+# apps/planner (coloured-dot list; stock_tasks was a blank
+# clipboard page with a black page-curl fade and read as Notes).
+# Apple-logo drive glyphs are still not aliased.
 org.glassos.About	apps/help-about
 org.glassos.Archive	apps/archive-manager
 org.glassos.Calculator	apps/accessories-calculator
-org.glassos.Calendar	apps/calendar-blue-31
+org.glassos.Calendar	apps/calendar
 org.glassos.Camera	apps/accessories-camera
 org.glassos.Clock	apps/accessories-clock
 org.glassos.Disks	apps/partitions
@@ -42,13 +55,13 @@ org.glassos.ActivityMonitor	apps/utilities-system-monitor
 org.glassos.Music	apps/multimedia-audio-player
 org.glassos.Notes	apps/accessories-notes
 org.glassos.Photos	apps/photo
-org.glassos.Reminders	apps/stock_tasks
+org.glassos.Reminders	apps/planner
 org.glassos.Screenshot	apps/accessories-screenshot
 org.glassos.Settings	apps/preferences-system
 org.glassos.Store	apps/softwarecenter
 org.glassos.Terminal	apps/utilities-terminal
 org.glassos.TextEditor	apps/text-editor
-org.glassos.Translate	apps/translator
+org.glassos.Translate	apps/gtranslator
 org.glassos.Weather	apps/weather
 org.glassos.Mirror	apps/kdeconnect
 org.glassos.Launchpad	apps/view-app-grid

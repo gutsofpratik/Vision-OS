@@ -88,11 +88,29 @@ re-ask). Hunt notes: `docs/ICON_REPOS.md`, `docs/ICON_REPOS_MAC.md`.
   paper). Dock QA fixtures (`Dock.qml` qaPinned,
   `run-desktop-proof.sh`) now use the alias targets exactly,
   so harness shots cannot drift from the installed mapping.
+- Calendar + Translate + Reminders (Pratik, Dec 26, 2026):
+  Calendar was `calendar-blue-31`, which upstream links to
+  `google-calendar` — literally Google Calendar's multicolour
+  31. It now aliases to `apps/calendar`, the repo's macOS-style
+  white page with red weekday and black date (generic
+  weekday/date artwork, no Apple logo glyph; Pratik's explicit
+  macOS-Calendar-style call, same repo-icon-as-is precedent as
+  Files/Store/Photos). Translate was `translator`, chaining to
+  `preferences-desktop-locale` — a UN emblem on a blue tile
+  fading to black at the bottom ("unnecessary black fading");
+  it now aliases to `apps/gtranslator`, the repo's A/character
+  speech-bubble tile with no brand mark and no black fade.
+  Reminders was `stock_tasks`, a blank clipboard page with a
+  black page-curl fade that read as Notes; it now aliases to
+  `apps/planner`, the coloured-dot list. Launcher/Search QA
+  fixtures use the same targets. Full 21-app audit Dec 26:
+  every other shipped icon kept (correct identity, one
+  MacTahoe family, clean at 48/32px); Disks keeps `partitions`
+  (disk-usage pie) because the repo's drive alternatives carry
+  the Apple logo (`gnome-disks` chain) — flagged, not aliased.
 - Other Apple-trademark glyphs in the repo are still not aliased:
-  Tue/1 calendar (calendar-blue-31
-  instead), Apple-logo drive
-  (gnome-disks/gparted/partitionmanager — Disks uses
-  `partitions`), Intel-logo info icons (About uses
+  Apple-logo drive (gnome-disks/gparted/partitionmanager —
+  Disks uses `partitions`), Intel-logo info icons (About uses
   `help-about`). Note: the full upstream theme still contains
   those glyphs under their upstream names for third-party apps.
 - Default theme: `MacTahoe-dark` (dark appearance) via

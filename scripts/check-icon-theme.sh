@@ -63,6 +63,9 @@ echo "aliases: $n (expect 26)"
 # file-manager face, Launchpad/AppMenu the app grid — in the
 # table and in the installed symlinks alike.
 for spec in "org.glassos.Files apps/file-manager" \
+            "org.glassos.Calendar apps/calendar" \
+            "org.glassos.Translate apps/gtranslator" \
+            "org.glassos.Reminders apps/planner" \
             "org.glassos.Launchpad apps/view-app-grid" \
             "org.glassos.AppMenu apps/view-app-grid"; do
   set -- $spec
@@ -213,7 +216,12 @@ for bad in 'apps/scalable/info.svg' 'apps/scalable/file-roller.svg' \
            'apps/scalable/accessories-text-editor.svg' \
            'apps/scalable/accessories-dictionary.svg' \
            'apps/scalable/org.gnome.Weather.svg' \
-           'apps/scalable/preferences-system-time.svg'; do
+           'apps/scalable/preferences-system-time.svg' \
+           'apps/scalable/calendar-blue-31.svg' \
+           'apps/scalable/translator.svg' \
+           'apps/scalable/stock_tasks.svg' \
+           'apps/scalable/google-calendar.svg' \
+           'apps/scalable/google-translate.svg'; do
   if grep -qF "$bad" shell/qml/Launcher.qml shell/qml/SearchOverlay.qml; then
     echo "MISS stale QA fixture icon $bad"; fail=1
   else echo "ok   no stale QA fixture $bad"; fi

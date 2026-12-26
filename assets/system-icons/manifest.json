@@ -243,7 +243,7 @@
    "svg": "mactahoe/flag.svg"
   },
   "flashlight": {
-   "mactahoe_symbolic": "display-brightness-high-symbolic",
+   "mactahoe_symbolic": "flashlight-on",
    "svg": "mactahoe/flashlight.svg"
   },
   "focus": {
@@ -279,7 +279,7 @@
    "svg": "mactahoe/gear-six.svg"
   },
   "globe": {
-   "mactahoe_symbolic": "web-browser-symbolic",
+   "mactahoe_symbolic": "globe-symbolic",
    "svg": "mactahoe/globe.svg"
   },
   "grid": {
@@ -327,7 +327,7 @@
    "svg": "mactahoe/key.svg"
   },
   "keyboard": {
-   "mactahoe_symbolic": "input-keyboard-symbolic",
+   "mactahoe_symbolic": "preferences-desktop-keyboard-symbolic",
    "svg": "mactahoe/keyboard.svg"
   },
   "layers": {
@@ -567,11 +567,11 @@
    "svg": "mactahoe/sound-mute.svg"
   },
   "split-below": {
-   "mactahoe_symbolic": "view-dual-symbolic",
+   "mactahoe_symbolic": "builder-split-tab-right-symbolic (rotated 90deg)",
    "svg": "mactahoe/split-below.svg"
   },
   "split-right": {
-   "mactahoe_symbolic": "view-dual-symbolic",
+   "mactahoe_symbolic": "builder-split-tab-right-symbolic",
    "svg": "mactahoe/split-right.svg"
   },
   "spreadsheet": {
@@ -607,7 +607,7 @@
    "svg": "mactahoe/terminal.svg"
   },
   "translate": {
-   "mactahoe_symbolic": "accessories-dictionary-symbolic",
+   "mactahoe_symbolic": "preferences-desktop-locale-symbolic",
    "svg": "mactahoe/translate.svg"
   },
   "trash": {
@@ -683,7 +683,7 @@
    "svg": "mactahoe/wind.svg"
   },
   "wrench": {
-   "mactahoe_symbolic": "applications-utilities-symbolic",
+   "mactahoe_symbolic": "wrench-wide-symbolic",
    "svg": "mactahoe/wrench.svg"
   },
   "x": {
