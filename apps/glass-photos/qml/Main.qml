@@ -158,7 +158,7 @@ GlassWindow {
         && Photos.allFavourites(win.selectedPaths)
     property var meta: ({})
     property string query: ""
-    property string sortMode: "name"     // name | date | size
+    property string sortMode: "date"     // chronological, mac Photos grammar; no sort UI (Dec 26 photo: Name/Date/Size row was invented clutter)
     property real rowTarget: 132         // justified row height (zoom); mac All Photos default is a dense grid, 190 gave 3 huge columns
     property var rows: []                // [{height, tiles:[{item,w}]}]
     property real rowsHeight: 0
@@ -835,7 +835,7 @@ GlassWindow {
     Timer { id: rowsTimer; interval: 60; onTriggered: win.rebuildRows() }
     onQueryChanged: rebuildRows()
     onSectionChanged: rebuildRows()
-    onBrowseModeChanged: { if (win.browseMode !== "all") win.sortMode = "date"; rebuildRows() }
+    onBrowseModeChanged: rebuildRows()
     onSortModeChanged: rebuildRows()
     onRowTargetChanged: rebuildRows()
 
@@ -1354,8 +1354,12 @@ GlassWindow {
             font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
         // Years/Months/All Photos sits centred in the toolbar
         // (r1 t=620s), search + actions pinned right.
+        // Centred capsule yields before it can touch the
+        // search + zoom cluster (needs ~860 toolbar: half
+        // capsule ~120 + right cluster ~300 each side).
         GlassSegmented { visible: !win.current
                                  && win.section === "library"
+                                 && toolbar.width >= 860
                                  && toolbar.width >= 760
             equalWidths: false
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1501,7 +1505,7 @@ GlassWindow {
                     SideRow { label: qsTr("Favourites"); iconKind: "heart"
                               active: win.section === "favourites"
                               onClicked: win.setSection("favourites", "favourites") }
-                    SideRow { label: qsTr("Recently Saved"); iconKind: "clock"
+                    SideRow { label: qsTr("Recently Saved"); iconKind: "recents"
                               active: win.section === "recent"
                               onClicked: win.setSection("recent", "recents") }
                     SideRow { label: qsTr("Map"); iconKind: "map"
@@ -1608,7 +1612,7 @@ GlassWindow {
                     }
                 }
 
-                // Grid header: count + sort + zoom
+                // Grid header: title + count (+ selection/back actions)
                 Item {
                     id: gridHeader
                     visible: !win.current && Photos.totalCount > 0
@@ -1697,7 +1701,7 @@ GlassWindow {
                             visible: win.section === "people"
                                      && win.personId.length > 0
                             onClicked: win.backToPeople() }
-                        // Multi-selection actions replace sort/zoom
+                        // Multi-selection actions in the header
                         // (header width is finite at minimum size).
                         Row { visible: win.multiSelected; spacing: 8
                             anchors.verticalCenter: parent.verticalCenter
@@ -1733,20 +1737,10 @@ GlassWindow {
                                 onClicked: win.trashSelection() }
                             GlassButton { label: qsTr("Deselect")
                                 onClicked: win.clearSelection() } }
-                        GlassSegmented { equalWidths: false
-                            visible: win.browseMode === "all"
-                                     && !win.multiSelected
-                            options: [{ label: qsTr("Name"), value: "name" },
-                                      { label: qsTr("Date"), value: "date" },
-                                      { label: qsTr("Size"), value: "size" }]
-                            value: win.sortMode
-                            onChanged: v => win.sortMode = v }
-                        GlassGroup { pad: 2; visible: !win.multiSelected
-                            GlassSlider {
-                                width: 88; from: 0.55; to: 1.6
-                                value: win.rowTarget / 200
-                                onMoved: value => win.rowTarget = value * 200
-                            } }
+                        // No sort row / thumbnail slider here:
+                        // mac Photos sorts chronologically and
+                        // zooms from the toolbar -/+ capsule
+                        // (Dec 26 photo clutter removal).
                     }
                 }
 

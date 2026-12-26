@@ -303,7 +303,7 @@ GlassWindow {
                   "#98989f": qsTr("Grey") })[hex] || hex }
     readonly property var smartLists: [
         { id: "today", label: qsTr("Today"), icon: "calendar", color: "#3d8fd1" },
-        { id: "scheduled", label: qsTr("Scheduled"), icon: "clock", color: "#d94f63" },
+        { id: "scheduled", label: qsTr("Scheduled"), icon: "recents", color: "#d94f63" },
         { id: "all", label: qsTr("All"), icon: "list", color: "#48484a" },
         { id: "flagged", label: qsTr("Flagged"), icon: "flag", color: "#ff9f0a" },
         { id: "completed", label: qsTr("Completed"), icon: "check", color: "#636366" }
@@ -1752,7 +1752,7 @@ GlassWindow {
                                 icon: win.searchQuery.length > 0 ? "search"
                                     : win.mode === "flagged" ? "flag"
                                     : win.mode === "completed" ? "check"
-                                    : win.mode === "scheduled" ? "clock"
+                                    : win.mode === "scheduled" ? "recents"
                                     : win.mode === "smart" ? "filter"
                                     : win.mode === "all" ? "list"
                                     : "calendar"

@@ -1306,7 +1306,7 @@ GlassWindow {
                     Item { width: 1; height: 14 }
                     GlassSidebarSection { text: qsTr("Library")
                                           topPadding: 2 }
-                    SideRow { label: qsTr("Recently Added"); icon: "clock"
+                    SideRow { label: qsTr("Recently Added"); icon: "recents"
                               active: win.view === "recent"
                               onClicked: win.setView("recent") }
                     SideRow { label: qsTr("Artists"); icon: "mic"

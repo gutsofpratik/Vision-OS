@@ -2502,7 +2502,7 @@ GlassWindow {
                         EmptyState { anchors.centerIn: parent; width: parent.width
                             visible: sideList.count === 0
                             icon: win.sideFilter.trim().length > 0 ? "search"
-                                  : win.sideTab === "history" ? "clock" : "star"
+                                  : win.sideTab === "history" ? "recents" : "star"
                             title: win.sideFilter.trim().length > 0
                                    ? qsTr("No matches")
                                    : win.sideTab === "history" ? qsTr("No history yet")
