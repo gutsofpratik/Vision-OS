@@ -46,13 +46,16 @@ Rectangle {
     // forwarding the keyboard goes nowhere -- typing was dead
     // until the user clicked exactly on existing text.
     onActiveFocusChanged: if (activeFocus) area.forceActiveFocus()
-    // f-0913: flat white page (near-black in Dark), square, hairline only
-    color: Theme.dark ? "#1e1e1e" : "#ffffff"
+    // Material law: content is the pure opaque surface (white
+    // light / #262626 dark), seamless with the window body --
+    // the old hardcoded #1e1e1e + separator box read as a
+    // near-black slab older than the rest of the system, and
+    // a step darker than the sidebar/content relationship.
+    // Only the sidebar is transparent/frosted.
+    color: Theme.contentSurface
     radius: 0
-    border.width: 1
-    border.color: Theme.separator
+    border.width: 0
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-    Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true
     // The whole page is the editor (see TextEdit height below):
     // a previous empty-page MouseArea sat at z:-1 BEHIND the
@@ -62,21 +65,22 @@ Rectangle {
     // Dec 23, after the Dec 20 attempt).
     Flickable { id: flick; anchors.fill: parent; clip: true
         contentWidth: root.wrap ? width
-                                : Math.max(width, area.implicitWidth + 96)
+                                : Math.max(width, area.implicitWidth + 56)
         // Bottom room so the floating format capsule never covers
         // the last line when scrolled to the end.
         contentHeight: area.implicitHeight + 84
         TextEdit { id: area
-            // Generous margins; prose measure capped and centred.
-            x: 12
-            y: 8
-            width: root.wrap ? flick.width - 24
-                             : Math.max(flick.width - 24, implicitWidth)
+            // Generous page margins (mac TextEdit plain text):
+            // text never starts at the window edge.
+            x: 28
+            y: 20
+            width: root.wrap ? flick.width - 56
+                             : Math.max(flick.width - 56, implicitWidth)
             // Fill the page height, not just the text height:
             // clicking anywhere on the page focuses and places
             // the caret (Translate/Notes grammar), instead of
             // only the lines that already contain text.
-            height: Math.max(flick.height - 16, implicitHeight)
+            height: Math.max(flick.height - 40, implicitHeight)
             readOnly: root.readOnly
             selectByMouse: true
             selectByKeyboard: true

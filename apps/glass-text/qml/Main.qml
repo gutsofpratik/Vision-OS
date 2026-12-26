@@ -4,9 +4,11 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import GlassUI
 import GlassTextEditor
-// Text Editor — floating documents sidebar, quiet editor with generous
-// margins, floating format capsule. Tabs with unsaved dots, outline,
-// recents, find & replace, word count, syntax tint. UTF-8 plain text.
+// Text Editor — mac TextEdit grammar: traffic + sidebar toggle,
+// undo/redo left, title, open/save + new/tools trailing; integrated
+// frosted documents sidebar, clean Untitled page (no ruler, no path
+// pill), tabs only when several documents are open, tools capsule on
+// demand. Outline, recents, find & replace, syntax tint. UTF-8 text.
 GlassWindow {
     id: win
     sidebarPaneWidth: sidebarItem.width
@@ -197,6 +199,7 @@ GlassWindow {
     property bool syncing: false // programmatic editor loads aren't edits
     property int nextDocId: 1
     property int historyRev: 0 // bumps so canUndo/canRedo re-read
+    property string currentPath: "" // real path of current doc; "" = untitled, no file yet
     property string lastText: "" // text before the current edit
     property int lastCursor: 0
     property var recentsList: []
@@ -251,13 +254,11 @@ GlassWindow {
                                        bookmarks: extra.bookmarks
                                            || [] }])
         win.current = win.docs.length - 1; win.syncEditor() }
-    function isUntitled(path) {
-        return /^~\/Documents\/untitled-\d+\.txt$/.test(path || "") }
     function syncEditor() {
         if (!win.doc) return
         // Untitled documents have no file yet: never show the
         // invented ~/Documents/untitled-N.txt as if it existed.
-        pathField.text = win.isUntitled(win.doc.path) ? "" : win.doc.path
+        win.currentPath = win.isUntitled(win.doc.path) ? "" : win.doc.path
         if (editor.text !== win.doc.text) {
             win.syncing = true; editor.text = win.doc.text; win.syncing = false }
         Qt.callLater(function() {
@@ -379,12 +380,12 @@ GlassWindow {
         if (win.doc.formatDirty) {
             var parts = String(win.doc.format).split(" · ")
             if (parts.length === 2)
-                Doc.setFileFormat(pathField.text, parts[0], parts[1])
+                Doc.setFileFormat(win.currentPath, parts[0], parts[1])
         }
-        var r = Doc.saveFile(pathField.text, editor.text)
+        var r = Doc.saveFile(win.currentPath, editor.text)
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
-                                          { path: pathField.text, text: editor.text })
+                                          { path: win.currentPath, text: editor.text })
         if (r.ok) { copy[win.current].savedText = editor.text
                     copy[win.current].dirty = false
                     copy[win.current].formatDirty = false
@@ -392,7 +393,7 @@ GlassWindow {
                     copy[win.current].savedFormat = r.format
                     copy[win.current].status = r.throughLink
                         ? qsTr("saved through link") : qsTr("saved")
-                    Doc.noteRecent(pathField.text) }
+                    Doc.noteRecent(win.currentPath) }
         else copy[win.current].status = qsTr("could not save: %1").arg(r.error)
         win.docs = copy; if (r.ok) win.disarmClose()
         win.syncEditor(); win.snapshotRecovery() }
@@ -432,7 +433,7 @@ GlassWindow {
                     "%1 is open in another tab — not overwriting it")
                     .arg(win.baseName(path)))
                 return }
-        pathField.text = path
+        win.currentPath = path
         // The dialog already confirmed replacing this file.
         win.saveArmPath = path
         win.saveCurrent() }
@@ -1485,13 +1486,22 @@ GlassWindow {
         compact: true
     }
 
-    // Fixed left toggle both states (was right-side, the only
-    // app with it there - mac toggles are left).
+    // Fixed left toggle both states (mac toggles are left):
+    // traffic lights 12..66, toggle capsule 78..116. Nothing
+    // else may start before x=124 while the sidebar is closed
+    // -- the title used to start at 76, exactly under the
+    // toggle circle (Pratik Dec 26 photo: toggle on "Untitled").
     GlassGroup { x: 78; y: 5; z: 60
         GlassSidebarToggle { sidebarOpen: win.sidebarOpen
             onToggled: { win.sidebarOpen = !win.sidebarOpen
                 Doc.setSetting("sidebar", win.sidebarOpen ? "1" : "0") } } }
-    // ---- Toolbar: icon capsules only ----
+    // ---- Toolbar (mac TextEdit grammar) ----
+    // Left, in order: [traffic][sidebar toggle] undo/redo,
+    // then the document title. Trailing: open/save, then
+    // new-document + tools. Undo/Redo live ONLY here (and
+    // Ctrl+Z / Ctrl+Shift+Z): never in the shell top bar,
+    // whose menus strip them (Pratik Dec 19) -- this app
+    // publishes no appMenus, so nothing re-adds them there.
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
@@ -1501,24 +1511,36 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Row { anchors.left: parent.left
-              // Title clears the sidebar (or the traffic lights
-              // when hidden) by a constant 16/12px and rides the
-              // sidebar spring: sidebarItem.width is the real
-              // animated width (the old 106+162*(w/248) formula
-              // assumed a 248 sidebar that does not exist and
-              // parked the title ~22px too far right, drifting
-              // while the pane animated).
-              anchors.leftMargin: Math.max(76, sidebarItem.width + 16)
-              anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            // No chevron: it promised a title menu that does not
-            // exist (clicking it did nothing).
-            Text { text: (win.doc ? (/^untitled/.test(win.baseName(win.doc.path)) ? qsTr("Untitled") : win.baseName(win.doc.path)) : qsTr("Untitled"))
+        Row { id: toolbarLeft; anchors.left: parent.left
+              // Closed: clear traffic + toggle (124). Open (or
+              // mid-spring): clear the real animated sidebar
+              // width by 16, so undo/redo + title ride the
+              // pane edge and can never slide under the toggle
+              // at any width or animation frame.
+              anchors.leftMargin: Math.max(124, sidebarItem.width + 16)
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            // Undo/Redo LEFT (Pratik Dec 26), availability from
+            // the same per-tab history as Ctrl+Z; applyHistory
+            // returns focus to the editor.
+            GlassGroup { id: undoGroup
+                         anchors.verticalCenter: parent.verticalCenter
+                GlassIconButton { icon: "undo"; label: qsTr("Undo")
+                                  enabled: win.canUndo
+                    onClicked: win.undoEdit() }
+                GlassIconButton { icon: "redo"; label: qsTr("Redo")
+                                  enabled: win.canRedo
+                    onClicked: win.redoEdit() } }
+            Text { text: win.doc ? win.displayName(win.doc.path)
+                                 : qsTr("Untitled")
                    color: Theme.text; font.family: Theme.font
-                   font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
+                   font.pixelSize: Theme.fontSize
+                   font.weight: Font.DemiBold
                    elide: Text.ElideRight
-                   width: Math.min(implicitWidth, Math.max(70,
-                       win.width - sidebarItem.width - 330))
+                   // Bounded by both action rows: the title
+                   // elides, it never runs under a capsule.
+                   width: Math.min(implicitWidth, Math.max(48,
+                       win.width - toolbarLeft.x - undoGroup.width
+                       - toolbarRight.width - 52))
                    anchors.verticalCenter: parent.verticalCenter }
             Rectangle { visible: scale > 0.01
                         scale: win.doc && win.doc.dirty ? 1 : 0
@@ -1528,24 +1550,25 @@ GlassWindow {
                             easing.type: Easing.OutCubic } }
                         width: 8; height: 8; radius: 4; color: Theme.accent
                         anchors.verticalCenter: parent.verticalCenter } }
-        Row { anchors.right: parent.right; anchors.rightMargin: 16
+        Row { id: toolbarRight; anchors.right: parent.right
+              anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            // Undo/Redo at the top (Pratik Dec 23), availability
-            // from the same per-tab history as the Edit menu;
-            // applyHistory returns focus to the editor.
+            // Clear save flow, always on the face (it used to
+            // hide in the multi-tab row): Save is lit only
+            // when there is something to save; an Untitled
+            // document asks where (Save As seeded with its
+            // shown name), a saved file writes in place.
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                GlassIconButton { icon: "undo"; label: qsTr("Undo")
-                                  enabled: win.canUndo
-                    onClicked: win.undoEdit() }
-                GlassIconButton { icon: "redo"; label: qsTr("Redo")
-                                  enabled: win.canRedo
-                    onClicked: win.redoEdit() } }
+                GlassIconButton { icon: "folder"; label: qsTr("Open…")
+                    onClicked: win.openDialogFor() }
+                GlassIconButton { icon: "save"; label: qsTr("Save")
+                                  enabled: win.doc !== null
+                                      && win.doc.dirty
+                    onClicked: win.saveCurrent() } }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                GlassIconButton { icon: "plus"; label: qsTr("New document")
-                    onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } }
-                // Save (Ctrl+S, dirty dot by the title) and
-                // Preferences (Ctrl+,) live in the menus; the
-                // face keeps one quiet group, mac-style.
+                GlassIconButton { icon: "plus"
+                                  label: qsTr("New document")
+                    onClicked: win.newDocument() }
                 GlassIconButton { icon: "more"; label: qsTr("Tools")
                                   selected: win.toolsOpen
                     onClicked: win.toolsOpen = !win.toolsOpen } } }
@@ -1585,7 +1608,7 @@ GlassWindow {
                                     width: sideCol.width; height: Theme.sidebarRow
                                     HoverHandler { id: docHover }
                                     SidebarItem {
-                                        label: win.baseName(docItem.modelData.path)
+                                        label: win.displayName(docItem.modelData.path)
                                         icon: "file"
                                         selected: docItem.index === win.current
                                         // Dirty dot lives on the tab pill;
@@ -1634,7 +1657,7 @@ GlassWindow {
                                         Accessible.role: Accessible.Button
                                         Accessible.focusable: true
                                         Accessible.name: qsTr("Close %1")
-                                            .arg(win.baseName(
+                                            .arg(win.displayName(
                                                 docItem.modelData.path))
                                         Accessible.onPressAction:
                                             win.closeTab(docItem.index) } } } }
@@ -1724,7 +1747,7 @@ GlassWindow {
                                 delegate: SidebarItem {
                                     required property var modelData
                                     width: sideCol.width
-                                    label: /^untitled-\d+\.txt$/.test(modelData.name) ? qsTr("Untitled") : modelData.name; icon: "file"
+                                    label: win.displayName(modelData.path); icon: "file"
                                     onClicked: win.openPath(modelData.path) } } }
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.folderList.length > 0
@@ -1733,7 +1756,7 @@ GlassWindow {
                                 delegate: SidebarItem {
                                     required property var modelData
                                     width: sideCol.width
-                                    label: /^untitled-\d+\.txt$/.test(modelData.name) ? qsTr("Untitled") : modelData.name; icon: "file"
+                                    label: win.displayName(modelData.path); icon: "file"
                                     onClicked: win.openPath(modelData.path) } } }
                     } } } }
         // ---- Main column ----
@@ -1798,7 +1821,7 @@ GlassWindow {
                                     Keys.onEnterPressed:
                                         win.switchTo(pill.index)
                                     Accessible.role: Accessible.PageTab
-                                    Accessible.name: win.baseName(
+                                    Accessible.name: win.displayName(
                                         pill.modelData.path)
                                         + (pill.modelData.dirty
                                            ? qsTr(", unsaved") : "")
@@ -1823,7 +1846,7 @@ GlassWindow {
                                            anchors.rightMargin: 30
                                            elide: Text.ElideRight
                                            anchors.verticalCenter: parent.verticalCenter
-                                           text: win.baseName(pill.modelData.path)
+                                           text: win.displayName(pill.modelData.path)
                                            color: pill.index === win.current
                                                ? Theme.accentText : Theme.text
                                            font.family: Theme.font
