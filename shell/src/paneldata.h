@@ -97,6 +97,10 @@ inline QStringList splitTerseLine(const QString& line) {
     return fields;
 }
 
+// SSIDs / Bluetooth names below are radio-attacker text and
+// keep literal '<'/'>': every QML consumer must render them
+// Text.PlainText, or AutoText parses an <img src=...> name
+// and fetches it on panel open (security batch706).
 // `nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list`
 // -> [{ssid, signal 0..100, security, active, secured}].
 // Hidden (empty-SSID) rows are dropped (nothing to tap),

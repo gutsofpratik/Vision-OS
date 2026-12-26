@@ -29,8 +29,12 @@ GlassWindow {
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
     // (Shortcut otherwise wins over the focused item's Keys).
-    function focusIsBare() { return win.roleOf(win.activeFocusItem)
-                                    === Accessible.NoRole }
+    function focusIsBare() { const r = win.roleOf(win.activeFocusItem)
+        // File cells/rows are selection surfaces with no Keys of
+        // their own (batch697 F6 tab stops): bare keys still act
+        // on the selection while one holds focus.
+        return r === Accessible.NoRole || r === Accessible.ListItem
+               || r === Accessible.List }
     function roleOf(item: Item): int {
         // qmllint disable plugin
         return item ? item.Accessible.role : Accessible.NoRole
@@ -87,7 +91,9 @@ GlassWindow {
     // onMenuAction; selection/archive-gated items disable with
     // the reason on the right, mac-style.
     appId: "org.glassos.files"; appName: qsTr("Files")
-    readonly property bool hasSelection: win.selected >= 0
+    // batch702 F3: columns selection counts (was selectedRows
+    // only, so Space/Ctrl+D/menus were dead in column view).
+    readonly property bool hasSelection: win.activePaneItem.hasSelection
     appMenus: [
         { title: qsTr("File"), items: [
             { label: qsTr("New Folder…"), action: "app:new-folder",
@@ -260,6 +266,19 @@ GlassWindow {
     property string pendingDeleteSaved: ""
     function setSelection(rows) { activePaneItem.setSelection(rows) }
     function selectedPaths() { return activePaneItem.selectedPaths() }
+    // batch702 F3: info for the primary selected item in any
+    // view; a columns item may live outside the pane model's
+    // rows, so fall back to its parent column's entry.
+    function primaryInfo() {
+        if (win.selected >= 0) return win.activeModel.infoMap(win.selected)
+        const p = win.activePaneItem.primaryPath
+        if (!p) return ({})
+        const parent = p.substring(0, p.lastIndexOf("/")) || "/"
+        const list = win.activeModel.entriesFor(parent)
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].path === p) return list[i]
+        return { name: p.substring(p.lastIndexOf("/") + 1), path: p }
+    }
     // The one selected archive Browse Archive can open, else "".
     // Reads selectedRows so menu bindings re-evaluate on
     // selection change; the suffix set mirrors the backend's
@@ -882,15 +901,12 @@ GlassWindow {
                     SpringProgress {
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.leftMargin: 4; anchors.rightMargin: 4
+                        anchors.leftMargin: 8; anchors.rightMargin: 8
                         anchors.bottom: parent.bottom
-                        delayMs: springLoader.delayMs
-                        active: springLoader.armed
-                                && springLoader.pendingModel
-                                   === win.activeModel
-                                && springLoader.pendingPath
-                                   === win.activeModel.pathParts()[
-                                           crumb.index + 1] }
+                        anchors.bottomMargin: 3
+                        loader: springLoader
+                        surface: crumbDrop
+                        label: crumb.modelData }
                     DropArea { id: crumbDrop; anchors.fill: parent
                         keys: ["text/uri-list"]
                         onExited: springLoader.disarm(
@@ -904,7 +920,7 @@ GlassWindow {
                             if (a.length > 0) {
                                 drag.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
-                                springLoader.arm(dest, win.activeModel)
+                                springLoader.arm(dest, win.activeModel, null, crumbDrop)
                             } else drag.accepted = false }
                         onDropped: drop => {
                             const a = win.performDrop("drop", drop,
@@ -971,8 +987,8 @@ GlassWindow {
     // names and icons; inapplicable apps are absent, never
     // faded. Copy utilities stay below the app rows.
     GlassSharePopover { id: sharePop
-        title: win.selected >= 0
-               ? win.activeModel.infoMap(win.selected).name || "" : ""
+        title: win.hasSelection
+               ? win.primaryInfo().name || "" : ""
         subtitle: qsTr("Files"); icon: "folder"
         property var sharePaths: []
         function refresh() {
@@ -1195,17 +1211,17 @@ GlassWindow {
             else if (id === "emptytrash") emptyTrashAlert.open() } }
     function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
-        if (selected < 0) return
+        if (!win.hasSelection) return
         if (id.indexOf("openwithapp:") === 0)
             win.activeModel.openWithPaths(selectedPaths(),
                                           id.substring(12), false)
         else if (id.indexOf("wallpaper:") === 0)
             win.activeModel.setAsWallpaper(selectedPaths()[0],
                                            id.substring(10))
-        else if (id === "open") win.activeModel.openIndex(selected)
+        else if (id === "open") win.activePaneItem.openSelected()
         else if (id === "openwith") openWithSheet.openForSelection()
         else if (id === "quicklook") quickLook.open()
-        else if (id === "duplicate") win.activeModel.duplicateIndex(selected)
+        else if (id === "duplicate") win.activeModel.duplicatePaths(selectedPaths())
         else if (id === "copy") win.activeModel.copyPaths(selectedPaths(), false)
         else if (id === "cut") win.activeModel.copyPaths(selectedPaths(), true)
         else if (id === "rename") renameSheet.open()
@@ -1366,7 +1382,7 @@ GlassWindow {
         property string kind: ""
         property bool isDir: false
         onVisibleChanged: if (visible && win.hasSelection) {
-            const m = win.activeModel.infoMap(win.selected)
+            const m = win.primaryInfo()
             renameSheet.original = m.name ? String(m.name) : ""
             renameSheet.kind = m.kind || ""
             renameSheet.isDir = m.isDir === true
@@ -1402,8 +1418,9 @@ GlassWindow {
                     && !renameField.text.includes("/")
                 onCancelled: renameSheet.close()
                 onConfirmed: {
-                    win.activeModel.renameIndex(win.selected,
-                                      renameField.text.trim())
+                    win.activeModel.renamePath(
+                        win.activePaneItem.primaryPath,
+                        renameField.text.trim())
                     win.refreshOtherPane()
                     renameSheet.close() } } } }
     GlassSheet { id: goToSheet; title: qsTr("Go to Folder")
@@ -2230,8 +2247,8 @@ GlassWindow {
         property var info: ({})
         property string textPreview: ""
         function open() {
-            if (win.selected < 0) return
-            info = win.activeModel.infoMap(win.selected)
+            if (!win.hasSelection) return
+            info = win.primaryInfo()
             textPreview = info.isImage || info.isDir ? ""
                           : win.activeModel.previewText(info.path)
             visible = true; forceActiveFocus()
@@ -2267,7 +2284,7 @@ GlassWindow {
                             font.pixelSize: Theme.subhead } }
                     GlassButton { id: qlOpenBtn
                         label: qsTr("Open"); primary: true
-                        onClicked: { win.activeModel.openIndex(win.selected)
+                        onClicked: { win.activeModel.openPath(quickLook.info.path)
                                      quickLook.close() } }
                     GlassGroup { id: qlCloseGroup
                         GlassIconButton { icon: "x"
@@ -2352,7 +2369,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
     Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
     Shortcut { sequence: "Ctrl+V"; onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
-    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.hasSelection) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
+    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.hasSelection) { win.activeModel.duplicatePaths(win.selectedPaths()); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
     Shortcut { sequence: "Ctrl+Alt+P"
                onActivated: win.pathBarOn = !win.pathBarOn }
@@ -2396,14 +2413,50 @@ GlassWindow {
                onActivated: win.activePaneItem.moveSelection(1, false) }
     Shortcut { sequence: "Up"; enabled: win.bareKeysLive
                onActivated: win.activePaneItem.moveSelection(-1, false) }
+    // RTL: Right moves to the visually-next item, which is the
+    // previous row in a mirrored grid (batch697 F8).
     Shortcut { sequence: "Right"; enabled: win.bareKeysLive
                && (win.activeModel.viewMode === "icons"
                    || win.activeModel.viewMode === "gallery"
                    || win.activeModel.viewMode === "columns")
-               onActivated: win.activePaneItem.moveSelection(1, true) }
+               onActivated: win.activePaneItem.moveSelection(
+                   Qt.application.layoutDirection === Qt.RightToLeft
+                   ? -1 : 1, true) }
     Shortcut { sequence: "Left"; enabled: win.bareKeysLive
                && (win.activeModel.viewMode === "icons"
                    || win.activeModel.viewMode === "gallery"
                    || win.activeModel.viewMode === "columns")
-               onActivated: win.activePaneItem.moveSelection(-1, true) }
+               onActivated: win.activePaneItem.moveSelection(
+                   Qt.application.layoutDirection === Qt.RightToLeft
+                   ? 1 : -1, true) }
+    // Shift+arrow extends, Home/End/Page jump, typing selects
+    // by first letters (batch697 F7, Finder grammar).
+    Shortcut { sequence: "Shift+Down"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.moveSelection(1, false, true) }
+    Shortcut { sequence: "Shift+Up"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.moveSelection(-1, false, true) }
+    Shortcut { sequence: "Shift+Right"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.moveSelection(
+                   Qt.application.layoutDirection === Qt.RightToLeft
+                   ? -1 : 1, true, true) }
+    Shortcut { sequence: "Shift+Left"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.moveSelection(
+                   Qt.application.layoutDirection === Qt.RightToLeft
+                   ? 1 : -1, true, true) }
+    Shortcut { sequence: "Home"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.jumpSelection("home", false) }
+    Shortcut { sequence: "End"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.jumpSelection("end", false) }
+    Shortcut { sequence: "Shift+Home"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.jumpSelection("home", true) }
+    Shortcut { sequence: "Shift+End"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.jumpSelection("end", true) }
+    Shortcut { sequence: "PgUp"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.jumpSelection("pageUp", false) }
+    Shortcut { sequence: "PgDown"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.jumpSelection("pageDown", false) }
+    Instantiator { model: "abcdefghijklmnopqrstuvwxyz0123456789".split("")
+        Shortcut { required property string modelData
+                   sequence: modelData; enabled: win.bareKeysLive
+                   onActivated: win.activePaneItem.typeSelect(modelData) } }
 }

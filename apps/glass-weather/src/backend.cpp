@@ -2295,7 +2295,9 @@ void WeatherBackend::readLocation(const QString& locationPath,
                           generation);
             return;
         }
-        if (!qIsFinite(accuracy) || accuracy < 0) accuracy = 0;
+        // batch713: an absurd/infinite radius is unknown, not
+        // a claim (and must never reach qRound below).
+        accuracy = weatherlocation::saneAccuracyM(accuracy);
         // Timestamp is seconds since the epoch. A cached fix can be
         // hours old; presenting it as "current" would be a lie.
         const qint64 stamp =
@@ -2345,8 +2347,10 @@ void WeatherBackend::applyLocationFix(
         fix.source == weatherlocation::Source::IpApproximate;
     QString region = weatherlocation::regionLabel(
         fix.source, fix.accuracyM, fix.region, fix.country);
-    if (!approximate && !description.isEmpty())
-        region += QStringLiteral(" · ") + description;
+    const QString cleanDescription =
+        weatherlocation::cleanPlaceName(description);
+    if (!approximate && !cleanDescription.isEmpty())
+        region += QStringLiteral(" · ") + cleanDescription;
     const QString name = fix.city.isEmpty()
         ? QStringLiteral("Current Location") : fix.city;
     // The fix's own time, not "now": an old fix must not look fresh.
@@ -2427,13 +2431,20 @@ void WeatherBackend::reverseGeocodeCurrent(double lat, double lon) {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) return;
         QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
-        QString city = root.value(QStringLiteral("city")).toString();
+        // batch713: reverse-geocode names are network input
+        // persisted as the place name/region; clean like the
+        // IP-fix names (bounded, one line, no bidi spoof).
+        QString city = weatherlocation::cleanPlaceName(
+            root.value(QStringLiteral("city")).toString());
         if (city.isEmpty())
-            city = root.value(QStringLiteral("locality")).toString();
+            city = weatherlocation::cleanPlaceName(
+                root.value(QStringLiteral("locality")).toString());
         if (city.isEmpty()) return;
-        QString sub = root.value(QStringLiteral("principalSubdivision"))
-                          .toString();
-        QString country = root.value(QStringLiteral("countryName")).toString();
+        QString sub = weatherlocation::cleanPlaceName(
+            root.value(QStringLiteral("principalSubdivision"))
+                .toString());
+        QString country = weatherlocation::cleanPlaceName(
+            root.value(QStringLiteral("countryName")).toString());
         for (int i = 0; i < m_places.size(); ++i) {
             QVariantMap p = m_places.at(i).toMap();
             if (!p.value(QStringLiteral("isCurrentLocation")).toBool())

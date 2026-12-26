@@ -82,8 +82,15 @@ QVariantList loadList(const QString& name) {
 bool saveList(const QString& name, const QVariantList& list) {
     QFile f(dataFile(name));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
-    return true;
+    const QByteArray raw =
+        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+    // Backend batch708: a short/failed write (disk full) used to
+    // report success over a truncated store.
+    return f.write(raw) == raw.size() && f.flush();
+}
+qint64 serializedSize(QVariantList list) {
+    sortContacts(list);
+    return QJsonDocument(QJsonArray::fromVariantList(list)).toJson().size();
 }
 } // namespace
 
@@ -120,11 +127,25 @@ QString ContactsBackend::saveContact(const QString& id, const QString& name,
         {QStringLiteral("phone"), phone.trimmed()},
         {QStringLiteral("org"), org.trimmed()},
         {QStringLiteral("notes"), notes.trimmed()}};
+    QVariantList candidate = m_contacts;
     bool found = false;
-    for (QVariant& v : m_contacts)
+    for (QVariant& v : candidate)
         if (v.toMap().value(QStringLiteral("id")).toString() == useId) {
             v = row; found = true; break; }
-    if (!found) m_contacts << row;
+    if (!found) candidate << row;
+    // Backend batch708: never persist a store loadList would
+    // refuse whole (>8 MiB, batch358) -- one huge pasted Notes
+    // value saved "successfully" and every contact vanished on
+    // next launch. Refuse before mutating memory or disk.
+    if (serializedSize(candidate) > kMaxContactsBytes) {
+        m_error = QStringLiteral(
+            "That contact is too large to save (the contacts "
+            "store is limited to 8 MB). Shorten the notes and "
+            "try again.");
+        emit changed();
+        return QString();
+    }
+    m_contacts = candidate;
     persist(); return useId;
 }
 void ContactsBackend::clearError() {

@@ -49,8 +49,22 @@ Window {
     // so the Dock occupies the same share of the screen.
     readonly property real uiScale: Math.max(1, Math.min(1.6,
         (win.bdScreenH > 0 ? win.bdScreenH : 720) / 720))
+    // Fit-to-screen (batch719 F1): macOS shrinks Dock icons
+    // when kept/running apps would overflow the edge; the
+    // plate length was unbounded and end icons clipped off
+    // -surface. fitScale only ever shrinks below the pref
+    // size, exactly enough for the along-axis screen size.
+    readonly property real fitScale: {
+        var along = win.vertical ? win.bdScreenH : win.bdScreenW
+        var avail = Math.max(120, along - 16 * win.uiScale)
+        var needed = 25 * win.uiScale
+            + (win.entries.length + 2) * 45 * win.uiScale
+            * (win.baseIconSize + 7) / 45
+        return Math.min(1, avail / Math.max(1, needed))
+    }
     readonly property real dockLength:
-        25 * win.uiScale + (win.entries.length + 2) * win.pitch
+        25 * win.uiScale * win.fitScale
+        + (win.entries.length + 2) * win.pitch
     // Stay expanded while the context/stack exit fade runs
     // (opacity > 0.01), MenuBar grammar: keying thickness to
     // contextName/stackOpen alone collapsed the surface the
@@ -295,11 +309,16 @@ Window {
     // uiScale on taller screens. Slider maps 28..48px icons
     // at the reference height.
     property real baseIconSize: 38
-    readonly property real iconSize: win.baseIconSize * win.uiScale
-    readonly property real pitch: win.iconSize + 7 * win.uiScale
+    readonly property real prefIconSize: win.baseIconSize * win.uiScale
+    readonly property real iconSize: win.prefIconSize * win.fitScale
+    readonly property real pitch: win.iconSize
+        + 7 * win.uiScale * win.fitScale
     // Cell = icon + 4, Grid spacing 3: cell + spacing = pitch.
-    readonly property real cellWidth: win.iconSize + 4 * win.uiScale
-    readonly property real cellSpacing: 3 * win.uiScale
+    readonly property real cellWidth: win.iconSize
+        + 4 * win.uiScale * win.fitScale
+    readonly property real cellSpacing: 3 * win.uiScale * win.fitScale
+    readonly property real plateThick: win.iconSize
+        + 18 * win.uiScale * win.fitScale
     property bool magnify: true
     property real magAmount: 0.5
     property bool autoHide: false
@@ -405,6 +424,78 @@ Window {
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
     property real pointerX: -9999
     property string hoverLabel: ""
+    // Exact hovered identity (batch719 F10): prefix compares
+    // cleared "Mailbox" when "Mail" exited. Key = kind+id.
+    property string hoverKey: ""
+    // Keyboard focus ring (batch719 F4): index over entries
+    // then Downloads/Trash; -1 = pointer-only. Stack/preview
+    // grids carry their own index while open.
+    property int kbIndex: -1
+    property int kbStackIndex: -1
+    property int kbCardIndex: -1
+    property double menuPressAt: 0
+    function kbCount() { return win.entries.length + 2 }
+    function kbMove(dir) {
+        if (win.stackOpen) {
+            var n = win.stackItems.length
+            if (n > 0) win.kbStackIndex = Math.max(0, Math.min(
+                n - 1, (win.kbStackIndex < 0 ? 0
+                        : win.kbStackIndex + dir)))
+            return }
+        if (win.previewShown) {
+            var m = win.previewWindows.length
+            if (m > 0) win.kbCardIndex = Math.max(0, Math.min(
+                m - 1, (win.kbCardIndex < 0 ? 0
+                        : win.kbCardIndex + dir)))
+            return }
+        win.kbIndex = Math.max(0, Math.min(win.kbCount() - 1,
+            (win.kbIndex < 0 ? 0 : win.kbIndex + dir)))
+        win.revealed = true
+    }
+    function kbJump(toEnd) {
+        if (win.stackOpen)
+            win.kbStackIndex = toEnd
+                ? win.stackItems.length - 1 : 0
+        else if (win.previewShown)
+            win.kbCardIndex = toEnd
+                ? win.previewWindows.length - 1 : 0
+        else win.kbIndex = toEnd ? win.kbCount() - 1 : 0
+    }
+    function kbActivate() {
+        if (win.stackOpen) {
+            var it = win.stackItems[win.kbStackIndex]
+            if (it) { win.closeStack(); Apps.openPath(it.path) }
+            return }
+        if (win.previewShown) {
+            var w = win.previewWindows[win.kbCardIndex]
+            if (w) { FocusedApp.focusWindow(w.internalId)
+                     win.closePreview() }
+            return }
+        if (win.kbIndex < 0) return
+        if (win.kbIndex >= win.entries.length)
+            win.activateStack(win.kbIndex === win.entries.length
+                              ? "Downloads" : "Trash")
+        else { var e = win.entries[win.kbIndex]
+               win.activateEntry(e.name, e.exec,
+                   win.runningExecs[e.exec || e.name] === true) }
+    }
+    function kbContext() {
+        if (win.kbIndex < 0 || win.stackOpen
+                || win.previewShown) return
+        if (win.kbIndex >= win.entries.length) {
+            var nm = win.kbIndex === win.entries.length
+                     ? "Downloads" : "Trash"
+            win.openContext(nm, "", false,
+                win.stackCentre(win.kbIndex - win.entries.length)
+                + (win.vertical ? plate.y : plate.x),
+                nm === "Trash" ? "trash" : "downloads")
+        } else { var e = win.entries[win.kbIndex]
+            win.openContext(e.name, e.exec || "",
+                win.runningExecs[e.exec || e.name] === true,
+                win.cellCentre(win.kbIndex)
+                + (win.vertical ? plate.y : plate.x),
+                "app", e.recent === true) }
+    }
     property real hoverCentre: 0
     // Magnification reset (Pratik Dec 24: "dock me app open
     // krne ke baad bhi woh upar magnification dikhta").
@@ -426,6 +517,7 @@ Window {
     function clearHover() {
         win.pointerX = -9999
         win.hoverLabel = ""; win.hoverStack = ""
+        win.hoverKey = ""
         win.hoverLarge = false
         previewHoverTimer.stop()
         if (win.dwellKey !== "") win.dwellCancel(win.dwellKey)
@@ -644,6 +736,8 @@ Window {
         if (win.stackItems.length === 0) {
             ShellState.releaseOverlay("dock")
             Apps.openDownloads(); return }
+        win.revealed = true; hideTimer.stop()
+        win.kbStackIndex = win.stackItems.length > 0 ? 0 : -1
         win.stackPanelCentre = win.stackCentreFor(0)
         win.hoverLabel = ""; win.hoverStack = ""
         stackDismissTimer.stop()
@@ -811,6 +905,10 @@ Window {
     property string contextMessage: ""
     property var contextItems: []
     property int contextHighlight: -1
+    property string contextLongest: ""
+    TextMetrics { id: ctxMetrics; font.family: Theme.font
+                  font.pixelSize: Theme.fontSize
+                  text: win.contextLongest }
     function moveContext(dir) {
         var items = win.contextItems
         if (items.length === 0) return
@@ -870,9 +968,13 @@ Window {
         win.rebuildContextItems()
         // Cache lowercase labels once per rebuild: type-ahead
         // lowercased every row label on every keystroke.
-        for (var i = 0; i < win.contextItems.length; ++i)
+        win.contextLongest = ""
+        for (var i = 0; i < win.contextItems.length; ++i) {
             win.contextItems[i].labelLower =
                 (win.contextItems[i].label || "").toLowerCase()
+            if ((win.contextItems[i].label || "").length
+                    > win.contextLongest.length)
+                win.contextLongest = win.contextItems[i].label }
     }
     function rebuildContextItems() {
         if (win.contextKind === "trash") {
@@ -934,6 +1036,30 @@ Window {
     property string previewIcon: ""
     property real previewCentre: 0
     property var previewWindows: []
+    // Preview wrap (batch719 F3): all windows, cards wrap
+    // into rows/columns bounded by the surface/screen --
+    // never slice(0,6) with a header claiming the total.
+    readonly property int previewCols: {
+        var n = Math.max(1, win.previewWindows.length)
+        if (win.vertical) {
+            var maxRows = Math.max(1, Math.floor(
+                (win.dockLength - 40) / 114))
+            var byScreen = Math.max(1, Math.floor(
+                (win.bdScreenW - win.plateThick - 60) / 166))
+            return Math.max(1, Math.min(n, byScreen,
+                Math.ceil(n / maxRows))) }
+        var byDock = Math.max(1, Math.floor(
+            (win.dockLength - 16 + 10) / 166))
+        return Math.max(1, Math.min(n, 6, byDock))
+    }
+    readonly property int previewRows: Math.max(1, Math.ceil(
+        win.previewWindows.length / win.previewCols))
+    readonly property real previewCardH: {
+        if (win.vertical) return 104
+        var avail = win.bdScreenH - win.plateThick - 90
+        return Math.max(56, Math.min(104,
+            (avail - 30) / win.previewRows - 10))
+    }
     function windowsForExec(exec) {
         if (!exec || exec === "glass-launcher") return []
         var pids = Apps.pidsForApp(exec)
@@ -950,7 +1076,9 @@ Window {
         win.previewName = name; win.previewExec = exec
         win.previewIcon = icon || ""; win.previewCentre = centre
         win.previewWindows = wins
-        win.hoverLabel = ""
+        win.hoverLabel = ""; win.hoverKey = ""
+        win.revealed = true; hideTimer.stop()
+        win.kbCardIndex = 0
         win.previewShown = true
         win.trackRects()
     }
@@ -1008,6 +1136,7 @@ Window {
         // panel height, then rebuilt height) and published
         // the glass rect at the previous icon -- dark rect
         // trailing behind the dialog on open/switch.
+        win.revealed = true; hideTimer.stop()
         win.contextExec = exec; win.contextLabel = name
         win.contextRunning = running; win.contextCentre = centre
         win.contextRecent = recent === true
@@ -1295,13 +1424,13 @@ Window {
     function applyPlateAnchors() {
         if (!plate) return
         if (win.position !== "bottom")
-            plate.width = win.iconSize + 18 * win.uiScale
-        else plate.height = win.iconSize + 18 * win.uiScale
+            plate.width = win.plateThick
+        else plate.height = win.plateThick
     }
     onIconSizeChanged: {
         if (!plate) return
-        if (win.vertical) plate.width = win.iconSize + 18 * win.uiScale
-        else plate.height = win.iconSize + 18 * win.uiScale
+        if (win.vertical) plate.width = win.plateThick
+        else plate.height = win.plateThick
     }
     function stackIcon(name) {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
@@ -1408,7 +1537,12 @@ Window {
            : plate.y + (plate.height + win.iconSize) / 2
              - win.iconSize * win.scaleFor(win.hoverCentre - plate.x)
              - 30 - (win.hoverLarge ? 22 : 0)
-        width: tipText.implicitWidth + (win.hoverLarge ? 36 : 20)
+        readonly property real tipMaxWidth: win.vertical
+            ? Math.max(80, win.bdScreenW - win.iconSize - 60)
+            : Math.max(80, win.width - 4)
+        width: Math.min(tipText.implicitWidth
+                        + (win.hoverLarge ? 36 : 20),
+                        tooltip.tipMaxWidth)
         height: win.hoverLarge ? 46 : 24
         radius: height / 2
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
@@ -1443,7 +1577,13 @@ Window {
         // pill's right end crosses the lavender band in Dark
         // (same study-wallpaper harness; Light clean). Halo
         // recipe shared with the context panel below.
-        Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
+        Text { id: tipText; anchors.centerIn: parent
+               width: Math.min(implicitWidth,
+                   tooltip.tipMaxWidth
+                   - (win.hoverLarge ? 36 : 20))
+               elide: Text.ElideRight
+               horizontalAlignment: Text.AlignHCenter
+               text: win.hoverLabel
                color: Theme.text; style: win.ctxTextStyle
                styleColor: win.ctxHalo; font.family: Theme.font
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
@@ -1483,6 +1623,7 @@ Window {
         // Settings, windows don't reclaim the space yet.)
         readonly property bool plateHidden: win.autoHide
             && !win.revealed && win.contextName === ""
+            && !win.stackOpen && !win.previewShown
         anchors.leftMargin: win.vertical && win.dockLeft
             ? (plate.plateHidden ? -(plate.width + 6)
                                  : 4 * win.uiScale)
@@ -1510,9 +1651,9 @@ Window {
         // Cross-axis thickness for the bottom starting state;
         // applyPlateAnchors()/onIconSizeChanged keep it exact
         // on side edges (see there for why it is imperative).
-        height: win.iconSize + 18 * win.uiScale
+        height: win.plateThick
         radius: Math.min(Theme.radiusDock * win.uiScale,
-                         (win.iconSize + 18 * win.uiScale) / 3)
+                         win.plateThick / 3)
         // Clear plate always (Theme.dockGlass): stylePlate's
         // Dark 0.92 slab / wallpaper wash made the VM Dock
         // dark in both modes; icon-widget style styles the
@@ -1562,6 +1703,11 @@ Window {
                     // Never slide the plate away mid-drag;
                     // release/cancel re-arms the timer.
                     if (win.dragging) { restart(); return }
+                    // Never slide away under an open stack/
+                    // preview/context (batch719 F2).
+                    if (win.stackOpen || win.previewShown
+                            || win.contextName !== "") {
+                        restart(); return }
                     if (!plateHover.hovered) {
                         win.revealed = false
                         win.clearHover() } } }
@@ -1588,9 +1734,28 @@ Window {
                             : win.runningExecs[cell.modelData.exec
                                                || cell.modelData.name]
                               === true
-                    Accessible.description: cell.runningNow
-                        ? qsTr("Running. Press to open.")
-                        : qsTr("Not running. Press to open.")
+                    Accessible.description: {
+                        var badge = win.badgeFor(cell.modelData.name)
+                        var note = badge > 0
+                            ? qsTr("%1 notifications. ").arg(badge)
+                            : ""
+                        if (cell.modelData.exec === "glass-launcher")
+                            return note + qsTr(
+                                "Press to toggle the Apps launcher.")
+                        if (win.minimiseIntoIcon && cell.runningNow
+                                && FocusedApp.appName
+                                   === cell.modelData.name)
+                            return note + qsTr(
+                                "Running, frontmost. Press to "
+                                + "minimise into its icon.")
+                        return note + (cell.runningNow
+                            ? qsTr("Running. Press to open.")
+                            : qsTr("Not running. Press to open."))
+                    }
+                    Rectangle { anchors.fill: parent; radius: 8
+                        color: "transparent"; border.width: 2
+                        border.color: Theme.focusRing
+                        visible: win.kbIndex === cell.index }
                     Accessible.onPressAction: win.activateEntry(
                         cell.modelData.name, cell.modelData.exec,
                         cell.runningNow)
@@ -1814,6 +1979,29 @@ Window {
                                 pressPlateAlong = win.vertical
                                     ? pp.y : pp.x
                                 pressMoved = false
+                                win.kbIndex = cell.index
+                                // Menu on PRESS, Ctrl-click =
+                                // right-click (batch719 F5, mac
+                                // grammar); release click is
+                                // suppressed via menuPressAt.
+                                if (mouse.button === Qt.RightButton
+                                        || (mouse.button
+                                            === Qt.LeftButton
+                                            && (mouse.modifiers
+                                                & Qt.ControlModifier)
+                                               !== 0)) {
+                                    win.menuPressAt = Date.now()
+                                    win.openContext(
+                                        cell.modelData.name,
+                                        cell.modelData.exec || "",
+                                        cell.runningNow,
+                                        win.cellCentre(cell.index)
+                                        + (win.vertical ? plate.y
+                                                        : plate.x),
+                                        "app",
+                                        cell.modelData.recent
+                                            === true)
+                                    return }
                                 // Holding an icon must not let
                                 // the dwell timer launch it.
                                 win.dwellCancel(
@@ -1857,6 +2045,7 @@ Window {
                                 // started (Dec 24 root).
                                 if ((mouse.pressedButtons
                                         & Qt.LeftButton) === 0
+                                        || win.contextName !== ""
                                         || !win.isDraggableCell(
                                                cell.modelData))
                                     return
@@ -2007,6 +2196,9 @@ Window {
                                 win.previewHoverCentre = win.cellCentre(cell.index)
                                     + (win.vertical ? plate.y : plate.x)
                                 previewHoverTimer.restart()
+                                win.hoverKey = "app:"
+                                    + (cell.modelData.exec
+                                       || cell.modelData.name)
                                 win.hoverLabel = cell.modelData.name
                                 + (cell.modelData.recent === true
                                    ? " (Recent)" : "")
@@ -2029,9 +2221,11 @@ Window {
                                 previewCloseTimer.restart()
                                 win.dwellCancel(
                                               "app:" + cell.modelData.name)
-                                if (win.hoverLabel.indexOf(
-                                              cell.modelData.name) === 0)
-                                          win.hoverLabel = ""
+                                if (win.hoverKey === "app:"
+                                        + (cell.modelData.exec
+                                           || cell.modelData.name)) {
+                                    win.hoverKey = ""
+                                    win.hoverLabel = "" }
                                 // Left through the magnified
                                 // icon's extended hit area:
                                 // plateHover already cleared,
@@ -2040,6 +2234,13 @@ Window {
                                         && !win.dragging)
                                     win.clearHover() }
                             onClicked: mouse => {
+                                if (Date.now() - win.menuPressAt < 600
+                                        && (mouse.button
+                                            === Qt.RightButton
+                                            || (mouse.modifiers
+                                                & Qt.ControlModifier)
+                                               !== 0))
+                                    return
                                 if (win.dragging) return
                                 if (win.dragJustEnded
                                         && Date.now()
@@ -2138,7 +2339,12 @@ Window {
                     Accessible.name: win.stackLabel(stackCell.modelData)
                     Accessible.description: stackCell.modelData === "Trash"
                         ? qsTr("Press to open Trash in Files.")
-                        : qsTr("Press to open the Downloads folder.")
+                        : qsTr("Press to show recent Downloads.")
+                    Rectangle { anchors.fill: parent; radius: 8
+                        color: "transparent"; border.width: 2
+                        border.color: Theme.focusRing
+                        visible: win.kbIndex
+                            === win.entries.length + stackCell.index }
                     Accessible.onPressAction:
                         win.activateStack(stackCell.modelData)
                     readonly property real centre:
@@ -2251,8 +2457,46 @@ Window {
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onPressed: win.dwellCancel(
-                                "stack:" + stackCell.modelData)
+                            pressAndHoldInterval: win.forceClick
+                                ? Math.round(950 - 650
+                                             * win.clickPressure)
+                                : 800
+                            onPressAndHold: mouse => {
+                                if (!win.forceClick
+                                        || mouse.button
+                                           !== Qt.LeftButton)
+                                    return
+                                win.forceClicked = true
+                                win.openContext(stackCell.modelData,
+                                    "", false,
+                                    win.stackCentre(stackCell.index)
+                                    + (win.vertical ? plate.y
+                                                    : plate.x),
+                                    stackCell.modelData === "Trash"
+                                        ? "trash" : "downloads") }
+                            onPressed: mouse => {
+                                win.dwellCancel(
+                                    "stack:" + stackCell.modelData)
+                                win.kbIndex = win.entries.length
+                                    + stackCell.index
+                                if (mouse.button === Qt.RightButton
+                                        || (mouse.button
+                                            === Qt.LeftButton
+                                            && (mouse.modifiers
+                                                & Qt.ControlModifier)
+                                               !== 0)) {
+                                    win.menuPressAt = Date.now()
+                                    win.openContext(
+                                        stackCell.modelData, "",
+                                        false,
+                                        win.stackCentre(
+                                            stackCell.index)
+                                        + (win.vertical ? plate.y
+                                                        : plate.x),
+                                        stackCell.modelData
+                                            === "Trash"
+                                            ? "trash" : "downloads")
+                                } }
                             onPositionChanged: mouse => {
                                 // Same gated pointer write as
                                 // app cells (magnification over
@@ -2277,6 +2521,8 @@ Window {
                                 if (stackCell.modelData === "Trash")
                                     Apps.refreshTrash()
                                 win.hoverStack = stackCell.modelData
+                                win.hoverKey = "stack:"
+                                    + stackCell.modelData
                                 win.hoverLabel =
                                     win.stackLabel(stackCell.modelData)
                                 win.hoverCentre =
@@ -2291,20 +2537,28 @@ Window {
                             onExited: { win.dwellCancel(
                                             "stack:"
                                             + stackCell.modelData)
-                                if (win.hoverStack
-                                          === stackCell.modelData) {
+                                if (win.hoverKey === "stack:"
+                                        + stackCell.modelData) {
+                                          win.hoverKey = ""
                                           win.hoverStack = ""
-                                          // Only clear our own label: the
-                                          // next icon may have set its
-                                          // tooltip already.
-                                          if (win.hoverLabel.indexOf(
-                                                  stackCell.modelData) === 0)
-                                              win.hoverLabel = "" }
+                                          win.hoverLabel = "" }
                                 if (!plateHover.hovered
                                         && !win.dragging)
                                     win.clearHover() }
                             onClicked: mouse => {
-                                if (mouse.button === Qt.RightButton)
+                                if (win.forceClicked) {
+                                    win.forceClicked = false
+                                    return }
+                                if (Date.now() - win.menuPressAt < 600
+                                        && (mouse.button
+                                            === Qt.RightButton
+                                            || (mouse.modifiers
+                                                & Qt.ControlModifier)
+                                               !== 0))
+                                    return
+                                if (mouse.button === Qt.RightButton
+                                        || (mouse.modifiers
+                                            & Qt.ControlModifier) !== 0)
                                     win.openContext(stackCell.modelData,
                                         "", false,
                                         win.stackCentre(stackCell.index)
@@ -2424,7 +2678,12 @@ Window {
             NumberAnimation { duration: win.contextName !== ""
                               ? Theme.popInMs : Theme.popOutMs
                               easing.type: Easing.OutQuint } }
-        width: 200; height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
+        width: Math.max(200, Math.min(
+            ctxMetrics.width + 32,
+            Math.min(360, win.vertical
+                ? win.bdScreenW - win.plateThick - 40
+                : win.bdScreenW - 16)))
+        height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         x: win.vertical
            ? (win.dockLeft ? plate.x + plate.width + 10
@@ -2445,13 +2704,6 @@ Window {
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0
-            Text { text: win.contextName; color: win.ctxMuted
-                   style: win.ctxTextStyle; styleColor: win.ctxHalo
-                   width: contextCol.width; elide: Text.ElideRight
-                   leftPadding: 10; rightPadding: 10
-                   topPadding: 4; bottomPadding: 4
-                   font.family: Theme.font; font.pixelSize: Theme.subhead
-                   font.bold: true }
             Repeater { model: win.contextItems
                 Item { id: ctxItem; required property var modelData
                     required property int index
@@ -2481,16 +2733,7 @@ Window {
                                ? Theme.accent : "transparent"
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
-                    GlassUI.GlassIcon { anchors.left: parent.left
-                           anchors.leftMargin: 9
-                           anchors.verticalCenter: parent.verticalCenter
-                           name: ctxItem.modelData.glyph || "info"
-                           width: 15; height: 15
-                           color: ctxItem.modelData.enabled !== false
-                                  && (ctxHover.hovered
-                                     || win.contextHighlight === ctxItem.index)
-                                    ? "white" : Theme.text }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 32
+                    Text { anchors.left: parent.left; anchors.leftMargin: 10
                            anchors.right: parent.right; anchors.rightMargin: 10
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
@@ -2569,10 +2812,16 @@ Window {
                    style: win.ctxTextStyle; styleColor: win.ctxHalo
                    font.family: Theme.font
                    font.pixelSize: Theme.subhead; font.bold: true }
-            Row { spacing: 10
-                Repeater { model: win.previewWindows.slice(0, 6)
+            Grid { columns: win.previewCols; spacing: 10
+                Repeater { model: win.previewWindows
                     Item { id: card; required property var modelData
-                        width: 156; height: 104
+                        required property int index
+                        width: 156; height: win.previewCardH
+                        Rectangle { anchors.fill: parent; radius: 8
+                            color: "transparent"; border.width: 2
+                            border.color: Theme.focusRing
+                            visible: win.kbCardIndex === card.index
+                            z: 5 }
                         Accessible.role: Accessible.Button
                         Accessible.name: card.modelData.caption
                             || win.previewName
@@ -2635,22 +2884,33 @@ Window {
                                     card.modelData.internalId)
                                 win.closePreview() } }
                         // Close this window only.
-                        Rectangle { anchors.top: parent.top
+                        Rectangle { id: cardClose
+                            anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.margins: 6
                             width: 18; height: 18; radius: 9
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Close ")
+                                + (card.modelData.caption
+                                   || win.previewName)
+                            Accessible.onPressAction:
+                                FocusedApp.closeWindow(
+                                    card.modelData.internalId)
                             color: closeHover.hovered
                                 ? "#ff5f57" : Theme.glassStrong
                             border.color: Theme.chromeHairline
                             border.width: 1
                             visible: cardHover.hovered
                                      || closeHover.hovered
+                                     || win.kbCardIndex
+                                        === card.index
                             Text { anchors.centerIn: parent
                                    text: "×"; color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: 12 }
                             HoverHandler { id: closeHover }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { anchors.centerIn: parent
+                                width: 28; height: 28
                                 onClicked:
                                     FocusedApp.closeWindow(
                                         card.modelData.internalId) } }
@@ -2712,12 +2972,18 @@ Window {
                 Repeater { model: win.stackItems
                     delegate: Item { id: stackItem
                         required property var modelData
+                        required property int index
                         width: 60; height: 72
                         Accessible.role: Accessible.Button
                         Accessible.name: stackItem.modelData.name
                         Accessible.onPressAction: {
                             win.closeStack()
                             Apps.openPath(stackItem.modelData.path) }
+                        Rectangle { anchors.fill: parent; radius: 8
+                            color: "transparent"; border.width: 2
+                            border.color: Theme.focusRing; z: 5
+                            visible: win.kbStackIndex
+                                === stackItem.index }
                         Rectangle { anchors.fill: parent
                             radius: Theme.radiusChip
                             color: stackItemHover.hovered
@@ -2789,7 +3055,65 @@ Window {
         onEntered: win.revealed = true }
     Shortcut { sequence: "Escape"
                enabled: win.contextName !== "" || win.stackOpen
-               onActivated: { win.closeContext(); win.closeStack(); win.closePreview() } }
+                        || win.previewShown || win.kbIndex >= 0
+               onActivated: { win.closeContext(); win.closeStack()
+                              win.closePreview(); win.kbIndex = -1 } }
+    // Dock keyboard route (batch719 F4): arrows along the
+    // edge (grid-aware in stack/preview), Home/End, Return/
+    // Space activate, Menu/context key opens the menu.
+    // Enabled while a panel is open or the ring is active;
+    // the idle surface still takes no global keyboard.
+    readonly property bool kbActive: win.contextName === ""
+        && (win.stackOpen || win.previewShown
+            || win.kbIndex >= 0)
+    Shortcut { sequence: "Tab"
+               enabled: win.contextName === ""
+                        && (win.stackOpen || win.previewShown)
+               onActivated: win.kbMove(1) }
+    Shortcut { sequence: win.vertical ? "Down" : "Right"
+               enabled: win.kbActive
+               onActivated: win.kbMove(win.stackOpen ? 1
+                   : win.previewShown ? 1 : 1) }
+    Shortcut { sequence: win.vertical ? "Up" : "Left"
+               enabled: win.kbActive
+               onActivated: win.kbMove(-1) }
+    Shortcut { sequence: win.vertical ? "Right" : "Down"
+               enabled: win.kbActive
+                   && (win.stackOpen || win.previewShown)
+               onActivated: win.kbMove(win.stackOpen ? 4
+                   : win.previewCols) }
+    Shortcut { sequence: win.vertical ? "Left" : "Up"
+               enabled: win.kbActive
+                   && (win.stackOpen || win.previewShown)
+               onActivated: win.kbMove(win.stackOpen ? -4
+                   : -win.previewCols) }
+    Shortcut { sequence: "Home"; enabled: win.kbActive
+               onActivated: win.kbJump(false) }
+    Shortcut { sequence: "End"; enabled: win.kbActive
+               onActivated: win.kbJump(true) }
+    Shortcut { sequence: "Return"; enabled: win.kbActive
+               onActivated: win.kbActivate() }
+    Shortcut { sequence: "Enter"; enabled: win.kbActive
+               onActivated: win.kbActivate() }
+    Shortcut { sequence: "Space"; enabled: win.kbActive
+               onActivated: win.kbActivate() }
+    Shortcut { sequence: "Menu"; enabled: win.kbActive
+               onActivated: win.kbContext() }
+    Shortcut { sequence: "Delete"
+               enabled: win.previewShown
+               onActivated: { var w = win.previewWindows[
+                                  win.kbCardIndex]
+                   if (w) FocusedApp.closeWindow(w.internalId) } }
+    // Alt hover-text while stationary (batch719 F10):
+    // pointer-move modifiers alone never fired on Alt
+    // press/release over a still pointer.
+    Item { focus: win.hoverLabel !== ""
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Alt && win.hoverTextOn)
+                win.hoverLarge = true }
+        Keys.onReleased: event => {
+            if (event.key === Qt.Key_Alt)
+                win.hoverLarge = false } }
     Shortcut { sequence: "Down"; enabled: win.contextName !== ""
                onActivated: win.moveContext(1) }
     Shortcut { sequence: "Up"; enabled: win.contextName !== ""
@@ -2920,10 +3244,9 @@ Window {
         enabled: win.contextName !== "" || win.stackOpen
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: { win.closeContext(); win.closeStack() } }
-    Timer { interval: 8000; running: win.contextName !== ""
-            onTriggered: win.closeContext() }
-    Timer { interval: 15000; running: win.stackOpen
-            onTriggered: win.closeStack() }
+    // No auto-close timers (batch719 F6): mac menus/popovers
+    // do not time out under the user; Esc/click-away/focus
+    // -loss/overlay-claim already dismiss.
     Component.onCompleted: {
         win.refreshEntries()
         win.refreshPrefs()

@@ -127,4 +127,45 @@ TestCase {
                    "/home/user/Documents/Reports", 1000)
         compare(opened.length, 2)
     }
+
+    function test_surfaceOnlyAndElapsed() {
+        var surfA = Qt.createQmlObject("import QtQuick; Item {}", tc)
+        var surfB = Qt.createQmlObject("import QtQuick; Item {}", tc)
+        loader.delayMs = 400
+        verify(loader.arm("/home/user/Documents", model, null, surfA))
+        verify(loader.isPendingSurface(surfA))
+        verify(!loader.isPendingSurface(surfB))
+        wait(120)
+        var f = loader.elapsedFraction()
+        verify(f > 0.1 && f < 0.9, "elapsed mid-arm: " + f)
+        verify(loader.remainingMs() > 0
+               && loader.remainingMs() < 400)
+        // Re-arm same target on another surface moves the bar
+        // without restarting the delay.
+        verify(loader.arm("/home/user/Documents", model, null, surfB))
+        verify(loader.isPendingSurface(surfB))
+        verify(loader.elapsedFraction() >= f)
+        loader.cancel()
+        verify(!loader.isPendingSurface(surfB))
+        verify(!loader.isCompletedSurface(surfB))
+        surfA.destroy(); surfB.destroy()
+    }
+    function test_delayClamped() {
+        loader.delayMs = 0
+        compare(loader.effectiveDelayMs, 50)
+        loader.delayMs = 99999
+        compare(loader.effectiveDelayMs, 3000)
+        loader.delayMs = 60
+        compare(loader.effectiveDelayMs, 60)
+    }
+    function test_completedFlashThenClears() {
+        var surf = Qt.createQmlObject("import QtQuick; Item {}", tc)
+        verify(loader.arm("/home/user/Documents", model, null, surf))
+        loader.fireNow()
+        verify(loader.isCompletedSurface(surf))
+        compare(opened.length, 1)
+        wait(300)
+        verify(!loader.isCompletedSurface(surf))
+        surf.destroy()
+    }
 }

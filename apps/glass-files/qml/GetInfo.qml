@@ -803,13 +803,11 @@ GlassPanel {
                             duration: Theme.reduceMotion
                                       ? 0 : Theme.hoverMs
                             easing.type: Easing.OutCubic } }
-                        color: dots.tagColor(preset.modelData)
+                        color: Theme.tagColor(preset.modelData)
                         border.color: preset.activeFocus ? Theme.focusRing
                             : root.currentTags.indexOf(preset.modelData) >= 0
                                       ? Theme.text : Theme.hairline
-                        border.width: preset.activeFocus
-                            || root.currentTags.indexOf(preset.modelData) >= 0
-                            ? 1 : 1
+                        border.width: 1
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: qsTr("%1 tag").arg(preset.modelData)
                         Accessible.checked:
@@ -823,7 +821,7 @@ GlassPanel {
                                     function(t) { return t !== preset.modelData }))
                             else root.model.setTagsForRow(root.row,
                                 root.currentTags.concat([preset.modelData])) } } } }
-                TagDots { id: dots; visible: false; tags: [] } }
+}
             Row { visible: root.info.inArchiveEntry !== true
                   spacing: 8
                 GlassTextField { id: newTag; width: 140

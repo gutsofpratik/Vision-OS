@@ -6,7 +6,8 @@ namespace weatherlocation {
 namespace {
 
 QString clean(const QJsonObject& root, const char* key) {
-    return root.value(QLatin1String(key)).toString().trimmed();
+    return cleanPlaceName(
+        root.value(QLatin1String(key)).toString());
 }
 
 // A coordinate must be a JSON number, finite and in range. Strings
@@ -38,6 +39,43 @@ std::optional<Fix> parseIp(const QJsonObject& root,
 }
 
 } // namespace
+
+// batch713: see location.h — untrusted fix names, bounded.
+QString cleanPlaceName(const QString& name) {
+    QString out;
+    out.reserve(qMin<qsizetype>(name.size(), 128));
+    for (const QChar c : name) {
+        const ushort u = c.unicode();
+        // Bidi overrides/isolates and directional marks can
+        // spoof the displayed place; other controls (newline,
+        // tab, bell) break the one-line name/region. Whitespace
+        // controls become a space so words stay separated.
+        if ((u >= 0x202a && u <= 0x202e)
+            || (u >= 0x2066 && u <= 0x2069)
+            || u == 0x200e || u == 0x200f || u == 0x061c)
+            continue;
+        if (c.category() == QChar::Other_Control) {
+            out += QLatin1Char(' ');
+            continue;
+        }
+        out += c;
+    }
+    out = out.simplified();
+    if (out.size() > 120) {
+        out = out.left(120);
+        if (!out.isEmpty() && out.back().isHighSurrogate())
+            out.chop(1);
+        out = out.trimmed();
+    }
+    return out;
+}
+
+double saneAccuracyM(double accuracyM) {
+    return qIsFinite(accuracyM) && accuracyM > 0
+            && accuracyM <= 100000.0
+        ? accuracyM
+        : 0.0;
+}
 
 bool validCoords(double lat, double lon) {
     return qIsFinite(lat) && qIsFinite(lon) && lat >= -90.0
@@ -90,18 +128,21 @@ QString regionLabel(Source source, double accuracyM,
     if (source == Source::IpApproximate) {
         label += QStringLiteral(" · Approximate");
         QStringList parts;
-        if (!region.trimmed().isEmpty()) parts << region.trimmed();
-        if (!country.trimmed().isEmpty()) parts << country.trimmed();
+        const QString cleanRegion = cleanPlaceName(region);
+        const QString cleanCountry = cleanPlaceName(country);
+        if (!cleanRegion.isEmpty()) parts << cleanRegion;
+        if (!cleanCountry.isEmpty()) parts << cleanCountry;
         if (!parts.isEmpty())
             label += QStringLiteral(" · ")
                 + parts.join(QStringLiteral(", "));
         return label;
     }
-    if (accuracyM >= 1000)
+    const double sane = saneAccuracyM(accuracyM);
+    if (sane >= 1000)
         label += QStringLiteral(" · ±%1 km")
-                     .arg(accuracyM / 1000.0, 0, 'f', 1);
-    else if (accuracyM > 0)
-        label += QStringLiteral(" · ±%1 m").arg(qRound(accuracyM));
+                     .arg(sane / 1000.0, 0, 'f', 1);
+    else if (sane > 0)
+        label += QStringLiteral(" · ±%1 m").arg(qRound(sane));
     return label;
 }
 

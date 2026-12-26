@@ -29,15 +29,30 @@ Rectangle {
     property int sourceWidth: 192
     property int sourceHeight: 112
     radius: Theme.radiusMedia
+    // AT + Tab focus (batch697 testing694 F6): kind/folder/tags
+    // were colour-only, press only selected, no tab stop/ring.
+    Accessible.description: cell.tags.length > 0
+        ? qsTr("tagged %1").arg(cell.tags.join(", ")) : ""
+    activeFocusOnTab: true
     Accessible.role: Accessible.ListItem
+    Accessible.focusable: true
     Accessible.name: cell.displayName.length > 0 ? cell.displayName : cell.name
+    Accessible.description: (cell.isDir ? qsTr("Folder")
+                             : cell.kind.length > 0 ? cell.kind
+                             : qsTr("File"))
+        + (cell.tags.length > 0
+           ? qsTr(", tagged %1").arg(cell.tags.join(", ")) : "")
     Accessible.selected: view.selectedRows.indexOf(cell.row) >= 0
     Accessible.onPressAction: view.clickRow(cell.row, 0)
     color: view.selectedRows.indexOf(cell.row) >= 0
            ? (view.paneActive ? Theme.selection
                               : Theme.sidebarSelection)
            : (area.containsMouse ? Theme.hover : "transparent")
-    border.width: folderDrop.containsDrag ? 2 : 0
+    // Focus ring, and a selected edge under Increase Contrast
+    // where alpha fill alone was the only distinction (F10).
+    border.width: folderDrop.containsDrag || cell.activeFocus ? 2
+        : (Theme.increaseContrast
+           && view.selectedRows.indexOf(cell.row) >= 0) ? 1 : 0
     border.color: Theme.focusRing
     opacity: dragHandler.active ? 0.55 : 1
     Behavior on opacity { NumberAnimation {
@@ -95,7 +110,9 @@ Rectangle {
                 iconSource: cell.iconUrl } }
         // Fixed two-line name box + reserved dots row: cells in
         // a row used to ragged-align by name length/tag presence.
-        Text { width: parent.width
+        Text { id: nameText; width: parent.width
+            // Literal filename, never markup (F10).
+            textFormat: Text.PlainText
             text: cell.displayName.length > 0 ? cell.displayName : cell.name
             height: Math.ceil(Theme.subhead * 1.3) * 2
             verticalAlignment: Text.AlignTop
@@ -107,6 +124,8 @@ Rectangle {
         Item { width: parent.width; height: 9
             TagDots { anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
+                maxWidth: parent.width
+                selected: view.selectedRows.indexOf(cell.row) >= 0
                 tags: cell.tags } } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -121,7 +140,14 @@ Rectangle {
                 const p = cell.mapToItem(null, mouse.x, mouse.y)
                 cell.view.contextRequested(cell.row, p.x, p.y)
             } else cell.view.releaseRow(cell.row) }
-        onDoubleClicked: cell.view.model.openIndex(cell.row) }
+        // Right button never opens (F1): double-right-click used
+        // to open after the context menu.
+        onDoubleClicked: mouse => {
+            if (mouse.button === Qt.LeftButton)
+                cell.view.model.openIndex(cell.row) } }
+    GlassTooltip { text: cell.displayName.length > 0
+                         ? cell.displayName : cell.name
+                   shown: area.containsMouse && nameText.truncated }
     DragHandler { id: dragHandler; target: null
         acceptedButtons: Qt.LeftButton; dragThreshold: 10
         grabPermissions: PointerHandler.CanTakeOverFromItems
@@ -174,7 +200,8 @@ Rectangle {
                 // Accepted folder: spring-load after the delay.
                 if (cell.view.springLoader)
                     cell.view.springLoader.arm(cell.path,
-                                               cell.view.model)
+                                               cell.view.model,
+                                               null, folderDrop)
             } else drag.accepted = false }
         onDropped: drop => {
             endHover()
@@ -192,11 +219,9 @@ Rectangle {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 8; anchors.rightMargin: 8
         anchors.bottom: parent.bottom; anchors.bottomMargin: 3
-        delayMs: cell.view.springLoader
-                 ? cell.view.springLoader.delayMs : 700
-        active: cell.view.springLoader !== null
-                && cell.view.springLoader.armed
-                && cell.view.springLoader.pendingPath === cell.path
-                && cell.view.springLoader.pendingModel
-                   === cell.view.model }
+        loader: cell.view.springLoader
+        surface: folderDrop
+        paneActive: cell.view.paneActive
+        label: cell.displayName.length > 0 ? cell.displayName
+                                           : cell.name }
 }

@@ -30,6 +30,7 @@ class AboutBackend : public QObject {
     Q_PROPERTY(QString chipSummary READ chipSummary NOTIFY changed)
     Q_PROPERTY(QString memorySummary READ memorySummary NOTIFY changed)
     Q_PROPERTY(QString storageSummary READ storageSummary NOTIFY changed)
+    Q_PROPERTY(QString graphicsSummary READ graphicsSummary NOTIFY changed)
     Q_PROPERTY(bool onGlassOS READ onGlassOS NOTIFY changed)
     // 0..1 fractions for the memory / storage bars (-1 = unknown).
     Q_PROPERTY(double memoryUsedFraction READ memoryUsedFraction NOTIFY changed)
@@ -48,6 +49,7 @@ public:
     QString chipSummary() const { return m_chip; }
     QString memorySummary() const { return m_memory; }
     QString storageSummary() const { return m_storage; }
+    QString graphicsSummary() const { return m_graphics; }
     bool onGlassOS() const { return m_onGlassOS; }
     double memoryUsedFraction() const { return m_memFraction; }
     double storageUsedFraction() const { return m_storageFraction; }
@@ -55,6 +57,8 @@ public:
     QString memoryDetail() const { return m_memoryDetail; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool copySummary();
+    // Copy one selected detail row (Edit > Copy, batch717 F2).
+    Q_INVOKABLE bool copyText(const QString& text);
     // Save the same report Copy puts on the clipboard as a text file
     // in Documents (macOS System Information "Save" grammar). Never
     // overwrites: "Vision OS System Report.txt", then "… 2.txt", …
@@ -68,7 +72,7 @@ private:
     QVariantList m_tree;
     QString m_summary;
     QString m_osName, m_osVersion, m_deviceName;
-    QString m_chip, m_memory, m_storage;
+    QString m_chip, m_memory, m_storage, m_graphics;
     QString m_storageDetail, m_memoryDetail;
     bool m_onGlassOS = false;
     double m_memFraction = -1;

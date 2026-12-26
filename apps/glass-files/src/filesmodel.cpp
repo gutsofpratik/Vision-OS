@@ -2103,8 +2103,12 @@ bool FilesModel::createFolder(const QString& name) {
     reload(); return true;
 }
 bool FilesModel::renameIndex(int row, const QString& newName) {
+    if (row < 0 || row >= m_entries.size()) return false;
+    return renamePath(m_entries.at(row).absoluteFilePath(), newName);
+}
+bool FilesModel::renamePath(const QString& path, const QString& newName) {
     if (refuseInArchive(tr("rename its contents"))) return false;
-    if (row < 0 || row >= m_entries.size() || newName.trimmed().isEmpty())
+    if (path.isEmpty() || !lexists(path) || newName.trimmed().isEmpty())
         return false;
     const QString trimmed = newName.trimmed();
     if (trimmed.contains(QLatin1Char('/')) || trimmed == QStringLiteral(".")
@@ -2112,7 +2116,7 @@ bool FilesModel::renameIndex(int row, const QString& newName) {
         emit error(tr("A name cannot contain \u201c/\u201d."));
         return false;
     }
-    const QString oldPath = m_entries.at(row).absoluteFilePath();
+    const QString oldPath = path;
     const QString newPath = QFileInfo(oldPath).absoluteDir().filePath(trimmed);
     if (newPath == oldPath) return true;
     const QString parentDir = QFileInfo(oldPath).absolutePath();
@@ -2457,10 +2461,17 @@ bool FilesModel::copyRecursively(const QString& src, const QString& dst,
     return true;
 }
 bool FilesModel::duplicateIndex(int row) {
+    if (row < 0 || row >= m_entries.size()) return false;
+    return duplicatePaths({m_entries.at(row).absoluteFilePath()});
+}
+bool FilesModel::duplicatePaths(const QStringList& paths) {
     if (refuseInArchive(tr("duplicate its contents")))
         return false;
-    if (row < 0 || row >= m_entries.size()) return false;
-    const QFileInfo fi = m_entries.at(row);
+    if (paths.isEmpty()) return false;
+    QStringList made;
+    for (const QString& path : paths) {
+    const QFileInfo fi(path);
+    if (!lexists(path)) continue;
     const bool realDir = fi.isDir() && !fi.isSymLink();
     const QString copyName = realDir || fi.isSymLink()
         ? fi.fileName() + tr(" copy")
@@ -2471,15 +2482,24 @@ bool FilesModel::duplicateIndex(int row) {
     QStringList tagged;
     if (!copyRecursively(fi.absoluteFilePath(), dst, &tagged)) {
         emit error(tr("Could not duplicate %1.").arg(fi.fileName()));
+        if (!made.isEmpty()) {
+            pushUndo(tr("Duplicate"),
+                     QStringList(made.size(), QString()), made);
+            reload();
+        }
         return false;
     }
     addToTagIndex(tagged);
-    pushUndo(tr("Duplicate"), {QString()}, {dst});
+    made.append(dst);
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty())
         // The copy lands beside the original, which this view may
         // not show; say so instead of looking like a no-op.
         emit notice(tr("Duplicated as \u201c%1\u201d in %2.")
                         .arg(QFileInfo(dst).fileName(), fi.absolutePath()));
+    }
+    if (made.isEmpty()) return false;
+    pushUndo(tr("Duplicate"),
+             QStringList(made.size(), QString()), made);
     reload(); return true;
 }
 bool FilesModel::trashPaths(const QStringList& paths) {

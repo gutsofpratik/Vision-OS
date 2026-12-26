@@ -38,6 +38,10 @@ Item {
     property int activeColumn: 0
     property int anchorIndex: -1
     signal selectionChanged(var paths)
+    // batch702 F6: context grammar is view-independent.
+    signal contextRequested(int row, real x, real y)
+    signal backgroundContext(real x, real y)
+    signal newFolderRequested()
     function emitSelection() { selectionChanged(multiPaths.slice()) }
     function selectAll() {
         const list = entries(columns[activeColumn], refreshTick)
@@ -177,8 +181,11 @@ Item {
             moveColumn(1); event.accepted = true
         } else if ((event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter)
-                   && multiPaths.length === 1) {
-            root.model.openPath(multiPaths[0]); event.accepted = true
+                   && multiPaths.length > 0) {
+            // batch702 F3: Return opens the whole selection.
+            for (let i = 0; i < multiPaths.length; ++i)
+                root.model.openPath(multiPaths[i])
+            event.accepted = true
         }
     }
     Component.onCompleted: reset()
@@ -196,7 +203,17 @@ Item {
                 root.previewTags = root.model.tagsForPath(root.previewPath)
         }
         function onFilterChanged() { root.refreshTick++ } }
-    readonly property bool scrolledTop: false
+    // batch702 F10: horizontal column scroll drives the
+    // toolbar scroll-edge frost like every other view.
+    readonly property bool scrolledTop: flick.contentX > 2
+    // batch702 F6/F1: background right-click (empty column
+    // space / right of the columns), pane activates on press.
+    MouseArea { anchors.fill: parent; z: -1
+        acceptedButtons: Qt.RightButton
+        onPressed: root.paneActivated()
+        onClicked: mouse => {
+            const p = root.mapToItem(null, mouse.x, mouse.y)
+            root.backgroundContext(p.x, p.y) } }
     Flickable { id: flick; anchors.fill: parent; clip: true
         interactive: !root.dragging
         contentWidth: row.implicitWidth; contentHeight: height
@@ -254,6 +271,9 @@ Item {
                         anchors.margins: 8; clip: true
                         model: root.entries(column.colPath, root.refreshTick)
                         delegate: Rectangle { id: entryRow
+                            LayoutMirroring.enabled:
+                                Qt.application.layoutDirection
+                                    === Qt.RightToLeft
                             required property var modelData
                             required property int index
                             width: list.width; height: Theme.sidebarRow
@@ -276,6 +296,11 @@ Item {
                                                            : "transparent")
                             Accessible.role: Accessible.ListItem
                             Accessible.name: entryRow.modelData.displayName || entryRow.modelData.name
+                            Accessible.description:
+                                (entryRow.modelData.tags || []).length > 0
+                                ? qsTr("tagged %1").arg(
+                                      entryRow.modelData.tags.join(", "))
+                                : ""
                             Accessible.selected:
                                 root.selections[column.colIndex]
                                 === entryRow.modelData.path
@@ -299,16 +324,23 @@ Item {
                                    isDir: entryRow.modelData.isDir
                                    iconSource: entryRow.modelData.iconUrl || "" }
                             Text { anchors.left: parent.left; anchors.leftMargin: 31
-                                   anchors.right: dots.left; anchors.rightMargin: 6
+                                   anchors.right: dots.left
+                                   anchors.rightMargin: dots.width > 0 ? 6 : 0
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: entryRow.modelData.displayName || entryRow.modelData.name
+                                   textFormat: Text.PlainText
                                    color: Theme.text; elide: Text.ElideRight
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             TagDots { id: dots
                                       anchors.right: chevron.left
-                                      anchors.rightMargin: 4
+                                      anchors.rightMargin:
+                                          dots.width > 0 ? 4 : 0
                                       anchors.verticalCenter: parent.verticalCenter
+                                      selected:
+                                          root.selections[column.colIndex]
+                                              === entryRow.modelData.path
+                                          && root.paneActive
                                       tags: entryRow.modelData.tags }
                             GlassIcon { id: chevron; anchors.right: parent.right
                                    anchors.rightMargin: 8
@@ -321,8 +353,21 @@ Item {
                                    color: Theme.muted }
                             MouseArea { id: area; anchors.fill: parent
                                 hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton
+                                                 | Qt.RightButton
                                 onPressed: mouse => {
                                     root.paneActivated()
+                                    if (mouse.button === Qt.RightButton) {
+                                        // Finder: right-click selects
+                                        // an unselected item, keeps a
+                                        // multi-selection it is part of.
+                                        if (root.multiPaths.indexOf(
+                                                entryRow.modelData.path) < 0)
+                                            root.select(column.colIndex,
+                                                        entryRow.modelData,
+                                                        0, entryRow.index)
+                                        return
+                                    }
                                     root.forceActiveFocus()
                                     root.dragForceCopy =
                                         (mouse.modifiers & Qt.AltModifier) !== 0
@@ -330,8 +375,17 @@ Item {
                                                 entryRow.modelData,
                                                 mouse.modifiers,
                                                 entryRow.index) }
-                                onDoubleClicked: root.model.openPath(
-                                                     entryRow.modelData.path) }
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        const p = area.mapToItem(
+                                            null, mouse.x, mouse.y)
+                                        root.contextRequested(
+                                            entryRow.index, p.x, p.y)
+                                    } }
+                                onDoubleClicked: mouse => {
+                                    if (mouse.button === Qt.LeftButton)
+                                        root.model.openPath(
+                                            entryRow.modelData.path) } }
                             DragHandler { id: dragHandler; target: null
                                 acceptedButtons: Qt.LeftButton
                                 dragThreshold: 10
@@ -402,7 +456,7 @@ Item {
                                                         column.colIndex,
                                                         entryRow.modelData,
                                                         0, entryRow.index)
-                                                })
+                                                }, folderDrop)
                                     } else drag.accepted = false }
                                 onDropped: drop => {
                                     endHover()
@@ -422,17 +476,12 @@ Item {
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 2
-                                delayMs: root.springLoader
-                                         ? root.springLoader.delayMs
-                                         : 700
-                                active: root.springLoader !== null
-                                        && root.springLoader.armed
-                                        && root.springLoader.pendingPath
-                                           === entryRow.modelData.path
-                                        && root.springLoader
-                                               .pendingModel
-                                           === root.model } } }
+                                anchors.bottomMargin: 3
+                                loader: root.springLoader
+                                surface: folderDrop
+                                paneActive: root.paneActive
+                                label: entryRow.modelData.displayName
+                                       || entryRow.modelData.name } } }
                     Text { anchors.centerIn: parent; visible: list.count === 0
                            text: qsTr("Empty"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead } } }
@@ -497,8 +546,10 @@ Item {
                                  : ""
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; wrapMode: Text.Wrap }
-                    TagDots { tags: root.previewTags }
+                    TagDots { tags: root.previewTags
+                              maxWidth: parent.width }
                     Flow { visible: !root.model.isArchiveEntryPath(root.previewPath)
+                                    && root.previewTags.length > 0
                            width: parent.width; spacing: 6
                         Repeater { model: root.previewTags
                             delegate: Rectangle { id: chip

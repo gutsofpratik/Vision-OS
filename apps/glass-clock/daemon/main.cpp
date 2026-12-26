@@ -117,13 +117,28 @@ bool saveJsonObject(const QString& path, const QJsonObject& obj) {
     f.write(QJsonDocument(obj).toJson());
     return f.commit();
 }
+// Timing/RTC-disable env hooks are test-only (security
+// batch696): honoured unconditionally, a leaked session or
+// user-manager environment could resurrect ancient alarms
+// (huge missed window), suppress missed ones (0), ring for
+// ~forever or 1 s, or disable wake-from-suspend outright
+// (GLASS_ALARMD_RTC=off / helper =off) in this long-lived
+// daemon. They apply only under the explicit harness opt-in
+// the daemon tests already set; production always uses the
+// built-in defaults / enabled RTC routes.
+bool alarmdHarness() {
+    return qEnvironmentVariable("GLASS_CLOCK_TEST_HARNESS")
+        == QStringLiteral("1");
+}
 int missedWindowMinutes() {
+    if (!alarmdHarness()) return 15;
     bool ok = false;
     const int v = QString::fromLocal8Bit(
         qgetenv("GLASS_ALARMD_MISSED_WINDOW_MIN")).toInt(&ok);
     return ok && v >= 0 ? v : 15;
 }
 int ringCapSeconds() {
+    if (!alarmdHarness()) return 300;
     bool ok = false;
     const int v = QString::fromLocal8Bit(
         qgetenv("GLASS_ALARMD_RING_SECONDS")).toInt(&ok);
@@ -138,7 +153,8 @@ int ringCapSeconds() {
 // so RTC programming is never faked by a shadow.
 QString helperBinary(const char* envName, const QString& fallbackName) {
     const QString env = QString::fromLocal8Bit(qgetenv(envName));
-    if (env == QStringLiteral("off")) return {};
+    // "off" disables a wake route: harness-only (batch696).
+    if (env == QStringLiteral("off") && alarmdHarness()) return {};
     if (!env.isEmpty()) {
         const QString canon = QFileInfo(env).canonicalFilePath();
         if (!canon.isEmpty() && QFileInfo(canon).isExecutable()
@@ -938,8 +954,9 @@ private:
     // the target/settings change (or every 15 min after a failure), so
     // the 30 s evaluate tick never spams helpers or the journal.
     void programRtcWake(const QDateTime& now) {
-        const bool rtcOff = QString::fromLocal8Bit(qgetenv("GLASS_ALARMD_RTC"))
-                            == QStringLiteral("off");
+        const bool rtcOff = alarmdHarness()
+            && QString::fromLocal8Bit(qgetenv("GLASS_ALARMD_RTC"))
+                   == QStringLiteral("off");
         if (!m_nextAt.isValid() || !m_settings.wakeFromSuspend || rtcOff) {
             clearOurWake(!m_nextAt.isValid()
                              ? QStringLiteral("nothing upcoming")

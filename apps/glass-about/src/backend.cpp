@@ -1,6 +1,8 @@
 #include "backend.h"
+#include "appcount.h"
 #include "osrelease.h"
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -40,6 +42,11 @@ QString formatBytes(qint64 bytes) {
 }
 QString orUnknown(const QString& s) {
     return s.isEmpty() ? QStringLiteral("(unknown)") : s;
+}
+// batch717 F10: display labels translate, English stays the stable
+// key (tree expansion/selection never key off translated text).
+QString trLabel(const QString& s) {
+    return QCoreApplication::translate("AboutBackend", s.toUtf8().constData());
 }
 // /etc/os-release KEY=value pairs (quoting rules in osrelease.h;
 // backend batch543: single-quoted ID='glassos' used to miss).
@@ -135,7 +142,8 @@ void AboutBackend::refresh() {
     auto add = [this, &currentSection, &currentRows](
                    const QString& label, const QString& value) {
         QVariantMap row{{QStringLiteral("section"), currentSection},
-                        {QStringLiteral("label"), label},
+                        {QStringLiteral("key"), label},
+                        {QStringLiteral("label"), trLabel(label)},
                         {QStringLiteral("value"), orUnknown(value)}};
         m_info << row;
         currentRows << row;
@@ -222,6 +230,7 @@ void AboutBackend::refresh() {
                 + QStringLiteral(" GHz"));
     add(QStringLiteral("CPU architecture"), QSysInfo::currentCpuArchitecture());
     QStringList gpus = gpuList();
+    m_graphics = gpus.isEmpty() ? QStringLiteral("(unknown)") : gpus.first();
     add(QStringLiteral("Graphics"),
         gpus.isEmpty() ? QStringLiteral("Not reported")
                        : gpus.join(QStringLiteral("\n")));
@@ -250,7 +259,7 @@ void AboutBackend::refresh() {
             : formatBytes(memTotal * 1024) + QStringLiteral(" total");
         add(QStringLiteral("Memory (RAM)"), m_memoryDetail);
     } else {
-        m_memory = QStringLiteral("RAM unknown");
+        m_memory = QStringLiteral("(unknown)");
         m_memoryDetail.clear();
         m_memFraction = -1;
         add(QStringLiteral("Memory (RAM)"), QString());
@@ -271,7 +280,7 @@ void AboutBackend::refresh() {
         if (!fs.isEmpty())
             add(QStringLiteral("File system"), fs);
     } else {
-        m_storage = QStringLiteral("Storage unknown");
+        m_storage = QStringLiteral("(unknown)");
         m_storageDetail.clear();
         m_storageFraction = -1;
         add(QStringLiteral("Storage"), QString());
@@ -328,25 +337,36 @@ void AboutBackend::refresh() {
     // value read live from /proc, /sys or the filesystem. No serial
     // numbers, MAC or IP addresses are collected.
     m_tree.clear();
-    QMap<QString, QString> byLabel;
+    QMap<QString, QVariantMap> byLabel;
     for (const QVariant& v : m_info) {
         QVariantMap r = v.toMap();
-        byLabel.insert(r.value(QStringLiteral("label")).toString(),
-                       r.value(QStringLiteral("value")).toString());
+        byLabel.insert(r.value(QStringLiteral("key")).toString(), r);
     }
-    auto row = [](const QString& label, const QString& value) {
-        return QVariantMap{{QStringLiteral("label"), label},
+    // translateLabel=false for device-controlled names (interfaces).
+    auto row = [](const QString& label, const QString& value,
+                  bool translateLabel = true) {
+        return QVariantMap{{QStringLiteral("key"), label},
+                           {QStringLiteral("label"),
+                            translateLabel ? trLabel(label) : label},
                            {QStringLiteral("value"), orUnknown(value)}};
     };
-    auto rows = [&row, &byLabel](const QStringList& labels) {
+    auto rows = [&byLabel](const QStringList& labels) {
         QVariantList out;
         for (const QString& l : labels)
-            if (byLabel.contains(l)) out << row(l, byLabel.value(l));
+            if (byLabel.contains(l)) {
+                QVariantMap r = byLabel.value(l);
+                out << QVariantMap{{QStringLiteral("key"), l},
+                    {QStringLiteral("label"),
+                     r.value(QStringLiteral("label")).toString()},
+                    {QStringLiteral("value"),
+                     r.value(QStringLiteral("value")).toString()}};
+            }
         return out;
     };
     auto node = [](const QString& name, const QVariantList& r,
                    const QVariantList& children = QVariantList()) {
-        return QVariantMap{{QStringLiteral("name"), name},
+        return QVariantMap{{QStringLiteral("key"), name},
+                           {QStringLiteral("name"), trLabel(name)},
                            {QStringLiteral("rows"), r},
                            {QStringLiteral("children"), children}};
     };
@@ -364,6 +384,7 @@ void AboutBackend::refresh() {
                        .entryList(QDir::Dirs | QDir::NoDotAndDotDot).size();
     // Network interfaces: name + link state only (no MAC/IP).
     QVariantList netRows, wifiRows;
+    int wifiCount = 0;
     {
         QDir net(QStringLiteral("/sys/class/net"));
         for (const QString& e : net.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
@@ -373,10 +394,11 @@ void AboutBackend::refresh() {
             netRows << row(e, (state.isEmpty() ? QStringLiteral("unknown state")
                                                : state)
                                   + (wireless ? QStringLiteral(" · Wi-Fi")
-                                              : QString()));
-            if (wireless)
+                                              : QString()), false);
+            if (wireless) { ++wifiCount;
                 wifiRows << row(e, state.isEmpty()
-                                       ? QStringLiteral("unknown state") : state);
+                                       ? QStringLiteral("unknown state") : state,
+                                false); }
         }
         if (netRows.isEmpty())
             netRows << row(QStringLiteral("Interfaces"),
@@ -386,13 +408,13 @@ void AboutBackend::refresh() {
                             QStringLiteral("No wireless interface detected"));
     }
     // Installed applications (.desktop files) + fonts, counted live.
-    int appCount = 0;
-    for (const QString& dir : {QStringLiteral("/usr/share/applications"),
-                               QStringLiteral("/usr/local/share/applications"),
-                               QDir::homePath()
-                                   + QStringLiteral("/.local/share/applications")})
-        appCount += QDir(dir).entryList({QStringLiteral("*.desktop")},
-                                        QDir::Files).size();
+    // Batch698: one count per desktop id, highest-priority dir
+    // first, NoDisplay/Hidden helpers excluded (appcount.h) --
+    // summing the three dirs double-counted shadowed entries.
+    const int appCount = countInstalledApps({
+        QDir::homePath() + QStringLiteral("/.local/share/applications"),
+        QStringLiteral("/usr/local/share/applications"),
+        QStringLiteral("/usr/share/applications")});
     int fontCount = 0;
     {
         QDirIterator it(QStringLiteral("/usr/share/fonts"),
@@ -416,6 +438,13 @@ void AboutBackend::refresh() {
     if (!biosVendor.isEmpty() || !biosVersion.isEmpty())
         hwOverview << row(QStringLiteral("Firmware (BIOS/UEFI)"),
                           (biosVendor + QLatin1Char(' ') + biosVersion).trimmed());
+    // batch717 F4: every collected display, not a hard-coded three.
+    QStringList displayLabels{QStringLiteral("Graphics")};
+    for (const QString& k : byLabel.keys())
+        if (k == QStringLiteral("Display")
+            || k.startsWith(QStringLiteral("Display ")))
+            displayLabels << k;
+    QVariantList displayRows = rows(displayLabels);
     QVariantList usbRows;
     usbRows << row(QStringLiteral("USB devices"),
                    usbNames.isEmpty()
@@ -429,14 +458,13 @@ void AboutBackend::refresh() {
              rows({QStringLiteral("Processor"), QStringLiteral("CPU cores"),
                    QStringLiteral("CPU max frequency"),
                    QStringLiteral("CPU architecture")})),
-        node(QStringLiteral("Graphics/Displays"),
-             rows({QStringLiteral("Graphics"), QStringLiteral("Display"),
-                   QStringLiteral("Display 1"), QStringLiteral("Display 2")})),
+        node(QStringLiteral("Graphics/Displays"), displayRows),
         node(QStringLiteral("Memory"),
              rows({QStringLiteral("Memory (RAM)"), QStringLiteral("Swap")})),
         node(QStringLiteral("Storage"),
              rows({QStringLiteral("Storage"),
-                   QStringLiteral("File system")})),
+                   QStringLiteral("File system"),
+                   QStringLiteral("Home volume")})),
         node(QStringLiteral("Power"),
              rows({QStringLiteral("Battery"), QStringLiteral("Uptime")})),
         node(QStringLiteral("USB"), usbRows),
@@ -447,11 +475,20 @@ void AboutBackend::refresh() {
                                         + QStringLiteral(" devices")
                                   : QStringLiteral("None found"))}),
     });
-    m_tree << node(QStringLiteral("Network"), netRows, QVariantList{
+    QVariantList netOverview{
+        row(QStringLiteral("Interfaces"),
+            QString::number(netRows.size())),
+        row(QStringLiteral("Wi-Fi"),
+            wifiCount == 0 ? QStringLiteral("None")
+                : QString::number(wifiCount))};
+    m_tree << node(QStringLiteral("Network"), netOverview, QVariantList{
         node(QStringLiteral("Interfaces"), netRows),
         node(QStringLiteral("Wi-Fi"), wifiRows),
     });
     QVariantList swOverview = rows({QStringLiteral("Vision OS version"),
+                                    QStringLiteral("Base system"),
+                                    QStringLiteral("Kernel"),
+                                    QStringLiteral("Qt version"),
                                     QStringLiteral("Uptime")});
     m_tree << node(QStringLiteral("Software"), swOverview, QVariantList{
         node(QStringLiteral("Applications"),
@@ -463,7 +500,9 @@ void AboutBackend::refresh() {
                               QString::number(fontCount)
                                   + QStringLiteral(" font files"))}),
         node(QStringLiteral("Session"),
-             rows({QStringLiteral("Signed-in user")})),
+             rows({QStringLiteral("Signed-in user"),
+                   QStringLiteral("Session"),
+                   QStringLiteral("Home folder")})),
     });
 
     // Copyable support report (same facts, plain text, timestamped).
@@ -486,6 +525,13 @@ void AboutBackend::refresh() {
     }
     m_summary = lines.join(QLatin1Char('\n'));
     emit changed();
+}
+
+bool AboutBackend::copyText(const QString& text) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip || text.isEmpty()) return false;
+    clip->setText(text);
+    return true;
 }
 
 bool AboutBackend::copySummary() {

@@ -14,6 +14,7 @@
 #include <QCryptographicHash>
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QMimeData>
 #include <QHostInfo>
 #include <QHostAddress>
 #include <QImageReader>
@@ -11147,7 +11148,25 @@ void SettingsBackend::copyKnownWifiPassword(const QString& uuid,
             emit knownWifiChanged();
             return;
         }
-        clip->setText(secret);
+        // Security batch716: plain setText left the PSK
+        // unmarked, so the shell clipboard history (default
+        // on) archived it verbatim into persistent Search
+        // history -- batch616 taught the shell to honour
+        // concealed markers, this producer never attached
+        // them. Same marker set password managers use; the
+        // plain text stays for the paste target.
+        auto* mime = new QMimeData;
+        mime->setText(secret);
+        mime->setData(QStringLiteral(
+                          "application/x-kde-passwordManagerHint"),
+                      QByteArrayLiteral("secret"));
+        mime->setData(QStringLiteral(
+                          "org.nspasteboard.ConcealedType"),
+                      QByteArray());
+        mime->setData(QStringLiteral(
+                          "application/x-vision-concealed"),
+                      QByteArrayLiteral("1"));
+        clip->setMimeData(mime);
         const bool confirmed = clip->text() == secret;
         secret.fill(QLatin1Char('\0'));
         secret.clear();

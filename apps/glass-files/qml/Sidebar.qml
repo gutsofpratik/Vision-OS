@@ -296,13 +296,10 @@ GlassSidebar {
         SpringProgress {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: 8; anchors.rightMargin: 8
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 2
-            delayMs: root.springLoader ? root.springLoader.delayMs : 700
-            active: root.springLoader !== null
-                    && root.springLoader.armed
-                    && root.springLoader.pendingPath === dropRow.dest
-                    && root.springLoader.pendingModel
-                       === dropRow.destModel }
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+            loader: root.springLoader
+            surface: rowDrop
+            label: dropRow.label }
         // performDrop can return "mixed" (some copy, some
         // move): promise both, never plain Copy (batch349 F5).
         function _dropAction(a) {
@@ -324,7 +321,8 @@ GlassSidebar {
                     drag.accept(dropRow._dropAction(a))
                     if (root.springLoader)
                         root.springLoader.arm(dropRow.dest,
-                                              dropRow.destModel)
+                                              dropRow.destModel,
+                                              null, rowDrop)
                 } else drag.accepted = false }
             onDropped: drop => {
                 if (root.springLoader) root.springLoader.commit()
@@ -486,15 +484,10 @@ GlassSidebar {
                         anchors.right: parent.right
                         anchors.leftMargin: 8; anchors.rightMargin: 8
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 2
-                        delayMs: root.springLoader
-                                 ? root.springLoader.delayMs : 700
-                        active: root.springLoader !== null
-                                && root.springLoader.armed
-                                && root.springLoader.pendingPath
-                                   === volItem.modelData.mount
-                                && root.springLoader.pendingModel
-                                   === root.model }
+                        anchors.bottomMargin: 3
+                        loader: root.springLoader
+                        surface: volDrop
+                        label: volItem.humanName }
                     DropArea { id: volDrop; anchors.fill: parent
                         keys: ["text/uri-list"]
                         onExited: if (root.springLoader)
@@ -512,7 +505,7 @@ GlassSidebar {
                                 if (root.springLoader)
                                     root.springLoader.arm(
                                         volItem.modelData.mount,
-                                        root.model)
+                                        root.model, null, volDrop)
                             } else drag.accepted = false }
                         onDropped: drop => {
                             if (root.springLoader)
@@ -548,6 +541,14 @@ GlassSidebar {
                     return out }
                 delegate: Rectangle { id: tagItem
                     required property string modelData
+                    LayoutMirroring.enabled:
+                        Qt.application.layoutDirection === Qt.RightToLeft
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: qsTr("%1 tag").arg(tagItem.modelData)
+                    Accessible.selected: root.model.tagFilter
+                                         === tagItem.modelData
+                    Accessible.onPressAction:
+                        root.model.showTag(tagItem.modelData)
                     width: parent ? parent.width : 200
                     height: Theme.sidebarRow
                     radius: Theme.sidebarRowRadius
@@ -571,6 +572,9 @@ GlassSidebar {
                         // centred in the 16px glyph column
                         anchors.leftMargin: Theme.sidebarPad + 4
                         anchors.verticalCenter: parent.verticalCenter
+                        tooltipEnabled: false
+                        selected: root.model.tagFilter
+                                  === tagItem.modelData
                         tags: [tagItem.modelData] }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: parent.right; anchors.rightMargin: 8

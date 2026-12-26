@@ -247,6 +247,72 @@ int main(int argc, char** argv) {
               QStringLiteral("replied with HTTP 500")),
           "jargon detector catches http");
 
+
+    // --- batch713: untrusted fix names/accuracy -------------------
+    // The IP services are network input: a drifted/compromised
+    // reply must not persist a megabyte, newline- or bidi-laden
+    // "city" as the place name/region, and a system fix must not
+    // claim an infinite/absurd radius.
+    {
+        QJsonObject root;
+        root[QStringLiteral("success")] = true;
+        root[QStringLiteral("latitude")] = 18.5;
+        root[QStringLiteral("longitude")] = 73.8;
+        root[QStringLiteral("city")] =
+            QStringLiteral("Pune\n") + QChar(0x202e)
+            + QStringLiteral("evil") + QString(5000, QLatin1Char('x'));
+        root[QStringLiteral("region")] =
+            QStringLiteral("Maha\trashtra") + QChar(0x2066)
+            + QString(5000, QLatin1Char('y'));
+        root[QStringLiteral("country")] =
+            QStringLiteral("India") + QChar(0x0007);
+        auto fix = parseIpWho(root);
+        check(fix.has_value(), "batch713 hostile names still a fix");
+        check(fix && fix->city.size() <= 120,
+              "batch713 city length capped");
+        check(fix && !fix->city.contains(QLatin1Char('\n'))
+                  && !fix->city.contains(QChar(0x202e)),
+              "batch713 city newline/bidi stripped");
+        check(fix && fix->city.startsWith(QStringLiteral("Pune")),
+              "batch713 city real prefix kept");
+        check(fix && fix->region.size() <= 120
+                  && !fix->region.contains(QLatin1Char('\t'))
+                  && !fix->region.contains(QChar(0x2066)),
+              "batch713 region capped, control/bidi stripped");
+        checkEq(fix ? fix->country : QString(),
+                QStringLiteral("India"),
+                "batch713 country control stripped");
+    }
+    checkEq(regionLabel(Source::System,
+                        std::numeric_limits<double>::infinity(),
+                        QString(), QString()),
+            QStringLiteral("Current Location"),
+            "batch713 infinite accuracy claims no radius");
+    checkEq(regionLabel(Source::System, 1e15, QString(), QString()),
+            QStringLiteral("Current Location"),
+            "batch713 absurd accuracy claims no radius");
+    checkEq(regionLabel(Source::System,
+                        std::numeric_limits<double>::quiet_NaN(),
+                        QString(), QString()),
+            QStringLiteral("Current Location"),
+            "batch713 NaN accuracy claims no radius");
+    checkEq(regionLabel(Source::IpApproximate, 0,
+                        QStringLiteral("A\nB") + QChar(0x202e)
+                            + QString(5000, QLatin1Char('z')),
+                        QString()),
+            QStringLiteral("Current Location · Approximate · A B")
+                + QString(117, QLatin1Char('z')),
+            "batch713 region label parts cleaned and capped");
+
+    checkEq(cleanPlaceName(QStringLiteral("  São   Paulo  ")),
+            QStringLiteral("São Paulo"),
+            "batch713 cleanPlaceName collapses whitespace");
+    check(saneAccuracyM(250.0) == 250.0, "batch713 sane accuracy kept");
+    check(saneAccuracyM(-5.0) == 0.0, "batch713 negative accuracy unknown");
+    check(saneAccuracyM(1e15) == 0.0, "batch713 absurd accuracy unknown");
+    check(saneAccuracyM(std::numeric_limits<double>::infinity()) == 0.0,
+          "batch713 infinite accuracy unknown");
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

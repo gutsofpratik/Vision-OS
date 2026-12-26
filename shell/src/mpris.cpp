@@ -34,6 +34,11 @@ QString metaString(const QVariantMap& meta, const QString& key) {
 // Nothing a player sends may make the shell fetch a loopback/LAN
 // URL or decode an arbitrary local file as cover art, and the
 // text the card shows is bounded and cannot bidi-spoof itself.
+// The cleaned text keeps literal '<'/'>' (real titles contain
+// them), so every QML consumer must render it Text.PlainText:
+// AutoText would parse a title's <img src=...> markup and
+// fetch it, re-opening the loopback fetch blocked for artUrl
+// (security batch701; ControlCentre Now Playing is PlainText).
 constexpr int kMaxMetaChars = 256;
 constexpr int kMaxPlayers = 32;
 QString cleanMetaText(const QString& raw) {

@@ -44,6 +44,22 @@ struct Fix {
 
 bool validCoords(double lat, double lon);
 
+// batch713: a fix's names are untrusted input (IP-service and
+// reverse-geocode replies, a system location Description) that
+// is persisted as the place name/region and shown in the
+// sidebar/hero. Clean to one bounded line: controls and bidi
+// overrides/isolates dropped, whitespace collapsed, capped at
+// 120 chars (past the longest real city names) without
+// splitting a surrogate pair. "" stays "".
+QString cleanPlaceName(const QString& name);
+
+// batch713: accuracy is likewise untrusted (a system location
+// source can report anything). Only a finite radius up to
+// 100 km is a claim worth showing/persisting; anything else
+// (negative, NaN, infinite, absurd) reads as 0 = unknown, so
+// no label ever says "±inf km" and no qRound sees it.
+double saneAccuracyM(double accuracyM);
+
 // ipwho.is shape: {success, latitude, longitude, city, region,
 // country}. ipapi.co shape: {latitude, longitude, city, region,
 // country_name} or {error: true, ...}. Anything missing, mistyped

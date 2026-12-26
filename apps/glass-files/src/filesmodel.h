@@ -130,6 +130,9 @@ public:
     Q_INVOKABLE void navigateStandard(const QString& kind);
     Q_INVOKABLE bool createFolder(const QString& name);
     Q_INVOKABLE bool renameIndex(int row, const QString& newName);
+    // batch702 F3: path-based rename/duplicate for columns
+    // selections, whose items may not be pane-model rows.
+    Q_INVOKABLE bool renamePath(const QString& path, const QString& newName);
     Q_INVOKABLE bool trashIndex(int row);  // QFile::moveToTrash, never hard-delete
     Q_INVOKABLE QString infoFor(int row) const; // Get Info text, real stat only
     Q_INVOKABLE QString fileUrl(const QString& path) const;
@@ -216,6 +219,7 @@ public:
     Q_INVOKABLE void showAllTags(); // every tagged item (Finder "All Tags…")
     Q_INVOKABLE QString uniqueName(const QString& base) const;
     Q_INVOKABLE bool duplicateIndex(int row);
+    Q_INVOKABLE bool duplicatePaths(const QStringList& paths);
     Q_INVOKABLE bool trashPaths(const QStringList& paths);
     Q_INVOKABLE void copyPaths(const QStringList& paths, bool cut);
     Q_INVOKABLE bool pasteHere();

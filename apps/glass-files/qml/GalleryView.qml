@@ -88,11 +88,19 @@ Item {
     function ensureVisible(row) {
         if (groupedGrid.grouped) groupedGrid.ensureVisible(row)
         else grid.positionViewAtIndex(row, GridView.Contain) }
-    readonly property bool scrolledTop: grid.contentY > 2
+    readonly property bool groupedActive: groupedGrid.grouped
+    // Visual vertical step in grouped mode (batch704 F4):
+    // same column across section boundaries, not +stride.
+    function groupedVerticalTarget(row, dir) {
+        return groupedGrid.verticalTarget(row, dir) }
+    readonly property bool scrolledTop: groupedGrid.grouped
+        ? groupedGrid.scrolledTop : grid.contentY > 2
     function stride() {
         return Math.max(1, Math.floor(grid.width / grid.cellWidth)) }
     GridView { id: grid
-        anchors.fill: parent; anchors.margins: 20; clip: true
+        anchors.fill: parent; anchors.margins: 20
+        anchors.topMargin: groupedGrid.cappedOut ? 48 : 20
+        clip: true
         visible: !groupedGrid.grouped
         cellWidth: 152; cellHeight: 150
         model: root.model; interactive: !root.dragging
@@ -109,7 +117,10 @@ Item {
     // (GridView has no section delegates). Same cells, same
     // selection/drag/drop grammar through this view.
     GroupedGrid { id: groupedGrid; anchors.fill: parent
-        view: root
+        view: root; fallbackGrid: grid
+        // Gallery thumbnails decode at 288x168: lower cap
+        // than Icons (batch704 F7), notice covers the rest.
+        groupedCellCap: 320
         itemWidth: 144; itemHeight: 148
         thumbHeight: 82; iconSize: 76
         contentMargin: 8; contentSpacing: 6
@@ -119,6 +130,9 @@ Item {
     // but Gallery never emitted it; Icons always has).
     MouseArea { anchors.fill: parent; z: -1
         acceptedButtons: Qt.RightButton
+        // batch702 F1: activate on press, before the menu
+        // is built from the active pane.
+        onPressed: root.paneActivated()
         onClicked: mouse => { const p = root.mapToItem(null, mouse.x, mouse.y)
                               root.backgroundContext(p.x, p.y) } }
     Text { anchors.centerIn: parent

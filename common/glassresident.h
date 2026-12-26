@@ -16,6 +16,7 @@
 // hook (GLASS_SCREENSHOT) so offscreen shots still exit.
 #include <QCoreApplication>
 #include <QEvent>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -55,6 +56,62 @@ inline QString socketPath() {
         + QStringLiteral(".sock");
 }
 
+// Peer authentication (security batch726): the socket was
+// unauthenticated in both directions -- any local process
+// could connect and show the resident window (Files: also
+// navigate it to an attacker-chosen path), and any local
+// process could squat the socket path before first launch
+// so the real app forwarded its argv to the squatter and
+// exited, or saw a "resident" already listening and
+// exited: the app never opened. Only a peer running this
+// same app may take part: SO_PEERCRED pid/uid from the
+// kernel, then /proc/<pid>/exe must be our own binary, or
+// the same-named binary in a trusted system dir (resident
+// started before an update, second launch after it). A
+// home/tmp shadow with the right basename never qualifies.
+inline QString peerExePath(int pid) {
+    char buf[4096];
+    const QByteArray link = QByteArrayLiteral("/proc/")
+        + QByteArray::number(pid) + QByteArrayLiteral("/exe");
+    const ssize_t n = ::readlink(link.constData(), buf,
+                                 sizeof(buf) - 1);
+    if (n <= 0) return QString();
+    QString exe = QString::fromLocal8Bit(buf, int(n));
+    // Updated-while-running resident: kernel appends this.
+    if (exe.endsWith(QStringLiteral(" (deleted)")))
+        exe.chop(10);
+    return exe;
+}
+inline bool peerIsSameApp(int fd) {
+#ifdef __linux__
+    struct ucred cred {};
+    socklen_t len = sizeof(cred);
+    if (::getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred,
+                     &len) != 0
+            || cred.pid <= 0
+            || cred.uid != ::getuid())
+        return false;
+    const QString peer = peerExePath(int(cred.pid));
+    if (peer.isEmpty()) return false;
+    if (peer == peerExePath(int(::getpid()))) return true;
+    const QFileInfo info(peer);
+    if (info.fileName()
+            != QCoreApplication::applicationName())
+        return false;
+    static const QStringList trustedDirs = {
+        QStringLiteral("/usr/local/sbin"),
+        QStringLiteral("/usr/local/bin"),
+        QStringLiteral("/usr/sbin"),
+        QStringLiteral("/usr/bin"),
+        QStringLiteral("/sbin"),
+        QStringLiteral("/bin")};
+    return trustedDirs.contains(info.absolutePath());
+#else
+    Q_UNUSED(fd);
+    return true;
+#endif
+}
+
 inline int connectResident() {
     const QString path = socketPath();
     if (path.isEmpty() || path.toUtf8().size() >= 108) return -1;
@@ -66,6 +123,13 @@ inline int connectResident() {
     std::memcpy(addr.sun_path, p.constData(), p.size());
     if (::connect(fd, reinterpret_cast<sockaddr*>(&addr),
                   sizeof(addr)) != 0) {
+        ::close(fd);
+        return -1;
+    }
+    // Squatter on our path is not a resident (batch726):
+    // refuse it so the caller launches normally and
+    // install() unlinks + rebinds the path.
+    if (!peerIsSameApp(fd)) {
         ::close(fd);
         return -1;
     }
@@ -180,6 +244,12 @@ inline void install(QQmlApplicationEngine& engine) {
             const int client =
                 ::accept(fd, nullptr, nullptr);
             if (client < 0) return;
+            // Only a same-app second launch may show the
+            // window / navigate Files (batch726).
+            if (!peerIsSameApp(client)) {
+                ::close(client);
+                continue;
+            }
             ::fcntl(client, F_SETFL, O_NONBLOCK);
             struct Client {
                 int fd;

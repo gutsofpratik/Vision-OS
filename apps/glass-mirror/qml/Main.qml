@@ -224,6 +224,11 @@ GlassWindow {
                              : "transparent")
              : row.selected
              ? (row._hot ? Theme.sidebarSelectionHover
+                   // batch711: device name is LAN-peer text
+                   // (unpaired nearby devices included);
+                   // PlainText so markup in it never parses
+                   // or fetches an <img>.
+                   textFormat: Text.PlainText
                          : Theme.sidebarSelection)
              : (row._keyHeld
                 || (rowArea.pressed && rowArea.containsMouse))
@@ -482,6 +487,10 @@ GlassWindow {
                                font.pixelSize: Theme.caption } }
                     Text { anchors.horizontalCenter:
                                parent.horizontalCenter
+                           // batch711: peer-chosen name, see
+                           // DeviceRow -- PlainText, never
+                           // AutoText markup/img fetch.
+                           textFormat: Text.PlainText
                            text: win.device ? win.device.name
                                : qsTr("Bring your phone close")
                            color: Theme.text
@@ -677,6 +686,10 @@ GlassWindow {
                    anchors.rightMargin: 10
                    anchors.verticalCenter: parent.verticalCenter
                    elide: Text.ElideRight
+                   // batch711: error carries kdeconnect-cli
+                   // stderr verbatim, status embeds a sent
+                   // file's name -- PlainText, never markup.
+                   textFormat: Text.PlainText
                    text: Mirror.error.length > 0
                          ? Mirror.error : Mirror.status
                    color: Mirror.error.length > 0

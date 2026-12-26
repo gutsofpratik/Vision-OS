@@ -11,7 +11,12 @@ linux
 linux-firmware
 btrfs-progs
 dosfstools
+# VPN plugins (batch710): live profile carries these; Settings
+# VPN add (OpenVPN/IKEv2/L2TP) dead-ends installed without them.
 networkmanager
+networkmanager-openvpn
+networkmanager-l2tp
+networkmanager-strongswan
 sddm
 sudo
 polkit
@@ -21,12 +26,23 @@ snapper
 snap-pac
 reflector
 archlinux-keyring
+# Media Sharing (batch725): live profile carries rygel; Settings
+# rygel user unit dead-ends installed without (samba sibling ships).
+rygel
+# Screen Sharing/Remote Management (batch720): live profile carries
+# these; Settings wayvnc unit + cockpit.socket dead-end installed without.
+cockpit
+wayvnc
 intel-ucode
 amd-ucode
 fwupd
 flatpak
 firewalld
+# Bluetooth sharing/pairing (batch715): live profile carries these;
+# Settings obex toggle + bluedevil-wizard dead-end installed without.
 bluez
+bluez-obex
+bluedevil
 cups
 power-profiles-daemon
 avahi

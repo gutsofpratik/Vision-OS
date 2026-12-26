@@ -120,8 +120,12 @@ QString attachmentDir(const QString& noteId) {
         + QStringLiteral("/attachments/") + sessionComponent(noteId);
     QDir().mkpath(dir); return dir;
 }
+void removeTreeNoFollow(const QString& path);
 void deleteAttachments(const QVariantMap& m) {
-    QDir(attachmentDir(m.value(QStringLiteral("id")).toString())).removeRecursively();
+    // batch721: never follow a symlinked attachment dir into
+    // removeRecursively (deletes the target's contents).
+    removeTreeNoFollow(
+        attachmentDir(m.value(QStringLiteral("id")).toString()));
 }
 // ---- private temp dirs -------------------------------------------
 // Decrypted attachment copies and share PDFs must never land
@@ -2819,8 +2823,27 @@ QString safeBaseName(const QString& name) {
         return QString();
     return base;
 }
+// batch721: sync-folder content is untrusted (another device /
+// shared folder, and sync tools preserve symlinks). A planted
+// symlink must never be followed: QSaveFile commit overwrites the
+// link target, copy imports the target's contents (a later push
+// would upload them), and prune/removeRecursively on a linked
+// attachment dir deletes the target directory's files.
+bool isSymlinkPath(const QString& path) {
+    struct stat st {};
+    return ::lstat(QFile::encodeName(path).constData(), &st) == 0
+        && S_ISLNK(st.st_mode);
+}
+bool isRealDirPath(const QString& path) {
+    struct stat st {};
+    return ::lstat(QFile::encodeName(path).constData(), &st) == 0
+        && S_ISDIR(st.st_mode);
+}
 bool atomicWriteFile(const QString& path, const QByteArray& data,
                      bool ownerOnly = false) {
+    // Unlink a planted symlink itself; the target is never touched
+    // and the sync file lands as a real file.
+    if (isSymlinkPath(path) && !QFile::remove(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     if (f.write(data) != data.size()) { f.cancelWriting(); return false; }
@@ -2831,6 +2854,8 @@ bool atomicWriteFile(const QString& path, const QByteArray& data,
     return true;
 }
 // Sync-folder content is untrusted: an attachment entry may be a
+    if (isSymlinkPath(src)) return false; // never import a target
+    if (isSymlinkPath(dst) && !QFile::remove(dst)) return false;
 // symlink to a FIFO (open blocks sync forever), /dev/zero (copy
 // never ends) or a file far past the 25 MB attachment cap. Only a
 // regular file within the stored-attachment bound may be hashed
@@ -2847,6 +2872,7 @@ bool atomicCopyFile(const QString& src, const QString& dst) {
         return true;
     QFile in(src);
     if (!in.open(QIODevice::ReadOnly)) return false;
+    if (isSymlinkPath(path)) return QString();
     QSaveFile out(dst);
     if (!out.open(QIODevice::WriteOnly)) return false;
     char buf[65536];
@@ -2985,10 +3011,24 @@ bool copyAttachments(const QString& id, const QStringList& names,
                      const QString& srcDir, const QString& dstDir,
                      bool overwrite, QStringList& problems) {
     bool allOk = true;
+    if (isSymlinkPath(srcDir) || isSymlinkPath(dstDir)) {
+        problems << QStringLiteral(
+            "Attachments of note %1 were not synced: a linked "
+            "attachment folder is never followed.").arg(id.left(8));
+        return false;
+    }
     QDir().mkpath(dstDir);
+    if (!isRealDirPath(dstDir)) return false;
     for (const QString& name : names) {
         const QString src = srcDir + QLatin1Char('/') + name;
         const QString dst = dstDir + QLatin1Char('/') + name;
+        if (isSymlinkPath(src)) {
+            problems << QStringLiteral(
+                "Attachment %1 of note %2 is a link and was not "
+                "synced.").arg(name, id.left(8));
+            allOk = false;
+            continue;
+        }
         if (!QFileInfo::exists(src)) {
             problems << QStringLiteral("Attachment %1 of note %2 is missing.")
                             .arg(name, id.left(8));
@@ -3025,6 +3065,7 @@ bool copyAttachments(const QString& id, const QStringList& names,
 // files the winner no longer references are removed on the loser
 // side (this is how attachment removal propagates).
 void pruneAttachmentDir(const QString& dir, const QStringList& keep) {
+    if (!isRealDirPath(dir)) return; // linked dir: never prune target
     for (const QString& f : QDir(dir).entryList(QDir::Files))
         if (!keep.contains(f)) QFile::remove(dir + QLatin1Char('/') + f);
 }
@@ -3314,7 +3355,7 @@ QVariantMap NotesBackend::syncNow() {
             return false;
         }
         const bool ok = QFile::remove(remoteNotePath(id));
-        QDir(remoteAttDir(id)).removeRecursively();
+        removeTreeNoFollow(remoteAttDir(id)); // batch721
         if (!ok)
             problems << QStringLiteral(
                 "Could not delete note %1 from the sync folder.")
@@ -3472,7 +3513,7 @@ QVariantMap NotesBackend::syncNow() {
             attachmentFileNames(remoteSyncMap, remoteAttDir(id));
         if (!copyAttachments(copyId, names, remoteAttDir(id),
                              attachmentDir(copyId), true, problems)) {
-            QDir(attachmentDir(copyId)).removeRecursively();
+            removeTreeNoFollow(attachmentDir(copyId)); // batch721
             return false;
         }
         m_notes << copy;

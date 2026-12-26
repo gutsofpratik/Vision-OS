@@ -926,13 +926,19 @@ Window {
                  anchors.right: parent.right; anchors.rightMargin: 40
                  anchors.verticalCenter: parent.verticalCenter
                  spacing: 1
-            Text { text: drow.label; color: win.ccInk
+            // Radio names are untrusted (batch706): SSID /
+            // Bluetooth name is chosen by a nearby stranger;
+            // PlainText, never AutoText -- <img src=...> in a
+            // name must show literally, not fetch on open.
+            Text { textFormat: Text.PlainText
+                text: drow.label; color: win.ccInk
                 style: win.ccTextStyle; styleColor: win.ccHalo
                 elide: Text.ElideRight; width: parent.width
                 Accessible.ignored: true
                 font.family: Theme.font; font.pixelSize: 15
                 font.bold: true }
-            Text { text: drow.subtitle; visible: drow.subtitle !== ""
+            Text { textFormat: Text.PlainText
+                text: drow.subtitle; visible: drow.subtitle !== ""
                 style: win.ccTextStyle; styleColor: win.ccHalo
                 font.weight: win.ccMutedWeight
                 Accessible.ignored: true
@@ -1131,7 +1137,12 @@ Window {
                                         visible: artImg.status
                                                  !== Image.Ready }
                                 }
-                                Text { text: !Mpris.available
+                                // Player text is untrusted (batch701):
+                                // PlainText, never AutoText -- a title
+                                // carrying <img src=...> markup must
+                                // show literally, not fetch it.
+                                Text { textFormat: Text.PlainText
+                                       text: !Mpris.available
                                            ? "Not Playing"
                                            : Mpris.title !== "" ? Mpris.title
                                            : "Unknown title"
@@ -1141,6 +1152,7 @@ Window {
                                        font.family: Theme.font; font.pixelSize: 15
                                        font.bold: true }
                                 Text { visible: Mpris.available
+                                    textFormat: Text.PlainText
                                     style: win.ccTextStyle; styleColor: win.ccHalo
                                     font.weight: win.ccMutedWeight
                                        text: Mpris.artist !== "" ? Mpris.artist
@@ -1460,7 +1472,9 @@ Window {
                                 System.setMuted(!System.volumeMuted)
                                 ? "" : "Sound couldn't change" }
                     }
-                    Text { text: win.status; color: win.ccMuted
+                    // Status embeds the SSID (batch706): PlainText.
+                    Text { textFormat: Text.PlainText
+                        text: win.status; color: win.ccMuted
                         style: win.ccTextStyle; styleColor: win.ccHalo
                         font.weight: win.ccMutedWeight
                            Accessible.role: Accessible.StaticText
@@ -1971,7 +1985,9 @@ Window {
                            color: win.ccMuted; font.family: Theme.font
                            font.pixelSize: Theme.callout
                            wrapMode: Text.Wrap }
-                    Text { text: win.status; color: win.ccMuted
+                    // Status embeds the SSID (batch706): PlainText.
+                    Text { textFormat: Text.PlainText
+                        text: win.status; color: win.ccMuted
                         style: win.ccTextStyle; styleColor: win.ccHalo
                         font.weight: win.ccMutedWeight
                            Accessible.role: Accessible.StaticText

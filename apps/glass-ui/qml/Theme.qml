@@ -349,9 +349,40 @@ QtObject {
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
     readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.04)
-    readonly property color hover: dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(0,0,0,0.07)
-    readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
+    // Increase Contrast strengthens hover/selection alpha
+    // (batch697 testing694 F10: alpha-fill was the only
+    // selected distinction, with no IC branch at all).
+    readonly property color hover: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.14))
+        : (dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(0,0,0,0.07))
+    readonly property color selection:
+        Qt.rgba(accent.r, accent.g, accent.b,
+                increaseContrast ? 0.45 : 0.28)
     readonly property color danger: "#e5484d"
+    // Finder tag colour (batch712, Testing batch709 F5/F9): the
+    // one colour table, shared by TagDots and the Get Info
+    // presets -- it used to live on an invisible TagDots instance
+    // inside GetInfo. Pale dots deepen in Light (they vanished
+    // on the light sidebar); red/blue/purple deepen in Light too
+    // now (fixed fills washed out on pure-white content and the
+    // blue dot vanished on accent selection). Increase Contrast
+    // / Reduce Transparency take one more step away from the
+    // surface. Custom tags and grey/gray share the grey grammar.
+    function tagColor(name) {
+        var c
+        switch (String(name).toLowerCase()) {
+        case "red":    c = dark ? "#e5484d" : "#c62f35"; break
+        case "orange": c = dark ? "#f08c2e" : "#c96a12"; break
+        case "yellow": c = dark ? "#e8b93e" : "#b8860b"; break
+        case "green":  c = dark ? "#46b96a" : "#2e8b4f"; break
+        case "blue":   c = dark ? "#0a84ff" : "#0060df"; break
+        case "purple": c = dark ? "#7d5cff" : "#5e3ae0"; break
+        default:       c = dark ? "#8e8e93" : "#6e6e73"; break
+        }
+        if (increaseContrast || reduceTransparency)
+            c = dark ? Qt.lighter(c, 1.25) : Qt.darker(c, 1.25)
+        return c
+    }
     // Round1 tokens (a8d49db4) consumer apps already read:
     // opaque accent fill, danger text/fill steps, neutral
     // focus ring (NO blue focus anywhere -- round1 21:30 auth

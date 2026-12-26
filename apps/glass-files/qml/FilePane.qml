@@ -17,23 +17,75 @@ Item {
     property var springLoader: null
     property var selectedRows: []
     property var columnPaths: []
+    // batch702 F7: the arrow anchor is the last-clicked row, not
+    // click-order [0] (Ctrl-click 9 then 2 stepped Down from 9).
+    property int anchorRow: -1
+    // batch702 F2: selection identity cache. reload() re-rows the
+    // model on filter/refresh/sort/external change and emits
+    // pathChanged either way; row indices alone then point at
+    // different files (or the selection was silently cleared).
+    // Cache the paths at selection time, remap on same-location
+    // reload, clear only when the location itself changed.
+    property var selectionPathsCache: []
+    property string lastLocation: ""
+    function locationKey() {
+        return model.path + "|" + model.specialMode + "|"
+               + model.tagFilter + "|" + model.activeSavedSearch }
     readonly property int selectedCount:
         model.viewMode === "columns" ? columnPaths.length
                                      : selectedRows.length
-    readonly property int selected: selectedRows.length > 0
-                                    ? selectedRows[0] : -1
+    // batch702 F3: columns selection is real selection (Space,
+    // Ctrl+D, menus); primaryPath is its anchor item.
+    readonly property bool hasSelection: selectedCount > 0
+    readonly property string primaryPath:
+        model.viewMode === "columns"
+            ? (columnPaths.length > 0 ? columnPaths[columnPaths.length - 1] : "")
+            : (selected >= 0 && model.infoMap(selected).path
+               ? String(model.infoMap(selected).path) : "")
+    readonly property int selected:
+        model.viewMode === "columns"
+            ? (columnPaths.length > 0
+               ? model.rowForPath(columnPaths[columnPaths.length - 1]) : -1)
+            : (selectedRows.indexOf(anchorRow) >= 0 ? anchorRow
+               : (selectedRows.length > 0 ? selectedRows[0] : -1))
     readonly property bool scrolledTop:
         model.viewMode === "list" ? fileList.scrolledTop
         : model.viewMode === "icons" ? iconView.scrolledTop
         : model.viewMode === "gallery" ? gallery.scrolledTop
-        : false
+        : columnView.scrolledTop
     signal activated()
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     signal newFolderRequested()
-    focus: active
+    // batch702 F4: tabbable pane with a visible ring; no focus:
+    // active binding pulling focus back from search/rename.
+    activeFocusOnTab: dual
+    Accessible.role: Accessible.Pane
+    Accessible.name: qsTr("%1 pane%2").arg(title())
+                     .arg(active ? qsTr(", active") : "")
+    onModelChanged: { lastLocation = locationKey()
+                      selectionPathsCache = [] }
+    Component.onCompleted: lastLocation = locationKey()
     function setSelection(rows) {
+        const added = rows.filter(r => selectedRows.indexOf(r) < 0)
+        if (rows.length === 1) anchorRow = rows[0]
+        else if (added.length === 1) anchorRow = added[0]
+        else if (rows.indexOf(anchorRow) < 0)
+            anchorRow = rows.length > 0 ? rows[rows.length - 1] : -1
         selectedRows = rows
+        selectionPathsCache = model.viewMode === "columns"
+                              ? [] : selectedPaths()
+        // Grouped grids step visually (batch704 F4): Down
+        // from an incomplete last row lands in the same
+        // column of the next group, not a blind +stride.
+        if (!horizontal && cur >= 0
+                && (model.viewMode === "icons"
+                    || model.viewMode === "gallery")) {
+            const gv = model.viewMode === "icons" ? iconView
+                                                  : gallery
+            if (gv.groupedActive)
+                next = gv.groupedVerticalTarget(cur, dir)
+        }
         fileList.selectedRows = rows
         iconView.selectedRows = rows
         gallery.selectedRows = rows
@@ -60,7 +112,60 @@ Item {
     // One arrow-key path for every view: columns move inside the
     // Miller column, grids step by a row, list by one; the new
     // selection is always scrolled into view.
-    function moveSelection(dir, horizontal) {
+    // Keyboard grammar (batch697 testing694 F7): Shift+arrow
+    // extends from an anchor, Home/End/Page jump, type-select
+    // by first letters (Finder), shared by every view.
+    property int anchorRow: -1
+    property string typeBuffer: ""
+    property double typeStamp: 0
+    function ensureRowVisible(row) {
+        if (model.viewMode === "list") fileList.ensureVisible(row)
+        else if (model.viewMode === "icons") iconView.ensureVisible(row)
+        else if (model.viewMode === "gallery") gallery.ensureVisible(row) }
+    function selectRange(to, extend) {
+        if (model.count === 0) return
+        const next = Math.max(0, Math.min(model.count - 1, to))
+        // batch702 F7: horizontal stops at the visual row edge
+        // (Finder), never wraps to the next row.
+        if (horizontal && cur >= 0
+                && (model.viewMode === "icons"
+                    || model.viewMode === "gallery")) {
+            const stride = model.viewMode === "icons"
+                           ? iconView.stride() : gallery.stride()
+            if ((dir > 0 && cur % stride === stride - 1)
+                    || (dir < 0 && cur % stride === 0)) return
+        }
+        if (extend && anchorRow >= 0) {
+            let rows = []
+            for (let i = Math.min(anchorRow, next);
+                 i <= Math.max(anchorRow, next); ++i) rows.push(i)
+            setSelection(rows)
+        } else { anchorRow = next; setSelection([next]) }
+        ensureRowVisible(next) }
+    function jumpSelection(where, extend) {
+        if (model.viewMode === "columns" || model.count === 0) return
+        const page = model.viewMode === "icons" ? iconView.stride() * 4
+                   : model.viewMode === "gallery" ? gallery.stride() * 4
+                   : 10
+        const cur = selected < 0 ? 0 : selected
+        selectRange(where === "home" ? 0
+                    : where === "end" ? model.count - 1
+                    : where === "pageUp" ? cur - page
+                    : cur + page, extend) }
+    function typeSelect(ch) {
+        if (model.viewMode === "columns" || model.count === 0) return
+        const now = Date.now()
+        typeBuffer = now - typeStamp > 900 ? ch : typeBuffer + ch
+        typeStamp = now
+        const needle = typeBuffer.toLowerCase()
+        const start = selected < 0 ? 0 : selected
+        for (let k = 0; k < model.count; ++k) {
+            const i = (start + k) % model.count
+            const e = model.entryForRow(i)
+            const nm = String(e.displayName || e.name || "")
+            if (nm.toLowerCase().indexOf(needle) === 0) {
+                selectRange(i, false); return } } }
+    function moveSelection(dir, horizontal, extend) {
         if (model.viewMode === "columns") {
             if (horizontal) columnView.moveColumn(dir)
             else columnView.moveSelection(dir)
@@ -73,21 +178,25 @@ Item {
         else if (!horizontal && model.viewMode === "gallery")
             step = dir * gallery.stride()
         var cur = selected
+        if (extend && selectedRows.indexOf(anchorRow) < 0)
+            anchorRow = cur
+        // Shift-extend steps from the far edge of the range.
+        if (extend && anchorRow >= 0 && selectedRows.length > 0)
+            cur = dir > 0 ? selectedRows[selectedRows.length - 1]
+                          : selectedRows[0]
         var next = cur < 0 ? (dir > 0 ? 0 : model.count - 1)
                    : Math.max(0, Math.min(model.count - 1, cur + step))
-        setSelection([next])
-        if (model.viewMode === "list") fileList.ensureVisible(next)
-        else if (model.viewMode === "icons") iconView.ensureVisible(next)
-        else if (model.viewMode === "gallery") gallery.ensureVisible(next)
+        selectRange(next, extend === true)
     }
     // Return/Enter on the selection, every view: columns keep
     // theirs as paths (selectedRows is empty there, so the old
     // openIndex(selected) shortcut silently did nothing).
     function openSelected() {
-        if (model.viewMode === "columns") {
-            if (columnPaths.length === 1)
-                model.openPath(columnPaths[0])
-        } else if (selected >= 0) model.openIndex(selected)
+        // batch702 F3: Return opens every selected item (Finder);
+        // a single folder navigates, as before.
+        const paths = selectedPaths()
+        for (let i = 0; i < paths.length; ++i)
+            model.openPath(paths[i])
     }
     function selectAll() {
         if (model.viewMode === "columns") { columnView.selectAll(); return }
@@ -116,20 +225,26 @@ Item {
     // In-place reorder (tag edit while grouped by tags): capture
     // the selected paths before the rows move, remap them after,
     // so selection/inspector stay on the same files.
-    property var reorderPaths: []
+    function remapSelectionByPath() {
+        if (model.viewMode === "columns") return
+        let rows = []
+        for (let i = 0; i < selectionPathsCache.length; ++i) {
+            const r = model.rowForPath(selectionPathsCache[i])
+            if (r >= 0) rows.push(r) }
+        setSelection(rows) }
     Connections { target: root.model as QtObject
-        function onEntriesWillReorder() {
-            root.reorderPaths = root.selectedPaths() }
-        function onEntriesReordered() {
-            if (root.model.viewMode === "columns") return
-            let rows = []
-            for (let i = 0; i < root.reorderPaths.length; ++i) {
-                const r = root.model.rowForPath(root.reorderPaths[i])
-                if (r >= 0) rows.push(r) }
-            root.reorderPaths = []
-            root.setSelection(rows) }
+        function onEntriesReordered() { root.remapSelectionByPath() }
         function onPathChanged() {
-            root.setSelection([])
+            // batch702 F2/F5: reload() emits pathChanged for both
+            // navigation and in-place re-rowing. Location change
+            // clears; same location remaps by identity and
+            // re-probes a live drop against the new rows/path.
+            const key = root.locationKey()
+            if (key !== root.lastLocation) {
+                root.lastLocation = key
+                root.setSelection([])
+            } else root.remapSelectionByPath()
+            paneDrop.reprobe()
             if ((root.model.tagFilter.length > 0
                     || root.model.specialMode.length > 0)
                     && root.model.viewMode === "columns")
@@ -138,36 +253,53 @@ Item {
         function onViewModeChanged() {
             if (root.model.viewMode === "columns") root.setSelection([])
         } }
-    // Any press inside the pane makes it the keyboard pane; child
-    // handlers still receive the press (TapHandler only observes).
-    TapHandler { acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onTapped: { root.activated(); root.forceActiveFocus() } }
+    // batch702 F1/F4: any press (left/right/middle) inside the
+    // pane makes it the keyboard pane ON PRESS, before any
+    // context menu is built from the active pane; child handlers
+    // still receive the press (TapHandler only observes). Only a
+    // left tap away from the scrollbar edge takes keyboard focus,
+    // so right-clicking never steals typing from search/rename.
+    TapHandler {
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onPressedChanged: if (pressed) root.activated()
+        onTapped: (eventPoint, button) => {
+            if (button === Qt.LeftButton
+                    && eventPoint.position.x < root.width - 16)
+                root.forceActiveFocus() } }
     // Pane header (dual mode only): which folder, how much, and the
     // accent dot on the keyboard pane. Single mode keeps the
     // toolbar title + bottom path bar, mac grammar.
     Item { id: header; visible: root.dual
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: visible ? 36 : 0
+        // batch702 F9: mirror in RTL, literal folder names,
+        // plural count, count-only detail at narrow widths.
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         Rectangle { anchors.left: parent.left; anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             width: 7; height: 7; radius: 3.5
             color: root.active ? Theme.accentText : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 28
             anchors.verticalCenter: parent.verticalCenter
-            text: root.title()
+            text: root.title(); textFormat: Text.PlainText
             color: root.active ? Theme.text : Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             font.weight: root.active ? Font.DemiBold : Font.Normal
             elide: Text.ElideRight
-            width: Math.max(0, parent.width * 0.45 - 28) }
+            width: Math.max(0, parent.width * (parent.width < 360
+                                               ? 0.58 : 0.45) - 28) }
         Text { anchors.right: parent.right; anchors.rightMargin: 14
             anchors.left: parent.left; anchors.leftMargin: parent.width * 0.5
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle
+            textFormat: Text.PlainText
             text: root.model.specialMode.length > 0
-                  ? qsTr("%1 items").arg(root.model.count)
+                      || parent.width < 360
+                  ? qsTr("%n item(s)", "", root.model.count)
                   : root.model.path + "  ·  "
-                    + qsTr("%1 items").arg(root.model.count)
+                    + qsTr("%n item(s)", "", root.model.count)
             color: Theme.muted; font.family: Theme.font
             font.pixelSize: Theme.subhead }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
@@ -177,8 +309,12 @@ Item {
         anchors.top: header.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
         FileList { id: fileList; anchors.fill: parent
-            visible: root.model.viewMode === "list"
-            opacity: visible ? 1 : 0
+            // batch702 F8: outgoing view stays visible while
+            // it fades; only the current view takes input.
+            visible: opacity > 0.01
+                     || root.model.viewMode === "list"
+            enabled: root.model.viewMode === "list"
+            opacity: root.model.viewMode === "list" ? 1 : 0
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
@@ -190,8 +326,12 @@ Item {
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
             onNewFolderRequested: root.newFolderRequested() }
         IconView { id: iconView; anchors.fill: parent
-            visible: root.model.viewMode === "icons"
-            opacity: visible ? 1 : 0
+            // batch702 F8: outgoing view stays visible while
+            // it fades; only the current view takes input.
+            visible: opacity > 0.01
+                     || root.model.viewMode === "icons"
+            enabled: root.model.viewMode === "icons"
+            opacity: root.model.viewMode === "icons" ? 1 : 0
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
@@ -203,18 +343,29 @@ Item {
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
             onNewFolderRequested: root.newFolderRequested() }
         ColumnView { id: columnView; anchors.fill: parent
-            visible: root.model.viewMode === "columns"
-            opacity: visible ? 1 : 0
+            // batch702 F8: outgoing view stays visible while
+            // it fades; only the current view takes input.
+            visible: opacity > 0.01
+                     || root.model.viewMode === "columns"
+            enabled: root.model.viewMode === "columns"
+            opacity: root.model.viewMode === "columns" ? 1 : 0
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
             springLoader: root.springLoader
             onPaneActivated: root.activated()
-            onSelectionChanged: paths => root.columnPaths = paths }
+            onSelectionChanged: paths => root.columnPaths = paths
+            onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
+            onBackgroundContext: (x, y) => root.backgroundContext(x, y)
+            onNewFolderRequested: root.newFolderRequested() }
         GalleryView { id: gallery; anchors.fill: parent
-            visible: root.model.viewMode === "gallery"
-            opacity: visible ? 1 : 0
+            // batch702 F8: outgoing view stays visible while
+            // it fades; only the current view takes input.
+            visible: opacity > 0.01
+                     || root.model.viewMode === "gallery"
+            enabled: root.model.viewMode === "gallery"
+            opacity: root.model.viewMode === "gallery" ? 1 : 0
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
@@ -228,34 +379,51 @@ Item {
         // Background drop: the pane's current folder. Folder rows
         // inside the views are deeper DropAreas and win over this.
         // Recents/tag views have no folder to drop into: refuse.
+        // batch702 F5: covers the dual header too (negative top
+        // margin), re-probes when the drag moves (modifier /
+        // proposed-action change), the path springs, or the
+        // folder-hover gate flips mid-drag.
         DropArea { id: paneDrop; anchors.fill: parent
+            anchors.topMargin: -header.height
             keys: ["text/uri-list"]
             property string dropAction: ""
+            property var dragEvent: null
+            function visibleHover() {
+                // batch702 F8: only the visible view's folder
+                // hover gates the pane drop, never a hidden view's.
+                return root.model.viewMode === "list"
+                       ? fileList.folderDropHover
+                       : root.model.viewMode === "icons"
+                       ? iconView.folderDropHover
+                       : root.model.viewMode === "gallery"
+                       ? gallery.folderDropHover
+                       : columnView.folderDropHover }
             // Stand down while a folder row inside a view is the
             // hovered drop target: overlapping DropAreas would
             // otherwise both accept and transfer twice.
             enabled: root.model.specialMode.length === 0
                      && root.model.tagFilter.length === 0
                      && !root.model.inArchive
-                     && fileList.folderDropHover === 0
-                     && iconView.folderDropHover === 0
-                     && gallery.folderDropHover === 0
-                     && columnView.folderDropHover === 0
-            onEntered: drag => {
+                     && visibleHover() === 0
+            function reprobe() {
+                if (!containsDrag || !dragEvent) return
                 dropAction = root.dropHandler
-                    ? root.dropHandler("probe", drag, root.model.path,
-                                       root.model) : ""
+                    ? root.dropHandler("probe", dragEvent,
+                                       root.model.path, root.model) : ""
                 if (dropAction.length > 0)
-                    drag.accept(dropAction === "move" ? Qt.MoveAction
-                                                       : Qt.CopyAction)
-                else drag.accepted = false }
-            onExited: dropAction = ""
+                    dragEvent.accept(dropAction === "move"
+                                     ? Qt.MoveAction : Qt.CopyAction)
+                else dragEvent.accepted = false }
+            onEnabledChanged: reprobe()
+            onEntered: drag => { dragEvent = drag; reprobe() }
+            onPositionChanged: drag => { dragEvent = drag; reprobe() }
+            onExited: { dropAction = ""; dragEvent = null }
             onDropped: drop => {
                 if (root.springLoader) root.springLoader.commit()
                 const a = root.dropHandler
                     ? root.dropHandler("drop", drop, root.model.path,
                                        root.model) : ""
-                dropAction = ""
+                dropAction = ""; dragEvent = null
                 if (a.length > 0)
                     drop.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
                 else drop.accepted = false }
@@ -268,14 +436,17 @@ Item {
                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.07)
                                   : Qt.rgba(0, 0, 0, 0.05)
                 border.width: 2; border.color: Theme.focusRing
-                Rectangle { anchors.top: parent.top; anchors.topMargin: 12
+                // batch702 F10: liquid-glass capsule (Clear truly
+                // clear, wallpaper colour carries it), not a flat
+                // solid sticker; label stays literal PlainText.
+                GlassCapsule { anchors.top: parent.top
+                    anchors.topMargin: 12
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(dropLabel.implicitWidth + 28,
                                     parent.width - 32)
                     height: 30
-                    radius: height / 2; color: Theme.panelColor
-                    border.width: 1; border.color: Theme.hairline
                     Text { id: dropLabel; anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         width: Math.min(implicitWidth,
                                         parent.parent.width - 60)
                         elide: Text.ElideMiddle
@@ -289,9 +460,14 @@ Item {
                               : qsTr("Move to %1").arg(root.title()) } } } }
     }
     // Keyboard-pane ring in dual mode (neutral, stronger when active).
-    Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
+    // batch702 F10/F4: inset ring matching the pane corners,
+    // below the drop highlight's label layer, stronger on
+    // keyboard focus so Tab position is visible.
+    Rectangle { anchors.fill: parent; anchors.margins: 1
+        radius: Theme.radiusCard
         color: "transparent"
-        visible: root.dual; z: 20
-        border.width: root.active ? 2 : 1
-        border.color: root.active ? Theme.focusRing : Theme.hairline }
+        visible: root.dual || root.activeFocus; z: 19
+        border.width: root.activeFocus ? 2 : (root.active ? 2 : 1)
+        border.color: root.active || root.activeFocus
+                      ? Theme.focusRing : Theme.hairline }
 }

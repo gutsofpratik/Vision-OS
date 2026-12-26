@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "volumemerge.h"
 #include <QClipboard>
 #include <QFile>
 #include <QGuiApplication>
@@ -416,61 +417,11 @@ void DisksBackend::rebuildMounts() {
             {QStringLiteral("usedFraction"),
              total > 0 ? double(used) / double(total) : 0.0}};
     }
-    // One physical filesystem = ONE volume row (Pratik Dec 23
-    // photo: VISION_ROOT appeared five times). Btrfs subvolumes
-    // (@, @home, @snapshots, @var-log…) share one device/UUID and
-    // one label; they are mount points of the same volume, not
-    // separate volumes -- mac Disk Utility shows the volume once.
-    // Same for bind aliases. Keep the best mount ("/" first, then
-    // shortest) and record every subvolume mount on the kept row.
+    // One physical filesystem = ONE volume row; identity is
+    // device + UUID so cloned drives sharing a UUID stay two
+    // rows (volumemerge.h, backend batch703).
+    m_mounts = disksmerge::mergeMountedVolumes(m_mounts);
     {
-        auto rank = [](const QVariantMap& m) {
-            const QString mp = m.value(QStringLiteral("mountPoint")).toString();
-            if (mp == QStringLiteral("/")) return 0;
-            if (mp == QStringLiteral("/home")) return 1;
-            return 2 + int(mp.size());
-        };
-        QMap<QString, int> bestByKey;
-        QVariantList deduped;
-        for (const QVariant& v : m_mounts) {
-            QVariantMap m = v.toMap();
-            const QString device = m.value(QStringLiteral("device")).toString();
-            if (!device.startsWith(QStringLiteral("/dev/"))) {
-                deduped << v; continue;
-            }
-            const QString uuid = m.value(QStringLiteral("uuid")).toString();
-            const QString key = !uuid.isEmpty()
-                ? QStringLiteral("uuid:") + uuid
-                : QStringLiteral("dev:") + device;
-            const QString sub = m.value(QStringLiteral("subvol")).toString();
-            const QString mp = m.value(QStringLiteral("mountPoint")).toString();
-            const QString entry = sub.isEmpty() ? mp
-                : sub + QStringLiteral(" → ") + mp;
-            if (!bestByKey.contains(key)) {
-                m.insert(QStringLiteral("subvolumes"),
-                         QStringList{entry});
-                bestByKey.insert(key, deduped.size());
-                deduped << m; continue;
-            }
-            const int idx = bestByKey.value(key);
-            QVariantMap kept = deduped.at(idx).toMap();
-            QStringList subs = kept.value(QStringLiteral("subvolumes"))
-                                   .toStringList();
-            if (!subs.contains(entry)) subs << entry;
-            if (rank(m) < rank(kept)) {
-                m.insert(QStringLiteral("subvolumes"), subs);
-                // A merged system volume is not a "data" volume
-                // just because @home was seen first.
-                if (m.value(QStringLiteral("mountPoint")).toString()
-                        == QStringLiteral("/"))
-                    m.insert(QStringLiteral("role"), QString());
-                deduped[idx] = m;
-            } else {
-                kept.insert(QStringLiteral("subvolumes"), subs);
-                deduped[idx] = kept;
-            }
-        }
-        m_mounts = deduped;
         // mountedDevices must reflect the merged rows too, so the
         // unmounted pass below cannot re-add a merged filesystem.
         mountedDevices.clear();
@@ -479,20 +430,18 @@ void DisksBackend::rebuildMounts() {
                 v.toMap().value(QStringLiteral("device")).toString());
     }
     // Unmounted filesystems lsblk can see (real partitions only).
-    // A filesystem already listed mounted (same device OR same
-    // UUID via another path) must never reappear as unmounted.
-    QSet<QString> listedUuids, listedDevices;
-    for (const QVariant& v : m_mounts) {
-        const QVariantMap m = v.toMap();
-        listedDevices.insert(m.value(QStringLiteral("device")).toString());
-        const QString u = m.value(QStringLiteral("uuid")).toString();
-        if (!u.isEmpty()) listedUuids.insert(u);
-    }
+    // A device already listed mounted must never reappear as
+    // unmounted. Suppression is by device only, never UUID alone
+    // (backend batch703): a cloned partition sharing the mounted
+    // volume's UUID is a different volume and stays listed.
+    QSet<QString> listedDevices;
+    for (const QVariant& v : m_mounts)
+        listedDevices.insert(
+            v.toMap().value(QStringLiteral("device")).toString());
     for (auto it = blocks.constBegin(); it != blocks.constEnd(); ++it) {
         const BlockInfo& b = it.value();
         if (mountedDevices.contains(it.key())
             || listedDevices.contains(it.key())
-            || (!b.uuid.isEmpty() && listedUuids.contains(b.uuid))
             || !b.mountPoint.isEmpty()
             || b.fstype.isEmpty() || b.fstype == QStringLiteral("swap")
             || b.size <= 0
@@ -539,7 +488,6 @@ void DisksBackend::rebuildMounts() {
             {QStringLiteral("usedPercent"), 0},
             {QStringLiteral("usedFraction"), 0.0}};
         listedDevices.insert(it.key());
-        if (!b.uuid.isEmpty()) listedUuids.insert(b.uuid);
     }
     auto groupRank = [](const QString& g) {
         return g == QStringLiteral("Internal") ? 0

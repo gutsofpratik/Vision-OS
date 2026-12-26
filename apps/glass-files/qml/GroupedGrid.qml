@@ -9,15 +9,21 @@ import GlassUI
 // drop/spring grammar via the owning view. Sections come from
 // the model's groupSections() and refresh on every reload,
 // regroup, resort, filter change, tag edit and in-place reorder.
-// Honest limit: grouped cells are all instantiated (no
-// virtualisation), so above kGroupedCellCap the view falls back
-// to the virtualised GridView (rows stay in group order, headers
-// are dropped) -- instantiating every cell of a 3,000-item folder
-// froze Files for 30s+ on open (verified Dec 22), which read as
-// the explorer crashing. Small folders keep real headers.
+// Honest limit: grouped cells are windowed (only near-viewport
+// cells instantiate, see the Loader below) but the layout still
+// measures every section, so above groupedCellCap the view falls
+// back to the virtualised GridView (rows stay in group order,
+// headers are dropped) -- instantiating every cell of a
+// 3,000-item folder froze Files for 30s+ on open (verified
+// Dec 22), which read as the explorer crashing. The fallback is
+// announced in-view (cappedOut notice), never silent, and the
+// scroll/selection anchor survives the swap both ways.
 Item {
     id: root
     required property var view
+    // The owning view's virtualised GridView, for anchor
+    // hand-off when the cap swaps layouts (batch704 F1).
+    property var fallbackGrid: null
     property int itemWidth: 104
     property int itemHeight: 116
     property int cellSpacing: 8
@@ -31,6 +37,28 @@ Item {
     readonly property int groupedCellCap: 800
     readonly property bool grouped: view.model.groupBy !== "none"
                                     && view.model.count <= groupedCellCap
+    // Scroll-edge + arrow stride read the VISIBLE layout
+    // (batch697 testing694 F4/F5): grouped scrolls this
+    // Flickable, not the hidden GridView, and its Flow packs
+    // floor((W+spacing)/(itemWidth+spacing)) per row.
+    readonly property bool scrolledTop: grouped && flick.contentY > 2
+    property alias flickItem: flick
+    property bool flickInteractive: true
+    function perRow() { return Math.max(1, Math.floor(
+        (flick.width + cellSpacing) / (itemWidth + cellSpacing))) }
+    function cellsInRect(x, y, w, h) {
+        let rows = []
+        collectCells(flick.contentItem, x, y, w, h, rows)
+        return rows }
+    function collectCells(item, x, y, w, h, rows) {
+        for (let i = 0; i < item.children.length; ++i) {
+            const child = item.children[i]
+            if (child.view === root.view && child.row !== undefined) {
+                const p = child.mapToItem(root.view, 0, 0)
+                if (p.x < x + w && p.x + child.width > x
+                        && p.y < y + h && p.y + child.height > y)
+                    rows.push(child.row)
+            } else collectCells(child, x, y, w, h, rows) } }
     property var sections: []
     property int sectionsRevision: 0
     function refreshSections() {
@@ -76,7 +104,7 @@ Item {
         id: flick
         anchors.fill: parent; anchors.margins: 20; clip: true
         visible: root.grouped
-        interactive: !root.view.dragging
+        interactive: root.flickInteractive && !root.view.dragging
         contentWidth: width; contentHeight: col.implicitHeight
         // ColumnLayout, not Column: a plain Column positioner
         // inside a Flickable does not reflow Repeater delegates
@@ -89,13 +117,19 @@ Item {
                     required property var modelData
                     Layout.fillWidth: true; spacing: 8
                     Text { text: sec.modelData.label
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true; elide: Text.ElideRight
-                        leftPadding: 4
+                        horizontalAlignment:
+                            Qt.application.layoutDirection
+                                === Qt.RightToLeft
+                            ? Text.AlignRight : Text.AlignLeft
+                        leftPadding: 4; rightPadding: 4
                         color: Theme.muted
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
                         font.weight: Font.DemiBold }
                     Flow { Layout.fillWidth: true
+                        layoutDirection: Qt.application.layoutDirection
                         spacing: root.cellSpacing
                         // Explicit height from the row count:
                         // the layout needs it before the Flow

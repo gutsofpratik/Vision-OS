@@ -28,6 +28,7 @@
 //    summary likewise does not block a later real one.
 // Episode cap (100), title-required, summary strip/truncate and
 // first-summary-wins are unchanged. Harness NOT VM.
+#include <QHash>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -45,11 +46,88 @@ struct Result {
     QString errorString;
 };
 
+// Backend batch723: summaries are HTML, commonly double-encoded
+// (the XML layer turns &lt;p&gt;/&amp;amp; into <p>/&amp;, CDATA
+// carries the HTML verbatim), so after tag stripping the text
+// still held entities and episodes read "Tom &amp; Jerry&nbsp;—
+// it&#8217;s &quot;great&quot;". Decode once, after stripping, so
+// a literal &lt;b&gt; mention survives as text and &amp;amp;
+// becomes &amp; (never double-decoded to &). Unknown or invalid
+// entities (bad hex, NUL, surrogates, out of range) stay verbatim.
+inline QString decodeHtmlEntities(const QString& in) {
+    static const QHash<QString, QString> named = {
+        {QStringLiteral("amp"), QStringLiteral("&")},
+        {QStringLiteral("lt"), QStringLiteral("<")},
+        {QStringLiteral("gt"), QStringLiteral(">")},
+        {QStringLiteral("quot"), QStringLiteral("\"")},
+        {QStringLiteral("apos"), QStringLiteral("'")},
+        {QStringLiteral("nbsp"), QStringLiteral(" ")},
+        {QStringLiteral("hellip"), QStringLiteral("…")},
+        {QStringLiteral("mdash"), QStringLiteral("—")},
+        {QStringLiteral("ndash"), QStringLiteral("–")},
+        {QStringLiteral("lsquo"), QStringLiteral("‘")},
+        {QStringLiteral("rsquo"), QStringLiteral("’")},
+        {QStringLiteral("ldquo"), QStringLiteral("“")},
+        {QStringLiteral("rdquo"), QStringLiteral("”")},
+        {QStringLiteral("copy"), QStringLiteral("©")},
+        {QStringLiteral("reg"), QStringLiteral("®")},
+        {QStringLiteral("trade"), QStringLiteral("™")},
+        {QStringLiteral("deg"), QStringLiteral("°")},
+        {QStringLiteral("middot"), QStringLiteral("·")},
+        {QStringLiteral("bull"), QStringLiteral("•")},
+        {QStringLiteral("laquo"), QStringLiteral("«")},
+        {QStringLiteral("raquo"), QStringLiteral("»")},
+        {QStringLiteral("eacute"), QStringLiteral("é")},
+        {QStringLiteral("egrave"), QStringLiteral("è")},
+        {QStringLiteral("agrave"), QStringLiteral("à")},
+        {QStringLiteral("ccedil"), QStringLiteral("ç")},
+        {QStringLiteral("uuml"), QStringLiteral("ü")},
+        {QStringLiteral("ouml"), QStringLiteral("ö")},
+        {QStringLiteral("auml"), QStringLiteral("ä")},
+        {QStringLiteral("szlig"), QStringLiteral("ß")},
+        {QStringLiteral("ntilde"), QStringLiteral("ñ")},
+    };
+    QString out;
+    out.reserve(in.size());
+    for (int i = 0; i < in.size();) {
+        if (in[i] != QLatin1Char('&')) { out += in[i++]; continue; }
+        const int semi = in.indexOf(QLatin1Char(';'), i + 1);
+        // Longest valid entity here is &#x10FFFF; / &hellip; --
+        // anything longer or unterminated is plain text.
+        if (semi < 0 || semi - i > 10) { out += in[i++]; continue; }
+        const QString body = in.mid(i + 1, semi - i - 1);
+        QString decoded;
+        if (body.startsWith(QLatin1Char('#'))) {
+            bool ok = false;
+            const uint cp = (body.size() > 1
+                             && (body[1] == QLatin1Char('x')
+                                 || body[1] == QLatin1Char('X')))
+                ? body.mid(2).toUInt(&ok, 16)
+                : body.mid(1).toUInt(&ok, 10);
+            if (ok && cp > 0 && cp <= 0x10FFFF
+                && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+                const char32_t c32 = char32_t(cp);
+                decoded = QString::fromUcs4(&c32, 1);
+            }
+        } else {
+            decoded = named.value(body);
+        }
+        if (decoded.isEmpty()) { out += in[i++]; continue; }
+        out += decoded;
+        i = semi + 1;
+    }
+    return out;
+}
+
 inline QString stripHtml(const QString& in) {
     QString s = in;
     s.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
-    s = s.simplified();
-    if (s.size() > 280) s = s.left(280) + QStringLiteral("…");
+    s = decodeHtmlEntities(s).simplified();
+    if (s.size() > 280) {
+        s = s.left(280);
+        if (!s.isEmpty() && s.back().isHighSurrogate()) s.chop(1);
+        s += QStringLiteral("…");
+    }
     return s;
 }
 

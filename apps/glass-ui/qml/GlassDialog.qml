@@ -190,7 +190,10 @@ Item {
                                 name: root._hasIcon ? root.icon : ""
                                 width: 40; height: 40
                                 color: Theme.appAccentText }
+                    // Title may embed untrusted names
+                    // (batch706): PlainText, never AutoText.
                     Text { visible: root._hasTitle
+                           textFormat: Text.PlainText
                            width: parent.width; wrapMode: Text.Wrap
                            text: root._hasTitle ? root.title : ""
                            color: Theme.text; font.family: Theme.font
@@ -199,6 +202,7 @@ Item {
                            horizontalAlignment: root.centered
                                ? Text.AlignHCenter : Text.AlignLeft }
                     Text { visible: root._hasMessage
+                           textFormat: Text.PlainText
                            width: parent.width; wrapMode: Text.Wrap
                            text: root._hasMessage ? root.message : ""
                            color: Theme.muted; font.family: Theme.font

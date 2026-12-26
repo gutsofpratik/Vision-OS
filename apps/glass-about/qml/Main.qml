@@ -15,8 +15,27 @@ GlassWindow {
     // name, Processor/Graphics/Memory, More Info…). The full
     // System Information tree is behind More Info, not the face.
     property bool details: false
+    // batch717 F8: card is fixed-size (macOS About card); only the
+    // System Information face resizes/zooms/full-screens.
+    resizable: win.details
     width: details ? 920 : 308; height: details ? 640 : 486
     minimumWidth: details ? 860 : 308; minimumHeight: details ? 560 : 486
+    maximumWidth: details ? 10000 : 308; maximumHeight: details ? 10000 : 486
+    // Face switch recentres on the old centre, clamped on-screen,
+    // so a card at a corner never pushes details off-screen.
+    function setDetails(v) {
+        if (win.details === v) return
+        var nw = v ? 920 : 308, nh = v ? 640 : 486
+        var cx = win.x + win.width / 2, cy = win.y + win.height / 2
+        win.details = v
+        var g = win.screen ? win.screen.availableGeometry : null
+        var nx = Math.round(cx - nw / 2), ny = Math.round(cy - nh / 2)
+        if (g) {
+            nx = Math.max(g.x, Math.min(nx, g.x + g.width - nw))
+            ny = Math.max(g.y, Math.min(ny, g.y + g.height - nh))
+        }
+        win.x = nx; win.y = ny
+    }
     visible: true
     title: details ? qsTr("System Information") : qsTr("About This Computer")
     color: "transparent"
@@ -32,7 +51,6 @@ GlassWindow {
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("Edit"), items: [
             { label: qsTr("Copy"), action: "app:copy" },
-            { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
@@ -42,10 +60,10 @@ GlassWindow {
             { label: qsTr("About System Information"), action: "app:about" } ] } ]
     onMenuAction: actionId => {
         if (actionId === "refresh") win.doRefresh()
-        else if (actionId === "copy-report") {
-            win.copied = About.copySummary()
-            if (win.copied) copiedTimer.restart() }
+        else if (actionId === "copy-report") win.copyReport()
         else if (actionId === "save-report") win.saveReport()
+        else if (actionId === "copy") win.copySelectedRow()
+        else if (actionId === "select-all") win.selectAllRows()
     }
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -61,28 +79,66 @@ GlassWindow {
     // glyph to spin, so the button takes the selected wash +
     // "Refreshing" name briefly instead of acting silently.
     property bool refreshing: false
-    Timer { id: refreshTimer; interval: 650
-            onTriggered: win.refreshing = false }
-    function doRefresh() {
-        About.refresh(); win.copied = false
-        win.refreshing = true; refreshTimer.restart()
-    }
+    // batch717 F6: one status, shown on BOTH faces, kept until the
+    // next action (no auto-vanish), failures surfaced like saves.
     property bool copied: false
     property string saveStatus: ""
     property bool saveFailed: false
-    Timer { id: copiedTimer; interval: 2200
-            onTriggered: win.copied = false }
-    Timer { id: saveTimer; interval: 4200
-            onTriggered: win.saveStatus = "" }
+    function clearStatus() {
+        win.copied = false; win.saveStatus = ""; win.saveFailed = false
+    }
+    function copyReport() {
+        win.copied = About.copySummary()
+        win.saveFailed = !win.copied
+        win.saveStatus = win.copied ? "" : qsTr("Could not copy report")
+    }
+    function doRefresh() {
+        if (win.refreshing) return
+        win.clearStatus(); win.refreshing = true
+        // Busy state paints first; the synchronous sweep runs after.
+        Qt.callLater(function() {
+            About.refresh(); win.revalidateSelection()
+            win.refreshing = false
+        })
+    }
     function saveReport() {
         var r = About.saveSummary()
+        win.copied = false
         win.saveFailed = !r["ok"]
         win.saveStatus = r["ok"]
             ? qsTr("Saved to %1").arg(r["path"])
             : r["error"]
-        saveTimer.restart()
     }
     Shortcut { sequence: "Ctrl+S"; onActivated: win.saveReport() }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: win.copyReport() }
+    Shortcut { sequence: "Ctrl+R"; onActivated: win.doRefresh() }
+    // batch717 F1: Esc returns details -> card (fullscreen Esc is
+    // GlassWindow's own, hence the guard).
+    Shortcut { sequence: "Escape"
+               enabled: win.details && !win.isFullScreen
+               onActivated: win.setDetails(false) }
+    // batch717 F2: selected detail row(s) for Edit > Copy.
+    property int selectedRow: -1
+    property bool allRowsSelected: false
+    function rowText(r) { return r.label + ": " + r.value }
+    function copySelectedRow() {
+        if (!win.currentNode || win.currentNode.rows.length === 0) return
+        var text = ""
+        if (win.allRowsSelected)
+            text = win.currentNode.rows.map(win.rowText).join("\n")
+        else if (win.selectedRow >= 0
+                 && win.selectedRow < win.currentNode.rows.length)
+            text = win.rowText(win.currentNode.rows[win.selectedRow])
+        else return
+        if (!About.copyText(text)) {
+            win.saveFailed = true
+            win.saveStatus = qsTr("Could not copy report")
+        } else { win.saveFailed = false
+                 win.saveStatus = qsTr("Row copied") }
+    }
+    function selectAllRows() {
+        win.allRowsSelected = true; win.selectedRow = -1
+    }
 
     // Selection: category index + child name ("" = category overview).
     property int catIndex: 0
@@ -95,13 +151,26 @@ GlassWindow {
         if (!win.category) return null
         if (win.childName.length === 0) return win.category
         for (var i = 0; i < win.category.children.length; ++i)
-            if (win.category.children[i].name === win.childName)
+            if (win.category.children[i].key === win.childName)
                 return win.category.children[i]
         return win.category
+    }
+    // batch717 F7: after refresh, a vanished child must not leave
+    // breadcrumb/title claiming it with no tree row selected.
+    function revalidateSelection() {
+        if (win.catIndex >= About.tree.length) {
+            win.catIndex = 0; win.childName = ""; return
+        }
+        if (win.childName.length === 0) return
+        var kids = win.category ? win.category.children : []
+        for (var i = 0; i < kids.length; ++i)
+            if (kids[i].key === win.childName) return
+        win.childName = ""
     }
     function select(cat, child) {
         if (cat === win.catIndex && child === win.childName) return
         win.catIndex = cat; win.childName = child
+        win.selectedRow = -1; win.allRowsSelected = false
         rowsFlick.contentY = 0
         if (!Theme.reduceMotion) {
             rowsCol.opacity = 0.35; rowsFade.restart()
@@ -140,6 +209,10 @@ GlassWindow {
         // direct binding: releasing focus first avoids Qt's
         // "Cannot set activeFocusOnTab to false once item is
         // the active focus item" warning on collapse/hide.
+        Keys.onUpPressed: { var n = tr.nextItemInFocusChain(false)
+                            if (n) n.forceActiveFocus() }
+        Keys.onDownPressed: { var n = tr.nextItemInFocusChain(true)
+                              if (n) n.forceActiveFocus() }
         property bool _tabFlag: true
         implicitWidth: 96
         width: Math.max(96, parent ? parent.width : 220)
@@ -165,6 +238,7 @@ GlassWindow {
             }
             tr._liveWatched = []
             var it = tr
+               textFormat: Text.PlainText
             while (it) {
                 it.visibleChanged.connect(tr._refreshLive)
                 it.enabledChanged.connect(tr._refreshLive)
@@ -407,6 +481,8 @@ GlassWindow {
 
     // Integrated tree sidebar; traffic lights live inside it.
     GlassSidebar { id: sidebar; visible: width > 1; clip: true
+                 LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                 LayoutMirroring.childrenInherit: true
                  scrollEdge: true
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left
@@ -426,6 +502,10 @@ GlassWindow {
                     anchors.fill: parent; anchors.topMargin: 36; clip: true
                     contentHeight: treeCol.y + treeCol.implicitHeight + 16
                     boundsBehavior: Flickable.StopAtBounds
+                    activeFocusOnTab: win.details
+                    Keys.onPageDownPressed: contentY = Math.min(
+                        Math.max(0, contentHeight - height), contentY + height * 0.9)
+                    Keys.onPageUpPressed: contentY = Math.max(0, contentY - height * 0.9)
             Column { id: treeCol
                      anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: Theme.sidebarPad
@@ -500,8 +580,7 @@ GlassWindow {
                           label: win.copied ? qsTr("Report copied")
                                             : qsTr("Copy report")
                           selected: win.copied
-                          onClicked: { win.copied = About.copySummary()
-                                       if (win.copied) copiedTimer.restart() } }
+                          onClicked: win.copyReport() }
             GlassIconButton { icon: "export"
                           label: qsTr("Save report to Documents")
                           onClicked: win.saveReport() } }
@@ -511,6 +590,13 @@ GlassWindow {
                     anchors.left: parent.left; anchors.right: parent.right
                     clip: true; contentHeight: rowsCol.implicitHeight + 32
                     boundsBehavior: Flickable.StopAtBounds
+                    activeFocusOnTab: win.details
+                    Keys.onPageDownPressed: contentY = Math.min(
+                        Math.max(0, contentHeight - height), contentY + height * 0.9)
+                    Keys.onPageUpPressed: contentY = Math.max(0, contentY - height * 0.9)
+                    Keys.onDownPressed: contentY = Math.min(
+                        Math.max(0, contentHeight - height), contentY + 40)
+                    Keys.onUpPressed: contentY = Math.max(0, contentY - 40)
             Column { id: rowsCol
                      NumberAnimation { id: rowsFade; target: rowsCol
                          property: "opacity"; to: 1
@@ -530,21 +616,26 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     gradient: Gradient {
                                         GradientStop { position: 0
-                                            color: Theme.dark ? "#3a3a42" : "#e8e8ee" }
+                                            color: Theme.grouped }
                                         GradientStop { position: 1
-                                            color: Theme.dark ? "#232329" : "#cfcfda" } }
+                                            color: Theme.hover } }
                             VisionLogo { anchors.centerIn: parent
                                          width: 40; height: 40
                                          dark: Theme.dark } }
                         Column { anchors.verticalCenter: parent.verticalCenter
                                  spacing: 3
                             Text { text: About.deviceName; color: Theme.text
+                                   textFormat: Text.PlainText
+                                   width: Math.min(implicitWidth, 380)
+                                   elide: Text.ElideRight
                                    font.family: Theme.font
                                    font.pixelSize: 24; font.weight: Font.Bold }
                             Text { text: qsTr("Vision OS by Open Horizon Lab")
+                                   textFormat: Text.PlainText
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
-                            Text { text: [About.chipSummary,
+                            Text { textFormat: Text.PlainText
+                                   text: [About.chipSummary || qsTr("(unknown)"),
                                           About.memorySummary]
                                          .filter(function(x) { return !!x })
                                          .join("  ·  ")
@@ -552,27 +643,56 @@ GlassWindow {
                                    font.pixelSize: Theme.callout
                                    elide: Text.ElideRight
                                    width: Math.min(implicitWidth, 380) } } } }
-                Text { text: (win.currentNode ? win.currentNode.name : "")
+                Text { textFormat: Text.PlainText
+                       text: (win.currentNode ? win.currentNode.name : "")
                              + (win.childName.length === 0
                                 ? qsTr(" Overview") : "")
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.title2; font.weight: Font.DemiBold
                        bottomPadding: 8 }
                 Repeater { model: win.currentNode ? win.currentNode.rows : []
-                    delegate: Row { id: kv
+                    delegate: Rectangle { id: kv
                         required property var modelData
-                        width: parent ? parent.width : 560; spacing: 12
+                        required property int index
+                        width: parent ? parent.width : 560
+                        height: kvRow.implicitHeight + 4; radius: 6
+                        color: (win.allRowsSelected
+                                || win.selectedRow === kv.index)
+                               ? Theme.selection : "transparent"
+                        border.width: kv.activeFocus ? 1 : 0
+                        border.color: Theme.focusRing
+                        activeFocusOnTab: win.details
+                        objectName: "localFocus"
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: kv.modelData.label + ": " + kv.modelData.value
+                        Accessible.selected: win.allRowsSelected
+                                             || win.selectedRow === kv.index
+                        Accessible.focusable: true
+                        Accessible.onPressAction: {
+                            win.selectedRow = kv.index
+                            win.allRowsSelected = false }
+                        Keys.onSpacePressed: { win.selectedRow = kv.index
+                                               win.allRowsSelected = false }
+                        MouseArea { anchors.fill: parent
+                            onClicked: { kv.forceActiveFocus()
+                                         win.selectedRow = kv.index
+                                         win.allRowsSelected = false } }
+                      Row { id: kvRow; anchors.fill: parent
+                            anchors.margins: 2; spacing: 12
                         Text { width: 168; horizontalAlignment: Text.AlignRight
+                               textFormat: Text.PlainText
                                elide: Text.ElideMiddle
                                text: kv.modelData.label + ":"
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout }
                         Text { width: parent.width - 180
+                               textFormat: Text.PlainText
                                text: kv.modelData.value
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout; wrapMode: Text.Wrap
-                               lineHeight: Theme.lineHeightBody } } }
+                               lineHeight: Theme.lineHeightBody } } } }
                 Text { visible: !win.currentNode
+                       textFormat: Text.PlainText
                                 || win.currentNode.rows.length === 0
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.muted; font.family: Theme.font
@@ -595,6 +715,7 @@ GlassWindow {
                             width: parent ? parent.width : 560; spacing: Theme.space6
                             Row { id: usageHead; width: parent.width
                                 Text { id: usageLabel
+                                       textFormat: Text.PlainText
                                        text: usage.modelData.label
                                        color: Theme.text
                                        font.family: Theme.font
@@ -605,30 +726,44 @@ GlassWindow {
                                            - usageLabel.width
                                            - usageDetail.width - 12) }
                                 Text { id: usageDetail
+                                       textFormat: Text.PlainText
                                        width: Math.min(340, Math.max(120,
                                            usageHead.width
                                            - usageLabel.width - 24))
                                        elide: Text.ElideMiddle
                                        horizontalAlignment: Text.AlignRight
-                                       text: usage.modelData.detail
+                                       text: usage.modelData.fraction >= 0
+                                           ? usage.modelData.detail + " · "
+                                             + qsTr("%1% used").arg(Math.round(
+                                                 usage.modelData.fraction * 100))
+                                           : usage.modelData.detail
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout } }
                             Rectangle { width: parent.width; height: 6; radius: 3
+                                        visible: usage.modelData.fraction >= 0
                                         color: Theme.off
                                         Accessible.role: Accessible.ProgressBar
                                         Accessible.name: usage.modelData.label
                                         Accessible.description: usage.modelData.detail
+                                        Accessible.minimumValue: 0
+                                        Accessible.maximumValue: 1
+                                        Accessible.value: Math.max(0,
+                                            Math.min(1, usage.modelData.fraction))
                                 Rectangle { height: parent.height; radius: 3
                                     color: Theme.accent
                                     width: usage.modelData.fraction > 0
-                                        ? Math.max(6, parent.width
-                                           * Math.min(1, usage.modelData.fraction))
+                                        ? parent.width
+                                           * Math.min(1, usage.modelData.fraction)
                                         : 0
                                     Behavior on width { NumberAnimation {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } } } } }
                 } }
+        GlassScrollBar { target: rowsFlick
+                         anchors.right: parent.right
+                         anchors.top: parent.top; anchors.topMargin: 52
+                         anchors.bottom: breadcrumb.top }
         // Bottom breadcrumb: device > category (> child).
         Item { id: breadcrumb
                anchors.bottom: parent.bottom
@@ -643,15 +778,30 @@ GlassWindow {
                 GlassIcon { name: "display"; width: 15; height: 15
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.muted }
-                Text { text: About.deviceName; color: Theme.muted
+                Text { id: crumbDevice
+                       textFormat: Text.PlainText
+                       text: About.deviceName; color: Theme.muted
                        elide: Text.ElideRight
                        width: Math.min(implicitWidth, 120)
                        font.family: Theme.font; font.pixelSize: Theme.callout
-                       anchors.verticalCenter: parent.verticalCenter }
+                       anchors.verticalCenter: parent.verticalCenter
+                       objectName: "localFocus"
+                       activeFocusOnTab: win.details
+                       font.underline: crumbDevice.activeFocus
+                       Keys.onSpacePressed: win.setDetails(false)
+                       Keys.onReturnPressed: win.setDetails(false)
+                       Accessible.role: Accessible.Button
+                       Accessible.name: qsTr("Back to About card")
+                       Accessible.onPressAction: win.setDetails(false)
+                    MouseArea { anchors.fill: parent; anchors.margins: -4
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.setDetails(false) } }
                 GlassIcon { name: "chevron-right"; width: 11; height: 11
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { id: crumbCategory
+                       textFormat: Text.PlainText
                        width: Math.min(implicitWidth, 140)
                        elide: Text.ElideRight
                        text: win.category ? win.category.name : ""
@@ -687,19 +837,23 @@ GlassWindow {
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { visible: win.childName.length > 0
+                       textFormat: Text.PlainText
                        width: Math.min(implicitWidth, 170)
                        elide: Text.ElideRight
-                       text: win.childName; color: Theme.text
+                       text: win.currentNode ? win.currentNode.name : ""
+                       color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter } } } }
 
     // ---- About card (f-0205) ----
     Item { anchors.fill: parent; visible: !win.details
+           LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+           LayoutMirroring.childrenInherit: true
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
-                        onZoomClicked: win.details = true }
+                        onZoomClicked: win.toggleMaximised() }
         Column { anchors.horizontalCenter: parent.horizontalCenter
                  anchors.top: parent.top; anchors.topMargin: 52
                  width: parent.width - 44; spacing: 0
@@ -707,52 +861,71 @@ GlassWindow {
             Item { width: 150; height: 112
                    anchors.horizontalCenter: parent.horizontalCenter
                 Rectangle { width: 150; height: 94; radius: 7
-                            color: Theme.dark ? "#1c1c20" : "#d8d8de"
+                            color: Theme.grouped
                             border.color: Theme.hairline; border.width: 1
                     Rectangle { anchors.fill: parent; anchors.margins: 6
                                 anchors.bottomMargin: 16; radius: 3
                                 gradient: Gradient {
-                                    GradientStop { position: 0; color: "#7db8e8" }
-                                    GradientStop { position: 1; color: "#3a6ea8" } }
+                                    GradientStop { position: 0; color: Qt.lighter(Theme.accent, 1.35) }
+                                    GradientStop { position: 1; color: Qt.darker(Theme.accent, 1.25) } }
                         VisionLogo { anchors.centerIn: parent
-                                     width: 44; height: 44; dark: true } } }
+                                     width: 44; height: 44
+                                     dark: (0.2126 * Theme.accent.r + 0.7152 * Theme.accent.g + 0.0722 * Theme.accent.b) < 0.6 } } }
                 Rectangle { width: 34; height: 10; y: 94
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: Theme.dark ? "#3a3a42" : "#b9b9c2" }
+                            color: Theme.off }
                 Rectangle { width: 64; height: 5; y: 104; radius: 2
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: Theme.dark ? "#3a3a42" : "#b9b9c2" } }
+                            color: Theme.off } }
             Item { width: 1; height: 18 }
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   textFormat: Text.PlainText
                    elide: Text.ElideRight; text: About.deviceName
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: 21; font.weight: Font.Bold }
             Item { width: 1; height: 14 }
             Repeater { model: [
-                    [qsTr("Processor"), About.chipSummary],
-                    [qsTr("Memory"), About.memorySummary],
-                    [qsTr("Storage"), About.storageSummary] ]
+                    [qsTr("Processor"), About.chipSummary || qsTr("(unknown)")],
+                    [qsTr("Graphics"), About.graphicsSummary],
+                    [qsTr("Memory"), About.memorySummary] ]
                 delegate: Row { required property var modelData
                     width: parent.width; spacing: 6; height: 21
                     Text { width: 96; horizontalAlignment: Text.AlignRight
+                           textFormat: Text.PlainText
                            text: modelData[0]; color: Theme.muted
                            font.family: Theme.font; font.pixelSize: 12
                            font.weight: Font.DemiBold }
                     Text { width: parent.width - 102; elide: Text.ElideRight
+                           textFormat: Text.PlainText
                            text: modelData[1]; color: Theme.text
                            font.family: Theme.font; font.pixelSize: 12 } } }
             Item { width: 1; height: 8 }
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   textFormat: Text.PlainText
                    text: qsTr("Vision OS by Open Horizon Lab")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: 12 }
             Item { width: 1; height: 20 }
             GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                           label: qsTr("More Info…")
-                          onClicked: win.details = true }
+                          onClicked: win.setDetails(true) }
             Item { width: 1; height: 16 }
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   textFormat: Text.PlainText
                    wrapMode: Text.Wrap; color: Theme.muted
                    font.family: Theme.font; font.pixelSize: 10
-                   text: qsTr("openhorizonlab.org") } } }
+                   text: qsTr("openhorizonlab.org") }
+            Item { width: 1; height: 10 }
+            Text { id: cardStatus
+                   textFormat: Text.PlainText
+                   width: parent.width; horizontalAlignment: Text.AlignHCenter
+                   wrapMode: Text.Wrap
+                   visible: win.copied || win.saveStatus.length > 0
+                   text: win.saveStatus.length > 0 ? win.saveStatus
+                                                   : qsTr("Report copied")
+                   color: win.saveFailed && win.saveStatus.length > 0
+                          ? win.dangerText : Theme.accentText
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: cardStatus.text
+                   font.family: Theme.font; font.pixelSize: 11 } } }
 }

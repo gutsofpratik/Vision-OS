@@ -143,6 +143,37 @@ QString cleanTitle(const QString& raw, const QString& fallback) {
     if (title.isEmpty()) title = fallback;
     return title.left(256);
 }
+// Backend batch718: a search URL is built to fit the cap, not
+// encoded whole and then refused for exceeding it. The old
+// path percent-encoded text.left(kMaxUrlChars) and handed the
+// result to cleanIntakeUrl, whose cap then rejected it -- so
+// any search whose encoding expands past 8192 chars (spaces,
+// Hindi, emoji: a pasted paragraph, ~1000 Hindi chars) failed
+// with "could not be opened" instead of searching a truncated
+// query like every browser's address bar. Encode code point by
+// code point (never splitting a surrogate pair) until the
+// budget is full; the scan stops there, so a megabyte paste
+// costs no more than the cap.
+QString searchUrl(const QString& text) {
+    const QString prefix =
+        QStringLiteral("https://duckduckgo.com/?q=");
+    QString encoded;
+    encoded.reserve(kMaxUrlChars - prefix.size());
+    for (int i = 0; i < text.size();) {
+        int len = 1;
+        if (text.at(i).isHighSurrogate() && i + 1 < text.size()
+                && text.at(i + 1).isLowSurrogate())
+            len = 2;
+        const QString piece = QString::fromUtf8(
+            QUrl::toPercentEncoding(text.mid(i, len)));
+        if (prefix.size() + encoded.size() + piece.size()
+                > kMaxUrlChars)
+            break;
+        encoded += piece;
+        i += len;
+    }
+    return cleanIntakeUrl(prefix + encoded);
+}
 // Handler opens (security batch66): QDesktopServices openUrl
 // handed the address to the user's chosen handler with the full
 // inherited env, so LD_PRELOAD/BASH_ENV and a shadow-first PATH
@@ -270,8 +301,7 @@ QString BrowserBackend::openInput(const QString& input) {
     else if (looksLikeHost)
         url = cleanIntakeUrl(QStringLiteral("https://") + text);
     else
-        url = cleanIntakeUrl(QStringLiteral("https://duckduckgo.com/?q=")
-             + QString::fromUtf8(QUrl::toPercentEncoding(text.left(kMaxUrlChars))));
+        url = searchUrl(text);
     if (url.isEmpty()) {
         m_error = QStringLiteral("That address could not be opened."); emit changed();
         return QString();

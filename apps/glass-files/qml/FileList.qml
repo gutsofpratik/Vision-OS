@@ -247,6 +247,8 @@ Item {
                 font.weight: Font.DemiBold }
             Rectangle {
             id: rowBg
+            LayoutMirroring.enabled:
+                Qt.application.layoutDirection === Qt.RightToLeft
             y: row.headerH; width: parent.width; height: 24
             radius: 6
             color: root.selectedRows.indexOf(row.index) >= 0
@@ -281,12 +283,16 @@ Item {
                 name: row.name; suffix: row.suffix; kind: row.kind
                 isDir: row.isDir; iconSource: row.iconUrl }
             Text { anchors.left: parent.left; anchors.leftMargin: 32
-                anchors.right: dots.left; anchors.rightMargin: 8
+                anchors.right: dots.left
+                anchors.rightMargin: dots.width > 0 ? 8 : 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.displayName; color: Theme.text; elide: Text.ElideRight
                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
-            TagDots { id: dots; anchors.right: sizeText.left; anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter; tags: row.tags }
+            TagDots { id: dots; anchors.right: sizeText.left
+                anchors.rightMargin: dots.width > 0 ? 10 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                selected: row.isSelected && root.paneActive
+                tags: row.tags }
             Text { id: sizeText; width: 68; anchors.right: kindText.left
                 anchors.rightMargin: root.showKind ? 16 : 8
                 anchors.verticalCenter: parent.verticalCenter
@@ -371,7 +377,7 @@ Item {
                                                   : Qt.CopyAction)
                         // Accepted folder: spring-load after the delay.
                         if (root.springLoader)
-                            root.springLoader.arm(row.path, root.model)
+                            root.springLoader.arm(row.path, root.model, null, folderDrop)
                     } else drag.accepted = false }
                 onDropped: drop => {
                     endHover()
@@ -387,11 +393,10 @@ Item {
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: 8; anchors.rightMargin: 8
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 3
-                delayMs: root.springLoader ? root.springLoader.delayMs : 700
-                active: root.springLoader !== null
-                        && root.springLoader.armed
-                        && root.springLoader.pendingPath === row.path
-                        && root.springLoader.pendingModel === root.model }
+                loader: root.springLoader
+                surface: folderDrop
+                paneActive: root.paneActive
+                label: row.displayName }
             }
         }
     }
@@ -399,6 +404,9 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 1
         anchors.top: header.bottom; anchors.bottom: parent.bottom }
     MouseArea { anchors.fill: list; z: -1; acceptedButtons: Qt.RightButton
+        // batch702 F1: activate on press, before the menu
+        // is built from the active pane.
+        onPressed: root.paneActivated()
         onClicked: mouse => { const p = list.mapToItem(null, mouse.x, mouse.y)
                               root.backgroundContext(p.x, p.y) } }
     Text { anchors.centerIn: parent

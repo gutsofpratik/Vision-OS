@@ -155,6 +155,13 @@ QString pluginKey(const QString& plugin) {
 
 // "- Pixel 8: abc123 (paired and reachable)" / "(paired)" /
 // "(reachable)". The "0 devices found" line is not a device.
+// batch711 consumer contract: the name is LAN-peer-chosen
+// text (unpaired nearby devices are listed before any
+// pairing) and is kept verbatim, literal '<'/'>' included,
+// so QML must render it Text.PlainText -- AutoText would
+// parse markup in it and fetch an <img> URL on app open.
+// Same for the status/error banner (cli stderr verbatim,
+// sent file names embedded).
 struct CliDevice { QString name, id; bool paired, reachable; };
 QList<CliDevice> parseCli(const QString& out) {
     QList<CliDevice> list;

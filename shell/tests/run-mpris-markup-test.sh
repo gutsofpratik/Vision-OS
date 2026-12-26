@@ -1,0 +1,17 @@
+#!/bin/sh
+# Security batch701: MPRIS Now Playing text must render
+# PlainText (player markup/img must not fetch). Needs Qt6
+# Gui/Qml/Quick/Network dev files. No session bus needed;
+# the probe server is loopback-only, started by the test.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+shell=$(dirname -- "$here")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# shellcheck disable=SC2046
+g++ -std=c++20 -fPIC -Wall -Wextra \
+    "$here/mpris-markup-test.cpp" \
+    $(pkg-config --cflags --libs Qt6Gui Qt6Qml Qt6Quick Qt6Network) \
+    -o "$work/mpris-markup-test"
+QT_QPA_PLATFORM=offscreen DBUS_SESSION_BUS_ADDRESS=disabled: \
+    "$work/mpris-markup-test" "$shell/qml/ControlCentre.qml"

@@ -1778,7 +1778,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     anchors.rightMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 1
+                                    // SSID is radio-untrusted
+                                    // (batch706): PlainText.
                                     Text { width: parent.width
+                                        textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         text: net.modelData.ssid.length > 0
                                             ? net.modelData.ssid
@@ -1964,7 +1967,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                         anchors.rightMargin: 12
                                         anchors.verticalCenter: parent.verticalCenter
                                         spacing: 1
+                                        // BT name radio-untrusted
+                                        // (batch706): PlainText.
                                         Text { width: parent.width
+                                            textFormat: Text.PlainText
                                             elide: Text.ElideRight
                                             text: dev.modelData.name
                                             color: Theme.text
@@ -2193,7 +2199,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
+                                // Saved SSID/profile name
+                                // untrusted (batch706): PlainText.
                                 Text { width: parent.width
+                                       textFormat: Text.PlainText
                                        elide: Text.ElideRight
                                        text: known.modelData.ssid.length > 0
                                            ? known.modelData.ssid
@@ -2204,6 +2213,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                        font.weight: known.modelData.active
                                            ? Font.DemiBold : Font.Normal }
                                 Text { width: parent.width
+                                       textFormat: Text.PlainText
                                        elide: Text.ElideRight
                                        text: (known.modelData.active
                                               ? qsTr("Connected")
