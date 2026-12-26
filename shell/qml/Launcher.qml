@@ -835,26 +835,11 @@ Window {
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
                 Rectangle { id: selPlate; radius: 16
-                    // Animated hover wash (Pratik Dec 23: hover
-                    // was static tiles): soft gradient glow that
-                    // breathes while the plate glides cell to cell.
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0
-                            color: Theme.cardHover }
-                        GradientStop { position: selPlate.glowPos
-                            color: Theme.selection }
-                        GradientStop { position: 1
-                            color: Theme.cardHover } }
-                    property real glowPos: 0.15
-                    SequentialAnimation on glowPos {
-                        running: selPlate.opacity > 0.5
-                                 && !Theme.reduceMotion
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.85; duration: 900
-                            easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 0.15; duration: 900
-                            easing.type: Easing.InOutSine } }
+                    // Dec 26: static neutral hover wash. The
+                    // animated blue selection gradient sweeping
+                    // left<->right (animated gradient) is removed -- hover
+                    // is position only, no coloured sweep.
+                    color: Theme.cardHover
                     scale: grid.currentIndex >= 0 ? 1.0 : 0.94
                     Behavior on scale { enabled: !Theme.reduceMotion
                         SpringAnimation { spring: Theme.springSnap

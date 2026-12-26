@@ -59,15 +59,15 @@ Item {
     // rimSharp lens copy never loads on VM. Mac Clear
     // (f-0010/f-0053/f-0208, same wallpaper) is the
     // opposite: centre near-sharp and saturated, strong
-    // bend ONLY at the rim, bright specular top rim
-    // wrapping the corners, almost no shadow. VM recipe
+    // bend ONLY at the rim, almost no shadow. VM recipe
     // now: ONE downscale drawImage into a HALF-res layer
     // (same layer size as hardware, still no taps),
     // saturation filter KEPT, 1px rim strips with a
     // stronger/wider profile (effRimShift/effRimExponent
-    // below), a wallpaper-derived chromatic fringe strip
-    // at the outer edge, and specular rim + inner shade
-    // stroked in the mainCanvas composite. The half-res
+    // below) plus diagonal corner sampling. Dec 26: the
+    // chromatic fringe + stroked specular rim that were
+    // added here read as a fake painted border on
+    // Pratik's VMware -- removed, bend is content only. The half-res
     // layer IS the sharp lens copy on VM (identical single
     // draw), so sharp/temp canvases stay 1x1 unloaded.
     // One layer paint per surface per settle, staggered
@@ -466,7 +466,7 @@ Item {
             + "|" + root.rimShift + "|" + root.rimSharp
             + "|" + root.saturation + "|" + root.radius
             + "|" + root.effFill + "|" + root.smoothBlur
-            // VM composite paints specular/shade from Theme
+            // VM composite is displacement only (Dec 26)
             // tokens: a light/dark or Reduce Transparency
             // flip must repaint even at identical geometry
             // (the old key skipped it, stale rim). rimExponent

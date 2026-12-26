@@ -283,20 +283,10 @@ QtObject {
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
-    readonly property color specular: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.45 : 0.30)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
-    readonly property color rimTop: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.32 : 0.22)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.60 : 0.42)
-    readonly property color rimBottom: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)
-    readonly property color innerGlow: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.16)
+    readonly property color specular: "transparent" // Dec 26: no painted rim; real displacement + hairline only
+    readonly property color rimTop: "transparent" // Dec 26: no painted rim; real displacement + hairline only
+    readonly property color rimBottom: "transparent" // Dec 26: no painted rim; real displacement + hairline only
+    readonly property color innerGlow: "transparent" // Dec 26: no painted rim; real displacement + hairline only
     readonly property color glassSheenTop: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,0.02) : Qt.rgba(1,1,1,0.055)

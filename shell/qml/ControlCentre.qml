@@ -494,34 +494,8 @@ Window {
         Rectangle { anchors.fill: parent; radius: ccg.radius
             visible: ccg.backdrop && !Theme.reduceTransparency
             color: ccg.veil }
-        // One whisper of top light + specular arc only. The
-        // old stack (full gradient + inner rim + bottom shade
-        // over a .28 black veil) is what made every pill a
-        // flat grey slab; video pills are wallpaper with a
-        // bright top edge and a hairline border (shape border).
-        Item { anchors.fill: parent
-            visible: !Theme.reduceTransparency
-            Rectangle { x: 1; y: 1
-                width: parent.width - 2; height: parent.height - 2
-                radius: Math.max(0, ccg.radius - 1)
-                gradient: Gradient {
-                    GradientStop { position: 0.0
-                        color: Qt.rgba(1, 1, 1, 0.07 * ccg.strength) }
-                    GradientStop { position: 0.45
-                        color: "transparent" }
-                    GradientStop { position: 1.0
-                        color: "transparent" } } }
-            Rectangle { height: 1; y: 1
-                x: Math.max(6, Math.min(26, ccg.radius * 0.55))
-                width: Math.max(0, parent.width - 2 * x)
-                gradient: Gradient { orientation: Gradient.Horizontal
-                    GradientStop { position: 0.0; color: "transparent" }
-                    GradientStop { position: 0.22
-                        color: Qt.rgba(1, 1, 1, 0.42 * ccg.strength) }
-                    GradientStop { position: 0.78
-                        color: Qt.rgba(1, 1, 1, 0.42 * ccg.strength) }
-                    GradientStop { position: 1.0; color: "transparent" } } }
-        }
+        // Dec 26: no painted sheen/specular arc (fake rim);
+        // pill = backdrop displacement + veil + hairline.
     }
 
     // CC pieces float on wallpaper with NO shadow (Pratik

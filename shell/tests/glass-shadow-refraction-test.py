@@ -147,28 +147,49 @@ check("dock rim shift strong", "dockRimShift: 20" in theme)
 check("panel rim shift", "panelRimShift: 16" in theme)
 
 
-# 5. Corner reflection + animation safety (Dec 23 addition).
+# 5. NO painted fake rim / sweep (Dec 26, Pratik photo:
+# white corner arcs + blue line moving on hover = "fake
+# forced refraction border... remove this and try to make
+# it real"). Corner bend is diagonal backdrop sampling;
+# hover is magnification/position only.
 panel = read("shell/qml/GlassPanel.qml")
 edge = read("shell/qml/GlassEdge.qml")
 for label, src in (("panel", panel), ("edge", edge)):
-    check(f"{label} corner reflection", "Corner reflection" in src)
-    check(f"{label} corner arcs canvas", "ctx.arc(corners[c][0]" in src)
-    check(f"{label} corner resize-only paint",
-          "onWidthChanged: requestPaint()" in src)
+    check(f"{label} no corner reflection canvas",
+          "ctx.arc(corners[c][0]" not in src
+          and "Corner reflection" not in src)
+check("backdrop no specular stroke",
+      "rimGrad" not in backdrop and "ctx.stroke" not in backdrop)
+check("backdrop no chromatic fringe",
+      "Chromatic fringe" not in backdrop)
+check("backdrop diagonal corner sampling",
+      "Corner refraction (Dec 26, real not painted)" in backdrop
+      and "cshift" in backdrop)
+check("shell specular token transparent",
+      'specular: "transparent"' in theme)
+check("glass-ui specular token transparent",
+      'specular: "transparent"' in ui)
+check("no contour glow in search",
+      "GlassContourGlow" not in search)
+check("no launcher blue sweep",
+      "glowPos" not in read("shell/qml/Launcher.qml"))
+check("kwin specular forced off",
+      "p.specular = 0.0f;" in read(
+          "effects/kwin-glass/src/glassparams.h"))
 check("VM no repaint mid-spring",
       "jump && root.painted && !root.vmCheap" in backdrop)
 check("VM debounce settled", "root.vmCheap ? 320" in backdrop)
 check("VM repaint cap", "root.vmCheap ? 400 : 200" in backdrop)
 
-# 6. Dec 24 mac refraction integration (lanes A+B): saturation
-# enriches, VM half-res + rim profile, specular bright.
+# 6. Dec 24 mac refraction integration: saturation enriches,
+# VM half-res + rim profile. (Dec 26: specular bright check
+# replaced by the transparent-token checks above.)
 check("dock saturation enriches", "dockSaturation: 1.18" in theme)
 check("panel saturation enriches", "panelSaturation: 1.24" in theme)
 check("cc saturation enriches", "ccSaturation: 1.22" in theme)
 check("panel sigma clear", "panelBlurSigma: 3.6" in theme)
 check("cc sigma clear", "ccBlurSigma: 3.2" in theme)
 check("panel rim exponent", "panelRimExponent: 1.6" in theme)
-check("specular bright light", "increaseContrast ? 0.85 : 0.70" in theme)
 check("shadow transparent", 'shadow: "transparent"' in theme)
 check("shadow stacks empty", "shadowOpacities: []" in theme
       and "pieceShadowOpacities: []" in theme)

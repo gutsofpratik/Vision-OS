@@ -1286,13 +1286,9 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     color: win.searchVeil
                     border.color: Theme.hairline; border.width: 1 }
-            // Tahoe contour glow (MacShell): outline lights up
-            // nearest the cursor while hovering the capsule.
-            GlassUI.GlassContourGlow { id: capsuleGlow
-                anchors.fill: field; cornerR: 24; z: 2
-                amount: capsuleHover.hovered && !win.expanded ? 1 : 0
-                mouse: capsuleHover.point.position }
-            HoverHandler { id: capsuleHover; target: field }
+            // Dec 26: cursor contour glow removed -- a light
+            // line chasing the pointer is the fake sweep
+            // Pratik flagged; hover changes nothing painted.
             TextFieldLike { id: field; height: 48; radius: 24
                 fill: win.searchVeil; bare: win.expanded
                 width: win.expanded ? morphRow.width

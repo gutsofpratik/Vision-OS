@@ -130,7 +130,7 @@ Rectangle {
         Loader { anchors.fill: parent; active: toggle._dragging
             sourceComponent: GlassSlab { cornerR: knob.height / 2
                 baseColor: toggle.on ? Theme.appAccent : Theme.off
-                thickness: 18; blurPx: 1.5; tint: 0.23; rim: 0.45 } }
+                thickness: 18; blurPx: 1.5; tint: 0.23; rim: 0 } }
     }
     // Focus ring: instant, outside the track, never animated in.
     // Direct rect, visible-toggled: a Loader per toggle was an

@@ -56,7 +56,7 @@ qt_add_qml_module(glass-ui
         qml/GlassSidebarToggle.qml qml/GlassNavButtons.qml
         qml/GlassSpring.qml qml/GlassChevron.qml qml/GlassDisclosure.qml qml/GlassTooltip.qml
         qml/GlassPopupButton.qml qml/GlassScrollBar.qml
-        qml/GlassSharePopover.qml qml/GlassSlab.qml qml/GlassContourGlow.qml
+        qml/GlassSharePopover.qml qml/GlassSlab.qml
         qml/VisionLogo.qml qml/IconMap.js)
 target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 # MacTahoe symbolic system-icon subset (GPL-3.0, vendored;

@@ -88,14 +88,14 @@ inline GlassParams presetFor(SurfaceKind kind)
         // specular 0.55->0.65 -- mirrors Theme dock*
         // (sigma 2.2 / saturation 1.18, f-0010 saturated
         // stripes + bright top rim).
-        return {22.0f, 20.0f, 5.0f, 1.18f, 0.02f, 0.8f, true, 0.65f, 1.4f};
+        return {22.0f, 20.0f, 5.0f, 1.18f, 0.02f, 0.0f, true, 0.0f, 1.4f};
     case SurfaceKind::ToolbarCapsule:
         // Dec 24: capsule = small Spotlight pill (f-0053):
         // near-sharp saturated centre, rim lens + bright
         // top arc. Blur 12->8, bezel/rim 8/7.5->10/9,
         // saturation 1.32->1.26 (veil lands it pastel),
         // specular 0.50->0.60, curve 1.6.
-        return {10.0f, 9.0f, 8.0f, 1.26f, 0.02f, 0.6f, true, 0.60f, 1.6f};
+        return {10.0f, 9.0f, 8.0f, 1.26f, 0.02f, 0.0f, true, 0.0f, 1.6f};
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: menu veil lives in
         // QML (menuGlass, milky rule), gentler shift here.
@@ -103,14 +103,14 @@ inline GlassParams presetFor(SurfaceKind kind)
         // colour/bands traceable, f-0208 class), bezel/rim
         // 8/7->10/8, saturation 1.32->1.24, specular
         // 0.40->0.48 (still gentlest: 13px legibility).
-        return {10.0f, 8.0f, 9.0f, 1.24f, 0.03f, 0.5f, true, 0.48f, 1.6f};
+        return {10.0f, 8.0f, 9.0f, 1.24f, 0.03f, 0.0f, true, 0.0f, 1.6f};
     case SurfaceKind::Search:
         // Exclusive surfaces: never both displaced at once (perf budget).
         // Dec 24 plate recipe = Theme panel* (sigma 3.6 /
         // bezel 18 / rim 16 / saturation 1.24 / curve 1.6,
         // f-0053+f-0208): blur 24->13, bezel/rim 12/8->
         // 18/16, saturation 1.38->1.24, specular 0.55->0.68.
-        return {18.0f, 16.0f, 13.0f, 1.24f, 0.025f, 0.6f, true, 0.68f, 1.6f};
+        return {18.0f, 16.0f, 13.0f, 1.24f, 0.025f, 0.0f, true, 0.0f, 1.6f};
     case SurfaceKind::ControlCentre:
         // Batch10 retest P1: rim bend not visible vs video
         // (stripes/bands bend at pill rims, frost inside).
@@ -138,26 +138,26 @@ inline GlassParams presetFor(SurfaceKind kind)
         // 16 / saturation 1.22 / curve 1.4, f-0057): blur
         // 24->11, bezel 12->14, saturation 1.38->1.22,
         // specular 0.55->0.68.
-        return {14.0f, 16.0f, 11.0f, 1.22f, 0.025f, 0.6f, true, 0.68f, 1.4f};
+        return {14.0f, 16.0f, 11.0f, 1.22f, 0.025f, 0.0f, true, 0.0f, 1.4f};
     case SurfaceKind::LockCapsule:
         // Hero capsule, Dec 24: blur 14->10, bezel/rim
         // 12/10->14/12, saturation 1.32->1.24, specular
         // 0.65->0.72 (strongest rim, still under the
         // specularFor 0.75 displaced cap), curve 1.6.
-        return {14.0f, 12.0f, 10.0f, 1.24f, 0.02f, 0.8f, true, 0.72f, 1.6f};
+        return {14.0f, 12.0f, 10.0f, 1.24f, 0.02f, 0.0f, true, 0.0f, 1.6f};
     case SurfaceKind::MenuBar:
         // Clear bar itself: NO glass at all (fully transparent strip,
         // text on wallpaper). Effect bails while height <= 40; when a
         // dropdown expands the surface these Menu-like values apply to
         // the published menu rects only.
-        return {10.0f, 8.0f, 9.0f, 1.24f, 0.03f, 0.5f, true, 0.48f, 1.6f}; // = Menu
+        return {10.0f, 8.0f, 9.0f, 1.24f, 0.03f, 0.0f, true, 0.0f, 1.6f}; // = Menu
     case SurfaceKind::Launcher:
     case SurfaceKind::Widgets:
     case SurfaceKind::Notifications:
     case SurfaceKind::Accessibility:
     case SurfaceKind::Banners:
     case SurfaceKind::Stage:
-        return {18.0f, 16.0f, 13.0f, 1.24f, 0.025f, 0.6f, true, 0.68f, 1.6f}; // = Search plate
+        return {18.0f, 16.0f, 13.0f, 1.24f, 0.025f, 0.0f, true, 0.0f, 1.6f}; // = Search plate
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
@@ -170,7 +170,7 @@ inline GlassParams presetFor(SurfaceKind kind)
         // (f-0232 Finder); heavy frost behind them only
         // greys the wallpaper at the edges. Still plain
         // blur, no displacement, fallback arc 0.35.
-        return {0.0f, 0.0f, 12.0f, 1.18f, 0.03f, 0.0f, false, 0.35f};
+        return {0.0f, 0.0f, 12.0f, 1.18f, 0.03f, 0.0f, false, 0.0f};
     case SurfaceKind::Count:
         break; // sentinel, never a real surface
     }
@@ -231,6 +231,13 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
         if (p.displaced)
             p.specular = std::min(0.95f, p.specular + 0.15f); // firmer rim
     }
+    // Dec 26 (Pratik: fake forced refraction border + blue
+    // sweep -- remove, make it real): painted specular arc,
+    // angular glow, inner shade and dispersion are OFF for
+    // every surface, whatever a preset/config asks. The
+    // lens is displacement of the real backdrop only.
+    p.specular = 0.0f;
+    p.dispersionPx = 0.0f;
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
     p.bezelPx = std::clamp(p.bezelPx, 0.0f, 24.0f); // Dock 22 batch13

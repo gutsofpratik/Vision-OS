@@ -351,13 +351,11 @@ QtObject {
         ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.28)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
-        // Dec 24 mac recalibration (f-0053/f-0057/f-0208):
-        // the edge is a bright specular rim, not a ruled
-        // hairline -- specular/rimTop below carry it, so the
-        // hairline steps down (light 0.15->0.12, dark
-        // 0.20->0.14) or rim+hairline stack into the chalk
-        // outline (08-C4) at the new rim strength.
-        : light ? Qt.rgba(0, 0, 0, 0.12) : Qt.rgba(1, 1, 1, 0.14)
+        // Dec 26: neutral definition hairline only (0.18
+        // both modes) -- painted specular rim removed, so
+        // the hairline steps back up from Dec 24's 0.12/0.14
+        // or clear plates lose their edge on bright art.
+        : light ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.18)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.55)
                                              : Qt.rgba(1, 1, 1, 0.30)
     // Liquid Glass material edges (shared by every shell surface via
@@ -367,48 +365,19 @@ QtObject {
     // neutral white/black, never a coloured curve. Reduce
     // Transparency flattens every edge to nothing (opaque panel,
     // firmer hairline); Increase Contrast strengthens the rims.
-    readonly property color specular: reduceTransparency
-        ? "transparent"
-        // Specular is a top arc wrapping the corners, fading
-        // down the sides (rimSide/rimCorner), never a uniform
-        // ruled line. Dec 24 (Pratik: "refraction is not like
-        // mac"): f-0053 Spotlight pill, f-0057 CC pills and
-        // f-0208 Launcher all show a BRIGHT near-white top
-        // rim, the single strongest edge cue -- 0.55/0.30
-        // read as a faint outline on VMware. Raised light
-        // 0.55->0.70, dark 0.30->0.42 (IC firmer still);
-        // hairline above stepped down so the pair does not
-        // chalk. KWin presets mirror (specular 0.65-0.72,
-        // dark scaled 0.55x in specularFor).
-        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.85 : 0.70)
-                : Qt.rgba(1, 1, 1, increaseContrast ? 0.55 : 0.42)
-    readonly property color rimTop: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.68 : 0.55)
-                : Qt.rgba(1, 1, 1, increaseContrast ? 0.42 : 0.32)
-    // Rim wrap falloff: corner keeps most of the top light,
-    // side fades to a colour-catching whisper, bottom shades
-    // (rimBottom). Directional, never a closed bright ring.
-    readonly property color rimCorner: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.50) : Qt.rgba(1, 1, 1, 0.30)
-    readonly property color rimSide: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.34) : Qt.rgba(1, 1, 1, 0.18)
-    readonly property color rimBottom: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.32)
-    readonly property color innerGlow: reduceTransparency
-        ? "transparent"
-        // Inner glow is top/side falloff, not a closed ring
-        // (the ring was half the dark chalk outline).
-        : light ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.05)
-    readonly property color innerGlowTop: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.26) : Qt.rgba(1, 1, 1, 0.12)
-    readonly property color innerGlowSide: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03)
+    readonly property color specular: "transparent" // Dec 26 (Pratik photo: painted white corner rim + blue
+    // sweep = "fake forced refraction border... remove this
+    // and try to make it real"): NO painted edge light.
+    // The edge cue is real backdrop displacement (rim strips
+    // / KWin SDF lens) + the neutral hairline only. Tokens
+    // stay as transparent no-ops so callers keep compiling.
+    readonly property color rimTop: "transparent" // Dec 26: no painted rim (above)
+    readonly property color rimCorner: "transparent" // Dec 26: no painted rim (above)
+    readonly property color rimSide: "transparent" // Dec 26: no painted rim (above)
+    readonly property color rimBottom: "transparent" // Dec 26: no painted rim (above)
+    readonly property color innerGlow: "transparent" // Dec 26: no painted rim (above)
+    readonly property color innerGlowTop: "transparent" // Dec 26: no painted rim (above)
+    readonly property color innerGlowSide: "transparent" // Dec 26: no painted rim (above)
     readonly property color glassSheenTop: reduceTransparency
         ? "transparent"
         // Sheen quartered (0.22 -> 0.055): it was a second
@@ -604,9 +573,7 @@ QtObject {
     // white text/icons (screenshot: no fill, text still reads).
     readonly property color menuTextHalo: light
         ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45)
-    readonly property color controlSpecular: reduceTransparency
-        ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.52) : Qt.rgba(1, 1, 1, 0.26)
+    readonly property color controlSpecular: "transparent" // Dec 26: no painted rim (above)
     readonly property color controlShade: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(0, 0, 0, 0.20)

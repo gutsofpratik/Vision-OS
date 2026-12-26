@@ -19,7 +19,7 @@ Item {
     property real thickness: Theme.glassThickness
     property real blurPx: Theme.glassBlurPx
     property real tint: Theme.glassTintMix
-    property real rim: 0.45
+    property real rim: 0 // Dec 26: no painted specular rim
     property real grain: 0.03
     property real shadowAmt: 0
     property real flatInner: 1
@@ -62,7 +62,7 @@ Item {
                 property real radius: gs.cornerR
                 property real bezel: Math.min(gs.height * 0.36, 26)
                 property real thickness: gs.thickness
-                property real dispersion: 0.08
+                property real dispersion: 0 // Dec 26: no chromatic fringe
                 property real magnify: 0.05
                 property real rim: gs.rim
                 property real grain: gs.grain * 0.2

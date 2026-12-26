@@ -607,15 +607,9 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintArea)
     painter->setPen(Qt::NoPen);
     painter->setBrush(gradient);
     painter->drawPath(path);
-    // Top specular hairline (light catches the top edge) and the
-    // separator against the client toolbar below.
-    if (!maximized) {
-        painter->setPen(QPen(
-            withAlpha(QColor(255, 255, 255),
-                      m_dark ? 0.22 : 0.55),
-            1.0));
-        painter->drawLine(QPointF(tl, 0.5), QPointF(w - tr, 0.5));
-    }
+    // Dec 26: no painted top specular hairline (fake rim
+    // on the window corner in Pratik's photo); the title
+    // bar gradient + separator below are the whole edge.
     if (!shaded) {
         painter->setPen(QPen(
             withAlpha(m_dark ? QColor(0, 0, 0) : QColor(0, 0, 0),
