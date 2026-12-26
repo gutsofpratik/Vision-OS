@@ -1,4 +1,6 @@
 #include "people.h"
+#include <QCollator>
+#include <QLocale>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -219,6 +221,41 @@ TagOutcome untagPaths(QList<Person>& people, const QString& id,
     return setTagged(people, id, paths, false);
 }
 
+namespace {
+
+// Backend batch978: reading order, not codepoint order. The
+// per-photo list and the equal-count card tie-break compared
+// names with QString::compare(Qt::CaseInsensitive), so every
+// accented name (Álvarez, Émile, Åsa) sorted after Zebra and
+// numbered names read "Studio 10" before "Studio 2". Collate
+// in the user's locale with numeric runs by value; a C/POSIX
+// locale has no collation rules (Qt falls back to codepoints,
+// numeric mode included), so fall back to en_US there rather
+// than silently keeping codepoint order. Exact-spelling then
+// id ties keep the order deterministic.
+bool peopleSort978(const QVariantMap& a, const QVariantMap& b,
+                   const QCollator& collator) {
+    const QString na = a.value(QStringLiteral("name")).toString();
+    const QString nb = b.value(QStringLiteral("name")).toString();
+    const int byName = collator.compare(na, nb);
+    if (byName != 0) return byName < 0;
+    if (na != nb) return na < nb;
+    return a.value(QStringLiteral("id")).toString()
+         < b.value(QStringLiteral("id")).toString();
+}
+
+QCollator peopleCollator978() {
+    QLocale locale = QLocale::system();
+    if (locale.language() == QLocale::C)
+        locale = QLocale(QStringLiteral("en_US"));
+    QCollator collator(locale);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    return collator;
+}
+
+} // namespace
+
 QVariantList peopleForPath(const QList<Person>& people,
                            const QString& path) {
     QVariantList out;
@@ -226,16 +263,10 @@ QVariantList peopleForPath(const QList<Person>& people,
         if (person.paths.contains(path))
             out << QVariantMap{{QStringLiteral("id"), person.id},
                                {QStringLiteral("name"), person.name}};
+    const QCollator collator = peopleCollator978();
     std::sort(out.begin(), out.end(),
-              [](const QVariant& a, const QVariant& b) {
-                  return a.toMap()
-                             .value(QStringLiteral("name"))
-                             .toString()
-                             .compare(b.toMap()
-                                          .value(QStringLiteral("name"))
-                                          .toString(),
-                                      Qt::CaseInsensitive)
-                      < 0;
+              [&collator](const QVariant& a, const QVariant& b) {
+                  return peopleSort978(a.toMap(), b.toMap(), collator);
               });
     return out;
 }
@@ -265,18 +296,14 @@ QVariantList summarize(const QList<Person>& people,
             {QStringLiteral("coverChosen"), chosenLive},
             {QStringLiteral("paths"), live}};
     }
+    const QCollator collator = peopleCollator978();
     std::sort(out.begin(), out.end(),
-              [](const QVariant& a, const QVariant& b) {
+              [&collator](const QVariant& a, const QVariant& b) {
                   const QVariantMap am = a.toMap(), bm = b.toMap();
                   const int ac = am.value(QStringLiteral("count")).toInt();
                   const int bc = bm.value(QStringLiteral("count")).toInt();
                   if (ac != bc) return ac > bc;
-                  return am.value(QStringLiteral("name"))
-                             .toString()
-                             .compare(bm.value(QStringLiteral("name"))
-                                          .toString(),
-                                      Qt::CaseInsensitive)
-                      < 0;
+                  return peopleSort978(am, bm, collator);
               });
     return out;
 }

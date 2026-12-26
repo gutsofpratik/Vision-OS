@@ -7,6 +7,11 @@
 // absolute URLs likewise showed a dead button. An RSS <image><title>
 // before the channel <title> hijacked the feed title, and an Atom
 // <updated> before <published> won the date.
+// Backend batch1003: enclosure type was ignored -- an image
+// (cover) enclosure became the episode "audio" (RSS last-wins,
+// Atom first-wins), so Open audio opened the cover and the real
+// episode file was lost. Typed audio now beats untyped, which
+// beats video, and image/text enclosures are never audio.
 // Backend batch868: an episode whose only notes live in
 // <content:encoded> (WordPress-style feeds), Atom <content>, or
 // <itunes:subtitle> showed no summary at all, and an empty
@@ -273,6 +278,45 @@ int main(int argc, char** argv) {
                    .contains(QStringLiteral("summary")),
               "batch868 all-empty notes carry no summary key");
     }
+
+    b.openFeed(base + QStringLiteral("/typed/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "typed rss fetch finishes");
+    check(b.episodes().size() == 8, "typed rss eight episodes");
+    if (b.episodes().size() == 8) {
+        auto audioAt = [&](int at) {
+            return b.episodes().at(at).toMap()
+                .value(QStringLiteral("audio")).toString();
+        };
+        const QString dir = base + QStringLiteral("/typed/");
+        check(audioAt(0) == dir + QStringLiteral("a1.mp3"),
+              "rss cover enclosure after audio does not replace it");
+        check(audioAt(1) == dir + QStringLiteral("a2.mp3"),
+              "rss audio enclosure after cover wins");
+        check(!b.episodes().at(2).toMap()
+                   .contains(QStringLiteral("audio")),
+              "rss cover-only episode has no audio button");
+        check(audioAt(3) == dir + QStringLiteral("a4.mp3"),
+              "rss typed audio beats earlier untyped enclosure");
+        check(audioAt(4) == dir + QStringLiteral("a5.mp3"),
+              "rss typed audio (case/params) beats later untyped");
+        check(audioAt(5) == dir + QStringLiteral("a6.mp3"),
+              "rss first of two audio enclosures wins");
+        check(audioAt(6) == dir + QStringLiteral("v7.mp4"),
+              "rss video-only enclosure still opens as episode media");
+        check(audioAt(7) == dir + QStringLiteral("a8.mp3"),
+              "rss audio beats earlier video enclosure");
+    }
+
+    b.openFeed(base + QStringLiteral("/typedatom/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "typed atom fetch finishes");
+    check(b.episodes().size() == 1, "typed atom one episode");
+    if (b.episodes().size() == 1)
+        check(b.episodes().at(0).toMap()
+                  .value(QStringLiteral("audio")).toString()
+                  == base + QStringLiteral("/typedatom/ep.mp3"),
+              "atom audio enclosure link beats earlier cover link");
 
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

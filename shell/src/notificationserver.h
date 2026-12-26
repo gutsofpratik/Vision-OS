@@ -284,6 +284,7 @@ private:
     QStringList m_focusCustomModes;
     QHash<QString, FocusModePrefs> m_focusModes;
     QString m_focusStatusMode;
+    bool m_focusMasterOn = true; // Privacy > Focus (batch980)
     QString m_notifPreviews = QStringLiteral("When unlocked");
     bool m_notifOnLock = true;
     bool m_notifScheduledSummary = false;

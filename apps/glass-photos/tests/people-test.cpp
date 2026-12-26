@@ -9,6 +9,7 @@
 #include "people.h"
 #include <QVariantMap>
 #include <cstdio>
+#include <utility>
 
 static int failures = 0;
 static void check(bool ok, const char* what) {
@@ -283,6 +284,39 @@ int main() {
               && uniParse[0].paths
                      == QStringList({"/p/a.jpg", "/p/b.jpg"}),
           "stored composed+decomposed merge, tags unioned");
+
+
+    // Backend batch978: people order is reading order, not
+    // codepoint order. Accented names must not all fall after
+    // Zebra, and numbered names read 2 before 10 -- in the
+    // per-photo list and in the equal-count card tie-break.
+    QList<Person> order;
+    for (const auto& [id, name] : {
+             std::pair{"id-zebra", "Zebra"},
+             std::pair{"id-studio10", "Studio 10"},
+             std::pair{"id-emile", "\xC3\x89mile"},
+             std::pair{"id-studio2", "Studio 2"},
+             std::pair{"id-asa", "\xC3\x85sa"},
+             std::pair{"id-alvarez", "\xC3\x81lvarez"}}) {
+        addPerson(order, id, QString::fromUtf8(name));
+        tagPaths(order, id, {"/p/shared.jpg"});
+    }
+    QStringList got;
+    for (const QVariant& v : peopleForPath(order, "/p/shared.jpg"))
+        got << v.toMap().value("name").toString();
+    check(got == QStringList({QString::fromUtf8("\xC3\x81lvarez"),
+                              QString::fromUtf8("\xC3\x85sa"),
+                              QString::fromUtf8("\xC3\x89mile"),
+                              "Studio 2", "Studio 10", "Zebra"}),
+          "peopleForPath reading order (batch978)");
+    got.clear();
+    for (const QVariant& v : summarize(order, {"/p/shared.jpg"}))
+        got << v.toMap().value("name").toString();
+    check(got == QStringList({QString::fromUtf8("\xC3\x81lvarez"),
+                              QString::fromUtf8("\xC3\x85sa"),
+                              QString::fromUtf8("\xC3\x89mile"),
+                              "Studio 2", "Studio 10", "Zebra"}),
+          "summarize equal-count reading order (batch978)");
 
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;

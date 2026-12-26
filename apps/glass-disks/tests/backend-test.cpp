@@ -132,10 +132,8 @@ int main(int argc, char* argv[]) {
         check(disks.isError()
                   && disks.status().contains("Refused"),
               "root volume unmount refused (" + disks.status() + ")");
-        disks.destructiveAction("Erase", rootDevice);
-        check(disks.isError()
-                  && disks.status().contains("never modified"),
-              "root volume erase refused (" + disks.status() + ")");
+        // batch987 F10: dead destructive path removed entirely;
+        // no Erase/Partition verb exists to refuse.
     } else {
         check(true, "no / mount in this environment (guard checks skipped)");
     }

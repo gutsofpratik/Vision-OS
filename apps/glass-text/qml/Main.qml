@@ -13,6 +13,28 @@ GlassWindow {
     width: 980; height: 660; minimumWidth: 720; minimumHeight: 480
     visible: true; title: qsTr("Text Editor")
     property bool closeArmed: false
+    // Warn-again arms (batch969 F1-F3): each names the exact
+    // discard/replace the user was warned about and expires on
+    // any edit, save or path change -- a stale arm must never
+    // discard text the warning never covered.
+    property string pendingOpenPath: ""
+    property string saveArmPath: ""
+    function disarmClose() {
+        win.closeArmed = false; win.pendingClose = -1
+        win.pendingOpenPath = ""; win.saveArmPath = "" }
+    // Sheets are modal and fields own their keys (macOS): while
+    // either holds focus, document shortcuts stay out of the way
+    // (Ctrl+F / Escape / Ctrl+, excepted at their definitions).
+    readonly property bool sheetOpen: printSheet.shown
+        || prefsSheet.shown || statsSheet.shown
+        || spellSheet.shown || diffSheet.shown
+        || extractSheet.shown || openDialog.visible
+        || saveDialog.visible || pdfDialog.visible
+    readonly property bool fieldFocused: findField.activeFocus
+        || replaceField.activeFocus || pathField.activeFocus
+        || gotoField.activeFocus
+    readonly property bool docShortcutsEnabled:
+        !win.sheetOpen && !win.fieldFocused
     // closeGuard (not an onClosing override) so GlassWindow keeps
     // its animated-close interception: return false to veto.
     closeGuard: function() {
@@ -197,7 +219,18 @@ GlassWindow {
                             return parts[parts.length - 1] || qsTr("untitled") }
     function untitledPath() {
         if (win.docs.length === 0) return Doc.defaultPath()
-        return "~/Documents/untitled-" + (win.docs.length + 1) + ".txt" }
+        // First unused untitled-N (same candidate loop as
+        // duplicateTab): length+1 collided after a middle tab
+        // closed, giving two tabs one path.
+        var n = 2
+        while (true) {
+            var candidate = "~/Documents/untitled-" + n + ".txt"
+            var taken = false
+            for (var i = 0; i < win.docs.length; i++)
+                if (Doc.samePath(win.docs[i].path, candidate))
+                    taken = true
+            if (!taken) return candidate
+            n++ } }
     function newTab(path, text, format, savedText, status, extra) {
         var saved = savedText !== undefined ? savedText : text
         var fmt = format || qsTr("UTF-8 · LF")
@@ -251,23 +284,22 @@ GlassWindow {
         // No churn when nothing changed: the session timer and
         // all-tabs counting stash often, and reassigning docs
         // would rebuild every tab/sidebar delegate each time.
-        if (win.doc.text === editor.text
-                && (win.doc.path === pathField.text
-                    || (pathField.text.length === 0
-                        && win.isUntitled(win.doc.path)))) {
+        if (win.doc.text === editor.text) {
             win.doc.cursor = editor.cursorPosition
             return }
+        // Never adopt the typed path here: merely typing a path
+        // must not re-identify the document, or the session
+        // timer / autosave would write this text over that
+        // file unconfirmed. doc.path changes only on a
+        // confirmed Open/Save.
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
                                           { text: editor.text,
-                                            path: pathField.text.length > 0
-                                                  ? pathField.text
-                                                  : win.doc.path,
                                             cursor: editor.cursorPosition })
         win.docs = copy }
     function switchTo(idx) {
         if (idx === win.current || idx < 0 || idx >= win.docs.length) return
-        win.stash(); win.current = idx; win.pendingClose = -1; win.syncEditor()
+        win.stash(); win.current = idx; win.disarmClose(); win.syncEditor()
         if (!Theme.reduceMotion) {
             editor.opacity = 0.3; editorFade.restart()
         } }
@@ -293,6 +325,18 @@ GlassWindow {
         win.docs = copy }
     function openCurrent() {
         if (!win.doc) return
+        // Typed-path Open replaces this tab: never discard
+        // unsaved work (and its undo history) silently -- warn
+        // once for this exact path, Return again to discard.
+        if ((editor.text !== win.doc.savedText
+                || win.doc.formatDirty)
+                && win.pendingOpenPath !== pathField.text) {
+            win.pendingOpenPath = pathField.text
+            win.setStatus(win.current, qsTr(
+                "unsaved changes — open again to discard and open %1")
+                .arg(win.baseName(pathField.text)))
+            return }
+        win.pendingOpenPath = ""
         var r = Doc.loadFile(pathField.text)
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current])
@@ -306,10 +350,28 @@ GlassWindow {
                     Doc.historyReset(copy[win.current].id)
                     Doc.noteRecent(r.path) }
         else copy[win.current].status = qsTr("could not open: %1").arg(r.error)
-        win.docs = copy; win.syncEditor() }
+        win.docs = copy; win.disarmClose(); win.syncEditor() }
     function saveCurrent() {
         if (!win.doc) return
         if (pathField.text.length === 0) { win.saveAsDialogFor(); return }
+        // Same guards as the Save-As dialog route: never write
+        // over a file another tab is editing, and replacing an
+        // existing different file takes a second, warned Save.
+        for (var i = 0; i < win.docs.length; i++)
+            if (i !== win.current
+                    && Doc.samePath(win.docs[i].path, pathField.text)) {
+                win.setStatus(win.current, qsTr(
+                    "%1 is open in another tab — not overwriting it")
+                    .arg(win.baseName(pathField.text)))
+                return }
+        if (!Doc.samePath(win.doc.path, pathField.text)
+                && Doc.fileExists(pathField.text)
+                && win.saveArmPath !== pathField.text) {
+            win.saveArmPath = pathField.text
+            win.setStatus(win.current, qsTr(
+                "%1 already exists — save again to replace it")
+                .arg(win.baseName(pathField.text)))
+            return }
         // A converted encoding/line-ending was registered for
         // the path at conversion time; if the path field has
         // since changed (Save As), register it for the new
@@ -332,7 +394,8 @@ GlassWindow {
                         ? qsTr("saved through link") : qsTr("saved")
                     Doc.noteRecent(pathField.text) }
         else copy[win.current].status = qsTr("could not save: %1").arg(r.error)
-        win.docs = copy; win.syncEditor(); win.snapshotRecovery() }
+        win.docs = copy; if (r.ok) win.disarmClose()
+        win.syncEditor(); win.snapshotRecovery() }
     // Open / Save As: platform file dialog (portal chooser where
     // the session provides one), seeded from the current tab.
     // The typed path field still works (Enter opens it).
@@ -343,7 +406,7 @@ GlassWindow {
     function saveAsDialogFor() {
         if (!win.doc) return
         win.stash()
-        var seed = Doc.dialogSeed(pathField.text)
+        var seed = Doc.dialogSeed(win.doc.path)
         if (seed.folderUrl) saveDialog.currentFolder = seed.folderUrl
         if (seed.fileUrl) saveDialog.currentFile = seed.fileUrl
         saveDialog.open() }
@@ -370,6 +433,8 @@ GlassWindow {
                     .arg(win.baseName(path)))
                 return }
         pathField.text = path
+        // The dialog already confirmed replacing this file.
+        win.saveArmPath = path
         win.saveCurrent() }
     function closeTab(idx) {
         if (idx < 0 || idx >= win.docs.length) return
@@ -538,6 +603,8 @@ GlassWindow {
             : r.count === 1 ? qsTr("replaced 1 occurrence — undo to revert")
             : qsTr("replaced %1 occurrences — undo to revert").arg(r.count) }
     function refreshDirty() {
+        // Any edit/undo expires warn-again arms (F1).
+        win.disarmClose()
         // Highlighter/format passes can emit textChanged without an
         // edit, and undo can return to the saved text: dirty is
         // recomputed against savedText, never latched on.
@@ -714,7 +781,7 @@ GlassWindow {
             win.setStatus(win.current,
                 qsTr("already %1").arg(win.doc.format))
             return }
-        var label = Doc.setFileFormat(pathField.text, enc, eol)
+        var label = Doc.setFileFormat(win.doc.path, enc, eol)
         if (!label) {
             win.setStatus(win.current,
                           qsTr("unknown encoding or line ending"))
@@ -723,7 +790,7 @@ GlassWindow {
         copy[win.current] = Object.assign({}, copy[win.current],
             { format: label, formatDirty: true, dirty: true,
               status: qsTr("will save as %1").arg(label) })
-        win.docs = copy
+        win.docs = copy; win.disarmClose()
         win.snapshotRecovery() }
     function openStats() {
         win.statsData = Doc.textStats(editor.text)
@@ -965,15 +1032,7 @@ GlassWindow {
     function duplicateTab() {
         if (!win.doc) return
         win.stash()
-        var n = win.docs.length + 1, path = ""
-        while (!path) {
-            var candidate = "~/Documents/untitled-" + n + ".txt"
-            var taken = false
-            for (var i = 0; i < win.docs.length; i++)
-                if (Doc.samePath(win.docs[i].path, candidate))
-                    taken = true
-            if (!taken) path = candidate
-            n++ }
+        var path = win.untitledPath()
         var copy = win.docs.slice()
         copy.splice(win.current + 1, 0, {
             id: win.nextDocId++, path: path, text: win.doc.text,
@@ -1302,7 +1361,7 @@ GlassWindow {
     function openDiff() {
         if (!win.doc) return
         win.diffMode = "disk"
-        win.diffData = Doc.diffAgainstDisk(pathField.text, editor.text)
+        win.diffData = Doc.diffAgainstDisk(win.doc.path, editor.text)
         diffSheet.open() }
     function hashSelection() {
         var scope = editor.selectionEnd > editor.selectionStart
@@ -1345,7 +1404,7 @@ GlassWindow {
                       status: qsTr("autosaved %1").arg(
                           Qt.formatTime(new Date(), "HH:mm")) }) } }
         if (saved > 0) {
-            win.docs = copy
+            win.docs = copy; win.disarmClose()
             win.snapshotRecovery() } }
     function saveSession() {
         if (!win.restoreSession) return
@@ -1687,8 +1746,10 @@ GlassWindow {
                      anchors.bottomMargin: 0
                      spacing: 0
                 // Tab pills + path
-                Row { x: 12; width: parent.width - 24; height: visible ? 32 : 0; spacing: 8
-                      visible: win.docs.length > 1
+                // Always shown (even one document): path/Open/
+                // Save stay reachable and the editor never jumps
+                // 32px when a second tab opens or closes.
+                Row { x: 12; width: parent.width - 24; height: 32; spacing: 8
                     Flickable { id: tabFlick
                                 width: parent.width - pathField.width - 90; height: 32
                                 clip: true; contentWidth: tabRow.implicitWidth
@@ -1825,6 +1886,11 @@ GlassWindow {
                                          ? qsTr("Untitled — not saved yet")
                                          : qsTr("Path to a text file…")
                                      anchors.verticalCenter: parent.verticalCenter
+                                     onTextChanged: {
+                                         if (text !== win.pendingOpenPath)
+                                             win.pendingOpenPath = ""
+                                         if (text !== win.saveArmPath)
+                                             win.saveArmPath = "" }
                                      onAccepted: win.openCurrent() }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "folder"; label: qsTr("Open…")
@@ -1834,7 +1900,7 @@ GlassWindow {
                 // Ruler strip (f-0913): ticks every 12, numbered
                 // every 48, scale follows the actual page width.
                 Item { id: ruler; width: parent.width; height: 18; clip: true
-                    Rectangle { anchors.fill: parent; color: Theme.dark ? "#2c2c2e" : "#f6f6f6" }
+                    Rectangle { anchors.fill: parent; color: Theme.capsule }
                     Repeater { model: Math.max(0, Math.floor(ruler.width / 12))
                         Rectangle { required property int index
                             x: index * 12; y: index % 4 === 0 ? 9 : 13
@@ -1846,7 +1912,7 @@ GlassWindow {
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: 8 } } }
                 Row { width: parent.width
-                      height: parent.height - (win.docs.length > 1 ? 32 : 0) - 18 - 20
+                      height: parent.height - 32 - 18 - 20
                       spacing: 8
                 TextAreaLike { id: editor
                                width: win.previewOpen
@@ -1884,14 +1950,32 @@ GlassWindow {
                             border.width: 1
                             border.color: Theme.separator
                             clip: true
-                    Flickable { anchors.fill: parent; clip: true
+                    Flickable { id: previewFlick
+                                anchors.fill: parent; clip: true
                                 contentWidth: width
                                 contentHeight: previewText.implicitHeight
                                                + 56
-                        Text { id: previewText
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.Pane
+                                Accessible.name: qsTr("Markdown preview")
+                                Keys.onPageDownPressed: contentY =
+                                    Math.min(contentHeight - height,
+                                             contentY + height * 0.9)
+                                Keys.onPageUpPressed: contentY =
+                                    Math.max(0, contentY - height * 0.9)
+                                Keys.onHomePressed: contentY = 0
+                                Keys.onEndPressed: contentY =
+                                    Math.max(0, contentHeight - height)
+                        TextEdit { id: previewText
+                               readOnly: true; selectByMouse: true
+                               activeFocusOnTab: true
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: qsTr("Markdown preview text")
+                               selectionColor: Theme.selection
+                               selectedTextColor: Theme.text
                                x: 28; y: 28
                                width: parent.width - 56
-                               textFormat: Text.MarkdownText
+                               textFormat: TextEdit.MarkdownText
                                text: editor.text
                                wrapMode: Text.Wrap
                                color: Theme.text
@@ -1902,7 +1986,11 @@ GlassWindow {
                                    if (!r.ok && win.current >= 0)
                                        win.setStatus(win.current,
                                            qsTr("could not open link: %1")
-                                               .arg(r.error)) } } } } }
+                                               .arg(r.error)) } }
+                    GlassScrollBar { target: previewFlick
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom } } } }
                 Row { x: 12; width: parent.width - 24; height: 20; spacing: 16
                     Text { id: selText
                            visible: editor.selectionEnd
@@ -2103,7 +2191,8 @@ GlassWindow {
                                              win.findInSelection = false
                                          win.refreshFindStatus() } }
                         GlassIconButton { icon: "x"; label: qsTr("Close find")
-                            onClicked: win.findOpen = false } } } }
+                            onClicked: { win.findOpen = false
+                                         editor.forceActiveFocus() } } } } }
 
             // Go to Line — floating glass capsule (Ctrl+G, or
             // click Ln/Col). Same motion grammar as Find.
@@ -2295,51 +2384,57 @@ GlassWindow {
                            verticalAlignment: Text.AlignVCenter } } }
         }
     }
-    Shortcut { sequence: "Ctrl+O"; onActivated: win.openDialogFor() }
-    Shortcut { sequence: "Ctrl+S"; onActivated: win.saveCurrent() }
-    Shortcut { sequence: "Ctrl+Shift+S"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+O"; onActivated: win.openDialogFor() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+S"; onActivated: win.saveCurrent() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+S"
                onActivated: win.saveAsDialogFor() }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: win.undoEdit() }
-    Shortcut { sequence: "Ctrl+Shift+Z"; onActivated: win.redoEdit() }
-    Shortcut { sequence: "Ctrl+Y"; onActivated: win.redoEdit() }
-    Shortcut { sequence: "Ctrl+T"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Z"; onActivated: win.undoEdit() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+Z"; onActivated: win.redoEdit() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Y"; onActivated: win.redoEdit() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+T"
                onActivated: { win.stash(); win.newTab(win.untitledPath(), "") } }
-    Shortcut { sequence: "Ctrl+W"; onActivated: win.closeTab(win.current) }
-    Shortcut { sequence: "Ctrl+F"
-               onActivated: { win.findOpen = !win.findOpen
-                              if (win.findOpen) findField.forceActiveFocus()
-                              else editor.forceActiveFocus() } }
-    Shortcut { sequence: "Ctrl+G"; onActivated: win.openGoTo() }
-    Shortcut { sequence: "Ctrl+Shift+A"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+W"; onActivated: win.closeTab(win.current) }
+    Shortcut { enabled: !win.sheetOpen; sequence: "Ctrl+F"
+               onActivated: {
+                   // Open but unfocused: refocus+select (macOS),
+                   // never close; toggle only from the field.
+                   if (!win.findOpen || !findField.activeFocus) {
+                       win.findOpen = true
+                       findField.forceActiveFocus()
+                       findField.selectAll()
+                   } else { win.findOpen = false
+                            editor.forceActiveFocus() } } }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+G"; onActivated: win.openGoTo() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+A"
                onActivated: win.sortLines(false) }
-    Shortcut { sequence: "Ctrl+Shift+D"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+D"
                onActivated: win.sortLines(true) }
-    Shortcut { sequence: "Alt+Up"; onActivated: win.moveLines("up") }
-    Shortcut { sequence: "Alt+Down"; onActivated: win.moveLines("down") }
-    Shortcut { sequence: "Alt+Shift+Up"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+Up"; onActivated: win.moveLines("up") }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+Down"; onActivated: win.moveLines("down") }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+Shift+Up"
                onActivated: win.moveLines("duplicate-up") }
-    Shortcut { sequence: "Alt+Shift+Down"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+Shift+Down"
                onActivated: win.moveLines("duplicate-down") }
-    Shortcut { sequence: "Ctrl+Shift+T"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+T"
                onActivated: win.reopenClosedTab() }
-    Shortcut { sequence: "Ctrl+PageDown"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+PageDown"
                onActivated: win.switchTo(
                    (win.current + 1) % Math.max(1, win.docs.length)) }
-    Shortcut { sequence: "Ctrl+PageUp"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+PageUp"
                onActivated: win.switchTo(
                    (win.current - 1 + win.docs.length)
                    % Math.max(1, win.docs.length)) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
-    Shortcut { sequence: "Ctrl+L"; onActivated: win.selectLine() }
-    Shortcut { sequence: "Ctrl+Shift+K"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+L"; onActivated: win.selectLine() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+K"
                onActivated: win.applyTransform("delete-line",
                    qsTr("deleted line"), qsTr("nothing to delete")) }
-    Shortcut { sequence: "Alt+Shift+D"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+Shift+D"
                onActivated: win.duplicateSelection() }
-    Shortcut { sequence: "Ctrl+]"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+]"
                onActivated: win.applyTransform("indent",
                    qsTr("indented"), qsTr("nothing to indent")) }
-    Shortcut { sequence: "Ctrl+["
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+["
                onActivated: win.applyTransform("outdent",
                    qsTr("outdented"), qsTr("nothing to outdent")) }
     Shortcut { sequence: "Escape"
@@ -2347,32 +2442,32 @@ GlassWindow {
                onActivated: { win.findOpen = false; win.gotoOpen = false
                               win.toolsOpen = false
                               editor.forceActiveFocus() } }
-    Shortcut { sequence: "Ctrl+,"
+    Shortcut { enabled: !win.sheetOpen; sequence: "Ctrl+,"
                onActivated: prefsSheet.open() }
-    Shortcut { sequence: "Ctrl+F2"; onActivated: win.toggleBookmark() }
-    Shortcut { sequence: "F2"; onActivated: win.gotoBookmark(false) }
-    Shortcut { sequence: "Shift+F2"; onActivated: win.gotoBookmark(true) }
-    Shortcut { sequence: "Ctrl+Shift+M"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+F2"; onActivated: win.toggleBookmark() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "F2"; onActivated: win.gotoBookmark(false) }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Shift+F2"; onActivated: win.gotoBookmark(true) }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+M"
                onActivated: win.previewOpen = !win.previewOpen }
-    Shortcut { sequence: "Alt+="
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+="
                onActivated: win.applyDepth("increment",
                    qsTr("incremented number"), 1) }
-    Shortcut { sequence: "Alt+-"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+-"
                onActivated: win.applyDepth("decrement",
                    qsTr("decremented number"), 1) }
-    Shortcut { sequence: "Ctrl+P"; onActivated: win.printDoc() }
-    Shortcut { sequence: "Ctrl+/"; onActivated: win.toggleComment() }
-    Shortcut { sequence: "Alt+Shift+Right"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+P"; onActivated: win.printDoc() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+/"; onActivated: win.toggleComment() }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Alt+Shift+Right"
                onActivated: win.expandSelectionStep() }
-    Shortcut { sequence: "Ctrl+Shift+\\"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+\\"
                onActivated: win.gotoMatchingBracket() }
-    Shortcut { sequence: "Ctrl+Shift+PageDown"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+PageDown"
                onActivated: win.moveTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+PageUp"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+PageUp"
                onActivated: win.moveTab(-1) }
-    Shortcut { sequence: "Ctrl+Down"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Down"
                onActivated: win.jumpParagraph(true) }
-    Shortcut { sequence: "Ctrl+Up"
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Up"
                onActivated: win.jumpParagraph(false) }
 
     // Platform file dialogs (portal chooser where the session
@@ -3052,20 +3147,46 @@ GlassWindow {
                        ? qsTr("Choose a printer for this document.")
                        : qsTr("No printers are set up yet. Add one in Settings, or export as PDF instead.") }
             Repeater { model: win.printQueues
-                Rectangle { width: parent.width; height: 36
+                Rectangle { id: printRow; required property var modelData
+                            width: parent.width; height: 36
                             radius: Theme.radiusRow
                             color: win.printQueue === modelData.name
                                 ? Theme.selection : Theme.capsule
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: activeFocus
+                                ? Theme.focusRing : Theme.hairline
+                            border.width: activeFocus ? 2 : 1
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed:
+                                win.printQueue = modelData.name
+                            Keys.onReturnPressed:
+                                win.printQueue = modelData.name
+                            Keys.onEnterPressed:
+                                win.printQueue = modelData.name
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: (modelData.description
+                                ? modelData.description
+                                : modelData.name)
+                                + (modelData.isDefault
+                                   ? qsTr(", default") : "")
+                            Accessible.checked:
+                                win.printQueue === modelData.name
+                            Accessible.focusable: true
+                            Accessible.onPressAction:
+                                win.printQueue = modelData.name
                     Text { anchors.left: parent.left
                            anchors.leftMargin: 12
+                           anchors.right: defaultLabel.left
+                           anchors.rightMargin: 12
+                           elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: modelData.description
                                ? modelData.description
                                : modelData.name
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
-                    Text { anchors.right: parent.right
+                    Text { id: defaultLabel
+                           width: visible ? implicitWidth : 0
+                           anchors.right: parent.right
                            anchors.rightMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
                            visible: modelData.isDefault
@@ -3073,7 +3194,10 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead }
                     MouseArea { anchors.fill: parent
-                        onClicked: win.printQueue = modelData.name } } }
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                        onClicked: { win.printQueue = modelData.name
+                                     printRow.forceActiveFocus() } } } }
             Row { spacing: 10
                 Text { text: qsTr("Copies")
                        color: Theme.text; font.family: Theme.font
@@ -3579,6 +3703,6 @@ GlassWindow {
                             .arg(win.extractData.length)) } }
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: extractSheet.close() } } } }
-    Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
-    Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
+    Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
 }

@@ -12,6 +12,8 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
+#include <algorithm>
+#include <limits>
 
 namespace {
 // Security batch486: Messages is the x-scheme-handler/sms app,
@@ -91,6 +93,34 @@ QString messageSearchKey(const QString& in) {
     }
     return out;
 }
+// Backend batch973: the conversation list was creation order --
+// a new conversation landed at the bottom, sending never moved
+// its conversation up, and load kept whatever order the store
+// had, so the conversation just used sank under older ones.
+// The list is most-recent-activity first (macOS Messages
+// grammar): each conversation carries an "updated" stamp set
+// on create/send, create/send move it to the top, and load
+// orders by activity, falling back to the last message time
+// for stores written before "updated" existed (empty
+// conversations with neither sink last, stable among equals).
+QString nowStamp() {
+    return QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+}
+qint64 activityKey(const QVariantMap& conv) {
+    QDateTime at = QDateTime::fromString(
+        conv.value(QStringLiteral("updated")).toString(),
+        Qt::ISODateWithMs);
+    if (!at.isValid()) {
+        const QVariantList msgs =
+            conv.value(QStringLiteral("messages")).toList();
+        if (!msgs.isEmpty())
+            at = QDateTime::fromString(
+                msgs.last().toMap().value(QStringLiteral("ts")).toString(),
+                QStringLiteral("yyyy-MM-dd hh:mm"));
+    }
+    return at.isValid() ? at.toMSecsSinceEpoch()
+                        : std::numeric_limits<qint64>::min();
+}
 } // namespace
 
 MessagesBackend::MessagesBackend(QObject* parent) : QObject(parent) {
@@ -161,9 +191,15 @@ void MessagesBackend::load() {
         m_convs << QVariantMap{
             {QStringLiteral("id"), o.value(QStringLiteral("id")).toString()},
             {QStringLiteral("name"), o.value(QStringLiteral("name")).toString()},
+            {QStringLiteral("updated"),
+             o.value(QStringLiteral("updated")).toString()},
             {QStringLiteral("count"), msgs.size()},
             {QStringLiteral("messages"), msgs}};
     }
+    std::stable_sort(m_convs.begin(), m_convs.end(),
+                     [](const QVariant& a, const QVariant& b) {
+        return activityKey(a.toMap()) > activityKey(b.toMap());
+    });
 }
 bool MessagesBackend::save() {
     QDir().mkpath(QFileInfo(storagePath()).absolutePath());
@@ -178,6 +214,8 @@ bool MessagesBackend::save() {
         }
         arr << QJsonObject{{QStringLiteral("id"), c.value(QStringLiteral("id")).toString()},
                            {QStringLiteral("name"), c.value(QStringLiteral("name")).toString()},
+                           {QStringLiteral("updated"),
+                            c.value(QStringLiteral("updated")).toString()},
                            {QStringLiteral("messages"), msgs}};
     }
     QSaveFile f(storagePath());
@@ -229,9 +267,10 @@ QString MessagesBackend::createConversation(const QString& name) {
     QString n = name.trimmed();
     if (n.isEmpty()) return QString();
     QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    m_convs << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), n},
-                           {QStringLiteral("count"), 0}, {QStringLiteral("messages"), QVariantList{}}};
-    if (!save()) { m_convs.removeLast(); return QString(); }
+    m_convs.prepend(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), n},
+                           {QStringLiteral("updated"), nowStamp()},
+                           {QStringLiteral("count"), 0}, {QStringLiteral("messages"), QVariantList{}}});
+    if (!save()) { m_convs.removeFirst(); return QString(); }
     emit changed(); return id;
 }
 bool MessagesBackend::sendMessage(const QString& id, const QString& text) {
@@ -245,7 +284,10 @@ bool MessagesBackend::sendMessage(const QString& id, const QString& text) {
             {QStringLiteral("ts"), QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm"))}};
         c[QStringLiteral("messages")] = msgs;
         c[QStringLiteral("count")] = msgs.size();
-        QVariantList backup = m_convs; m_convs[i] = c;
+        c[QStringLiteral("updated")] = nowStamp();
+        QVariantList backup = m_convs;
+        m_convs.removeAt(i);
+        m_convs.prepend(c);
         if (!save()) { m_convs = backup; return false; }
         emit changed(); return true;
     }

@@ -3,9 +3,9 @@ import QtQuick.Window
 import GlassUI
 import GlassDisks
 // Disks — Disk Utility grammar from Pratik's reference, Glass naming.
-// Real lsblk + /proc/mounts data only. Destructive actions always ask
-// first and are then refused by the backend (system volumes outright);
-// nothing is ever formatted, partitioned or restored from here.
+// Real lsblk + /proc/mounts data only; nothing is ever formatted,
+// partitioned or restored from here (no invented Erase/Partition
+// verbs, batch987 F10).
 GlassWindow {
     id: win
     // The body cutout follows the ANIMATED sidebar width frame by
@@ -64,7 +64,57 @@ GlassWindow {
         easing.type: Easing.BezierSpline
         easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } }
     property bool infoVisible: true
-    property string pendingAction: ""
+    property string selectionNote: "" // batch987 F8 announce
+    property int lastSelectedIndex: -1
+    property string lastSelectedName: ""
+    property bool reconciling: false
+    property string typeBuffer: ""
+    Timer { id: typeTimer; interval: 800
+            onTriggered: win.typeBuffer = "" }
+    onSelectedKeyChanged: if (!win.reconciling) win.selectionNote = ""
+    // batch987 F9: usage colours from Theme tokens (Dark/Light/
+    // Tinted-dark-charcoal/Clear/ReduceTransparency/IncreaseContrast
+    // all flow through muted/off), never hardcoded greys.
+    readonly property color reservedColor: Theme.muted
+    readonly property color freeColor: Theme.off
+    Connections { target: Disks
+        function onChanged() { win.reconcileSelection() } }
+    // batch987 F8: never silently retarget to root/first volume.
+    function reconcileSelection() {
+        var vols = Array.from(Disks.mounts)
+        if (vols.length === 0) {
+            if (win.selectedKey !== "") {
+                win.reconciling = true; win.selectedKey = ""
+                win.reconciling = false
+            }
+            return
+        }
+        for (var i = 0; i < vols.length; i++)
+            if (win.keyOf(vols[i]) === win.selectedKey) {
+                win.lastSelectedIndex = i
+                win.lastSelectedName = vols[i].name
+                return
+            }
+        win.reconciling = true
+        if (win.selectedKey === "") {
+            var first = win.selected() // initial root/first, explicit now
+            win.selectedKey = win.keyOf(first)
+            win.lastSelectedIndex = vols.indexOf(first)
+            win.lastSelectedName = first.name
+        } else {
+            var at = Math.max(0, Math.min(vols.length - 1,
+                                          win.lastSelectedIndex))
+            var gone = win.lastSelectedName
+            win.selectedKey = win.keyOf(vols[at])
+            win.lastSelectedIndex = at
+            win.lastSelectedName = vols[at].name
+            win.selectionNote = qsTr("%1 is no longer listed — %2 selected.")
+                .arg(gone).arg(vols[at].name)
+            if (!win.activeFocusItem && win.sidebarVisible)
+                sidebar.forceActiveFocus()
+        }
+        win.reconciling = false
+    }
     function keyOf(v) { return v.device + "|" + v.mountPoint }
     function selected() {
         var vols = Array.from(Disks.mounts), root = null
@@ -104,7 +154,9 @@ GlassWindow {
                     var pn = kids[0].parentName || ""
                     rows.push({ kind: "disk",
                         label: (pn && pn.indexOf("/dev/") !== 0)
-                               ? pn : qsTr("Internal Disk"), sub: "" })
+                               ? pn : (groups[g] === "External"
+                               ? qsTr("External Disk")
+                               : qsTr("Internal Disk")), sub: "" })
                     rows.push({ kind: "volumes", label: qsTr("Volumes") })
                 }
                 for (var j = 0; j < kids.length; j++)
@@ -116,12 +168,13 @@ GlassWindow {
     }
     // Y of the selected volume row inside the sidebar list, for
     // the sliding selection pill (heights mirror the delegate).
+    // batch987 F3: one shared row height for delegate and pill.
+    function rowHeight(kind) { return Theme.sidebarRow }
     function selectedRowY() {
         var rows = win.sidebarRows(), y = 0, sel = win.selected()
         if (!sel) return -100
         for (var i = 0; i < rows.length; i++) {
-            var h = rows[i].kind === "header" ? 30
-                  : rows[i].kind === "volume" ? Theme.sidebarRow : 28
+            var h = win.rowHeight(rows[i].kind)
             if (rows[i].kind === "volume"
                     && win.keyOf(rows[i].vol) === win.keyOf(sel))
                 return y + 1
@@ -129,27 +182,14 @@ GlassWindow {
         }
         return -100
     }
-    function confirmDestructive(action) {
-        win.pendingAction = action
-        confirmDialog.title = qsTr("%1 “%2”?").arg(action)
-            .arg(win.selected() ? win.selected().name : "")
-        confirmDialog.message = qsTr("Destructive disk changes are not available in Vision OS. System volumes are never modified here.")
-        confirmDialog.open()
-    }
-
     // Keyboard selection walks the volume rows only (headers/disks
-    // are structure, not selectable), wrapping like a sidebar list.
-    function moveSelection(dir) {
+    // are structure, not selectable). batch987 F5: clamp at the
+    // ends like a mac sidebar (no wrap), Home/End/Page/type-select.
+    function selectIndex(at) {
         var vols = Array.from(Disks.mounts)
         if (vols.length === 0) return
-        var cur = win.selected(), at = -1
-        for (var i = 0; i < vols.length; i++)
-            if (cur && win.keyOf(vols[i]) === win.keyOf(cur)) at = i
-        var next = at < 0 ? 0
-                 : (at + dir + vols.length) % vols.length
-        win.selectedKey = win.keyOf(vols[next])
-        // Reveal: arrowing past the sidebar fold used to move the
-        // selection out of sight (ListView never scrolls itself).
+        at = Math.max(0, Math.min(vols.length - 1, at))
+        win.selectedKey = win.keyOf(vols[at])
         var rows = win.sidebarRows()
         for (var r = 0; r < rows.length; r++)
             if (rows[r].kind === "volume"
@@ -158,37 +198,62 @@ GlassWindow {
                 break
             }
     }
+    function currentIndex() {
+        var vols = Array.from(Disks.mounts), cur = win.selected()
+        for (var i = 0; i < vols.length; i++)
+            if (cur && win.keyOf(vols[i]) === win.keyOf(cur)) return i
+        return -1
+    }
+    function moveSelection(dir) {
+        var at = win.currentIndex()
+        win.selectIndex(at < 0 ? 0 : at + dir)
+    }
+    function typeSelect(text) {
+        win.typeBuffer += text.toLowerCase()
+        typeTimer.restart()
+        var vols = Array.from(Disks.mounts), start = win.currentIndex()
+        for (var n = 1; n <= vols.length; n++) {
+            var v = vols[(start + n) % vols.length]
+            if (v.name.toLowerCase().indexOf(win.typeBuffer) === 0) {
+                win.selectIndex((start + n) % vols.length); return
+            }
+        }
+        // No match for the whole buffer: retry with just this key.
+        if (win.typeBuffer.length > 1) {
+            win.typeBuffer = text.toLowerCase()
+            win.typeSelect("")
+        }
+    }
     function openVolumeMenu(vol, x, y) {
         if (!vol) return
         win.selectedKey = win.keyOf(vol)
         volumeMenu.device = vol.device
         volumeMenu.mountPoint = vol.mountPoint
-        volumeMenu.model = [
-            { label: qsTr("Open in Files"), id: "reveal",
-              enabled: vol.mounted,
-              why: vol.mounted ? undefined : qsTr("Not mounted") },
-            { label: vol.mounted ? qsTr("Unmount") : qsTr("Mount"),
-              id: vol.mounted ? "unmount" : "mount",
-              enabled: !Disks.busy
-                       && (vol.mounted ? vol.canUnmount : true),
-              why: vol.mounted && !vol.canUnmount
-                   ? qsTr("System volume") : undefined },
-            { label: qsTr("Eject"), id: "eject",
-              enabled: !Disks.busy && vol.removable
-                       && (!vol.mounted || vol.canUnmount),
-              why: !vol.removable ? qsTr("Not removable") : undefined },
-            { label: qsTr("First Aid"), id: "smart",
-              enabled: !Disks.busy },
-            { separator: true },
-            { label: qsTr("Copy Mount Point"), id: "copyMount",
-              enabled: vol.mounted && vol.mountPoint.length > 0,
-              why: vol.mounted ? undefined : qsTr("Not mounted") },
-            { label: qsTr("Copy Device"), id: "copyDevice" },
-            { label: qsTr("Copy Volume UUID"), id: "copyUuid",
-              enabled: vol.uuid.length > 0,
-              why: vol.uuid.length > 0 ? undefined
-                                       : qsTr("Not reported") },
-            { label: qsTr("Copy Volume Info"), id: "copyInfo" } ]
+        // batch987 F4: only applicable verbs are listed (Pratik:
+        // inapplicable options removed, not faded). Busy is the
+        // only transient disable. No invented options.
+        var items = []
+        if (vol.mounted)
+            items.push({ label: qsTr("Open in Files"), id: "reveal" })
+        if (!vol.mounted)
+            items.push({ label: qsTr("Mount"), id: "mount",
+                         enabled: !Disks.busy })
+        else if (vol.canUnmount)
+            items.push({ label: qsTr("Unmount"), id: "unmount",
+                         enabled: !Disks.busy })
+        if (vol.removable && (!vol.mounted || vol.canUnmount))
+            items.push({ label: qsTr("Eject"), id: "eject",
+                         enabled: !Disks.busy })
+        items.push({ label: qsTr("First Aid"), id: "smart",
+                     enabled: !Disks.busy })
+        items.push({ separator: true })
+        if (vol.mounted && vol.mountPoint.length > 0)
+            items.push({ label: qsTr("Copy Mount Point"), id: "copyMount" })
+        items.push({ label: qsTr("Copy Device"), id: "copyDevice" })
+        if (vol.uuid.length > 0)
+            items.push({ label: qsTr("Copy Volume UUID"), id: "copyUuid" })
+        items.push({ label: qsTr("Copy Volume Info"), id: "copyInfo" })
+        volumeMenu.model = items
         volumeMenu.openAt(x, y)
     }
 
@@ -206,9 +271,12 @@ GlassWindow {
         width: 62; height: 56
         objectName: "localFocus"
         activeFocusOnTab: ta.enabled
-        Keys.onSpacePressed: if (ta.enabled) ta.clicked()
-        Keys.onReturnPressed: if (ta.enabled) ta.clicked()
-        Keys.onEnterPressed: if (ta.enabled) ta.clicked() // keypad
+        Keys.onSpacePressed: function(event) {
+            if (!event.isAutoRepeat && ta.enabled) ta.clicked() }
+        Keys.onReturnPressed: function(event) {
+            if (!event.isAutoRepeat && ta.enabled) ta.clicked() }
+        Keys.onEnterPressed: function(event) { // keypad
+            if (!event.isAutoRepeat && ta.enabled) ta.clicked() }
         Rectangle { anchors.fill: parent; anchors.margins: 1
                     radius: Theme.radiusCard
                     color: "transparent"
@@ -607,6 +675,44 @@ GlassWindow {
                            qsTr("Arrow keys move the selection.")
                        Keys.onUpPressed: win.moveSelection(-1)
                        Keys.onDownPressed: win.moveSelection(1)
+                       // batch987 F5: Return opens, Menu/Shift+F10
+                       // opens the volume menu, from sidebar focus.
+                       Keys.onReturnPressed: function(event) {
+                           if (!event.isAutoRepeat && win.selected()
+                                   && win.selected().mounted)
+                               Disks.revealVolume(win.selected().device,
+                                                  win.selected().mountPoint) }
+                       Keys.onEnterPressed: function(event) {
+                           if (!event.isAutoRepeat && win.selected()
+                                   && win.selected().mounted)
+                               Disks.revealVolume(win.selected().device,
+                                                  win.selected().mountPoint) }
+                       Keys.onPressed: function(event) {
+                           if (event.key === Qt.Key_Menu
+                                   || (event.key === Qt.Key_F10
+                                       && (event.modifiers
+                                           & Qt.ShiftModifier))) {
+                               var pt = sidebar.mapToItem(null, 40, 40)
+                               win.openVolumeMenu(win.selected(), pt.x, pt.y)
+                               event.accepted = true
+                           } else if (event.key === Qt.Key_Home) {
+                               win.selectIndex(0); event.accepted = true
+                           } else if (event.key === Qt.Key_End) {
+                               win.selectIndex(Disks.mounts.length - 1)
+                               event.accepted = true
+                           } else if (event.key === Qt.Key_PageUp) {
+                               win.moveSelection(-10); event.accepted = true
+                           } else if (event.key === Qt.Key_PageDown) {
+                               win.moveSelection(10); event.accepted = true
+                           } else if (event.text.length === 1
+                                      && !(event.modifiers
+                                           & (Qt.ControlModifier
+                                              | Qt.AltModifier
+                                              | Qt.MetaModifier))
+                                      && event.text.trim().length === 1) {
+                               win.typeSelect(event.text)
+                               event.accepted = true
+                           } }
                 // Sliding selection pill: one accent capsule that
                 // springs between rows (mac sidebar), instead of
                 // each row snapping its own fill on/off.
@@ -625,7 +731,7 @@ GlassWindow {
                         duration: Theme.reduceMotion ? 0 : 160 } } }
                 delegate: Item { id: srow; required property var modelData
                     width: sidebar.width
-                    height: Theme.sidebarRow
+                    height: win.rowHeight(srow.modelData.kind)
                     Accessible.role: srow.modelData.kind === "volume"
                                      ? Accessible.NoRole
                                      : Accessible.StaticText
@@ -727,7 +833,10 @@ GlassWindow {
                                    width: Math.min(implicitWidth, 90)
                                    elide: Text.ElideRight
                                    text: visible ? srow.modelData.vol.role : ""
-                                   color: Theme.muted
+                                   color: win.selected() !== null
+                                          && win.keyOf(srow.modelData.vol)
+                                             === win.keyOf(win.selected())
+                                          ? Theme.accentInk : Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         GlassIcon { id: ejectBtn; z: 1 // above sideArea
@@ -746,23 +855,26 @@ GlassWindow {
                             Behavior on opacity { NumberAnimation {
                                 duration: Theme.fadeMs } }
                             objectName: "localFocus"
-                            activeFocusOnTab: visible
-                            Keys.onSpacePressed: Disks.ejectVolume(
-                                srow.modelData.vol.device,
-                                srow.modelData.vol.mountPoint)
-                            Keys.onReturnPressed: Disks.ejectVolume(
-                                srow.modelData.vol.device,
-                                srow.modelData.vol.mountPoint)
-                            Keys.onEnterPressed: Disks.ejectVolume(
-                                srow.modelData.vol.device,
-                                srow.modelData.vol.mountPoint) // keypad
+                            activeFocusOnTab: visible && win.sidebarVisible && !Disks.busy
+                            function _eject(event) {
+                                if (event.isAutoRepeat || !win.sidebarVisible
+                                        || Disks.busy) return
+                                Disks.ejectVolume(srow.modelData.vol.device,
+                                                  srow.modelData.vol.mountPoint) }
+                            Keys.onSpacePressed: function(event) { ejectBtn._eject(event) }
+                            Keys.onReturnPressed: function(event) { ejectBtn._eject(event) }
+                            Keys.onEnterPressed: function(event) { ejectBtn._eject(event) }
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             name: "eject"; width: 14; height: 14
-                            color: ejectArea.containsMouse
-                                   || ejectBtn.activeFocus
-                                   ? Theme.text : Theme.muted
+                            color: win.selected() !== null
+                                   && win.keyOf(srow.modelData.vol)
+                                      === win.keyOf(win.selected())
+                                   ? Theme.accentInk
+                                   : (ejectArea.containsMouse
+                                      || ejectBtn.activeFocus
+                                      ? Theme.text : Theme.muted)
                             Rectangle { anchors.fill: parent
                                         anchors.margins: -3; radius: 7
                                         color: "transparent"
@@ -773,7 +885,7 @@ GlassWindow {
                                         anchors.fill: parent
                                         anchors.margins: -7
                                         hoverEnabled: true
-                                        enabled: ejectBtn.opacity > 0.01
+                                        enabled: ejectBtn.opacity > 0.01 && win.sidebarVisible && !Disks.busy
                                         onClicked:
                                             Disks.ejectVolume(
                                                 srow.modelData.vol.device,
@@ -783,7 +895,8 @@ GlassWindow {
                                 srow.modelData.kind === "volume"
                                 ? srow.modelData.vol.name : "")
                             Accessible.onPressAction:
-                                if (srow.modelData.kind === "volume")
+                                if (srow.modelData.kind === "volume"
+                                        && win.sidebarVisible && !Disks.busy)
                                     Disks.ejectVolume(
                                         srow.modelData.vol.device,
                                                 srow.modelData.vol.mountPoint) }
@@ -792,6 +905,12 @@ GlassWindow {
                                     enabled: srow.modelData.kind === "volume"
                                     acceptedButtons: Qt.LeftButton
                                                      | Qt.RightButton
+                                    onDoubleClicked: function(mouse) {
+                                        if (mouse.button === Qt.LeftButton
+                                                && srow.modelData.vol.mounted)
+                                            Disks.revealVolume(
+                                                srow.modelData.vol.device,
+                                                srow.modelData.vol.mountPoint) }
                                     onClicked: function(mouse) {
                                         if (mouse.button === Qt.RightButton) {
                                             var pt = sideArea.mapToItem(
@@ -821,6 +940,17 @@ GlassWindow {
                                     = win.keyOf(srow.modelData.vol) } } }
         }
 
+        GlassScrollBar { target: sidebar; mode: "always"
+                         visible: win.sidebarVisible
+                         anchors.right: sidebarPane.right
+                         anchors.top: sidebarPane.top
+                         anchors.topMargin: win.toolbarHeight + 8
+                         anchors.bottom: sidebarPane.bottom
+                         anchors.bottomMargin: 38; z: 4 }
+        GlassScrollBar { target: detailFlick; mode: "always"
+                         anchors.right: detailFlick.right
+                         anchors.top: detailFlick.top
+                         anchors.bottom: detailFlick.bottom; z: 4 }
         Rectangle { anchors.fill: sidebarPane
                     anchors.leftMargin: 8; anchors.rightMargin: 8
                     anchors.topMargin: win.toolbarHeight + 6
@@ -886,6 +1016,9 @@ GlassWindow {
                             detailFade.restart()
                         } } }
                 Text { visible: Disks.error.length > 0
+                       Accessible.role: Accessible.StaticText
+                       Accessible.name: text
+                       Accessible.liveRegion: Accessible.Assertive
                        textFormat: Text.PlainText
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.dangerText; font.family: Theme.font
@@ -979,7 +1112,7 @@ GlassWindow {
                                     border.color: Theme.hairline; border.width: 1
                                     Accessible.role: Accessible.ProgressBar
                                     Accessible.name: win.selected()
-                                        ? qsTr("Used %1, other volumes %2, free %3")
+                                        ? qsTr("Used %1, reserved %2, free %3")
                                               .arg(win.selected().usedText)
                                               .arg(win.selected().otherText)
                                               .arg(win.selected().availText)
@@ -1093,11 +1226,10 @@ GlassWindow {
                                 interactive: detailsGrid.opacity > 0.99
                                 onCopyRequested: (v, l) => win.detailCopy(v, l)
                                 onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
-                                label: qsTr("Owners")
+                                label: qsTr("Model")
                                 value: win.selected()
-                                    ? (win.selected().canUnmount
-                                       ? qsTr("Current user")
-                                       : qsTr("System")) : "" } }
+                                    ? (win.selected().model
+                                       || qsTr("Not reported")) : "" } }
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
                                 interactive: detailsGrid.opacity > 0.99
@@ -1201,7 +1333,12 @@ GlassWindow {
                anchors.rightMargin: statusAction.visible ? 12 : 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
-               text: Disks.status.length > 0 ? Disks.status
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
+               Accessible.liveRegion: Disks.isError
+                   ? Accessible.Assertive : Accessible.Polite
+               text: win.selectionNote.length > 0 ? win.selectionNote
+                     : Disks.status.length > 0 ? Disks.status
                      : Disks.mounts.length === 1
                        ? qsTr("1 volume")
                        : qsTr("%1 volumes").arg(Disks.mounts.length)
@@ -1224,9 +1361,12 @@ GlassWindow {
                                 || statusAction.activeFocus) && Disks.busy
                objectName: "localFocus"
                activeFocusOnTab: Disks.busy
-               Keys.onSpacePressed: Disks.cancelAction()
-               Keys.onReturnPressed: Disks.cancelAction()
-               Keys.onEnterPressed: Disks.cancelAction() // keypad
+               Keys.onSpacePressed: function(event) {
+                   if (!event.isAutoRepeat) Disks.cancelAction() }
+               Keys.onReturnPressed: function(event) {
+                   if (!event.isAutoRepeat) Disks.cancelAction() }
+               Keys.onEnterPressed: function(event) {
+                   if (!event.isAutoRepeat) Disks.cancelAction() }
                MouseArea { id: statusArea; anchors.fill: parent
                            anchors.margins: -6
                            enabled: Disks.busy; hoverEnabled: true
@@ -1252,8 +1392,9 @@ GlassWindow {
                              && win.activeFocusItem.objectName
                                 === "localFocus")
                onActivated: win.moveSelection(-1) }
-    Shortcut { sequence: "Ctrl+R"; onActivated: Disks.refresh() }
-    Shortcut { sequence: "Ctrl+I"
+    Shortcut { sequence: "Ctrl+R"; enabled: !volumeMenu.shown
+               onActivated: Disks.refresh() }
+    Shortcut { sequence: "Ctrl+I"; enabled: !volumeMenu.shown
                onActivated: win.infoVisible = !win.infoVisible }
     Shortcut { sequences: ["Return", "Enter"] // main + keypad
                enabled: !volumeMenu.shown
@@ -1299,13 +1440,4 @@ GlassWindow {
             else if (id === "copyInfo")
                 Disks.copyText(Disks.volumeInfoText(vol.device, vol.mountPoint),
                                qsTr("volume info")) } }
-    GlassDialog { id: confirmDialog; destructive: true
-                  confirmLabel: win.pendingAction.length > 0
-                                ? win.pendingAction : qsTr("Continue")
-                  onConfirmed: {
-                      if (win.selected())
-                          Disks.destructiveAction(win.pendingAction,
-                                                  win.selected().device,
-                                                  win.selected().mountPoint)
-                  } }
 }

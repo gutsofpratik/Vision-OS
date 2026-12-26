@@ -25,10 +25,22 @@ GlassWindow {
             { label: qsTr("Refresh Devices"), action: "app:refresh" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
+        { title: qsTr("Edit"), items: [
+            { label: qsTr("Cut"), action: "app:cut" },
+            { label: qsTr("Copy"), action: "app:copy" },
+            { label: qsTr("Paste"), action: "app:paste" },
+            { label: qsTr("Select All"),
+              action: "app:select-all" } ] },
+        // batch992 F5: Device verbs carry their real state --
+        // inapplicable items are disabled in the menu, and the
+        // handler re-checks the same gate (never fires blind).
         { title: qsTr("Device"), items: [
-            { label: qsTr("Ring Phone"), action: "app:ring" },
-            { label: qsTr("Ping Phone"), action: "app:ping" },
-            { label: qsTr("Send File…"), action: "app:send-file" } ] },
+            { label: qsTr("Ring Phone"), action: "app:ring",
+              enabled: win.canRing },
+            { label: qsTr("Ping Phone"), action: "app:ping",
+              enabled: win.canRing },
+            { label: qsTr("Send File…"), action: "app:send-file",
+              enabled: win.canSendFile } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
             { label: qsTr("Zoom"), action: "app:zoom" },
@@ -36,12 +48,13 @@ GlassWindow {
         { title: qsTr("Help"), items: [
             { label: qsTr("About Mirroring"), action: "app:about" } ] } ]
     onMenuAction: actionId => {
-        if (actionId === "refresh") Mirror.refresh()
-        else if (actionId === "ring" && win.device)
+        if (actionId === "refresh" && !Mirror.scanning)
+            Mirror.refresh()
+        else if (actionId === "ring" && win.canRing)
             Mirror.ring(win.device.id)
-        else if (actionId === "ping" && win.device)
+        else if (actionId === "ping" && win.canRing)
             Mirror.ping(win.device.id)
-        else if (actionId === "send-file" && win.device)
+        else if (actionId === "send-file" && win.canSendFile)
             fileDialog.open()
     }
     Component.onCompleted: {
@@ -53,13 +66,120 @@ GlassWindow {
     }
 
     property string selectedId: ""
+    // batch992 F4: selection is explicit only. The old fallback
+    // to the first device silently retargeted hero/Ring/Unpair
+    // to a different phone when the selected one vanished.
+    // First appearance auto-selects the paired-first head ONCE
+    // (backend orders paired+reachable first); after that a
+    // vanished selection clears with a note, never retargets.
+    property bool _autoSelected: false
+    property string selectionNote: ""
     readonly property var device: {
         for (var i = 0; i < Mirror.devices.length; ++i)
             if (Mirror.devices[i].id === win.selectedId)
                 return Mirror.devices[i]
-        return Mirror.devices.length > 0 ? Mirror.devices[0]
-                                         : null
+        return null
     }
+    readonly property bool canRing: win.device !== null
+        && win.device.paired && win.device.reachable
+        && !Mirror.busy
+    readonly property bool canSendFile: win.canRing
+        && win.device.share
+    readonly property bool canMirror: win.device !== null
+        && win.device.paired && win.device.reachable
+        && Mirror.mirrorToolAvailable && !Mirror.busy
+    property string pendingSendText: ""
+    function selectDevice(id) {
+        win.selectedId = id
+        win.selectionNote = ""
+    }
+    function moveSelection(current, dir) {
+        var list = win.pairedDevices.concat(win.nearbyDevices)
+        if (list.length === 0) return
+        var idx = -1
+        for (var i = 0; i < list.length; ++i)
+            if (current && list[i].id === current.id) idx = i
+        var next = Math.max(0, Math.min(list.length - 1,
+                                        idx + dir))
+        win.selectDevice(list[next].id)
+    }
+    function openDeviceMenu(d, x, y, item) {
+        // batch992 F2: only applicable verbs are listed
+        // (inapplicable removed, never faded -- Pratik rule).
+        var items = []
+        if (!d.paired)
+            items.push({ label: qsTr("Pair"), id: "pair" })
+        if (d.paired && d.reachable && !Mirror.busy) {
+            items.push({ label: qsTr("Ring Phone"), id: "ring" })
+            items.push({ label: qsTr("Ping Phone"), id: "ping" })
+        }
+        if (d.paired && d.reachable && d.share && !Mirror.busy)
+            items.push({ label: qsTr("Send File…"),
+                         id: "send-file" })
+        if (d.paired) {
+            if (items.length > 0) items.push({ separator: true })
+            items.push({ label: qsTr("Unpair"), id: "unpair",
+                         danger: true })
+        }
+        deviceMenu.deviceId = d.id
+        deviceMenu.model = items
+        var p = item.mapToItem(win.contentItem, x, y)
+        deviceMenu.openAt(p.x, p.y)
+    }
+    function sendTextNow() {
+        if (!win.canSendFile
+                || sendTextField.text.trim().length === 0)
+            return
+        // batch992 F6: keep the text until the backend reports
+        // success; a failed send must not destroy the message.
+        win.pendingSendText = sendTextField.text
+        Mirror.sendText(win.device.id, sendTextField.text)
+    }
+    function ensureVisible(flick, item) {
+        // batch992 F9: Tab focus below the fold scrolls into
+        // view instead of activating an unseen control.
+        if (!flick || !item) return
+        var p = item.mapToItem(flick.contentItem, 0, 0)
+        var top = p.y, bottom = p.y + item.height
+        if (top < flick.contentY)
+            flick.contentY = Math.max(0, top - 12)
+        else if (bottom > flick.contentY + flick.height)
+            flick.contentY = Math.min(
+                Math.max(0, flick.contentHeight - flick.height),
+                bottom - flick.height + 12)
+    }
+    Connections {
+        target: Mirror
+        function onChanged() {
+            if (win.selectedId !== "" && !win.device) {
+                win.selectedId = ""
+                win.selectionNote = qsTr(
+                    "The selected phone is no longer "
+                    + "available. Choose a phone to continue.")
+            } else if (!win._autoSelected
+                       && Mirror.devices.length > 0) {
+                win._autoSelected = true
+                win.selectedId = Mirror.devices[0].id
+            }
+        }
+        function onSendTextFinished(ok) {
+            if (ok && sendTextField.text
+                    === win.pendingSendText)
+                sendTextField.text = ""
+            win.pendingSendText = ""
+        }
+    }
+    // batch992 F9: focused content control scrolls into view.
+    onActiveFocusItemChanged: {
+        var item = win.activeFocusItem
+        for (var p = item; p; p = p.parent)
+            if (p === contentCol) {
+                win.ensureVisible(contentFlick, item); break }
+    }
+    Shortcut { sequence: "Ctrl+R"
+               enabled: !Mirror.scanning
+               onActivated: Mirror.refresh() }
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.close() }
     readonly property var pairedDevices:
         Mirror.devices.filter(d => d.paired)
     readonly property var nearbyDevices:
@@ -101,6 +221,7 @@ GlassWindow {
             clip: true
             contentHeight: sideCol.implicitHeight + 16
             boundsBehavior: Flickable.StopAtBounds
+            activeFocusOnTab: true
             Column { id: sideCol
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -108,7 +229,9 @@ GlassWindow {
                 anchors.rightMargin: Theme.sidebarPad
                 spacing: 1
                 Text { visible: win.pairedDevices.length > 0
-                       text: qsTr("MY PHONE")
+                       text: win.pairedDevices.length > 1
+                           ? qsTr("MY PHONES")
+                           : qsTr("MY PHONE")
                        color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.caption
@@ -153,6 +276,10 @@ GlassWindow {
                        leftPadding: 8; topPadding: 10 }
             }
         }
+        GlassScrollBar { target: sideFlick
+            anchors.right: parent.right
+            anchors.top: sideFlick.top
+            anchors.bottom: sideFlick.bottom }
         Item { id: sideFooter
             anchors.bottom: parent.bottom
             anchors.left: parent.left; anchors.right: parent.right
@@ -176,6 +303,7 @@ GlassWindow {
                    font.family: Theme.font
                    font.pixelSize: Theme.callout }
             GlassIconButton { id: refreshBtn; icon: "refresh"
+                enabled: !Mirror.scanning
                 label: Mirror.scanning ? qsTr("Looking…")
                                        : qsTr("Refresh devices")
                 selected: Mirror.scanning
@@ -235,6 +363,11 @@ GlassWindow {
              ? Theme.sidebarSelection
              : rowArea.containsMouse ? Theme.hover
                                      : "transparent"
+        // batch992 F1: visible keyboard focus ring.
+        border.color: row.activeFocus ? Theme.focusRing
+                                      : "transparent"
+        border.width: row.activeFocus
+                      ? Theme.focusRingWidth : 0
         Behavior on color {
             ColorAnimation { duration: Theme.hoverMs } }
         // Focus ring only for keyboard navigation; no constant
@@ -447,6 +580,27 @@ GlassWindow {
             clip: true
             contentHeight: contentCol.implicitHeight + 48
             boundsBehavior: Flickable.StopAtBounds
+            activeFocusOnTab: true
+            // batch992 F9: PageUp/PageDown/Home/End scroll.
+            Keys.onPressed: event => {
+                var page = contentFlick.height * 0.9
+                var maxY = Math.max(0,
+                    contentFlick.contentHeight
+                    - contentFlick.height)
+                if (event.key === Qt.Key_PageDown) {
+                    contentFlick.contentY = Math.min(
+                        maxY, contentFlick.contentY + page)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_PageUp) {
+                    contentFlick.contentY = Math.max(
+                        0, contentFlick.contentY - page)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Home) {
+                    contentFlick.contentY = 0
+                    event.accepted = true
+                } else if (event.key === Qt.Key_End) {
+                    contentFlick.contentY = maxY
+                    event.accepted = true } }
             Column { id: contentCol
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -475,18 +629,15 @@ GlassWindow {
                                    && win.device.reachable
                                    ? Theme.accentText
                                    : Theme.muted }
-                        Text { anchors.bottom: parent.bottom
-                               anchors.bottomMargin: 14
-                               anchors.horizontalCenter:
-                                   parent.horizontalCenter
-                               visible: win.device
-                                   && win.device.battery >= 0
-                               text: win.batteryText(win.device)
-                               color: Theme.muted
-                               font.family: Theme.font
-                               font.pixelSize: Theme.caption } }
+                        // batch992 F10: battery lives in the
+                        // sidebar row + status line, not also
+                        // duplicated inside the phone outline.
                     Text { anchors.horizontalCenter:
                                parent.horizontalCenter
+                           width: Math.min(parent.width, 440)
+                           horizontalAlignment:
+                               Text.AlignHCenter
+                           elide: Text.ElideRight
                            // batch711: peer-chosen name, see
                            // DeviceRow -- PlainText, never
                            // AutoText markup/img fetch.
@@ -503,8 +654,15 @@ GlassWindow {
                            horizontalAlignment:
                                Text.AlignHCenter
                            wrapMode: Text.Wrap
-                           text: win.device
+                           text: win.selectionNote.length > 0
+                               ? win.selectionNote
+                               : win.device
                                ? win.statusText(win.device)
+                                   + (win.batteryText(win.device)
+                                      ? " · "
+                                        + win.batteryText(
+                                              win.device)
+                                      : "")
                                    + (win.device.paired
                                       && !win.device.reachable
                                       ? qsTr(" — open KDE "
@@ -569,8 +727,7 @@ GlassWindow {
                         GlassButton {
                             label: qsTr("Start Mirroring")
                             primary: true
-                            enabled: Mirror.mirrorToolAvailable
-                                     && win.device !== null
+                            enabled: win.canMirror
                             onClicked: Mirror.startMirror(
                                            win.device.id) } }
                 }
@@ -584,6 +741,7 @@ GlassWindow {
                                      + "Vision OS.")
                         GlassToggle {
                             label: qsTr("Phone notifications")
+                            enabled: !Mirror.busy
                             on: win.device
                                 ? win.device.notifications
                                 : false
@@ -601,6 +759,7 @@ GlassWindow {
                                      + "paste on the other.")
                         GlassToggle {
                             label: qsTr("Shared clipboard")
+                            enabled: !Mirror.busy
                             on: win.device
                                 ? win.device.clipboard : false
                             onToggled: value =>
@@ -638,35 +797,49 @@ GlassWindow {
                             anchors.rightMargin: 10
                             anchors.verticalCenter:
                                 parent.verticalCenter
-                            placeholder:
-                                qsTr("Text or a link") }
+                            enabled: win.canSendFile
+                            placeholder: win.device
+                                && !win.device.share
+                                ? qsTr("Turn on File sharing "
+                                       + "to send text")
+                                : qsTr("Text or a link")
+                            onAccepted: win.sendTextNow() }
                         GlassButton { id: sendTextBtn
                             anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter:
                                 parent.verticalCenter
                             label: qsTr("Send")
-                            enabled: win.device
-                                     && win.device.reachable
+                            enabled: win.canSendFile
                                      && sendTextField.text
                                             .trim().length > 0
-                            onClicked: {
-                                Mirror.sendText(win.device.id,
-                                                sendTextField.text)
-                                sendTextField.text = "" } } }
+                            onClicked: win.sendTextNow() } } }
                     SettingsRow { icon: "bell"; last: true
                         label: qsTr("Ping phone")
                         detail: qsTr("Send a test notification "
                                      + "to the phone.")
                         GlassButton {
                             label: qsTr("Ping")
-                            enabled: win.device
-                                     && win.device.reachable
+                            enabled: win.canRing
                             onClicked: Mirror.ping(
                                            win.device.id) } }
                 }
             }
         }
+
+        GlassScrollBar { target: contentFlick
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.bottom: contentFlick.bottom }
+        // batch992 F2: drop a file anywhere on the content
+        // to send it to the selected phone (same gate).
+        DropArea { anchors.fill: parent
+            enabled: win.canSendFile
+            onDropped: drop => {
+                if (drop.hasUrls && drop.urls.length > 0) {
+                    Mirror.sendFile(win.device.id,
+                                    drop.urls[0].toString())
+                    drop.acceptProposedAction() } } }
 
         // Status / error banner, never silent.
         Rectangle { id: banner
@@ -696,6 +869,10 @@ GlassWindow {
                           ? Theme.dangerText : Theme.text
                    font.family: Theme.font
                    font.pixelSize: Theme.callout }
+            Timer { id: bannerTimer; interval: 6000
+                running: Mirror.status.length > 0
+                         && Mirror.error.length === 0
+                onTriggered: Mirror.clearMessage() }
             GlassButton { id: dismissBtn; small: true
                 label: qsTr("Dismiss")
                 anchors.right: parent.right
@@ -705,9 +882,34 @@ GlassWindow {
         }
     }
 
+    GlassContextMenu { id: deviceMenu
+        property string deviceId: ""
+        onTriggered: (index, id) => {
+            if (id === "pair") Mirror.pair(deviceMenu.deviceId)
+            else if (id === "ring" && win.canRing)
+                Mirror.ring(deviceMenu.deviceId)
+            else if (id === "ping" && win.canRing)
+                Mirror.ping(deviceMenu.deviceId)
+            else if (id === "send-file" && win.canSendFile)
+                fileDialog.open()
+            else if (id === "unpair") unpairAlert.open() } }
+    // batch992 F3: unpair confirmation naming the exact phone.
+    GlassAlert { id: unpairAlert
+        title: win.device
+            ? qsTr("Unpair %1?").arg(win.device.name)
+            : qsTr("Unpair phone?")
+        message: qsTr("This phone will no longer connect to "
+                      + "this computer until you pair again.")
+        confirmLabel: qsTr("Unpair")
+        destructive: true
+        onConfirmed: if (win.device && !Mirror.busy)
+                         Mirror.unpair(win.device.id) }
+
     FileDialog { id: fileDialog
+        // batch992: dialog re-checks the gate on accept.
+
         title: qsTr("Send File to Phone")
-        onAccepted: if (win.device)
+        onAccepted: if (win.canSendFile)
                         Mirror.sendFile(win.device.id,
                                         selectedFile.toString()) }
 }

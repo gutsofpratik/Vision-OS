@@ -1,8 +1,10 @@
 #include "libraryscan.h"
 #include "librarywatch.h"
+#include <QCollator>
 #include <QDateTime>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QLocale>
 #include <QSet>
 #include <QVariantMap>
 #include <algorithm>
@@ -160,13 +162,43 @@ Result scan(const QString& musicDir, const QStringList& favourites,
         if (result.truncated) result.error = capError();
         if (progress) progress(result.scanned);
     }
-    std::sort(result.tracks.begin(), result.tracks.end(),
-              [](const QVariant& a, const QVariant& b) {
-        QString ka = a.toMap().value(QStringLiteral("artist")).toString()
-                   + a.toMap().value(QStringLiteral("title")).toString();
-        QString kb = b.toMap().value(QStringLiteral("artist")).toString()
-                   + b.toMap().value(QStringLiteral("title")).toString();
-        return ka.compare(kb, Qt::CaseInsensitive) < 0;
+    // Backend batch993 (musicSort993): reading order, field by
+    // field. The old key concatenated artist+title with no
+    // separator in codepoint order, so the title leaked into
+    // the artist comparison ("AA/Aaa" sorted before "A/Zzz"),
+    // accented artists (Émile) landed after Zebra, numbered
+    // names read 10 before 2, and same artist+title kept
+    // directory-walk order. Collate artist, then title, then
+    // album in the user's locale with numeric runs by value;
+    // a C/POSIX locale has no collation rules at all (Qt falls
+    // back to codepoints, numeric mode included), so fall back
+    // to en_US there. Exact ties break by spelling, then path,
+    // so the published list is deterministic across rescans.
+    QLocale locale = QLocale::system();
+    if (locale.language() == QLocale::C)
+        locale = QLocale(QStringLiteral("en_US"));
+    QCollator collator(locale);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    auto fieldLess = [&collator](const QVariantMap& a,
+                                 const QVariantMap& b,
+                                 const QString& key, int& decided) {
+        const QString av = a.value(key).toString();
+        const QString bv = b.value(key).toString();
+        decided = collator.compare(av, bv);
+        if (decided == 0) decided = av.compare(bv);
+        return decided != 0;
+    };
+    std::stable_sort(result.tracks.begin(), result.tracks.end(),
+              [&](const QVariant& a, const QVariant& b) {
+        const QVariantMap ma = a.toMap(), mb = b.toMap();
+        int decided = 0;
+        if (fieldLess(ma, mb, QStringLiteral("artist"), decided)
+                || fieldLess(ma, mb, QStringLiteral("title"), decided)
+                || fieldLess(ma, mb, QStringLiteral("album"), decided))
+            return decided < 0;
+        return ma.value(QStringLiteral("path")).toString()
+             < mb.value(QStringLiteral("path")).toString();
     });
     result.cache = std::move(cache);
     return result;

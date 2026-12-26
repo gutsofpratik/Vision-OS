@@ -46,7 +46,32 @@ GlassWindow {
                 win.languageLabel = Installer.locales[i].english
         win.timezone = Installer.systemTimezone
         revealSelected()
+        if (win.languageLabel === "English (United States)" && win.language !== "en_US")
+            win.languageLabel = win.language
+        Qt.callLater(win.focusStep)
     }
+    LayoutMirroring.enabled: rtl
+    LayoutMirroring.childrenInherit: true
+    Accessible.role: Accessible.Window
+    Accessible.name: title
+    Shortcut { sequence: "Escape"; onActivated: {
+        if (win.ctxItems.length > 0) win.ctxItems = []
+        else if (win.diskOpKind !== "") win.diskOpKind = ""
+        else if (win.step > 0 && win.step < 6) win.back() } }
+    function focusStep() {
+        if (diskOpKind !== "") { sheetCancel.forceActiveFocus(); return }
+        if (step === 0) { langSearch.focusInput(); syncLang() }
+        else if (step === 1) agreeCheck.forceActiveFocus()
+        else if (step === 2) continueBtn.forceActiveFocus()
+        else if (step === 3) fullNameField.focusInput()
+        else if (step === 4) { tzSearch.focusInput(); syncTz() }
+        else if (step === 5) continueBtn.forceActiveFocus()
+        else if (step === 6) logBtn.forceActiveFocus()
+        else if (step === 7) restartBtn.forceActiveFocus()
+    }
+    function syncLang() { for (var i=0;i<filteredLocales.length;i++) if (filteredLocales[i].code===language) { langList.currentIndex=i; langList.positionViewAtIndex(i, ListView.Center); return } }
+    function syncTz() { for (var i=0;i<filteredZones.length;i++) if (filteredZones[i]===timezone) { tzList.currentIndex=i; tzList.positionViewAtIndex(i, ListView.Center); return } }
+    function openCtx(items, item, x, y) { var pt=item.mapToItem(win,x,y); ctxX=Math.min(pt.x, win.width-220); ctxY=Math.min(pt.y, win.height-40*items.length-16); ctxItems=items }
     property int step: 0
     property int prevStep: 0
     // Alignment grid (4 px base, Theme space scale): one content column,
@@ -75,6 +100,13 @@ GlassWindow {
     property string diskNotice: ""
     property string partPath: ""
     property string partLabel: ""
+    property double partSizeBytes: 0
+    property double lastNavMs: 0
+    property var ctxItems: []
+    property real ctxX: 0; property real ctxY: 0
+    readonly property bool rtl: /^(ar|he|fa|ur|ps|sd|yi)(_|$)/.test(language)
+    readonly property double maxOpGiB: Math.max(1, Math.floor(((sheetKind === "resize" && partSizeBytes > 0) ? partSizeBytes : (diskObj ? diskObj.sizeBytes : 0)) / 1073741824))
+    readonly property bool sheetApplyEnabled: diskPath.length > 0 && (sheetKind !== "add" || opName.trim().length > 0) && ((sheetKind !== "add" && sheetKind !== "resize") || (opSize >= 1 && opSize <= maxOpGiB)) && ((sheetKind !== "delete" && sheetKind !== "resize" && sheetKind !== "merge") || partPath.length > 0)
     property string fullName: ""
     property string username: ""
     property string password: ""
@@ -91,7 +123,7 @@ GlassWindow {
     property bool restartWarned: false
     property string diskOpKind: ""
     property string sheetKind: ""
-    onDiskOpKindChanged: if (diskOpKind !== "") sheetKind = diskOpKind
+    onDiskOpKindChanged: if (diskOpKind !== "") { sheetKind = diskOpKind; opSize = Math.min(Math.max(1, opSize), maxOpGiB); Qt.callLater(focusStep) }
     property double opSize: 32
     property string opName: "Vision"
     readonly property var stepNames: [qsTr("Language"), qsTr("Welcome"),
@@ -128,6 +160,9 @@ GlassWindow {
     function searchMatches(haystacks, q) {
         var toks = searchTokens(q)
         if (toks.length === 0) return true
+        if (timezone.length > 0 && out.indexOf(timezone) < 0
+                && (!q || timezone.toLowerCase().indexOf(q) >= 0))
+            out.unshift(timezone)
         var hay = " " + haystacks.map(function(h) {
             return foldSearch(h) }).join(" ") + " "
         for (var i = 0; i < toks.length; i++)
@@ -245,27 +280,38 @@ GlassWindow {
                 Installer.refreshDisks()
         }
         function onDisksChanged() {
-            // The disk list could not be read at all: drop any
-            // selection made from the previous list and say why,
-            // instead of leaving Continue lit on a stale disk.
             if (Installer.disksError.length > 0 && win.diskPath.length > 0) {
-                win.diskPath = ""; win.partPath = ""; win.partLabel = ""
+                win.diskPath = ""; win.diskObj = null; win.diskLabel = ""
+                win.partPath = ""; win.partLabel = ""; win.partSizeBytes = 0
                 win.diskNotice = Installer.disksError
             }
-            // Refresh contents for the selected disk. If it became
-            // the live install medium after a refresh, unselect it
-            // and say why instead of leaving Continue lit.
+            if (win.diskPath.length === 0) return
+            var diskVanished = true, partVanished = win.partPath.length > 0
             for (var i = 0; i < Installer.disks.length; i++)
                 if (Installer.disks[i].path === win.diskPath) {
+                    diskVanished = false
                     var d = Installer.disks[i]
-                    win.diskObj = d
-                    win.diskLabel = d.identityText
+                    win.diskObj = d; win.diskLabel = d.identityText
                     if (!d.selectable) {
-                        win.diskPath = ""; win.partPath = ""
-                        win.partLabel = ""
-                        win.diskNotice = d.refusal
+                        win.diskPath = ""; win.diskObj = null; win.diskLabel = ""
+                        win.partPath = ""; win.partLabel = ""; win.partSizeBytes = 0
+                        win.diskNotice = d.refusal; return
                     }
+                    for (var j = 0; j < d.partitions.length; j++)
+                        if (d.partitions[j].path === win.partPath) {
+                            partVanished = false
+                            win.partLabel = d.partitions[j].name
+                            win.partSizeBytes = d.partitions[j].sizeBytes
+                        }
                 }
+            if (diskVanished) {
+                win.diskPath = ""; win.diskObj = null; win.diskLabel = ""
+                win.partPath = ""; win.partLabel = ""; win.partSizeBytes = 0
+                win.diskNotice = qsTr("The selected disk was removed. Select a disk to continue.")
+            } else if (partVanished) {
+                win.partPath = ""; win.partLabel = ""; win.partSizeBytes = 0
+                win.diskNotice = qsTr("The selected partition was removed.")
+            }
         }
     }
 
@@ -284,6 +330,13 @@ GlassWindow {
         property bool danger: false
         property bool enabled: true
         signal clicked()
+        activeFocusOnTab: enabled
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.onPressAction: if (enabled) clicked()
+        Keys.onSpacePressed: event => { if (enabled) clicked(); event.accepted = true }
+        Keys.onReturnPressed: event => { if (enabled) clicked(); event.accepted = true }
+        Keys.onEnterPressed: event => { if (enabled) clicked(); event.accepted = true }
         implicitWidth: pillText.implicitWidth + 48; implicitHeight: 40
         radius: 20
         scale: pillArea.pressed && enabled && !Theme.reduceMotion
@@ -314,6 +367,9 @@ GlassWindow {
         // not mouse-only -- Tab lands here, Space/Return press.
         activeFocusOnTab: enabled && visible
         border.width: activeFocus && enabled ? 2 : 1
+        function focusInput() { searchInput.forceActiveFocus() }
+        Accessible.role: Accessible.EditableText
+        Accessible.name: placeholder
         Accessible.role: Accessible.Button
         Accessible.name: label
         Accessible.focusable: enabled && visible
@@ -366,6 +422,9 @@ GlassWindow {
         Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
         Rectangle { anchors.fill: parent; anchors.margins: 2
                     radius: searchRoot.radius - 2; color: "transparent"
+        function focusInput() { rowInput.forceActiveFocus() }
+        Accessible.role: Accessible.EditableText
+        Accessible.name: label
                     border.width: 3
                     border.color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                           Theme.accent.b, 0.28)
@@ -414,6 +473,12 @@ GlassWindow {
                     width: 24; height: 24; radius: 12
                     // batch819 F8: clear strengthens under IC.
                     color: Theme.increaseContrast
+        activeFocusOnTab: true
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: label
+        Accessible.checked: checked
+        Keys.onSpacePressed: event => { toggled(!checked); event.accepted = true }
+        Keys.onReturnPressed: event => { toggled(!checked); event.accepted = true }
                            ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.38)
                                          : Qt.rgba(0, 0, 0, 0.28))
                            : Theme.off
@@ -884,6 +949,9 @@ GlassWindow {
             anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
             Repeater { model: 8
                 Rectangle { required property int index
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: win.stepNames[index]
+                    Accessible.description: qsTr("Step %1 of 8").arg(index + 1)
                     width: index === win.step ? 34 : 18; height: 5; radius: 3
                     color: index <= win.step ? Theme.accent : Theme.off
                     Behavior on width { NumberAnimation {
@@ -977,7 +1045,7 @@ GlassWindow {
                             : Installer.selfUpdateText
                     }
                 }
-                SearchField { width: parent.width
+                SearchField { id: langSearch; width: parent.width
                     placeholder: qsTr("Search languages and regions…")
                     accessibleName: qsTr("Search languages and regions")
                     onTextChanged: { win.langQuery = text
@@ -1161,7 +1229,7 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 13; lineHeight: 1.4
                                text: qsTr("Vision OS is free and open-source software from Open Horizon Lab, provided under the GNU General Public License v3 or later, together with other open-source components under their own licences (full texts are included in the installed system).\n\nBy installing, you agree to those licences. The software is provided “as is”, without warranty of any kind. Installing will erase the disk you select — make a backup of anything you need first. Open Horizon Lab is not responsible for data loss.\n\nVision and Open Horizon Lab are trademarks of their owner. This software is not affiliated with Apple Inc.") } } }
-                Check { label: qsTr("I have read and agree to the Software License Agreement")
+                Check { id: agreeCheck; label: qsTr("I have read and agree to the Software License Agreement")
                         requiredHint: qsTr("Required")
                         checked: win.agreed
                         onToggled: value => win.agreed = value }
@@ -1204,6 +1272,12 @@ GlassWindow {
                                          spacing: 8; width: 740
                                     Rectangle { width: 740; height: 96
                                         radius: 16
+                                        activeFocusOnTab: modelData.selectable
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: modelData.identityText
+                                        Accessible.selected: win.diskPath === modelData.path
+                                        Keys.onSpacePressed: event => { if (modelData.selectable) { win.diskNotice=""; win.diskPath=modelData.path; win.diskLabel=modelData.identityText; win.diskObj=modelData; win.partPath=""; win.partLabel=""; win.partSizeBytes=0 } event.accepted=true }
+                                        Keys.onReturnPressed: event => { if (modelData.selectable) { win.diskPath=modelData.path; win.diskLabel=modelData.identityText; win.diskObj=modelData; win.next() } event.accepted=true }
                                         color: win.diskPath === modelData.path
                                                ? Theme.selection
                                                : diskArea.containsMouse
@@ -1283,22 +1357,20 @@ GlassWindow {
                                         MouseArea { id: diskArea
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            cursorShape: modelData.selectable
-                                                ? Qt.PointingHandCursor
-                                                : Qt.ArrowCursor
-                                            onClicked: {
-                                                if (!modelData.selectable) {
-                                                    win.diskNotice =
-                                                        modelData.refusal
-                                                    return
-                                                }
-                                                win.diskNotice = ""
-                                                win.diskPath = modelData.path
-                                                win.diskLabel = modelData.identityText
-                                                win.diskObj = modelData
-                                                win.partPath = ""; win.partLabel = "" } } }
-                                    Row { visible: modelData.partitions.length > 0
-                                          x: 8; spacing: 3
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                            cursorShape: modelData.selectable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: mouse => {
+                                                if (!modelData.selectable) { win.diskNotice = modelData.refusal; return }
+                                                win.diskNotice = ""; win.diskPath = modelData.path
+                                                win.diskLabel = modelData.identityText; win.diskObj = modelData
+                                                if (mouse.button === Qt.RightButton) {
+                                                    var items = [["erase", qsTr("Erase Disk")], ["add", qsTr("Add Partition")]]
+                                                    if (win.partPath.length > 0) items = items.concat([["delete", qsTr("Delete")], ["resize", qsTr("Resize")], ["merge", qsTr("Merge")]])
+                                                    win.openCtx(items, diskArea, mouse.x, mouse.y)
+                                                } else { win.partPath = ""; win.partLabel = ""; win.partSizeBytes = 0 } }
+                                            onDoubleClicked: if (modelData.selectable) win.next() } }
+                                    Flow { id: partFlow; visible: modelData.partitions.length > 0
+                                          x: 8; width: 724; spacing: 3
                                         Repeater { model: modelData.partitions
                                             Rectangle {
                                                 required property var modelData
@@ -1306,6 +1378,11 @@ GlassWindow {
                                                 readonly property var palette:
                                                     ["#0a84ff", "#30d5c8", "#bf5af2",
                                                      "#ff9f0a", "#64d2ff", "#30d158"]
+                                                activeFocusOnTab: true
+                                                Accessible.role: Accessible.ListItem
+                                                Accessible.name: modelData.name + " " + modelData.sizeText
+                                                Accessible.selected: win.partPath === modelData.path
+                                                Keys.onSpacePressed: event => { partArea.selectPart(); event.accepted=true }
                                                 width: Math.max(112, Math.min(340,
                                                     44 + Math.log2(Math.max(1,
                                                         modelData.sizeBytes
@@ -1331,31 +1408,18 @@ GlassWindow {
                                                        font.pixelSize: 11
                                                        font.weight: Font.DemiBold }
                                                 MouseArea { id: partArea
-                                                    anchors.fill: parent
-                                                    hoverEnabled: true
+                                                    anchors.fill: parent; hoverEnabled: true
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: {
-                                                        // Clicking a partition
-                                                        // (VISION_ROOT) also
-                                                        // selects its parent
-                                                        // disk: Continue keys
-                                                        // off diskPath, and a
-                                                        // partition-only click
-                                                        // left it dead. On the
-                                                        // live medium it shows
-                                                        // the plain reason.
-                                                        if (!diskDelegate.modelData.selectable) {
-                                                            win.diskNotice =
-                                                                diskDelegate.modelData.refusal
-                                                            return
-                                                        }
-                                                        win.diskNotice = ""
-                                                        win.partPath = modelData.path
-                                                        win.partLabel = modelData.name
+                                                    function selectPart() {
+                                                        if (!diskDelegate.modelData.selectable) { win.diskNotice = diskDelegate.modelData.refusal; return false }
+                                                        win.diskNotice = ""; win.partPath = modelData.path
+                                                        win.partLabel = modelData.name; win.partSizeBytes = modelData.sizeBytes
                                                         win.diskPath = diskDelegate.modelData.path
                                                         win.diskLabel = diskDelegate.modelData.identityText
-                                                        win.diskObj = diskDelegate.modelData
-                                                        } } } } }
+                                                        win.diskObj = diskDelegate.modelData; return true }
+                                                    onClicked: mouse => { if (selectPart() && mouse.button === Qt.RightButton)
+                                                        win.openCtx([["delete", qsTr("Delete")], ["resize", qsTr("Resize")], ["merge", qsTr("Merge")]], partArea, mouse.x, mouse.y) } } } } }
                                     Repeater { model: modelData.partitions
                                         Text { required property var modelData
                                                x: 8; color: Theme.muted
@@ -1409,6 +1473,12 @@ GlassWindow {
                                                "#ff9f0a", "#30d158", "#64d2ff"]
                                 Rectangle { required property string modelData
                                     width: 32; height: 32; radius: 16
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.RadioButton
+                                    Accessible.name: qsTr("Account picture colour %1").arg(modelData)
+                                    Accessible.checked: win.avatarColor === modelData
+                                    Keys.onSpacePressed: event => { win.avatarColor=modelData; event.accepted=true }
+                                    Keys.onReturnPressed: event => { win.avatarColor=modelData; event.accepted=true }
                                     color: modelData
                                     border.width: win.avatarColor === modelData ? 3 : 1
                                     border.color: "white"
@@ -1430,7 +1500,7 @@ GlassWindow {
                                         onClicked: win.avatarColor = modelData } } } } } }
                 GroupCard { width: parent.width; height: win.rowH * 5
                     Column { anchors.fill: parent
-                        FieldRow { width: parent.width
+                        FieldRow { id: fullNameField; width: parent.width
                             label: qsTr("Full name")
                             placeholder: qsTr("Your name"); text: win.fullName
                             onEdited: { win.fullName = text
@@ -1507,7 +1577,7 @@ GlassWindow {
 
             // 4 Region
             Column { visible: win.step === 4; anchors.fill: parent; spacing: win.gap
-                SearchField { width: parent.width
+                SearchField { id: tzSearch; width: parent.width
                     placeholder: qsTr("Search time zones…")
                     accessibleName: qsTr("Search time zones")
                     onTextChanged: { win.tzQuery = text
@@ -1609,6 +1679,12 @@ GlassWindow {
                     Repeater { model: Installer.keyboards
                         Rectangle { required property string modelData
                             width: kbText.implicitWidth + 32; height: 40
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: modelData
+                            Accessible.checked: win.keyboard === modelData
+                            Keys.onSpacePressed: event => { win.keyboard=modelData; event.accepted=true }
+                            Keys.onReturnPressed: event => { win.keyboard=modelData; event.accepted=true }
                             radius: 20
                             color: win.keyboard === modelData ? Theme.accent
                                    : kbArea.containsMouse
@@ -1794,7 +1870,7 @@ GlassWindow {
                                                         ? Font.DemiBold : Font.Normal } } } } } }
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       spacing: 10
-                    PillButton { label: win.showLog ? qsTr("Hide log")
+                    PillButton { id: logBtn; label: win.showLog ? qsTr("Hide log")
                                                     : qsTr("Show log")
                                  onClicked: win.showLog = !win.showLog }
                     PillButton { visible: Installer.failed
@@ -1805,6 +1881,9 @@ GlassWindow {
                     Flickable { id: logFlick; anchors.fill: parent
                                 anchors.margins: win.inset
                                 contentHeight: logText.height; clip: true
+                                property bool followTail: true
+                                onMovementEnded: followTail = contentY >= contentHeight - height - 24
+                                onContentYChanged: if (!moving) followTail = contentY >= contentHeight - height - 24
                                 // Always follow the newest line:
                                 // on failure the real error is at
                                 // the END of the log, and the view
@@ -1814,10 +1893,13 @@ GlassWindow {
                                     contentY = Math.max(0,
                                         contentHeight - height)
                                 }
-                                onContentHeightChanged: scrollToEnd()
+                                onContentHeightChanged: if (followTail) scrollToEnd()
                                 onVisibleChanged: if (visible)
                                     Qt.callLater(scrollToEnd)
-                        Text { id: logText; width: 740
+                        TextEdit { id: logText; width: 740
+                               readOnly: true; selectByMouse: true
+                               Accessible.role: Accessible.EditableText
+                               Accessible.name: qsTr("Installation log")
                                text: Installer.logText; color: Theme.muted
                                font.family: Theme.monoFont; font.pixelSize: 11
                                wrapMode: Text.WrapAnywhere } } }
@@ -1872,7 +1954,7 @@ GlassWindow {
                        color: "#ff453a"; font.family: Theme.font
                        font.pixelSize: 15
                        text: Installer.restartError }
-                PillButton { anchors.horizontalCenter: parent.horizontalCenter
+                PillButton { id: restartBtn; anchors.horizontalCenter: parent.horizontalCenter
                              label: win.restartWarned
                                     ? qsTr("Restart Anyway")
                                     : qsTr("Restart")
@@ -1905,6 +1987,22 @@ GlassWindow {
                      onClicked: win.next() }
     }
 
+    // Disk/partition context menu: only applicable verbs (F9).
+    Rectangle { id: ctxMenu; visible: win.ctxItems.length > 0; z: 50
+        x: win.ctxX; y: win.ctxY; width: 208; height: ctxCol.height + 12; radius: 12
+        color: Theme.dark ? "#2c2c2e" : "#ffffff"; border.width: 1; border.color: Theme.hairline
+        Accessible.role: Accessible.PopupMenu; Accessible.name: qsTr("Disk actions")
+        Column { id: ctxCol; x: 6; y: 6; width: 196
+            Repeater { model: win.ctxItems
+                Rectangle { required property var modelData; width: 196; height: 36; radius: 8
+                    color: ctxArea.containsMouse ? Theme.hover : "transparent"
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.MenuItem; Accessible.name: modelData[1]
+                    Keys.onReturnPressed: event => { win.diskOpKind = modelData[0]; win.ctxItems = []; event.accepted = true }
+                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData[1]
+                           color: Theme.text; font.family: Theme.font; font.pixelSize: 14 }
+                    MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
+                                onClicked: { win.diskOpKind = modelData[0]; win.ctxItems = [] } } } } } }
     // ---- Disk Utility operation sheet ----
     Rectangle {
         anchors.fill: parent
@@ -1915,7 +2013,7 @@ GlassWindow {
                                             : Theme.dialogOutMs
             easing.type: Easing.OutCubic } }
         color: Qt.rgba(0, 0, 0, 0.45)
-        MouseArea { anchors.fill: parent; onClicked: win.diskOpKind = "" }
+        MouseArea { anchors.fill: parent; onClicked: if (win.sheetKind === "add" || win.sheetKind === "resize") win.diskOpKind = "" }
         Rectangle {
             anchors.centerIn: parent; width: 544; radius: 24
             height: sheetCol.height + 56
@@ -1978,8 +2076,10 @@ GlassWindow {
                     Text { color: Theme.text; font.family: Theme.font
                            font.pixelSize: 14
                            text: qsTr("Size: %1 GiB").arg(Math.round(win.opSize)) }
-                    GlassSlider { width: 480; from: 1; to: 1024
-                                  value: win.opSize
+                    GlassSlider { width: 480; from: 1; to: win.maxOpGiB
+                                  value: Math.min(win.opSize, win.maxOpGiB)
+                                  Accessible.role: Accessible.Slider
+                                  Accessible.name: qsTr("Size in GiB")
                                   onMoved: value => win.opSize = value } }
                 GroupCard { visible: win.sheetKind === "add"
                             width: 480; height: win.rowH
@@ -1987,10 +2087,11 @@ GlassWindow {
                                text: win.opName
                                onEdited: win.opName = text } }
                 Row { spacing: 12
-                    PillButton { label: qsTr("Cancel")
+                    PillButton { id: sheetCancel; label: qsTr("Cancel")
                                  onClicked: win.diskOpKind = "" }
                     PillButton { label: qsTr("Apply")
                         primary: true; danger: true
+                        enabled: win.sheetApplyEnabled
                         onClicked: {
                             Installer.diskOp(win.diskOpKind, win.diskPath,
                                 win.partPath, win.opSize, win.opName)

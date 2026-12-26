@@ -632,9 +632,19 @@ QVariantList InstallerBackend::computeLocales() const {
     return pinned + rest;
 }
 QStringList InstallerBackend::timezones() const {
-    return {"Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo",
-            "Europe/London", "Europe/Berlin", "America/New_York",
-            "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"};
+    // batch1002 F4: full IANA list (pinned first), not 11 zones --
+    // a system zone outside the old list showed no checkmark.
+    QStringList out{"Asia/Kolkata", "Asia/Dubai", "Asia/Singapore",
+                    "Asia/Tokyo", "Europe/London", "Europe/Berlin",
+                    "America/New_York", "America/Chicago",
+                    "America/Los_Angeles", "Australia/Sydney", "UTC"};
+    QStringList rest;
+    for (const QByteArray& raw : QTimeZone::availableTimeZoneIds()) {
+        const QString id = QString::fromUtf8(raw);
+        if (!out.contains(id)) rest << id;
+    }
+    rest.sort(Qt::CaseInsensitive);
+    return out + rest;
 }
 QStringList InstallerBackend::keyboards() const {
     return {"English (US)", "English (UK)", "English (India)", "Hindi",
@@ -808,7 +818,7 @@ QStringList InstallerBackend::stepLabels() const {
 }
 QString InstallerBackend::systemTimezone() const {
     const QString tz = QString::fromUtf8(QTimeZone::systemTimeZoneId());
-    return timezones().contains(tz) ? tz : QStringLiteral("UTC");
+    return tz.isEmpty() ? QStringLiteral("UTC") : tz;
 }
 QString InstallerBackend::systemLanguage() const {
     const QString code = QLocale::system().name(); // e.g. en_IN

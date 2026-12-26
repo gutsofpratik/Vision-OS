@@ -2355,6 +2355,32 @@ int main(int argc, char** argv) {
                      .value("word").toString()
                   .contains(QString::fromUtf8("बजकर")),
               "idiomatic English clock; other minutes keep bajkar");
+        // batch998: 24-hour times keep the numeric reading --
+        // quarter/half idioms belong to the 12-hour clock, so
+        // 13:45 is "thirteen forty-five", never "quarter to
+        // fourteen" (and 23:15 never "quarter past
+        // twenty-three"); 12-hour idioms above unchanged.
+        check(b.timeWord(QStringLiteral("13:45"),
+                         QStringLiteral("en")).toMap()
+                  .value("word").toString()
+                  == QStringLiteral("thirteen forty-five")
+              && b.timeWord(QStringLiteral("13:15"),
+                            QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                     == QStringLiteral("thirteen fifteen")
+              && b.timeWord(QStringLiteral("23:30"),
+                            QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                     == QStringLiteral("twenty-three thirty")
+              && b.timeWord(QStringLiteral("12:45"),
+                            QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                     == QStringLiteral("quarter to one")
+              && b.timeWord(QStringLiteral("0:45"),
+                            QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                     == QStringLiteral("quarter to one"),
+              "24-hour English clock keeps numeric reading (batch998)");
         // Negative decimal + unit.
         check(b.decimalWord(QStringLiteral("-3.5"),
                             QStringLiteral("hi")).toMap()

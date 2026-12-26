@@ -48,6 +48,7 @@
 #include <algorithm>
 #include "glassscreenshot.h"
 #include "portalnames.h"
+#include "portalprivacy.h"
 #include <glasspreferences.h>
 
 namespace {
@@ -194,6 +195,11 @@ public:
 
     bool active() const { return m_current.has_value(); }
     QString mode() const { return m_current ? m_current->mode : QString(); }
+        // Security batch985: master turned OFF while the picker
+        // was open -- the pick must not become a grant.
+        if (m_current && !portalprivacy::filesAndFoldersMasterOn()) {
+            finish(2, {}); return;
+        }
     QString title() const { return m_current ? m_current->title : QString(); }
     QString acceptLabel() const {
         if (!m_current) return QString();
@@ -268,6 +274,12 @@ public:
             m[QStringLiteral("label")] = tr(r.label);
             m[QStringLiteral("path")] = p;
             m[QStringLiteral("icon")] = QString::fromLatin1(r.icon);
+        // Security batch985: Files and Folders master OFF -- no
+        // picker, no queue slot, no URIs; answer at once.
+        if (!portalprivacy::filesAndFoldersMasterOn()) {
+            reply(r, 2, {});
+            return;
+        }
             out << m;
         }
         return out;
@@ -583,6 +595,14 @@ private:
         m_current.reset();
         reply(done, response, uris);
         unregisterRequest(done);
+        // Security batch985: requests queued while the master was
+        // ON do not surface after it goes OFF.
+        while (!m_queue.isEmpty()
+               && !portalprivacy::filesAndFoldersMasterOn()) {
+            Request denied = m_queue.dequeue();
+            reply(denied, 2, {});
+            unregisterRequest(denied);
+        }
         if (!m_queue.isEmpty())
             m_current = m_queue.dequeue();
         emit changed();

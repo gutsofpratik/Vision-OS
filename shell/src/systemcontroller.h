@@ -468,8 +468,8 @@ public:
     Q_INVOKABLE void noteLockSurfacePresented(
         const QString& outputName);
     Q_INVOKABLE bool lockRecoveryNeeded();
-    // Invisible-lock watchdog (Main.qml): true once any lock
-    // surface has presented a frame in the current lock epoch.
+    // Invisible-lock watchdog (Main.qml): true only once
+    // every current output's lock surface has presented.
     Q_INVOKABLE bool lockSurfacePresented() const;
     // Shell event log line (journal) for watchdog actions QML
     // takes on its own, so a force-unlock is never silent.

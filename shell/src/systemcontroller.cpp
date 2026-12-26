@@ -1,7 +1,9 @@
 #include "systemcontroller.h"
 #include "clipboardconceal.h"
 #include "paneldata.h"
+#include "controlprivacy.h"
 #include "glasswallpaper.h"
+#include "inputprivacy.h"
 #include "lockstate.h"
 #include "dictationarg.h"
 #include "trustedtool.h"
@@ -441,7 +443,16 @@ void SystemController::reassertLockMarker(){
     }
 }
 bool SystemController::lockSurfacePresented() const{
-    return m_locked && !m_lockPresented.isEmpty();
+    // F6 (batch994): EVERY output must have presented. Any
+    // one surface satisfying the watchdog left other outputs
+    // uncovered/usable while locked (security P2-2).
+    if(!m_locked) return false;
+    const auto screens = QGuiApplication::screens();
+    if(screens.isEmpty()) return false;
+    for (QScreen* screen : screens)
+        if(!m_lockPresented.contains(screen->name()))
+            return false;
+    return true;
 }
 void SystemController::logShellEvent(const QString& message){
     qWarning() << "glass-shell:" << message;
@@ -1901,8 +1912,43 @@ void SystemController::refreshWifiNetworks(){
             emit panelDataChanged(); emit changed();
         });
 }
+// Security batch970: Settings Privacy > Bluetooth master.
+// Bluetooth's portal table (devices/bluetooth in kPrivacyCaps)
+// only lets Settings deny recorded flatpak apps in the ledger;
+// this shell -- the native Bluetooth consumer -- never read
+// the master, so with Privacy > Bluetooth OFF Control Centre
+// still ran discovery, listed paired device names/addresses,
+// connected and powered the radio on. Mirror Settings
+// privacyMasterOn() exactly: shared store first, legacy
+// glass-settings copy second, default on. Teardown
+// (disconnect, power off) and the Powered-state probe stay
+// allowed while OFF; only new Bluetooth use is gated.
+static bool bluetoothMasterOn(){
+    const QVariant v=sharedPrefRaw(QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-bluetooth"));
+    if(v.isValid() && !v.toString().isEmpty())
+        return v.toBool()
+            || v.toString()==QLatin1String("true")
+            || v.toString()==QLatin1String("1");
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral(
+        "glass-settings-team1/"
+        "privacy-cap-allow-apps-to-request-app-bluetooth"),
+        true).toBool();
+}
 void SystemController::refreshBluetoothDevices(){
     if(m_btListBusy) return;
+    if(!bluetoothMasterOn()){
+        // Security batch970: no device names/addresses while
+        // the Bluetooth master is OFF; drop any stale list.
+        if(!m_btDevices.isEmpty()){
+            m_btDevices.clear();
+            emit panelDataChanged(); emit changed();
+        }
+        panelSliceLanded(QStringLiteral("devices"),false);
+        return;
+    }
     if(GlassTrusted::trustedExe(
             QStringLiteral("bluetoothctl")).isEmpty()){
         panelSliceLanded(QStringLiteral("devices"),false);
@@ -1970,6 +2016,9 @@ bool SystemController::scanWifi(){
     return true;
 }
 bool SystemController::scanBluetooth(){
+    // Security batch970: refused before the coalesce stamp so
+    // re-enabling the master is not blocked by a denied scan.
+    if(!bluetoothMasterOn()) return false;
     static qint64 lastScan=0;
     const qint64 now=QDateTime::currentMSecsSinceEpoch();
     if(m_btScanning || now-lastScan<GlassPanel::kScanCoalesceMs)
@@ -2066,6 +2115,7 @@ static bool validBtAddress(const QString& a){
     return re.match(a).hasMatch();
 }
 bool SystemController::connectBluetooth(const QString& address){
+    if(!bluetoothMasterOn()) return false; // batch970
     if(!validBtAddress(address)) return false;
     if(GlassTrusted::trustedExe(
             QStringLiteral("bluetoothctl")).isEmpty())
@@ -2171,6 +2221,9 @@ bool SystemController::setWifi(bool on){
     return true;
 }
 bool SystemController::setBluetooth(bool on){
+    // Security batch970: powering the radio ON is new
+    // Bluetooth use; powering OFF always stays allowed.
+    if(on && !bluetoothMasterOn()) return false;
     if(GlassTrusted::trustedExe(
             QStringLiteral("bluetoothctl")).isEmpty())
         return false;
@@ -3877,6 +3930,16 @@ bool SystemController::startRecording(bool voice){
     }
     if(m_dictState==QLatin1String("transcribing")) return false;
     if(voice){
+        // Security batch995: Privacy > Accessibility (control)
+        // master OFF = Voice Control never opens the mic,
+        // whatever the Accessibility row says.
+        if(!controlprivacy::accessibilityControlMasterOn()){
+            setDictation(QStringLiteral("unavailable"),
+                QStringLiteral("Voice control is off in "
+                               "Settings > Privacy > "
+                               "Accessibility (control)"));
+            return false;
+        }
         const QVariant v=GlassWallpaper::sharedGet(
             QStringLiteral("a11y/accessibility-voice-control"),
             QVariant());
@@ -4183,6 +4246,16 @@ QString SystemController::voiceCommandFor(
     return QString();
 }
 bool SystemController::runVoiceCommand(const QString& transcript){
+    // Security batch995: re-check at execution, so a transcript
+    // recorded before the master went OFF (or a direct call)
+    // still cannot lock/toggle/launch anything.
+    if(!controlprivacy::accessibilityControlMasterOn()){
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Voice control is off in "
+                           "Settings > Privacy > "
+                           "Accessibility (control)"));
+        return false;
+    }
     const QVariant v=GlassWallpaper::sharedGet(
         QStringLiteral("a11y/accessibility-voice-control"),
         QVariant());
@@ -4301,6 +4374,10 @@ QString SystemController::noteModifierKey(const QString& key,
     return runFnAction();
 }
 void SystemController::closeModifierKeys(){
+    // batch990: no pending single-fn action or held-Option
+    // state may outlive the watch (master/pref turned off).
+    m_fnSingleTimer.stop();
+    m_optionHeld=false;
 #ifdef __linux__
     for(QSocketNotifier* notifier:m_keyNotifiers){
         notifier->setEnabled(false);
@@ -4398,14 +4475,19 @@ void SystemController::pollModifierKeys(){
         const QVariant a11y=sharedPrefRaw(QStringLiteral(
             "a11y/a11y-keyboard-press-the-fn-key-"
             "to-show-accessibility-controls"));
+        // Security batch990: Privacy > Input Monitoring master
+        // OFF = the watcher never opens a keyboard, whatever
+        // the fn/dictation/tiling rows say; turning it off
+        // live closes the fds below via closeModifierKeys().
         m_keyWatchActive=
-            fnChoice!=QLatin1String("Do Nothing")
+            inputprivacy::inputMonitoringMasterOn()
+            && (fnChoice!=QLatin1String("Do Nothing")
             || shortcut!=QLatin1String("Off")
             || a11y.toBool()
             || a11y.toString()==QLatin1String("true")
             || sharedPrefOn(
                    "desktop-dock-hold-option-while-"
-                   "dragging-to-tile",false);
+                   "dragging-to-tile",false));
         if(!m_keyWatchActive){
             closeModifierKeys();
             m_keyTimer.stop();

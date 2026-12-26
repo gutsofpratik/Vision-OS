@@ -526,6 +526,7 @@ QtObject {
         return false
     }
     function setAppearanceLight(v) {}
+    function qaEnabled() { return true }
     function getString(k, d) {
         // QA icon dir so Search/Launcher render the real
         // MacTahoe app set instead of letter tiles.

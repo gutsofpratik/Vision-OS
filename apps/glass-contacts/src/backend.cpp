@@ -2,12 +2,14 @@
 #include "glasswallpaper.h"
 #include <algorithm>
 
+#include <QCollator>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
@@ -87,11 +89,38 @@ bool phoneShapedQuery(const QString& q, QString& digits) {
     return true;
 }
 void sortContacts(QVariantList& list) {
+    // Backend batch968: reading order, not codepoint order.
+    // QString::compare(CaseInsensitive) put every accented
+    // name (Álvarez, Émile, Åsa) after Zebra, numbered names
+    // read 10 before 2, and contacts sharing a name kept
+    // whatever order the store happened to hold. Collate in
+    // the user's locale with numeric runs by value; a
+    // C/POSIX locale has no collation rules at all (Qt falls
+    // back to codepoints, numeric mode included), so fall
+    // back to en_US there rather than silently keeping
+    // codepoint order. Ties break by org, then email, then
+    // id, so the list is deterministic across loads/saves.
+    QLocale locale = QLocale::system();
+    if (locale.language() == QLocale::C)
+        locale = QLocale(QStringLiteral("en_US"));
+    QCollator collator(locale);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::stable_sort(list.begin(), list.end(),
-        [](const QVariant& a, const QVariant& b) {
-            return a.toMap().value(QStringLiteral("name")).toString()
-                .compare(b.toMap().value(QStringLiteral("name")).toString(),
-                         Qt::CaseInsensitive) < 0; });
+        [&collator](const QVariant& a, const QVariant& b) {
+            const QVariantMap ma = a.toMap(), mb = b.toMap();
+            for (const QString& key : {QStringLiteral("name"),
+                                       QStringLiteral("org"),
+                                       QStringLiteral("email")}) {
+                const QString va = ma.value(key).toString();
+                const QString vb = mb.value(key).toString();
+                const int byKey = collator.compare(va, vb);
+                if (byKey != 0) return byKey < 0;
+                if (va != vb) return va < vb;
+            }
+            return ma.value(QStringLiteral("id")).toString()
+                 < mb.value(QStringLiteral("id")).toString();
+        });
 }
 QVariantList loadList(const QString& name) {
     const QString path = dataFile(name);

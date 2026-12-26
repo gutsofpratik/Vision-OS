@@ -77,12 +77,6 @@ public:
     // Plain-text volume summary for Copy Volume Info; "" if unknown.
     Q_INVOKABLE QString volumeInfoText(const QString& device,
                                        const QString& mountPoint = QString()) const;
-    // Destructive Disk Utility actions are never executed by this app:
-    // system volumes are refused outright, and other volumes get an
-    // honest not-implemented refusal after QML confirmation.
-    Q_INVOKABLE void destructiveAction(const QString& action,
-                                       const QString& device,
-                                       const QString& mountPoint = QString());
 signals:
     void changed();
 private:
@@ -105,6 +99,8 @@ private:
     QVariantList m_mounts; // maps: name, group, device, mountPoint, …
     QMap<QString, BlockInfo> m_blocks; // last good lsblk output
     QString m_error, m_status, m_smartStatus, m_smartDetail, m_smartDevice;
+    QString m_smartUuid; // identity of the checked volume (batch987 F1)
+    bool m_smartWasListed = false; // clear only if a listed volume vanishes
     QString m_job, m_success, m_thenEject, m_thenEjectMount;
     bool m_busy = false, m_isError = false, m_smartJob = false;
     bool m_lsblkRunning = false, m_lsblkPending = false;

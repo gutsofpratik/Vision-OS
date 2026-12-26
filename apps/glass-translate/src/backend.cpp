@@ -1784,12 +1784,18 @@ QPair<QString, QString> timeForm(const QString& text,
         if (h.isEmpty()) return {};
         // Idiomatic quarter/half past/to, the way the time is
         // actually said; other minutes stay hour + minute.
+        // batch998: the idioms belong to the 12-hour clock --
+        // a 24-hour time keeps its numeric reading, so 13:45
+        // is "thirteen forty-five", never "quarter to
+        // fourteen" (the Hindi/Marathi branch below already
+        // gates its idioms to hours 1-12 the same way).
+        const bool idiomatic = hour <= 12;
         QString body;
-        if (minute == 15)
+        if (idiomatic && minute == 15)
             body = QStringLiteral("quarter past ") + h;
-        else if (minute == 30)
+        else if (idiomatic && minute == 30)
             body = QStringLiteral("half past ") + h;
-        else if (minute == 45) {
+        else if (idiomatic && minute == 45) {
             const int next = hour == 12 || hour == 0 ? 1 : hour + 1;
             body = QStringLiteral("quarter to ")
                 + numberForm(next, lang).first;

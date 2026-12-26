@@ -89,6 +89,16 @@ int main(int argc, char* argv[]) {
     expect("Review next week", "Review", "2026-12-26");
     expect("Review next month", "Review", "2027-01-19");
     expect("Brunch this weekend", "Brunch", "2026-12-19"); // Saturday
+    // Backend batch983: Sunday is this weekend too -- it must not
+    // jump six days to next Saturday. Weekdays aim at Saturday.
+    expectAt("Brunch this weekend", "2026-12-20T10:00:00",
+             "Brunch", "2026-12-20"); // Sunday = today
+    expectAt("Brunch this weekend", "2026-12-21T10:00:00",
+             "Brunch", "2026-12-26"); // Monday -> Saturday
+    expectAt("Brunch this weekend", "2026-12-25T10:00:00",
+             "Brunch", "2026-12-26"); // Friday -> Saturday
+    expectAt("This weekend: brunch", "2026-12-20T10:00:00",
+             "brunch", "2026-12-20"); // leading phrase, Sunday
     expect("Standup tomorrow morning", "Standup", "2026-12-20 09:00");
     expect("Standup tomorrow afternoon", "Standup", "2026-12-20 15:00");
     expect("Call bank at noon tomorrow", "Call bank", "2026-12-20 12:00");

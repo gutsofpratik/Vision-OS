@@ -19,7 +19,7 @@ import GlassTranslate
 // Original design.
 GlassWindow {
     id: win
-    width: 1080; height: 690; minimumWidth: win.sideOpen ? 1116 : 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
+    width: 1080; height: 690; minimumWidth: 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
     appId: "org.glassos.Translate"; appName: qsTr("Translate")
     // Clear History already has its destructive GlassDialog confirm
     // (clearDialog below); no second surface is forced.
@@ -135,8 +135,8 @@ GlassWindow {
         else if (actionId === "flashcards") win.startFlashcards()
         else if (actionId === "quiz-hi") win.startQuiz("hi")
         else if (actionId === "quiz-mr") win.startQuiz("mr")
-        else if (actionId === "practice") win.section = "practice"
-        else if (actionId === "dictionary") win.section = "dictionary"
+        else if (actionId === "practice") { win.section = "practice"; win.focusSection() }
+        else if (actionId === "dictionary") { win.section = "dictionary"; win.focusSection() }
         else if (actionId === "glossary") { win.section = "dictionary"
             glossEn.forceActiveFocus() }
         else if (actionId === "undo-clear") Translator.undoClear()
@@ -221,6 +221,22 @@ GlassWindow {
     property bool onlineResult: false // result came from online service
     property string onlineDetected: "" // detected source (auto mode)
     property string onlineError: ""
+    property string onlineRequestText: "" // F1: text the in-flight online request was for
+    property var sideMenuEntry: ({})
+    property string liveMessage: "" // F8: AT live-region text
+    readonly property bool canSwap: { var f = win.fromLang === "auto" ? win.onlineDetected : win.fromLang; return f.length > 0 && f !== win.toLang }
+    readonly property bool textFieldFocused: input.activeFocus || glossEn.activeFocus || glossHi.activeFocus || glossMr.activeFocus || dictField.activeFocus || sideFilterField.activeFocus
+    readonly property bool sideOverlay: win.sideOpen && win.width < 1116
+    function announce(msg) { win.liveMessage = ""; win.liveMessage = msg }
+    function isRtlLang(code) { return ["ar","he","fa","ur","ps","sd","yi","dv","ckb"].indexOf(code) >= 0 }
+    function arrow() { return Qt.application.layoutDirection === Qt.RightToLeft ? "\u2190" : "\u2192" }
+    function focusSection() { Qt.callLater(function() {
+        if (win.section === "translate") input.forceActiveFocus()
+        else if (win.section === "dictionary") dictField.forceActiveFocus()
+        else if (win.section === "tools") toolsImportBtn.forceActiveFocus()
+        else if (win.flashActive) flashRevealBtn.forceActiveFocus()
+        else shuffleBtn.forceActiveFocus() }) }
+    function closeSidebar() { win.sideOpen = false; win.focusSection() }
     function langName(code) { return Translator.languageName(code) }
     function langLabel(code) {
         if (code === "auto") return qsTr("Detect language")
@@ -338,6 +354,7 @@ GlassWindow {
     // service. The result is labelled online in the target pane;
     // a failure says so and keeps no invented result.
     function runOnline() {
+        Translator.cancelOnline() // edited text: in-flight reply is stale
         win.onlineResult = false
         win.result = ""; win.resultRich = ""; win.roman = ""
         win.sourceRoman = ""; win.wordBreakdown = []
@@ -357,6 +374,7 @@ GlassWindow {
     function translateOnlineNow() {
         if (input.text.trim().length === 0) return
         win.onlineError = ""
+        win.onlineRequestText = input.text
         Translator.translateOnline(input.text, win.fromLang,
                                    win.toLang)
     }
@@ -460,7 +478,7 @@ GlassWindow {
     function copyResult() {
         if (win.result.length === 0) return
         Translator.copyText(win.result)
-        win.copied = true; copiedTimer.restart()
+        win.copied = true; copiedTimer.restart(); win.announce(qsTr("Copied"))
     }
     function copyBoth() {
         var block = Translator.shareText(input.text.trim(), win.result,
@@ -488,6 +506,7 @@ GlassWindow {
         win.flashQueue = Translator.flashcardQueue()
         win.flashIndex = 0; win.flashRevealed = false
         win.flashActive = win.flashQueue.length > 0
+        Qt.callLater(function() { if (win.flashActive) flashRevealBtn.forceActiveFocus(); else shuffleBtn.forceActiveFocus() })
     }
     function gradeFlash(known) {
         if (win.flashIndex >= win.flashQueue.length) return
@@ -496,6 +515,7 @@ GlassWindow {
         win.flashIndex += 1; win.flashRevealed = false
         if (win.flashIndex >= win.flashQueue.length)
             win.flashActive = false
+        Qt.callLater(function() { if (win.flashActive) flashRevealBtn.forceActiveFocus(); else shuffleBtn.forceActiveFocus() })
     }
     function clearInput() {
         input.text = ""; win.run(); input.forceActiveFocus()
@@ -516,6 +536,7 @@ GlassWindow {
         win.flashIndex += 1; win.flashRevealed = false
         if (win.flashIndex >= win.flashQueue.length)
             win.flashActive = false
+        Qt.callLater(function() { if (win.flashActive) flashRevealBtn.forceActiveFocus(); else shuffleBtn.forceActiveFocus() })
     }
     // Reverse quiz: the prompt is a stored Hindi/Marathi
     // gloss, the options are stored English headwords with
@@ -525,6 +546,7 @@ GlassWindow {
         win.quizLang = lang
         win.quizScore = 0; win.quizTotal = 0
         win.nextQuiz()
+        Qt.callLater(function() { quizEndBtn.forceActiveFocus() })
     }
     function nextQuiz() {
         win.quiz = Translator.quizQuestion(
@@ -537,6 +559,8 @@ GlassWindow {
         win.quizPicked = index
         win.quizTotal += 1
         if (index === win.quiz.answer) win.quizScore += 1
+        win.announce(index === win.quiz.answer ? qsTr("Correct") : qsTr("Not this one"))
+        Qt.callLater(function() { quizNextBtn.forceActiveFocus() })
     }
     // Sidebar rows with their original index, so removing a
     // filtered row removes the right entry.
@@ -550,22 +574,27 @@ GlassWindow {
                                                  win.fromLang, win.toLang) }
     Timer { id: copiedTimer; interval: 1600; onTriggered: win.copied = false }
     Timer { id: onlineTimer; interval: 650
-            onTriggered: Translator.translateOnline(
-                input.text, win.fromLang, win.toLang) }
+            onTriggered: { win.onlineRequestText = input.text
+                Translator.translateOnline(
+                input.text, win.fromLang, win.toLang) } }
     Connections {
         target: Translator
         function onOnlineFinished(result, detected, from, to) {
             // Stale reply for a pair the user already left.
             if (from !== win.fromLang || to !== win.toLang) return
+            if (input.text !== win.onlineRequestText) return // F1 stale for edited text
             win.onlineResult = true; win.onlineError = ""
             win.onlineDetected = detected
             win.result = result; win.resultRich = win.esc(result)
             win.roman = ""
+            win.announce(qsTr("Translation arrived: %1").arg(result))
             if (input.text.trim().length > 0) historyTimer.restart()
         }
         function onOnlineFailed(message, from, to) {
             if (from !== win.fromLang || to !== win.toLang) return
+            if (input.text !== win.onlineRequestText) return // F1 stale failure must not wipe edited text
             win.onlineResult = false; win.onlineError = message
+            win.announce(message)
             if (!win.offlinePair) { win.result = ""; win.resultRich = "" }
         }
     }
@@ -577,6 +606,7 @@ GlassWindow {
         // pane Copy -> Copied grammar and its 1600ms dwell.
         property bool copyChip: false
         signal tapped()
+        signal contextRequested(real x, real y)
         // maxWidth: 280 overflowed the 204px pane interior at
         // the 820 minimum; pane Flow passes its own width.
         property real maxWidth: 280
@@ -844,7 +874,7 @@ GlassWindow {
         border.width: chip._focused ? Theme.focusRingWidth + 1 : 1
         border.color: chip._focused ? Theme.focusRing : Theme.separator
         scale: chip._pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
@@ -912,7 +942,7 @@ GlassWindow {
                                            : Theme.capsule
         border.width: 1
         border.color: Theme.hairline
-        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
         scale: langBtnArea.pressed && langBtn.enabled
                && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation {
@@ -1159,6 +1189,9 @@ GlassWindow {
     Rectangle { anchors.fill: parent; z: -2
                 radius: win.chromeActive ? Theme.windowRadius : 0
                 color: Theme.contentGlass }
+    Text { id: liveRegion; visible: false; text: win.liveMessage
+           Accessible.role: Accessible.StaticText
+           Accessible.name: win.liveMessage }
 
     // ================= unified toolbar =================
     GlassToolbar {
@@ -1181,20 +1214,23 @@ GlassWindow {
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "recents"; label: qsTr("History")
                 selected: win.sideOpen && win.sideTab === "history"
-                onClicked: { if (win.sideOpen && win.sideTab === "history") win.sideOpen = false
+                onClicked: { if (win.sideOpen && win.sideTab === "history") win.closeSidebar()
                              else { win.sideTab = "history"; win.sideOpen = true } } }
             GlassIconButton { icon: "star"; label: qsTr("Favourites")
                 selected: win.sideOpen && win.sideTab === "favourites"
-                onClicked: { if (win.sideOpen && win.sideTab === "favourites") win.sideOpen = false
+                onClicked: { if (win.sideOpen && win.sideTab === "favourites") win.closeSidebar()
                              else { win.sideTab = "favourites"; win.sideOpen = true } } } }
     }
 
-    Row {
+    Item {
         anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         // ================= main =================
         Item {
-            width: parent.width - (win.sideOpen ? 296 : 0); height: parent.height
-            Behavior on width { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+            width: parent.width - (win.sideOpen && !win.sideOverlay ? 296 : 0)
+            Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs; easing.type: Easing.OutCubic } }
             Flickable { id: mainFlick; anchors.fill: parent; clip: true
                         // Each tab is its own screen: a scroll
                         // offset earned in Practice (long
@@ -1204,6 +1240,9 @@ GlassWindow {
                             function onSectionChanged() {
                                 mainFlick.contentY = 0 } }
                         boundsBehavior: Flickable.StopAtBounds
+                        activeFocusOnTab: true
+                        Keys.onPageDownPressed: contentY = Math.min(Math.max(0, contentHeight - height), contentY + height * 0.9)
+                        Keys.onPageUpPressed: contentY = Math.max(0, contentY - height * 0.9)
                         contentHeight: mainCol.implicitHeight + 34
                 Column { id: mainCol
                          x: Theme.pageMargin; y: 16
@@ -1223,7 +1262,7 @@ GlassWindow {
                                 { label: qsTr("Practice"), value: "practice" },
                                 { label: qsTr("Dictionary"), value: "dictionary" } ]
                             value: win.section
-                            onChanged: function(v) { win.section = v } } }
+                            onChanged: function(v) { win.section = v; win.focusSection() } } }
                     // language bar: dropdown pickers + swap disc
                     Item { width: parent.width; height: 40
                            visible: win.section === "translate"
@@ -1255,27 +1294,28 @@ GlassWindow {
                                              ? 0 : 0.55 }
                         Rectangle { id: swapDisc; anchors.centerIn: parent
                                     width: 40; height: 40; radius: 20
-                                    color: swapArea.containsMouse
+                                    color: !win.canSwap ? Theme.disabledCapsule : swapArea.containsMouse
                                            ? Theme.capsuleHover
                                            : Theme.capsule
                                     border.width: 1
                                     border.color: Theme.hairline
                                     Behavior on color { ColorAnimation {
-                                        duration: Theme.hoverMs } }
-                                    activeFocusOnTab: true
-                                    Keys.onSpacePressed: win.swap()
-                                    Keys.onReturnPressed: win.swap()
-                                    Keys.onEnterPressed: win.swap()
+                                        duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
+                                    activeFocusOnTab: win.canSwap
+                                    enabled: win.canSwap
+                                    Keys.onSpacePressed: if (win.canSwap) win.swap()
+                                    Keys.onReturnPressed: if (win.canSwap) win.swap()
+                                    Keys.onEnterPressed: if (win.canSwap) win.swap()
                                     scale: swapArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
                                     Behavior on scale { NumberAnimation {
                                         duration: Theme.reduceMotion ? 0
                                                   : Theme.pressMs
                                         easing.type: Easing.OutCubic } }
                             Rectangle { anchors.fill: parent; radius: 20
-                                        color: "white"
-                                        opacity: swapArea.containsMouse ? 0.14 : 0
+                                        color: Theme.hover
+                                        opacity: swapArea.containsMouse && win.canSwap ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
-                                            duration: Theme.fadeMs } } }
+                                            duration: Theme.reduceMotion ? 0 : Theme.fadeMs } } }
                             Rectangle { anchors.centerIn: parent
                                         width: 46; height: 46; radius: 23
                                         color: "transparent"
@@ -1286,16 +1326,16 @@ GlassWindow {
                                         name: "shuffle"
                                         rotation: win.swapRot
                                         Behavior on rotation { NumberAnimation {
-                                            duration: Theme.springMs
+                                            duration: Theme.reduceMotion ? 0 : Theme.springMs
                                             easing.type: Easing.OutCubic } }
                                         width: 19; height: 19; color: Theme.text }
                             MouseArea { id: swapArea; anchors.fill: parent
-                                        hoverEnabled: true
+                                        hoverEnabled: win.canSwap; enabled: win.canSwap
                                         onClicked: win.swap() }
                             Accessible.role: Accessible.Button
-                            Accessible.focusable: true
+                            Accessible.focusable: win.canSwap
                             Accessible.name: qsTr("Swap languages")
-                            Accessible.description: qsTr("%1 to %2")
+                            Accessible.description: !win.canSwap ? qsTr("Detect a language first") : qsTr("%1 to %2")
                                 .arg(win.langLabel(win.fromLang))
                                 .arg(win.langLabel(win.toLang))
                             Accessible.onPressAction: win.swap() }
@@ -1344,8 +1384,7 @@ GlassWindow {
                                            targetCol.implicitHeight + 32)
                         GlassPanel { width: (parent.width - 12) / 2; height: paneRow.height
                                      radius: Theme.radiusCard
-                                     color: Theme.reduceTransparency
-                                            ? Theme.glass : Theme.grouped
+                                     color: Theme.glass
                                      border.width: 1; border.color: Theme.hairline
                             Column { id: sourceCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
@@ -1410,6 +1449,12 @@ GlassWindow {
                                         boundsBehavior: Flickable.StopAtBounds
                                         contentHeight: Math.max(height,
                                             input.implicitHeight)
+                                        WheelHandler { onWheel: event => {
+                                            var maxY = Math.max(0, parent.contentHeight - parent.height)
+                                            if ((parent.contentY <= 0 && event.angleDelta.y > 0) || (parent.contentY >= maxY && event.angleDelta.y < 0)) {
+                                                mainFlick.contentY = Math.max(0, Math.min(Math.max(0, mainFlick.contentHeight - mainFlick.height), mainFlick.contentY - event.angleDelta.y))
+                                                event.accepted = true
+                                            } else event.accepted = false } }
                                     TextEdit { id: input; objectName: "sourceInput"; width: inputFlick.width
                                                height: Math.max(inputFlick.height,
                                                    implicitHeight)
@@ -1423,6 +1468,7 @@ GlassWindow {
                                                    Leading.apply(
                                                        input.textDocument, 1.3)
                                                selectByMouse: true
+                                               horizontalAlignment: win.isRtlLang(win.fromLang === "auto" ? win.onlineDetected : win.fromLang) ? TextEdit.AlignRight : TextEdit.AlignLeft
                                                selectionColor: Theme.selection
                                                selectedTextColor: Theme.text
                                                Accessible.role: Accessible.EditableText
@@ -1439,13 +1485,14 @@ GlassWindow {
                                                    else if (r.y + r.height > inputFlick.contentY + inputFlick.height)
                                                        inputFlick.contentY = r.y + r.height - inputFlick.height + 8
                                                }
-                                               Keys.onEscapePressed: win.clearInput() } }
+                                               Keys.onEscapePressed: input.focus = false } } // F4 Esc resigns, never destroys text
+                                    GlassScrollBar { target: inputFlick; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom }
                                     Text { visible: input.text.length === 0
                                            width: parent.width
                                            wrapMode: Text.Wrap
                                            text: win.fromLang === "en" ? qsTr("Type English words or a phrase…")
-                                               : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
-                                               : win.fromLang === "mr" ? "मराठी शब्द लिहा… (romanised works too)"
+                                               : win.fromLang === "hi" ? qsTr("हिंदी शब्द लिखें… (romanised works too)")
+                                               : win.fromLang === "mr" ? qsTr("मराठी शब्द लिहा… (romanised works too)")
                                                : win.fromLang === "auto" ? qsTr("Type or paste text — its language is detected online…")
                                                : qsTr("Type %1 text…").arg(win.langName(win.fromLang))
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: Translator.paneFontSize
@@ -1457,6 +1504,9 @@ GlassWindow {
                                        height: 18
                                        opacity: win.sourceRoman.length > 0
                                                 && win.fromLang !== "en" ? 1 : 0
+                                       Accessible.role: Accessible.StaticText
+                                       Accessible.name: text
+                                       Accessible.ignored: opacity <= 0
                                        text: win.sourceRoman; color: Theme.accentText
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
@@ -1481,6 +1531,8 @@ GlassWindow {
                                 Flow { width: parent.width; spacing: 8
                                        layoutDirection: Qt.application.layoutDirection
                                     Text { id: charCount
+                                           Accessible.role: Accessible.StaticText
+                                           Accessible.name: text
                                            width: Math.min(implicitWidth,
                                                            parent.width)
                                            elide: Text.ElideRight
@@ -1551,8 +1603,7 @@ GlassWindow {
                         GlassPanel { width: (parent.width - 12) / 2
                                      height: paneRow.height
                                      radius: Theme.radiusCard
-                                     color: Theme.reduceTransparency
-                                            ? Theme.glass : Theme.grouped
+                                     color: Theme.glass
                                      border.width: 1; border.color: Theme.hairline
                             Column { id: targetCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
@@ -1614,18 +1665,26 @@ GlassWindow {
                                     NumberAnimation { id: resultFade
                                         target: resultPane
                                         property: "opacity"; to: 1
-                                        duration: Theme.fadeMs
+                                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs
                                         easing.type: Easing.OutCubic }
-                                    Flickable { anchors.fill: parent; clip: true
+                                    Flickable { id: resultFlick; anchors.fill: parent; clip: true
                                         boundsBehavior: Flickable.StopAtBounds
                                         contentHeight: Math.max(height,
                                             resultEdit.implicitHeight)
+                                        WheelHandler { onWheel: event => {
+                                            var maxY = Math.max(0, parent.contentHeight - parent.height)
+                                            if ((parent.contentY <= 0 && event.angleDelta.y > 0) || (parent.contentY >= maxY && event.angleDelta.y < 0)) {
+                                                mainFlick.contentY = Math.max(0, Math.min(Math.max(0, mainFlick.contentHeight - mainFlick.height), mainFlick.contentY - event.angleDelta.y))
+                                                event.accepted = true
+                                            } else event.accepted = false } }
                                     TextEdit { id: resultEdit
                                                width: parent.width
                                                height: Math.max(parent.height,
                                                    implicitHeight)
                                                readOnly: true
-                                               cursorVisible: false
+                                               cursorVisible: resultEdit.activeFocus
+                                               activeFocusOnTab: true
+                                               horizontalAlignment: win.isRtlLang(win.toLang) ? TextEdit.AlignRight : TextEdit.AlignLeft
                                                Accessible.description: win.roman
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
@@ -1640,6 +1699,7 @@ GlassWindow {
                                                    : qsTr("Translation appears here")
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Translator.paneFontSize; wrapMode: TextEdit.Wrap } }
+                                    GlassScrollBar { target: resultFlick; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom }
                                     Text { visible: win.result.length === 0
                                            width: parent.width
                                            wrapMode: Text.Wrap
@@ -1650,6 +1710,9 @@ GlassWindow {
                                        height: 18
                                        opacity: win.roman.length > 0
                                                 && win.toLang !== "en" ? 1 : 0
+                                       Accessible.role: Accessible.StaticText
+                                       Accessible.name: text
+                                       Accessible.ignored: opacity <= 0
                                        text: win.roman; color: Theme.accentText
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
@@ -1695,9 +1758,9 @@ GlassWindow {
                                                        ? Theme.selection
                                                        : Theme.capsule
                                                 Behavior on color { ColorAnimation {
-                                                    duration: Theme.fadeMs } }
+                                                    duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                                                 Behavior on width { NumberAnimation {
-                                                    duration: Theme.springMs
+                                                    duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                     easing.type: Easing.OutCubic } }
                                         Accessible.role: Accessible.StaticText
                                         Accessible.name: covText.text
@@ -1778,10 +1841,10 @@ GlassWindow {
                                   ? implicitHeight : 0
                           opacity: win.suggestions.length > 0 ? 1 : 0
                           Behavior on height { NumberAnimation {
-                              duration: Theme.springMs
+                              duration: Theme.reduceMotion ? 0 : Theme.springMs
                               easing.type: Easing.OutCubic } }
                           Behavior on opacity { NumberAnimation {
-                              duration: Theme.fadeMs } }
+                              duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                         Text { text: qsTr("Did you mean"); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.callout
                                height: 30
@@ -1801,10 +1864,10 @@ GlassWindow {
                                   ? implicitHeight : 0
                           opacity: win.unknownFixes.length > 0 ? 1 : 0
                           Behavior on height { NumberAnimation {
-                              duration: Theme.springMs
+                              duration: Theme.reduceMotion ? 0 : Theme.springMs
                               easing.type: Easing.OutCubic } }
                           Behavior on opacity { NumberAnimation {
-                              duration: Theme.fadeMs } }
+                              duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                         Text { text: qsTr("Unknown — did you mean")
                                color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -1875,8 +1938,8 @@ GlassWindow {
                     // English word; tap to translate that word.
                     Flow { width: parent.width; spacing: 8
                            layoutDirection: Qt.application.layoutDirection
-                           visible: win.section === "translate" && win.antonym.known === true
-                                    || win.synonyms.length > 0
+                           visible: win.section === "translate" && (win.antonym.known === true
+                                    || win.synonyms.length > 0)
                         Text { text: qsTr("Opposite / similar")
                                color: Theme.muted
                                font.family: Theme.font
@@ -1983,7 +2046,7 @@ GlassWindow {
                         SectionLabel { text: qsTr("Tools") }
                         Flow { width: parent.width; spacing: 8
                                layoutDirection: Qt.application.layoutDirection
-                            GlassButton { label: qsTr("Import text…")
+                            GlassButton { id: toolsImportBtn; label: qsTr("Import text…")
                                 onClicked: win.openImport("text") }
                             GlassButton {
                                 label: Translator.clipboardWatch
@@ -2030,10 +2093,10 @@ GlassWindow {
                                 enabled: Translator.favourites.length > 0
                                 onClicked: win.startFlashcards() }
                             GlassButton {
-                                label: qsTr("Quiz हिंदी → English")
+                                label: qsTr("Quiz हिंदी %1 English").arg(win.arrow())
                                 onClicked: win.startQuiz("hi") }
                             GlassButton {
-                                label: qsTr("Quiz मराठी → English")
+                                label: qsTr("Quiz मराठी %1 English").arg(win.arrow())
                                 onClicked: win.startQuiz("mr") } }
                         Text { width: parent.width; wrapMode: Text.Wrap
                                visible: Translator.clipboardWatch
@@ -2066,7 +2129,7 @@ GlassWindow {
                                               ? qsTr(" Next review %1.")
                                                     .arg(Qt.formatDateTime(
                                                         new Date(fs.nextDue),
-                                                        "dd MMM hh:mm"))
+                                                        Qt.locale().dateTimeFormat(Locale.ShortFormat)))
                                               : "") } }
                         Column { width: parent.width; spacing: 8
                                  visible: win.flashActive
@@ -2074,6 +2137,7 @@ GlassWindow {
                             Text { width: parent.width; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead
+                                   Accessible.role: Accessible.StaticText; Accessible.name: text
                                    text: qsTr("Card %1 of %2 · box %3")
                                        .arg(win.flashIndex + 1)
                                        .arg(win.flashQueue.length)
@@ -2099,10 +2163,10 @@ GlassWindow {
                                        : "" }
                             Flow { width: parent.width; spacing: 8
                                    layoutDirection: Qt.application.layoutDirection
-                                GlassButton { label: qsTr("Reveal")
+                                GlassButton { id: flashRevealBtn; label: qsTr("Reveal")
                                     visible: !win.flashRevealed
-                                    onClicked: win.flashRevealed = true }
-                                GlassButton { label: qsTr("I knew it")
+                                    onClicked: { win.flashRevealed = true; Qt.callLater(function() { flashKnewBtn.forceActiveFocus() }) } }
+                                GlassButton { id: flashKnewBtn; label: qsTr("I knew it")
                                     visible: win.flashRevealed
                                     onClicked: win.gradeFlash(true) }
                                 GlassButton { label: qsTr("Hard")
@@ -2180,7 +2244,7 @@ GlassWindow {
                                        .arg(win.wordDay.hi || "")
                                        .arg(win.wordDay.mr || "")
                                    onTapped: win.loadEntry(win.wordDay) }
-                            GlassButton { label: qsTr("Shuffle a word")
+                            GlassButton { id: shuffleBtn; label: qsTr("Shuffle a word")
                                 onClicked: win.practice =
                                     Translator.randomEntry(Date.now()) }
                             Chip { visible: win.practice.en !== undefined
@@ -2354,6 +2418,7 @@ GlassWindow {
                                            Accessible.description: qsTr("%1: %2. Press to edit this glossary entry.")
                                                .arg(modelData.en)
                                                .arg(modelData.hi)
+                                           onContextRequested: function(x, y) { win.sideMenuEntry = modelData; glossMenu.openAt(x, y) }
                                            onTapped: {
                                                glossEn.text = modelData.en
                                                glossHi.text = modelData.hi
@@ -2373,6 +2438,8 @@ GlassWindow {
                         Text { width: parent.width - 61; wrapMode: Text.Wrap
                                color: Theme.dangerText; font.family: Theme.font
                                font.pixelSize: Theme.subhead
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: text
                                text: Translator.error }
                         GlassIconButton { icon: "x"
                             label: qsTr("Dismiss error")
@@ -2387,11 +2454,12 @@ GlassWindow {
             } // mainFlick
             } // main Item (Row stays open for the sidebar)
         // ================= history sidebar (flush right) =================
-        Item { width: win.sideOpen ? 296 : 0; visible: width > 1; clip: true; height: parent.height
-               Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
+        Item { id: sidePanel; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom; z: 5
+               width: win.sideOpen ? 296 : 0; visible: width > 1; clip: true
+               Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
             // Flush to the right window edge, divider on the
             // content side (Dec 23: no floating inset panes).
-            GlassSidebar { anchors.fill: parent; edge: "right"; scrollEdge: true
+            GlassSidebar { anchors.fill: parent; edge: Qt.application.layoutDirection === Qt.RightToLeft ? "left" : "right"; scrollEdge: true
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
                     Row { id: sideHead; width: parent.width; spacing: 8
                         GlassSegmented { id: sideSeg
@@ -2440,19 +2508,19 @@ GlassWindow {
                                 : qsTr("Tap the star on a translation to keep it here.") }
                         NumberAnimation { id: sideFade; target: sideList
                             property: "opacity"; to: 1
-                            duration: Theme.fadeMs
+                            duration: Theme.reduceMotion ? 0 : Theme.fadeMs
                             easing.type: Easing.OutCubic }
                         ListView { id: sideList; anchors.fill: parent; clip: true
                                    spacing: 2
                                    boundsBehavior: Flickable.StopAtBounds
                                    add: Transition { NumberAnimation {
                                        property: "opacity"; from: 0; to: 1
-                                       duration: Theme.fadeMs } }
+                                       duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                                    remove: Transition { NumberAnimation {
                                        property: "opacity"; to: 0
-                                       duration: Theme.fadeMs } }
+                                       duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                                    displaced: Transition { NumberAnimation {
-                                       property: "y"; duration: Theme.springMs
+                                       property: "y"; duration: Theme.reduceMotion ? 0 : Theme.springMs
                                        easing.type: Easing.OutCubic } }
                                    model: win.filteredSide()
                             delegate: Rectangle {
@@ -2511,7 +2579,7 @@ GlassWindow {
                                 Accessible.onPressAction:
                                     win.restore(sideRow.modelData)
                                 Behavior on color { ColorAnimation {
-                                    duration: Theme.fadeMs } }
+                                    duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                                 Column { anchors.left: parent.left; anchors.leftMargin: 12
                                          anchors.right: parent.right; anchors.rightMargin: 34
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
@@ -2531,7 +2599,7 @@ GlassWindow {
                                                + (sideRow.modelData.at > 0
                                                   ? " · " + Qt.formatDateTime(
                                                         new Date(sideRow.modelData.at),
-                                                        "d MMM, h:mm")
+                                                        Qt.locale().dateTimeFormat(Locale.ShortFormat))
                                                   : "")
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.caption } }
@@ -2547,15 +2615,40 @@ GlassWindow {
                                              || sideRow.activeFocus
                                              || activeFocus ? 1 : 0
                                     Behavior on opacity { NumberAnimation {
-                                        duration: Theme.fadeMs } }
+                                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                                     onClicked: win.sideTab === "history"
                                         ? Translator.removeHistory(sideRow.modelData.origIndex)
                                         : Translator.removeFavourite(sideRow.modelData.origIndex) }
                                 MouseArea { id: sideArea; anchors.fill: parent
                                             hoverEnabled: true; z: -1
-                                            onClicked: win.restore(sideRow.modelData) } } } } }
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                            onClicked: mouse => {
+                                                if (mouse.button === Qt.RightButton) {
+                                                    win.sideMenuEntry = sideRow.modelData
+                                                    var pt = sideRow.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                    sideMenu.openAt(pt.x, pt.y)
+                                                } else win.restore(sideRow.modelData) } } } } } }
             } }
     }
+    GlassScrollBar { target: mainFlick; anchors.right: sidePanel.left; anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight; anchors.bottom: parent.bottom }
+    GlassScrollBar { target: sideList; anchors.right: parent.right; anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 90; anchors.bottom: parent.bottom; visible: win.sideOpen }
+    GlassContextMenu { id: sideMenu; model: [
+        { label: qsTr("Restore"), id: "restore" },
+        { label: qsTr("Copy translation"), id: "copy" },
+        { separator: true },
+        { label: qsTr("Remove"), id: "remove", danger: true } ]
+        onTriggered: function(index, id) {
+            var e = win.sideMenuEntry
+            if (id === "restore") win.restore(e)
+            else if (id === "copy") Translator.copyText(e.target || "")
+            else if (id === "remove") { if (win.sideTab === "history") Translator.removeHistory(e.origIndex); else Translator.removeFavourite(e.origIndex) } } }
+    GlassContextMenu { id: glossMenu; model: [
+        { label: qsTr("Edit"), id: "edit" },
+        { label: qsTr("Copy"), id: "copy" } ]
+        onTriggered: function(index, id) {
+            var e = win.sideMenuEntry
+            if (id === "copy") Translator.copyText(e.hi || "")
+            else { glossEn.text = e.en || ""; glossHi.text = e.hi || ""; glossMr.text = e.mr || ""; glossEn.forceActiveFocus() } } }
     GlassDialog { id: clearDialog; destructive: true
                   title: win.sideTab === "history"
                          ? qsTr("Clear history?")
@@ -2640,34 +2733,35 @@ GlassWindow {
                       var existing = input.text.replace(/\s+$/, "")
                       input.text = existing.length > 0
                           ? existing + " " + text : text
-                      win.run(); input.forceActiveFocus()
-                  } }
-    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.swap() }
-    Shortcut { sequence: "Ctrl+L"; onActivated: input.forceActiveFocus() }
-    Shortcut { sequence: "Ctrl+O"; onActivated: imageDialog.open() }
-    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.dictate() }
-    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: win.copyResult() }
-    Shortcut { sequence: "Ctrl+Shift+F"; onActivated: win.toggleFav() }
-    Shortcut { sequence: "Ctrl+Shift+L"; onActivated: win.listenTarget() }
-    Shortcut { sequence: "Ctrl+Shift+Backspace"
+                      win.run(); input.forceActiveFocus(); win.announce(qsTr("Dictation loaded")) } }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.section === "translate" && win.canSwap; onActivated: win.swap() }
+    Shortcut { sequence: "Ctrl+L"; onActivated: { win.section = "translate"; input.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+O"; enabled: Translator.ocrAvailable || Translator.ocrBusy
+               onActivated: { win.section = "translate"; if (Translator.ocrBusy) Translator.cancelOcr(); else imageDialog.open() } }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: Translator.dictationAvailable || Translator.dictationState !== "idle"
+               onActivated: { win.section = "translate"; win.dictate() } }
+    Shortcut { sequence: "Ctrl+Shift+C"; enabled: win.section === "translate"; onActivated: win.copyResult() }
+    Shortcut { sequence: "Ctrl+Shift+F"; enabled: win.section === "translate"; onActivated: win.toggleFav() }
+    Shortcut { sequence: "Ctrl+Shift+L"; enabled: win.section === "translate"; onActivated: win.listenTarget() }
+    Shortcut { sequence: "Ctrl+Shift+Backspace"; enabled: win.section === "translate"
                onActivated: win.clearInput() }
-    Shortcut { sequence: "Ctrl+Shift+V"
+    Shortcut { sequence: "Ctrl+Shift+V"; enabled: win.section === "translate"
                onActivated: { input.text = Translator.clipboardText()
                               win.run(); input.forceActiveFocus() } }
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.setFrom("en") }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.setFrom("hi") }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.setFrom("mr") }
-    Shortcut { sequence: "Alt+1"; onActivated: win.setTo("en") }
-    Shortcut { sequence: "Alt+2"; onActivated: win.setTo("hi") }
-    Shortcut { sequence: "Alt+3"; onActivated: win.setTo("mr") }
+    Shortcut { sequence: "Ctrl+1"; enabled: win.section === "translate"; onActivated: win.setFrom("en") }
+    Shortcut { sequence: "Ctrl+2"; enabled: win.section === "translate"; onActivated: win.setFrom("hi") }
+    Shortcut { sequence: "Ctrl+3"; enabled: win.section === "translate"; onActivated: win.setFrom("mr") }
+    Shortcut { sequence: "Alt+1"; enabled: win.section === "translate"; onActivated: win.setTo("en") }
+    Shortcut { sequence: "Alt+2"; enabled: win.section === "translate"; onActivated: win.setTo("hi") }
+    Shortcut { sequence: "Alt+3"; enabled: win.section === "translate"; onActivated: win.setTo("mr") }
     Shortcut { sequence: "Ctrl+Shift+H"
-               onActivated: { win.sideTab = "history"; win.sideOpen = true } }
+               onActivated: { win.sideTab = "history"; win.sideOpen = true; Qt.callLater(function() { sideFilterField.forceActiveFocus() }) } }
     Shortcut { sequence: "Ctrl+Shift+K"
                onActivated: win.startFlashcards() }
     Shortcut { sequence: "Ctrl+Shift+Q"
                onActivated: win.startQuiz("hi") }
     Shortcut { sequence: "Ctrl+Shift+G"
-               onActivated: glossEn.forceActiveFocus() }
+               onActivated: { win.section = "dictionary"; glossEn.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+Shift+I"
                onActivated: win.openImport("text") }
     Shortcut { sequence: "Ctrl+="
@@ -2676,7 +2770,9 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+-"
                onActivated: Translator.setPaneFontSize(
                                 Translator.paneFontSize - 2) }
-    Shortcut { sequence: "Ctrl+Z"
+    // F2: Ctrl+Z belongs to the focused text field first;
+    // undo-clear only when no field is editing.
+    Shortcut { sequence: "Ctrl+Z"; enabled: !win.textFieldFocused
                onActivated: Translator.undoClear() }
     Shortcut { sequence: "Ctrl+Shift+E"
                onActivated: win.openExport(

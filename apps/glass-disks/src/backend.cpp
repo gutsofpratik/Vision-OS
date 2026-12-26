@@ -425,6 +425,7 @@ void DisksBackend::rebuildMounts() {
             {QStringLiteral("totalBytes"), total},
             {QStringLiteral("usedBytes"), used},
             {QStringLiteral("availBytes"), avail},
+            // batch987 F6 reserved space (f_bfree-f_bavail), not other volumes; QML labels Reserved.
             {QStringLiteral("otherBytes"), qMax<qint64>(0, total - used - avail)},
             {QStringLiteral("otherText"), formatBytes(qMax<qint64>(0, total - used - avail))},
             {QStringLiteral("otherFraction"), total > 0 ? double(qMax<qint64>(0, total - used - avail)) / double(total) : 0.0},
@@ -531,6 +532,27 @@ void DisksBackend::rebuildMounts() {
                   if (kb.isEmpty()) kb = mb.value(QStringLiteral("device")).toString();
                   return ka < kb;
               });
+    // batch987 F1: a SMART verdict belongs to the exact volume
+    // checked (device+UUID). If that volume vanished (eject/
+    // unplug) or a different disk reused the device path (UUID
+    // differs), the old verdict must not be inherited.
+    if (!m_smartDevice.isEmpty() && m_smartWasListed) {
+        bool present = false, uuidMismatch = false;
+        for (const QVariant& v : m_mounts) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("device")).toString() != m_smartDevice)
+                continue;
+            present = true;
+            const QString u = m.value(QStringLiteral("uuid")).toString();
+            if (!m_smartUuid.isEmpty() && !u.isEmpty() && u != m_smartUuid)
+                uuidMismatch = true;
+        }
+        if (!present || uuidMismatch) {
+            m_smartDevice.clear(); m_smartUuid.clear();
+            m_smartStatus.clear(); m_smartDetail.clear();
+            m_smartWasListed = false;
+        }
+    }
     if (m_mounts.isEmpty() && m_error.isEmpty())
         m_error = QStringLiteral("No storage filesystems are mounted right now "
                                  "(pseudo-filesystems like proc/sysfs are not shown).");
@@ -745,24 +767,36 @@ void DisksBackend::ejectVolume(const QString& device,
 }
 void DisksBackend::checkSmart(const QString& device,
                               const QString& mountHint) {
-    Q_UNUSED(mountHint) // SMART is per physical device, not per mount
-    m_smartDevice = device;
+    // batch987 F1: busy refusal first, touching no SMART state --
+    // previously m_smartDevice was set before this check, so a
+    // refused run re-labelled the previous disk's verdict as this
+    // volume's. Device+UUID+status commit together, only for a
+    // run (or refusal) that is actually about this exact volume.
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
+    const QVariantMap checked = findVolume(device, mountHint);
+    const QString uuid = checked.value(QStringLiteral("uuid")).toString();
+    const bool wasListed = !checked.isEmpty();
     if (!device.startsWith(QStringLiteral("/dev/"))) {
+        m_smartDevice = device; m_smartUuid = uuid;
+    m_smartWasListed = wasListed;
         m_smartStatus = QStringLiteral("Not applicable — this is not a physical disk device");
         m_smartDetail = QStringLiteral("%1 has no SMART data to read.").arg(device);
         emit changed(); return;
     }
     QString smartctl = trustedExe(QStringLiteral("smartctl"));
     if (smartctl.isEmpty()) {
+        m_smartDevice = device; m_smartUuid = uuid;
+    m_smartWasListed = wasListed;
         m_smartStatus = QStringLiteral("Not available — smartctl is not installed");
         m_smartDetail = QStringLiteral("Install smartmontools to read this disk's SMART health. No health claim is made without it.");
         emit changed(); return;
     }
-    if (m_busy) {
-        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
-        emit changed(); return;
-    }
     m_smartJob = true;
+    m_smartDevice = device; m_smartUuid = uuid;
+    m_smartWasListed = wasListed;
     m_smartStatus = QStringLiteral("Reading SMART data…");
     m_smartDetail.clear();
     runAction(smartctl,
@@ -770,23 +804,6 @@ void DisksBackend::checkSmart(const QString& device,
                QStringLiteral("-H"), device},
               QStringLiteral("Reading SMART data from %1").arg(device),
               QString());
-}
-
-void DisksBackend::destructiveAction(const QString& action,
-                                     const QString& device,
-                                     const QString& mountHint) {
-    QVariantMap vol = findVolume(device, mountHint);
-    if (vol.isEmpty()) {
-        setStatus(QStringLiteral("Refused: that volume is no longer listed."), true);
-    } else if (!vol.value(QStringLiteral("canUnmount")).toBool()
-               && vol.value(QStringLiteral("mounted")).toBool()) {
-        setStatus(QStringLiteral("Refused: %1 on %2 — system volumes are never modified here. Nothing was changed.")
-                      .arg(action, vol.value(QStringLiteral("name")).toString()), true);
-    } else {
-        setStatus(QStringLiteral("Refused: %1 is not available in Glass Disks yet, so %2 was not modified. Nothing was changed.")
-                      .arg(action, vol.value(QStringLiteral("name")).toString()), true);
-    }
-    emit changed();
 }
 
 void DisksBackend::revealVolume(const QString& device,
@@ -800,7 +817,7 @@ void DisksBackend::revealVolume(const QString& device,
         vol.value(QStringLiteral("mountPoint")).toString();
     if (!vol.value(QStringLiteral("mounted")).toBool()
             || mountPoint.isEmpty()) {
-        setStatus(QStringLiteral("%1 is not mounted, so there is no folder to open. Use Volume + to mount it first.")
+        setStatus(QStringLiteral("%1 is not mounted, so there is no folder to open. Use Mount to mount it first.")
                       .arg(vol.value(QStringLiteral("name")).toString()),
                   true);
         emit changed(); return;

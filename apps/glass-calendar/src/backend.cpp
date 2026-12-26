@@ -310,23 +310,43 @@ bool parseRRule(const QString& raw, RRule& rule, QString& error) {
                 return false;
             }
         } else if (key == QStringLiteral("UNTIL")) {
-            // YYYYMMDD or YYYYMMDDTHHMMSS[Z]. A Z UNTIL (required
-            // by RFC 5545 when DTSTART is zone-aware) is an instant
-            // and converts to local wall time for expansion; a
-            // bare datetime is local wall time as written.
-            const bool utc = value.endsWith(QLatin1Char('Z'));
-            const QString digits = QString(value).remove(QLatin1Char('-'))
-                                       .remove(QLatin1Char(':'));
-            rule.until = QDate::fromString(digits.left(8), QStringLiteral("yyyyMMdd"));
+            // YYYYMMDD or YYYYMMDDTHHMMSS[Z] (dashed date / colon
+            // time spellings stay accepted, as before). A Z UNTIL
+            // (required by RFC 5545 when DTSTART is zone-aware) is
+            // an instant and converts to local wall time for
+            // expansion; a bare datetime is local wall time as
+            // written. Backend batch1008: the whole value must
+            // match that grammar -- a malformed time (T250000,
+            // T0900) used to be silently dropped, widening the
+            // series to the whole UNTIL date, and trailing junk
+            // was accepted outright. Refuse it by name instead,
+            // like every other bad recurrence part.
+            static const QRegularExpression untilRe(QStringLiteral(
+                "^(\\d{4})-?(\\d{2})-?(\\d{2})"
+                "(?:T(\\d{2}):?(\\d{2}):?(\\d{2})(Z)?)?$"));
+            const auto um = untilRe.match(value);
+            if (!um.hasMatch()) {
+                error = QStringLiteral("recurrence end date '%1' is not a date").arg(value);
+                return false;
+            }
+            rule.until = QDate(um.captured(1).toInt(),
+                               um.captured(2).toInt(),
+                               um.captured(3).toInt());
             if (!rule.until.isValid()) {
                 error = QStringLiteral("recurrence end date '%1' is not a date").arg(value);
                 return false;
             }
-            if (digits.size() > 8) {
-                const QString t = digits.mid(9, 6);
-                rule.untilTime = QTime::fromString(t, QStringLiteral("HHmmss"));
-                if (!rule.untilTime.isValid()) rule.untilTime = QTime();
-                else if (utc) {
+            if (!um.captured(4).isEmpty()) {
+                rule.untilTime = QTime(um.captured(4).toInt(),
+                                       um.captured(5).toInt(),
+                                       um.captured(6).toInt());
+                if (!rule.untilTime.isValid()) {
+                    error = QStringLiteral(
+                        "recurrence end time '%1' is not a time")
+                        .arg(value);
+                    return false;
+                }
+                if (!um.captured(7).isEmpty()) {
                     const QDateTime local = QDateTime(rule.until,
                         rule.untilTime, Qt::UTC).toLocalTime();
                     rule.until = local.date();

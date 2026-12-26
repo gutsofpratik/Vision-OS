@@ -440,7 +440,13 @@ int peelSuffix(QString& work, QuickParse& qp, const QDateTime& now) {
             qp.tonight = true;
         } else if (w.contains(QLatin1String("today"))) qp.date = today;
         else if (w.contains(QLatin1String("weekend")))
-            qp.date = nextWeekday(today, 6, false); // Saturday
+            // Backend batch983: Saturday AND Sunday are this
+            // weekend. Aiming only at Saturday sent a Sunday
+            // "this weekend" six days out to next Saturday,
+            // skipping the weekend day it was said on (the bare
+            // weekday phrase already includes today the same way).
+            qp.date = today.dayOfWeek() >= 6
+                ? today : nextWeekday(today, 6, false);
         else if (m.captured(1).toLower() == QLatin1String("week"))
             qp.date = today.addDays(7);
         else if (m.captured(1).toLower() == QLatin1String("month"))
@@ -560,7 +566,8 @@ QuickParse parseQuick(const QString& text, const QDateTime& now) {
     {
         QRegularExpression re(
             QStringLiteral("^(day\\s+after\\s+tomorrow|tomorrow|today|"
-                           "tonight|next\\s+(?:week|month|year|")
+                           "tonight|this\\s+weekend|"
+                           "next\\s+(?:week|month|year|")
             + weekdayPat() + QStringLiteral(")|")
             + weekdayPat()
             + QStringLiteral(")(?:\\s*[:,\\-]\\s*|\\s+)"),

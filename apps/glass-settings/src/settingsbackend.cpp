@@ -1,5 +1,6 @@
 #include "settingsbackend.h"
 #include "procinput.h"  // batch501
+#include "automationprivacy.h"
 #include "glasswallpaper.h"
 #include "settingsfixturegate.h"
 #include <QCoreApplication>
@@ -581,7 +582,7 @@ QStringList SettingsBackend::search(const QString& query) const {
         {"General › Language", "general language bhasha hindi hinglish भाषा"},
         {"Network › Ethernet", "network ethernet cable lan firewall"},
         {"Energy › Battery", "energy battery power saver bijli"},
-        {"Wallpaper › Desktop picture", "wallpaper desktop picture background"},
+        {"Wallpaper › Desktop picture", "wallpaper desktop picture background tasveer"},
         {"Search › Results", "spotlight search dhundho"},
         {"Desktop & Dock › Dock", "dock desktop magnification"},
         {"VPN › Add VPN Configuration", "vpn wireguard openvpn ikev2 tunnel private"},
@@ -612,7 +613,6 @@ QStringList SettingsBackend::search(const QString& query) const {
         {"Lock Screen › Require password", "lock screen password sleep saver tala"},
         {"Mouse › Tracking speed", "mouse tracking scrolling buttons pointer"},
         {"Accessibility › Zoom", "accessibility zoom magnify screen reader captions"},
-        {"Wallpaper › Desktop picture", "wallpaper desktop picture background tasveer"},
         {"Energy › Power profile", "energy battery low power mode profile saver bijli"},
         {"Sound › Balance", "sound balance left right speaker awaz"},
         {"Bluetooth › Discoverable timeout", "bluetooth discoverable timeout visible"},
@@ -630,8 +630,7 @@ QStringList SettingsBackend::search(const QString& query) const {
         return t;
     };
     const QString q = fold(query);
-    QStringList hits;
-    if (q.isEmpty()) return hits;
+    if (q.isEmpty()) return {};
     // Rank: label prefix, then label contains, then keyword contains.
     QStringList first, second, third;
     for (const Row& row : rows) {
@@ -641,7 +640,10 @@ QStringList SettingsBackend::search(const QString& query) const {
         else if (fl.contains(q)) second.append(label);
         else if (fk.contains(q)) third.append(label);
     }
-    return first + second + third;
+    QStringList hits;
+    for (const QString& label : first + second + third)
+        if (!hits.contains(label)) hits.append(label);
+    return hits;
 }
 
 
@@ -4366,6 +4368,15 @@ static bool validAutostartName(const QString& fileName) {
         && fileName.endsWith(QStringLiteral(".desktop"));
 }
 void SettingsBackend::setLoginItemEnabled(const QString& fileName, bool on) {
+    // Security batch1005: Privacy > Automation master OFF =
+    // no login item is (re-)enabled to run at login.
+    // Disabling stays allowed.
+    if (on && !automationprivacy::automationMasterOn()) {
+        m_loginError = tr("Automation is off in Settings > "
+                          "Privacy > Automation, so login items "
+                          "cannot be enabled.");
+        emit loginChanged(); return;
+    }
     if (!validAutostartName(fileName)) {
         m_loginError = tr("Not a login item file: %1").arg(fileName);
         emit loginChanged(); return;
@@ -4440,6 +4451,14 @@ void SettingsBackend::removeLoginItem(const QString& fileName) {
     }
 }
 void SettingsBackend::addLoginItem(const QString& desktopId) {
+    // Security batch1005: Privacy > Automation master OFF =
+    // no new login item is added to run at login.
+    if (!automationprivacy::automationMasterOn()) {
+        m_loginError = tr("Automation is off in Settings > "
+                          "Privacy > Automation, so login items "
+                          "cannot be added.");
+        emit loginChanged(); return;
+    }
     const auto apps = scanApplications();
     const auto it = apps.constFind(desktopId);
     if (it == apps.constEnd() || it.value().hidden

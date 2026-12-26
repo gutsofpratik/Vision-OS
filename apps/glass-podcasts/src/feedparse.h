@@ -18,6 +18,13 @@
 //    regardless of element order.
 //  - Extension-namespace elements sharing a local name with a
 //    core field (itunes:title/summary/subtitle, media:title/
+// Backend batch1003: enclosure type is honoured when choosing the
+// episode audio. Feeds carry cover-image (and video/transcript)
+// enclosures beside the episode file; ignoring type made Open
+// audio open the cover (RSS last-wins) or lose the episode file
+// behind an earlier cover link (Atom first-wins). Ranking: typed
+// audio > untyped/octet-stream (legacy feeds) > video/HLS >
+// never (image/text/pdf/...); first enclosure wins within a rank.
 // Security batch781 consumer contract: feed/episode titles and
 // dates are feed-controlled verbatim strings (XML entities
 // decode, so &lt;img ...&gt; arrives as a literal <img ...>),
@@ -177,6 +184,22 @@ inline QString openableUrl(const QUrl& base, const QString& raw) {
     return resolved.toString(QUrl::FullyEncoded);
 }
 
+// How strongly an enclosure type claims to be the episode audio
+// (batch1003); 0 means never audio, however it is ordered.
+inline int enclosureRank(const QString& typeIn) {
+    const QString type = typeIn.section(QLatin1Char(';'), 0, 0)
+                             .trimmed().toLower();
+    if (type.startsWith(QStringLiteral("audio/"))) return 3;
+    if (type.isEmpty()
+        || type == QStringLiteral("application/octet-stream"))
+        return 2;
+    if (type.startsWith(QStringLiteral("video/"))
+        || type == QStringLiteral("application/x-mpegurl")
+        || type == QStringLiteral("application/vnd.apple.mpegurl"))
+        return 1;
+    return 0;
+}
+
 inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
     Result result;
     QXmlStreamReader xml(body);
@@ -185,6 +208,18 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
     QVariantMap ep;
     QString publishedDate;
     QString updatedDate;
+    int audioRank = 0;
+    // Offer one enclosure as the episode audio: only a strictly
+    // better rank replaces the current pick, so the first of a
+    // rank wins and a cover can never displace (or become) audio.
+    auto offerAudio = [&](const QString& raw, const QString& type) {
+        const int rank = enclosureRank(type);
+        if (rank == 0 || rank <= audioRank) return;
+        const QString audio = openableUrl(feedUrl, raw);
+        if (audio.isEmpty()) return;
+        ep[QStringLiteral("audio")] = audio;
+        audioRank = rank;
+    };
     // Extension-namespace fallbacks (batch618), per episode and
     // for the feed title; core fields always win over these.
     QString epFallbackTitle;
@@ -217,17 +252,18 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                 updatedDate.clear();
                 epFallbackTitle.clear();
                 epFallbackSummary.clear();
+                audioRank = 0;
             } else if (name == QStringLiteral("enclosure") && inItem) {
-                const QString audio = openableUrl(
-                    feedUrl,
-                    xml.attributes().value(QStringLiteral("url")).toString());
-                if (!audio.isEmpty())
-                    ep[QStringLiteral("audio")] = audio;
+                offerAudio(
+                    xml.attributes().value(QStringLiteral("url")).toString(),
+                    xml.attributes().value(QStringLiteral("type")).toString());
             } else if (name == QStringLiteral("link") && inItem) {
                 const QString rel =
                     xml.attributes().value(QStringLiteral("rel")).toString();
                 const QString href =
                     xml.attributes().value(QStringLiteral("href")).toString();
+                const QString type =
+                    xml.attributes().value(QStringLiteral("type")).toString();
                 const QString text = xml.readElementText().trimmed();
                 // readElementText consumed this element; do not push.
                 const QString raw = href.isEmpty() ? text : href;
@@ -238,10 +274,7 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                         && !ep.contains(QStringLiteral("link")))
                         ep[QStringLiteral("link")] = link;
                 } else if (rel == QStringLiteral("enclosure")) {
-                    const QString audio = openableUrl(feedUrl, raw);
-                    if (!audio.isEmpty()
-                        && !ep.contains(QStringLiteral("audio")))
-                        ep[QStringLiteral("audio")] = audio;
+                    offerAudio(raw, type);
                 }
                 continue;
             } else if (name == QStringLiteral("title")) {

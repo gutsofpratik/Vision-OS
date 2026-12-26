@@ -115,6 +115,11 @@ public:
             GlassWallpaper::sharedConfigPath();
         return path;
     }
+    // F9 (batch994): qa/* prefs act only with GLASS_QA=1 in
+    // the shell environment; normal sessions ignore them.
+    Q_INVOKABLE bool qaEnabled() const {
+        return qgetenv("GLASS_QA") == "1";
+    }
     Q_INVOKABLE QString getString(const QString& key, const QString& fallback) const {
         // One cached QSettings, re-synced only when the file stamp
         // moves: a fresh QSettings per call re-parses the whole

@@ -374,6 +374,58 @@ int main(int argc, char** argv) {
            field(named.tracks, numericTitle, QStringLiteral("title")),
            QStringLiteral("7 Years"));
 
+    // ---- batch993: reading order, field by field ----------------
+    // The scan sorted by artist+title concatenated with no
+    // separator in codepoint order: "AA/Aaa" beat "A/Zzz" (the
+    // title leaked into the artist comparison), Émile sorted
+    // after Zebra, and Studio 10 / Track 10 read before 2.
+    // Same artist+title also kept directory-walk order.
+    const QDir orderDir(tmp.filePath(QStringLiteral("Order")));
+    QDir().mkpath(orderDir.path());
+    const QStringList orderFiles = {
+        QStringLiteral("Zebra - Song.mp3"),
+        QStringLiteral("Studio 10 - Song.mp3"),
+        QStringLiteral("AA - Aaa.mp3"),
+        QStringLiteral("Alice - Track 10.mp3"),
+        QString::fromUtf8("\xc3\x89mile - Song.mp3"),
+        QStringLiteral("A - Zzz.mp3"),
+        QStringLiteral("Studio 2 - Song.mp3"),
+        QStringLiteral("Alice - Track 2.mp3"),
+        QStringLiteral("zzz-album/Alice - Zsame.mp3"),
+        QStringLiteral("aaa-album/Alice - Zsame.mp3"),
+    };
+    for (const QString& name : orderFiles)
+        writeFile(orderDir, name, dummy);
+    const LibraryScan::Result ordered = LibraryScan::scan(
+        orderDir.path(), {}, {});
+    QStringList gotOrder;
+    for (const QVariant& v : ordered.tracks) {
+        const QVariantMap m = v.toMap();
+        gotOrder << m.value(QStringLiteral("artist")).toString()
+            + QLatin1Char('/')
+            + m.value(QStringLiteral("title")).toString()
+            + QLatin1Char('/')
+            + m.value(QStringLiteral("album")).toString();
+    }
+    std::printf("batch993 order: %s\n",
+                qPrintable(gotOrder.join(QStringLiteral(", "))));
+    const QStringList wantOrder = {
+        QStringLiteral("A/Zzz/Music"),
+        QStringLiteral("AA/Aaa/Music"),
+        QStringLiteral("Alice/Track 2/Music"),
+        QStringLiteral("Alice/Track 10/Music"),
+        QStringLiteral("Alice/Zsame/aaa-album"),
+        QStringLiteral("Alice/Zsame/zzz-album"),
+        QString::fromUtf8("\xc3\x89mile/Song/Music"),
+        QStringLiteral("Studio 2/Song/Music"),
+        QStringLiteral("Studio 10/Song/Music"),
+        QStringLiteral("Zebra/Song/Music"),
+    };
+    check(ordered.tracks.size() == wantOrder.size(),
+          "batch993 all order fixtures scanned");
+    check(gotOrder == wantOrder,
+          "batch993 tracks in artist/title reading order");
+
     std::printf("%d checks, %s\n", checks,
                 failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;

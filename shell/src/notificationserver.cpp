@@ -851,6 +851,36 @@ void NotificationServer::reloadFocus(bool force) {
             QStringLiteral("focus/customModes")).toStringList();
         m_focusStatusMode = shared.value(
             QStringLiteral("focus/statusMode")).toString();
+        // Security batch980: Settings Privacy > Focus master.
+        // Focus has no portal table in kPrivacyCaps, so
+        // Settings enforces OFF against nothing (saved choice
+        // only); this shell never read the master, so with
+        // Privacy > Focus OFF it still published the active
+        // mode to focus/statusMode for any app to read while
+        // the per-mode Share Focus status toggle was on.
+        // Mirror Settings privacyMasterOn() exactly: shared
+        // store first, legacy glass-settings copy second,
+        // default on. Focus holding itself is unaffected;
+        // only sharing the status with apps is gated, and
+        // turning the master off withdraws a status already
+        // published (statusMode below becomes empty).
+        {
+            const QVariant v = shared.value(QStringLiteral(
+                "customize/privacy-cap-allow-apps-to-request-"
+                "app-focus"));
+            if (v.isValid() && !v.toString().isEmpty())
+                m_focusMasterOn = v.toBool()
+                    || v.toString() == QLatin1String("true")
+                    || v.toString() == QLatin1String("1");
+            else {
+                QSettings legacy(QStringLiteral("GlassOS"),
+                                 QStringLiteral("glass-settings"));
+                m_focusMasterOn = legacy.value(QStringLiteral(
+                    "glass-settings-team1/"
+                    "privacy-cap-allow-apps-to-request-app-focus"),
+                    true).toBool();
+            }
+        }
         QStringList ids = {QStringLiteral("dnd"),
                            QStringLiteral("work"),
                            QStringLiteral("personal"),
@@ -1081,7 +1111,9 @@ void NotificationServer::reloadFocus(bool force) {
     m_filteredApps = filtered; m_timeSensitive = ts;
     m_hideBadges = badges; m_dimLock = dim;
     // Focus status for apps that read the shared store.
-    const bool share = !mode.isEmpty() && prefs.shareStatus;
+    // batch980: Privacy > Focus master OFF = never share.
+    const bool share = !mode.isEmpty() && prefs.shareStatus
+        && m_focusMasterOn;
     const QString statusMode = share ? mode : QString();
     if (m_focusStatusMode != statusMode) {
         QSettings shared(QStringLiteral("GlassOS"),

@@ -42,22 +42,62 @@ Item {
     property var _panelWasActive: ({})
     property var _panelOpenMs: ({})
     property var _panelRemapped: ({})
+    property var _panelRemapping: ({})
+    property var _panelRemapMs: ({})
+    property var _panelWatchdogLogged: ({})
+    // F2 (batch994): deactivation is debounced and re-checked.
+    // A transient loss (remap hide/show, system dialog or
+    // welcome taking activation, Alt-Tab peek) must not read
+    // as an outside click; a real one still closes ~250ms on.
+    property var _outsidePending: ({})
+    Timer { id: outsideCloseTimer; interval: 250
+        onTriggered: {
+            for (var id in root._outsidePending) {
+                var win = root._outsidePending[id]
+                if (ShellState.isOpen(id) && !win.active
+                        && root._panelWasActive[id]
+                        && ShellState.systemDialogAction === ""
+                        && !ShellState.locked
+                        && !(welcomeLoader.item
+                             && welcomeLoader.item.entered)) {
+                    root._panelWasActive[id] = false
+                    ShellState.closePanel(id, "outside")
+                }
+            }
+            root._outsidePending = ({})
+        } }
     function panelActiveChanged(id, win) {
         if (win.active) { _panelWasActive[id] = true; return }
-        if (ShellState.isOpen(id) && _panelWasActive[id]) {
-            _panelWasActive[id] = false
-            ShellState.closePanel(id, "outside")
-        }
+        if (!ShellState.isOpen(id) || !_panelWasActive[id]) return
+        if (ShellState.systemDialogAction !== ""
+                || ShellState.locked
+                || (welcomeLoader.item
+                    && welcomeLoader.item.entered)) return
+        if (_panelRemapMs[id]
+                && Date.now() - _panelRemapMs[id] < 1000) return
+        _outsidePending[id] = win
+        outsideCloseTimer.restart()
     }
     function panelVisibleChanged(id, win) {
         System.logShellEvent("panel " + id + " visible="
             + win.visible + " size=" + win.width + "x"
             + win.height + " open=" + ShellState.isOpen(id))
         if (win.visible) {
-            _panelWasActive[id] = false
-            _panelOpenMs[id] = Date.now()
+            // Remap re-show keeps wasActive/openMs (F2): the
+            // panel was already open, only its surface cycled.
+            if (!_panelRemapping[id]) {
+                _panelWasActive[id] = false
+                _panelOpenMs[id] = Date.now()
+                _panelWatchdogLogged[id] = false
+            }
+            _panelRemapping[id] = false
             panelWatchTimer.restart()
             win.requestActivate()
+        } else if (!root._panelRemapping[id]) {
+            // F1: no state leaks into the next open.
+            _panelOpenMs[id] = 0
+            _panelWasActive[id] = false
+            delete _outsidePending[id]
         }
     }
     function panelFrameSwapped(id) {
@@ -98,16 +138,33 @@ Item {
                 if (!root._panelOpenMs[id]
                         || !ShellState.isOpen(id))
                     continue
+                var elapsed = Date.now() - root._panelOpenMs[id]
+                // F1: one remap is the whole budget. Still no
+                // frame 8s after it: log once, clear openMs so
+                // this timer stops instead of ticking forever
+                // behind a wedged-but-open panel.
+                if (root._panelRemapped[id] && elapsed > 16000) {
+                    if (!root._panelWatchdogLogged[id]) {
+                        root._panelWatchdogLogged[id] = true
+                        System.logShellEvent("panel " + id
+                            + " no frame after remap, giving up")
+                    }
+                    root._panelOpenMs[id] = 0
+                    root._panelRemapping[id] = false
+                    continue
+                }
                 pending = true
-                if (!root._panelRemapped[id]
-                        && Date.now()
-                           - root._panelOpenMs[id] > 8000) {
+                if (!root._panelRemapped[id] && elapsed > 8000) {
                     root._panelRemapped[id] = true
+                    root._panelRemapMs[id] = Date.now()
+                    root._panelRemapping[id] = true
                     System.logShellEvent("panel " + id
                         + " no first frame in 8s, remapping")
                     wins[id].hide()
                     wins[id].show()
                     wins[id].requestActivate()
+                    // _panelRemapping clears on the re-show's
+                    // visibleChanged (may be async).
                 }
             }
             if (!pending) stop()
@@ -171,6 +228,36 @@ Item {
             System.logShellEvent("systemdialog action=\""
                 + ShellState.systemDialogAction + "\" visible="
                 + systemDialog.visible)
+            if (ShellState.systemDialogAction !== "") {
+                systemDialogWatchTimer.sinceMs = Date.now()
+                systemDialogWatchTimer.remapped = false
+                systemDialogWatchTimer.restart()
+            } else systemDialogWatchTimer.stop()
+        } }
+    // F10: same present-watchdog panels get. A dialog that
+    // never maps must not silently swallow Restart/Shut
+    // Down/Log Out while requestSystemDialog refuses retries:
+    // remap once at 2s, then clear the action at 8s (logged)
+    // so the user can ask again.
+    Timer { id: systemDialogWatchTimer; interval: 1000
+            repeat: true
+        property real sinceMs: 0
+        property bool remapped: false
+        onTriggered: {
+            if (ShellState.systemDialogAction === ""
+                    || systemDialog.visible) { stop(); return }
+            var elapsed = Date.now() - sinceMs
+            if (!remapped && elapsed > 2000) {
+                remapped = true
+                System.logShellEvent("systemdialog no surface"
+                    + " in 2s, remapping")
+                systemDialog.hide(); systemDialog.show()
+                systemDialog.requestActivate()
+            } else if (elapsed > 8000) {
+                System.logShellEvent("systemdialog no surface"
+                    + " after remap, clearing action")
+                stop(); ShellState.closeSystemDialog()
+            }
         } }
     // Reentry guard (Dec 23 crash audit candidate 4): hide()
     // inside the sync loop can synchronously emit
@@ -185,11 +272,18 @@ Item {
         if (root._panelSyncing) {
             root._panelSyncPending = true; return }
         root._panelSyncing = true
-        root._syncPanelsNow()
-        root._panelSyncing = false
-        if (root._panelSyncPending) {
-            root._panelSyncPending = false
-            Qt.callLater(function() { root.syncPanels() }) }
+        try {
+            root._syncPanelsNow()
+        } catch (e) {
+            // F3: a JS error must never latch _panelSyncing
+            // and kill every later toggle until restart.
+            System.logShellEvent("panel sync error: " + e)
+        } finally {
+            root._panelSyncing = false
+            if (root._panelSyncPending) {
+                root._panelSyncPending = false
+                Qt.callLater(function() { root.syncPanels() }) }
+        }
     }
     function _syncPanelsNow() {
             System.logShellEvent("panel toggle openPanel=\""
@@ -230,8 +324,25 @@ Item {
                     + win.width + "x" + win.height)
             }
     }
+    // F4: Search hides via its own 190ms closeTimer; if that
+    // is stopped/coalesced the surface stays mapped over the
+    // next panel stealing clicks/keys. Root verifies.
+    Timer { id: searchVerifyTimer; interval: 450
+        onTriggered: {
+            if (ShellState.openPanel !== "search"
+                    && searchPanel.visible && !searchPanel.open) {
+                System.logShellEvent(
+                    "search still mapped after close, hiding")
+                searchPanel.closing = false
+                searchPanel.hide()
+            } } }
     Connections { target: ShellState
-        function onOpenPanelChanged() { root.syncPanels() } }
+        function onOpenPanelChanged() {
+            root.syncPanels()
+            if (ShellState.openPanel !== "search"
+                    && searchPanel.visible)
+                searchVerifyTimer.restart()
+        } }
     // First-run hello: once per installed user (marker in
     // state, written on finish only). Never while locked --
     // the lock owns the machine then; it appears after
@@ -239,8 +350,17 @@ Item {
     Loader { id: welcomeLoader; asynchronous: true
         active: !ShellPrefs.welcomeDone() && !ShellState.locked
         source: "WelcomeHello.qml"
-        onLoaded: { SurfaceHost.configure(item)
-                    item.entered = true } }
+        onLoaded: {
+            // F7: async load may finish after lock engaged or
+            // welcome completed elsewhere; re-check before
+            // presenting hello over/after the lock.
+            if (ShellState.locked || ShellPrefs.welcomeDone()) {
+                item.entered = false; return }
+            SurfaceHost.configure(item); item.entered = true }
+        onStatusChanged: {
+            if (status === Loader.Error)
+                System.logShellEvent(
+                    "welcome hello load failed: " + source) } }
     BannerToasts {}
     // Invisible-lock watchdog (Pratik Dec 21 23:20 IST):
     // locked=true with no lock surface presented is the worst
@@ -253,16 +373,22 @@ Item {
     // this covers every other path into the state.)
     Timer { interval: 1000; repeat: true
             running: ShellState.locked
-        property int lockedSecs: 0
+        // Wall time, not tick count (F6): suspend/coalesced
+        // timers must not stretch the dead-desktop window.
+        // lockSurfacePresented now requires EVERY output.
+        property real lockedSinceMs: 0
+        onRunningChanged: if (!running) lockedSinceMs = 0
         onTriggered: {
-            if (!ShellState.locked) { lockedSecs = 0; return }
+            if (!ShellState.locked) { lockedSinceMs = 0; return }
             if (System.lockSurfacePresented()) {
-                lockedSecs = 0; return }
-            if (++lockedSecs >= 8) {
+                lockedSinceMs = 0; return }
+            if (lockedSinceMs === 0) {
+                lockedSinceMs = Date.now(); return }
+            if (Date.now() - lockedSinceMs >= 8000) {
                 System.logShellEvent(
                     "invisible lock: no lock surface presented"
                     + " in 8s, force-unlocking")
-                lockedSecs = 0
+                lockedSinceMs = 0
                 ShellState.forceUnlock()
             }
         } }
@@ -291,17 +417,32 @@ Item {
     readonly property var _pointerColours: ["White", "Black"]
     readonly property var _captionStyles:
         ["Large text", "Classic", "Transparent background"]
+    readonly property var _scrollBarModes:
+        ["Automatic", "When scrolling", "Always"]
+    readonly property var _scrollBarClicks:
+        ["Jump to the next page",
+         "Jump to the spot that's clicked"]
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
-        return v === true || v === "true" || v === 1 || v === "1"
+        if (v === true || v === 1) return true
+        if (v === false || v === 0) return false
+        var s = String(v).toLowerCase()
+        if (s === "true" || s === "1" || s === "yes" || s === "on")
+            return true
+        if (s === "false" || s === "0" || s === "no" || s === "off")
+            return false
+        return fallback
     }
     function applyShared() {
         Theme.light = ShellPrefs.appearanceLight()
+        if (root._qaEnabled
+                && ShellPrefs.getString("qa/light", "") === "1")
+            Theme.light = true
         var accent = String(ShellPrefs.sharedGet("appearance/accent", ""))
         // A corrupt/hand-edited accent assigned straight to the
         // color property becomes black shell-wide; only accept
         // a hex colour (what Settings writes).
-        if (/^#[0-9a-fA-F]{3,8}$/.test(accent))
+        if (/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(accent))
             Theme.accentBase = accent
         var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.2))
         // Legacy-default migration, shell side (glass-ui apps
@@ -360,11 +501,17 @@ Item {
             "customize/appearance-sidebar-icon-size", "Medium"))
         Theme.sidebarIconSize = sidebar === "Small" ? 14
             : sidebar === "Large" ? 18 : 16
-        Theme.scrollBars = String(ShellPrefs.sharedGet(
+        var scrollBars = String(ShellPrefs.sharedGet(
             "customize/appearance-show-scroll-bars", "Automatic"))
-        Theme.scrollBarClick = String(ShellPrefs.sharedGet(
+        Theme.scrollBars =
+            root._scrollBarModes.indexOf(scrollBars) >= 0
+            ? scrollBars : "Automatic"
+        var scrollClick = String(ShellPrefs.sharedGet(
             "customize/appearance-click-in-the-scroll-bar-to",
             "Jump to the next page"))
+        Theme.scrollBarClick =
+            root._scrollBarClicks.indexOf(scrollClick) >= 0
+            ? scrollClick : "Jump to the next page"
         // Full Keyboard Access (Accessibility > Keyboard) and
         // Keyboard navigation (Keyboard pane) both turn on Tab
         // access to shell panels/controls + the strong focus ring.
@@ -429,6 +576,12 @@ Item {
     // System watches that file and emits only on a real flip,
     // so there is no 4 s poll re-reading kwinrc forever.
     property bool colourFiltersOn: false
+    // F9: QA prefs are inert unless GLASS_QA=1 in the shell
+    // environment (proof harness); a stray qa/* pref in a
+    // normal session opens nothing, resizes nothing.
+    readonly property bool _qaEnabled:
+        typeof ShellPrefs.qaEnabled === "function"
+        && ShellPrefs.qaEnabled()
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { applyShared() } }
     // fn key (Settings > Keyboard > Press fn key to, and
@@ -475,9 +628,11 @@ Item {
         // show()s the desktop surfaces only after load, so the
         // first frame is already the lock on every output.
         if (System.lockRecoveryNeeded()) ShellState.recoverLock()
-        else System.playEarcon("startup")
-        if (ShellPrefs.getString("qa/light", "") === "1") Theme.light = true
-        var surface = ShellPrefs.getString("qa/surface", "")
+        if (root._qaEnabled
+                && ShellPrefs.getString("qa/light", "") === "1")
+            Theme.light = true
+        var surface = root._qaEnabled
+            ? ShellPrefs.getString("qa/surface", "") : ""
         // QA surface opens never punch through a recovered lock.
         if (ShellState.locked) surface = surface === "lock" ? surface : ""
         if (surface === "search") ShellState.showPanel("search")
@@ -494,7 +649,7 @@ Item {
             ShellState.requestSystemDialog("shutdown")
         else if (surface === "systemdialog-logout")
             ShellState.requestSystemDialog("logout")
-        var menu = ShellState.locked ? ""
+        var menu = ShellState.locked || !root._qaEnabled ? ""
             : ShellPrefs.getString("qa/menu", "")
         // Anchor under the named title itself (openTitleById),
         // never a hardcoded x: qa/menu=menu:Go used to render
@@ -503,7 +658,8 @@ Item {
         if (menu !== "") { menuBar.y = 40
             if (!menuBar.openTitleById(menu))
                 Qt.callLater(function() { menuBar.openTitleById(menu) }) }
-        var submenu = ShellPrefs.getString("qa/menu-submenu", "")
+        var submenu = root._qaEnabled
+            ? ShellPrefs.getString("qa/menu-submenu", "") : ""
         if (submenu !== "" && !ShellState.locked) menuBar.openSubmenuFor(submenu)
         if (surface !== "" || menu !== "") {
             // Plain-window fallback has no anchors to size these surfaces.
@@ -514,7 +670,17 @@ Item {
                 if (lockWin) { lockWin.width = 1600; lockWin.height = 1000 }
             }
         }
-        var pointer = ShellPrefs.getString("qa/dock-pointer", "")
-        if (pointer !== "") dock.pointerX = parseFloat(pointer)
+        var pointer = root._qaEnabled && !ShellState.locked
+            ? ShellPrefs.getString("qa/dock-pointer", "") : ""
+        if (pointer !== "") {
+            var pointerValue = parseFloat(pointer)
+            if (isFinite(pointerValue)) dock.pointerX = pointerValue
+        }
+        // F10: startup earcon only once lock/welcome/QA
+        // surface ownership is decided, and never under the
+        // welcome hello or a recovered lock.
+        if (!ShellState.locked && ShellPrefs.welcomeDone()
+                && surface === "")
+            System.playEarcon("startup")
     }
 }

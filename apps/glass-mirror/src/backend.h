@@ -34,6 +34,10 @@ class MirrorBackend : public QObject {
     Q_PROPERTY(bool daemonAvailable READ daemonAvailable
                NOTIFY changed)
     Q_PROPERTY(bool scanning READ scanning NOTIFY changed)
+    // batch992 F3/F8: an action (pair/ring/send/plugin
+    // restart) is in flight; QML disables the verbs so a
+    // double-click cannot fire the CLI twice.
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool mirrorToolAvailable READ mirrorToolAvailable
@@ -47,6 +51,7 @@ public:
     QVariantList devices() const { return m_devices; }
     bool daemonAvailable() const { return m_daemonAvailable; }
     bool scanning() const { return m_scanning; }
+    bool busy() const { return m_busy || m_pluginBusy; }
     QString status() const { return m_status; }
     QString error() const { return m_error; }
     bool mirrorToolAvailable() const { return m_mirrorTool; }
@@ -69,6 +74,8 @@ public:
     Q_INVOKABLE void clearMessage();
 signals:
     void changed();
+    // batch992 F6: QML clears the send field only on success.
+    void sendTextFinished(bool ok);
 private:
     bool refuseIfMasterOff();
     void runCli(const QStringList& args,
@@ -86,6 +93,10 @@ private:
     QVariantList m_devices;
     bool m_daemonAvailable = false;
     bool m_scanning = false;
+    bool m_busy = false;
+    bool m_pluginBusy = false;
+    class QProcess* m_mirrorProc = nullptr;
+    class QTimer* m_pollTimer = nullptr;
     bool m_mirrorTool = false;
     QString m_status, m_error, m_thisDevice;
     int m_refreshGen = 0;

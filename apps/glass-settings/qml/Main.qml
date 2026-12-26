@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Controls
 import GlassUI
 import GlassSettings
 // System Settings, macOS-first: profile + search + grouped sidebar
@@ -75,7 +76,8 @@ GlassWindow {
     // contentHeight alone, which flips before paint, so it hid
     // during exactly the blank window it exists for.
     property bool contentPainted: false
-    onPaneChanged: win.contentPainted = false
+    onPaneChanged: { win.contentPainted = false
+                     Qt.callLater(win.revealSidebar) }
     // Fallback: if frameSwapped stalls (software GL / occluded
     // first frame), content must still load -- keying pane
     // creation solely to frameSwapped left first-open content
@@ -129,6 +131,76 @@ GlassWindow {
         default: return name
         }
     }
+    // batch1007 (Testing batch1004 F1-F10)
+    property int hitIndex: 0
+    property string searchTargetRow: ""
+    property var pendingSub: null
+    property bool manualNav: true
+    property var navGuard: ({ key: "", at: 0 })
+    property var helpGuard: 0
+    readonly property bool updateSelected:
+        win.pane === "General" && win.activeSub === "update"
+    function clearSearch() { if (search.text.length > 0) search.text = "" }
+    function displayHit(label) {
+        var parts = label.split(" › ")
+        return parts.length > 1
+            ? win.displayName(parts[0]) + " › " + parts.slice(1).join(" › ")
+            : win.displayName(label) }
+    function firstGrapheme(t) {
+        try { var seg = new Intl.Segmenter(undefined,
+                { granularity: "grapheme" })
+              for (var x of seg.segment(t)) return x.segment }
+        catch (e) {}
+        return t.length ? String.fromCodePoint(t.codePointAt(0)) : "" }
+    function guardNav(key) {
+        var now = Date.now()
+        if (win.navGuard.key === key && now - win.navGuard.at < 450)
+            return false
+        win.navGuard = { key: key, at: now }; return true }
+    function flatPanes() {
+        var out = []
+        var groups = Backend.paneGroups()
+        for (var i = 0; i < groups.length; i++)
+            for (var j = 0; j < groups[i].panes.length; j++)
+                out.push(groups[i].panes[j])
+        return out }
+    function revealSidebar() {
+        var panes = win.flatPanes(), idx = panes.indexOf(win.pane)
+        if (idx < 0) return
+        var y = 48 + 30 + 54 + 48 + 40 + idx * (win.sideRowH + 2)
+        if (y < sideFlick.contentY)
+            sideFlick.contentY = Math.max(0, y - 8)
+        else if (y + win.sideRowH > sideFlick.contentY + sideFlick.height)
+            sideFlick.contentY = y + win.sideRowH - sideFlick.height + 8 }
+    function moveSidebar(delta) {
+        var panes = win.flatPanes(), idx = panes.indexOf(win.pane)
+        idx = Math.max(0, Math.min(panes.length - 1, idx + delta))
+        win.goPane(panes[idx]); win.revealSidebar() }
+    function typeAhead(ch) {
+        var panes = win.flatPanes()
+        for (var i = 0; i < panes.length; i++)
+            if (win.displayName(panes[i]).toLowerCase()
+                    .indexOf(ch.toLowerCase()) === 0) {
+                win.goPane(panes[i]); win.revealSidebar(); return } }
+    function queueSub(paneName, sub, title) {
+        win.pendingSub = { pane: paneName, sub: sub, title: title,
+                           tries: 0 } }
+    Timer { interval: 150; repeat: true
+            running: win.pendingSub !== null
+            onTriggered: {
+                var q = win.pendingSub
+                if (!q || win.pane !== q.pane || ++q.tries > 60) {
+                    win.pendingSub = null; return }
+                var item = win.activePaneItem
+                if (item && item.pane === win.pane && item.goSub) {
+                    win.manualNav = false
+                    item.goSub(q.title, q.sub)
+                    win.manualNav = true
+                    win.pendingSub = null } } }
+    Shortcut { sequence: "Ctrl+F"
+               onActivated: searchInput.forceActiveFocus() }
+    Shortcut { sequence: "Meta+F"
+               onActivated: searchInput.forceActiveFocus() }
     // Auto appearance: Light 07:00-19:00, Dark otherwise, applied
     // live here and persisted via Prefs.dark for every other app
     // (they read it at startup). Re-checked every minute.
@@ -170,9 +242,14 @@ GlassWindow {
     // the Connections below + direct reads in goBack/goPane.
     property string activeSub: ""
     function syncActiveSub() {
+        var prevSub = win.activeSub
         win.activeSub = win.activePaneItem
                         && win.activePaneItem.sub
-                        ? win.activePaneItem.sub : "" }
+                        ? win.activePaneItem.sub : ""
+        // Manual subpage nav invalidates Forward (F6).
+        if (win.manualNav && prevSub !== win.activeSub
+                && win.forwardStack.length > 0)
+            win.forwardStack = [] }
     onActivePaneItemChanged: win.syncActiveSub()
     Connections { target: connectLoader.item
                   ignoreUnknownSignals: true
@@ -187,6 +264,7 @@ GlassWindow {
                   ignoreUnknownSignals: true
                   function onSubChanged() { win.syncActiveSub() } }
     function goPane(name) {
+        win.clearSearch()
         if (name === win.pane) {
             // Sidebar re-click on the current pane returns to its
             // root (mac grammar) instead of stranding a subpage.
@@ -195,11 +273,15 @@ GlassWindow {
                 win.activePaneItem.resetSub()
             return
         }
-        win.history = win.history.concat([win.pane])
+        win.history = win.history.concat([{ pane: win.pane,
+            sub: win.activeSub,
+            title: win.activePaneItem ? win.activePaneItem.subTitle : "" }])
         win.forwardStack = []
+        win.searchTargetRow = ""
         win.pane = name
     }
     function goBack() {
+        win.clearSearch()
         // Subpage pops before pane history (mac grammar): the top
         // chevron is the only back affordance, no in-content
         // back-to-pane buttons (Pratik Dec 23).
@@ -317,6 +399,8 @@ GlassWindow {
                     personalLoader.item.openSub(
                         "update", qsTr("Software Update")) } } }
     function openUpdate() {
+        if (!win.guardNav("update")) return
+        win.clearSearch()
         win.goPane("General")
         if (personalLoader.item)
             personalLoader.item.openSub("update", qsTr("Software Update"))
@@ -324,13 +408,27 @@ GlassWindow {
             win.pendingUpdateOpen = true
     }
     function openResult(label) {
-        win.goPane(label.split(" › ")[0])
-        search.text = ""
+        if (!win.guardNav("hit:" + label)) return
+        var parts = label.split(" › ")
+        var paneName = parts[0], row = parts.slice(1).join(" › ")
+        var subs = { "Known Networks": "wifi-known",
+            "Software Update": "update", "About this computer": "about",
+            "Sharing": "sharing", "Storage": "storage",
+            "Login Items": "login-items", "Firewall": "firewall",
+            "Join a network": "join-other" }
+        win.searchTargetRow = row
+        win.goPane(paneName)
+        win.clearSearch()
+        clickShield.visible = true; shieldTimer.restart()
+        if (subs[row]) win.queueSub(paneName, subs[row], row)
+        sidebar.forceActiveFocus()
     }
     // Flush sidebar (macOS System Settings grammar): full-height,
     // rounded left corners following the window, hairline separator;
     // traffic lights live inside it. Not a floating card.
     GlassSidebar { id: sidebar; scrollEdge: true
+                 LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                 LayoutMirroring.childrenInherit: true
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left
                  width: win.sideWidth
@@ -340,7 +438,7 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         Flickable { id: sideFlick; anchors.fill: parent; clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    boundsBehavior: Flickable.DragOverBounds
                     flickDeceleration: 6000
                     maximumFlickVelocity: 1400
                     // Native wheel+drag scroll (see Team1 panes).
@@ -382,11 +480,24 @@ GlassWindow {
                         selectedTextColor: Theme.text
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Search settings")
+                        onTextChanged: { win.hitIndex = 0
+                                         resFlick.contentY = 0 }
                         onAccepted: {
                             var hits = Backend.search(text)
-                            if (hits.length > 0) win.openResult(hits[0])
+                            if (hits.length > 0)
+                                win.openResult(hits[Math.min(
+                                    win.hitIndex, hits.length - 1)])
                         }
-                        Keys.onEscapePressed: text = "" }
+                        Keys.onDownPressed: {
+                            if (win.searchHits.length > 0)
+                                win.hitIndex = Math.min(
+                                    win.hitIndex + 1,
+                                    win.searchHits.length - 1) }
+                        Keys.onUpPressed:
+                            win.hitIndex = Math.max(0, win.hitIndex - 1)
+                        Keys.onEscapePressed: {
+                            if (text.length > 0) text = ""
+                            else sidebar.forceActiveFocus() } }
                     Text { visible: searchInput.text.length === 0
                         anchors.left: parent.left; anchors.leftMargin: 30
                         anchors.right: parent.right; anchors.rightMargin: 12
@@ -399,7 +510,7 @@ GlassWindow {
                         width: 18; height: 18; radius: 9
                         anchors.right: parent.right; anchors.rightMargin: 7
                         anchors.verticalCenter: parent.verticalCenter
-                        color: clearSearchArea.pressed ? Theme.selection
+                        color: clearSearchArea.pressed && clearSearchArea.containsMouse ? Theme.selection
                              : clearSearchArea.containsMouse
                              ? Theme.capsuleHover : Theme.off
                         Behavior on color { ColorAnimation {
@@ -422,11 +533,13 @@ GlassWindow {
                                     anchors.fill: parent
                                     anchors.margins: -6
                                     hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                                     onClicked: clearSearchBtn.clear() } } }
                 Item { id: profileRow; width: parent.width; height: 54
                 Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                    color: profileArea.pressed
+                    color: profileArea.pressed && profileArea.containsMouse
                            ? Theme.sidebarSelectionHover
+                           : win.pane === "Users" ? Theme.accent
                            : profileArea.containsMouse ? Theme.hover
                                                      : "transparent"
                     border.width: profileRow.activeFocus ? 1 : 0
@@ -434,9 +547,11 @@ GlassWindow {
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
                 activeFocusOnTab: true
-                Keys.onSpacePressed: win.goPane("Users")
-                Keys.onReturnPressed: win.goPane("Users")
-                Keys.onEnterPressed: win.goPane("Users")
+                Keys.onSpacePressed: if (win.guardNav("profile")) win.goPane("Users")
+                Keys.onReturnPressed: if (win.guardNav("profile")) win.goPane("Users")
+                Keys.onEnterPressed: if (win.guardNav("profile")) win.goPane("Users")
+                Keys.onDownPressed: win.moveSidebar(1)
+                Keys.onUpPressed: win.moveSidebar(-1)
                 Accessible.role: Accessible.Button
                 Accessible.name: Backend.userDisplayName.length > 0
                     ? Backend.userDisplayName
@@ -452,7 +567,7 @@ GlassWindow {
                         Text { anchors.centerIn: parent
                                visible: Backend.userDisplayName.length > 0
                                text: Backend.userDisplayName.length > 0
-                                     ? Backend.userDisplayName.charAt(0).toUpperCase() : ""
+                                     ? win.firstGrapheme(Backend.userDisplayName).toUpperCase() : ""
                                color: "white"
                                font.family: Theme.font; font.pixelSize: Theme.title3
                                font.weight: Font.DemiBold }
@@ -469,29 +584,32 @@ GlassWindow {
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
-                        Text { text: Backend.hostName.length > 0
-                                     ? Backend.hostName
-                                     : qsTr("Local account")
+                        Text { text: qsTr("Local account")
                                color: Theme.muted
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.subhead } }
                 }
                 GlassIcon { name: "chevron-right"; width: 13; height: 13
+                            scale: LayoutMirroring.enabled ? -1 : 1
                             color: Theme.muted
                             anchors.right: parent.right
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter }
                 MouseArea { id: profileArea; anchors.fill: parent
                             hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: win.goPane("Users") } }
+                            onClicked: { profileRow.forceActiveFocus()
+                                         if (win.guardNav("profile")) win.goPane("Users") }
+                            onDoubleClicked: {} } }
                 Item { width: 1; height: 8 }
                 // Software Update row (no fake badge: checks live in
                 // General / Store, nothing claims an update exists).
                 Rectangle { id: updateRow
                     width: parent.width; height: 48; radius: Theme.radiusRow
-                    color: updateArea.pressed
+                    color: updateArea.pressed && updateArea.containsMouse
                            ? Theme.sidebarSelectionHover
+                           : win.updateSelected ? Theme.accent
                            : updateArea.containsMouse ? Theme.hover
                                                       : "transparent"
                     border.width: updateRow.activeFocus ? 1 : 0
@@ -527,8 +645,10 @@ GlassWindow {
                                font.pixelSize: Theme.subhead } }
                     MouseArea { id: updateArea; anchors.fill: parent
                                 hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: win.openUpdate() } }
+                                onClicked: { updateRow.forceActiveFocus(); win.openUpdate() }
+                                onDoubleClicked: {} } }
                 Item { width: 1; height: 4 }
                 Repeater { model: Backend.paneGroups()
                     delegate: Column { id: grp
@@ -548,7 +668,14 @@ GlassWindow {
                                 radius: Theme.sidebarRowRadius
                                 border.width: item.activeFocus ? 1 : 0
                                 border.color: Theme.focusRing
-                                activeFocusOnTab: true
+                                activeFocusOnTab: win.pane === item.modelData
+                                Keys.onDownPressed: win.moveSidebar(1)
+                                Keys.onUpPressed: win.moveSidebar(-1)
+                                Keys.onHomePressed: win.moveSidebar(-999)
+                                Keys.onEndPressed: win.moveSidebar(999)
+                                Keys.onPressed: event => {
+                                    if (event.text.length === 1)
+                                        win.typeAhead(event.text) }
                                 Keys.onSpacePressed: {
                                     win.goPane(item.modelData)
                                     search.text = "" }
@@ -605,7 +732,10 @@ GlassWindow {
                          anchors.right: parent.right
                          anchors.top: parent.top
                          anchors.bottom: parent.bottom; z: 6 } }
-    Item { id: content; anchors.top: parent.top; anchors.bottom: parent.bottom
+    Item { id: content
+           LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+           LayoutMirroring.childrenInherit: true
+           anchors.top: parent.top; anchors.bottom: parent.bottom
            anchors.left: sidebar.right
            anchors.right: parent.right
         Row { visible: search.text.length === 0
@@ -635,7 +765,17 @@ GlassWindow {
                    elide: Text.ElideRight
                    anchors.verticalCenter: parent.verticalCenter
                    font.family: Theme.font; font.pixelSize: 14
-                   font.weight: Font.DemiBold } }
+                   font.weight: Font.DemiBold
+                   ToolTip.text: win.displayName(win.pane)
+                   ToolTip.visible: truncated } }
+        Text { visible: search.text.length === 0
+                      && win.searchTargetRow.length > 0
+               anchors.top: parent.top; anchors.topMargin: 38
+               anchors.left: parent.left; anchors.leftMargin: 20; z: 3
+               text: qsTr("› %1").arg(win.searchTargetRow)
+               color: Theme.accent; font.family: Theme.font
+               font.pixelSize: Theme.subhead
+               font.weight: Font.DemiBold }
         // Search-to-row results replace the pane while searching.
         // z:1 — the pane container below is declared after this
         // Flickable, so its contentSurface rectangle (z:-1 only
@@ -645,7 +785,7 @@ GlassWindow {
         Flickable { id: resFlick; visible: search.text.length > 0
                     z: 1
                     anchors.fill: parent; clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    boundsBehavior: Flickable.DragOverBounds
                     flickableDirection: Flickable.VerticalFlick
                     pressDelay: 50
                     contentHeight: resCol.implicitHeight + 40
@@ -680,9 +820,11 @@ GlassWindow {
                 Repeater { model: win.searchHits
                     delegate: Rectangle { id: hit
                         required property string modelData
+                        required property int index
                         width: parent ? parent.width : 520; height: 46
                         radius: Theme.radiusMedia
-                        color: hitArea.pressed ? Theme.selection
+                        color: hitArea.pressed && hitArea.containsMouse ? Theme.selection
+                             : hit.index === win.hitIndex ? Theme.selection
                              : hitArea.containsMouse ? Theme.hover
                                                      : Theme.grouped
                         Behavior on color { ColorAnimation {
@@ -694,7 +836,8 @@ GlassWindow {
                         Keys.onReturnPressed: win.openResult(hit.modelData)
                         Keys.onEnterPressed: win.openResult(hit.modelData)
                         Accessible.role: Accessible.Button
-                        Accessible.name: hit.modelData
+                        Accessible.name: win.displayHit(hit.modelData)
+                        Accessible.selected: hit.index === win.hitIndex
                         Accessible.onPressAction:
                             win.openResult(hit.modelData)
                         PaneIcon { pane: hit.modelData.split(" › ")[0]
@@ -709,15 +852,20 @@ GlassWindow {
                                anchors.rightMargin: 36
                                anchors.verticalCenter: parent.verticalCenter
                                elide: Text.ElideRight
-                               text: hit.modelData; color: Theme.text
+                               text: win.displayHit(hit.modelData); color: Theme.text
+                               ToolTip.text: win.displayHit(hit.modelData)
+                               ToolTip.visible: hitArea.containsMouse && truncated
                                font.family: Theme.font; font.pixelSize: Theme.fontSize }
                         GlassIcon { anchors.right: parent.right; anchors.rightMargin: 12
                                anchors.verticalCenter: parent.verticalCenter
                                name: "chevron-right"; width: 13; height: 13
+                            scale: LayoutMirroring.enabled ? -1 : 1
                                color: Theme.muted }
                         MouseArea { id: hitArea; anchors.fill: parent; hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.openResult(hit.modelData) } } }
+                                    onClicked: win.openResult(hit.modelData)
+                                    onDoubleClicked: {} } } }
                 EmptyState { visible: win.searchHits.length === 0
                              anchors.horizontalCenter: parent.horizontalCenter
                              icon: "search"; title: qsTr("No matches")
@@ -856,7 +1004,32 @@ GlassWindow {
         GlassIconButton { icon: "help"; label: qsTr("Help")
                           anchors.right: parent.right
                           anchors.rightMargin: 16
-                          anchors.bottom: parent.bottom
-                          anchors.bottomMargin: 14; z: 5
-                          onClicked: Backend.openHelp() } }
+                          anchors.top: parent.top
+                          anchors.topMargin: 10; z: 5
+                          onClicked: {
+                              var now = Date.now()
+                              if (now - win.helpGuard < 800) return
+                              win.helpGuard = now
+                              Backend.openHelp() } }
+        Rectangle { id: helpErrorBanner
+                    visible: Backend.helpError.length > 0
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: 20; anchors.rightMargin: 20
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 14; height: 36; z: 7
+                    radius: Theme.radiusRow; color: Theme.grouped
+                    border.width: 1; border.color: Theme.hairline
+            Text { anchors.fill: parent; anchors.margins: 10
+                   elide: Text.ElideRight
+                   verticalAlignment: Text.AlignVCenter
+                   text: Backend.helpError; color: Theme.text
+                   font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   ToolTip.text: Backend.helpError
+                   ToolTip.visible: truncated } }
+        MouseArea { id: clickShield; anchors.fill: parent; z: 8
+                    visible: false; acceptedButtons: Qt.AllButtons
+                    onClicked: {} onDoubleClicked: {}
+                    Timer { id: shieldTimer; interval: 400
+                            onTriggered: clickShield.visible = false } } }
 }

@@ -2330,6 +2330,15 @@ Window {
     Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible && !win.closing)
                           win.prepareOpen()
+    // F5 (batch994): fn-key emoji handoff while Spotlight is
+    // already open applies live instead of going stale.
+    function applyPendingSearchText() {
+        if (ShellState.pendingSearchText.length === 0) return
+        field.text = ShellState.pendingSearchText
+        ShellState.pendingSearchText = ""
+        win.introOpen = false; win.morph = 0
+        win.rebuild(); field.forceActiveFocus()
+    }
     function prepareOpen() {
         // Take keyboard focus on open: layer-shell OnDemand
         // alone grants focus only on interaction WITH this

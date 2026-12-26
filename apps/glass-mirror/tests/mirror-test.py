@@ -42,7 +42,7 @@ check("flush frosted sidebar", "GlassSidebar" in qml
       and "sidebarPaneWidth: 248" in qml)
 check("traffic lights in sidebar", "TrafficLights" in qml)
 check("grouped sections", qml.count("GroupedSection") >= 4)
-check("device list paired section", '"MY PHONE"' in qml)
+check("device list paired section", '"MY PHONE"' in qml and '"MY PHONES"' in qml)
 check("device list nearby section", '"NEARBY"' in qml)
 check("battery shown", "batteryText" in qml)
 check("status pill text", "Connected" in qml

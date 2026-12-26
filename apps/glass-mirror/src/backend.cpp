@@ -10,12 +10,14 @@
 #include <QFileInfo>
 #include <QHostInfo>
 #include <QProcess>
+#include <QElapsedTimer>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
+#include <algorithm>
 #include <functional>
 
 namespace {
@@ -229,6 +231,15 @@ MirrorBackend::MirrorBackend(QObject* parent) : QObject(parent) {
     m_thisDevice = QHostInfo::localHostName();
     m_mirrorTool = !trustedExe(QStringLiteral("scrcpy")).isEmpty();
     QTimer::singleShot(0, this, [this] { refresh(); });
+    // batch992 F9: poll so pairing accepted on the phone,
+    // reachability and battery do not go stale until a manual
+    // refresh. Skipped while scanning/busy (refresh guards).
+    m_pollTimer = new QTimer(this);
+    m_pollTimer->setInterval(15000);
+    connect(m_pollTimer, &QTimer::timeout, this, [this] {
+        if (!busy()) refresh();
+    });
+    m_pollTimer->start();
 }
 
 void MirrorBackend::runCli(
@@ -329,6 +340,9 @@ void MirrorBackend::finishRefresh(const QString& pairedOut,
     }
     m_scanning = false;
     m_daemonAvailable = ok;
+    // batch992 F9: a successful refresh clears a stale error
+    // banner (status, e.g. pairing instructions, is kept).
+    if (ok) m_error.clear();
     QMap<QString, QVariantMap> byId;
     QStringList order;
     auto merge = [&](const QList<CliDevice>& list,
@@ -388,6 +402,22 @@ void MirrorBackend::finishRefresh(const QString& pairedOut,
         byId[name] = m;
         order << name;
     }
+    // batch992 F4: paired+reachable first, then paired, then
+    // nearby -- a config-only paired phone never sits behind
+    // an unpaired nearby one in the auto-selected head.
+    auto pairedFirst = [&byId](const QString& a,
+                               const QString& b) {
+        auto rank = [&byId](const QString& id) {
+            const QVariantMap m = byId.value(id);
+            if (m.value(QStringLiteral("paired")).toBool())
+                return m.value(
+                           QStringLiteral("reachable")).toBool()
+                    ? 0 : 1;
+            return 2;
+        };
+        return rank(a) < rank(b);
+    };
+    std::stable_sort(order.begin(), order.end(), pairedFirst);
     m_devices.clear();
     for (const QString& id : order) {
         QVariantMap m = byId[id];
@@ -466,12 +496,14 @@ void MirrorBackend::fetchBattery(const QString& id) {
 
 void MirrorBackend::pair(const QString& id) {
     if (refuseIfMasterOff()) return;
-    if (deviceConfig(id).isEmpty()) return;
+    if (deviceConfig(id).isEmpty() || m_busy) return;
+    m_busy = true;
     setStatus(tr("Pairing… accept the request on your phone."));
     runCli({QStringLiteral("--pair"),
             QStringLiteral("-d"), id},
            [this](bool ok, const QString&,
                   const QString& err) {
+               m_busy = false;
                if (ok)
                    setStatus(tr("Pairing requested. Accept it "
                                 "on your phone, then refresh."));
@@ -486,11 +518,13 @@ void MirrorBackend::pair(const QString& id) {
 }
 
 void MirrorBackend::unpair(const QString& id) {
-    if (deviceConfig(id).isEmpty()) return;
+    if (deviceConfig(id).isEmpty() || m_busy) return;
+    m_busy = true;
     runCli({QStringLiteral("--unpair"),
             QStringLiteral("-d"), id},
            [this](bool ok, const QString&,
                   const QString& err) {
+               m_busy = false;
                if (ok) setStatus(tr("Phone unpaired."));
                else setError(err.isEmpty()
                        ? tr("Could not unpair the phone.")
@@ -504,12 +538,14 @@ void MirrorBackend::unpair(const QString& id) {
 
 void MirrorBackend::ping(const QString& id) {
     if (refuseIfMasterOff()) return;
-    if (deviceConfig(id).isEmpty()) return;
+    if (deviceConfig(id).isEmpty() || m_busy) return;
+    m_busy = true;
     runCli({QStringLiteral("-d"), id,
             QStringLiteral("--ping-msg"),
             tr("Ping from %1").arg(m_thisDevice)},
            [this](bool ok, const QString&,
                   const QString& err) {
+               m_busy = false;
                if (ok) setStatus(tr("Ping sent to your phone."));
                else setError(err.isEmpty()
                        ? tr("Ping failed. Is the phone "
@@ -520,11 +556,13 @@ void MirrorBackend::ping(const QString& id) {
 
 void MirrorBackend::ring(const QString& id) {
     if (refuseIfMasterOff()) return;
-    if (deviceConfig(id).isEmpty()) return;
+    if (deviceConfig(id).isEmpty() || m_busy) return;
+    m_busy = true;
     runCli({QStringLiteral("-d"), id,
             QStringLiteral("--ring")},
            [this](bool ok, const QString&,
                   const QString& err) {
+               m_busy = false;
                if (ok)
                    setStatus(tr("Your phone is ringing."));
                else
@@ -538,7 +576,7 @@ void MirrorBackend::ring(const QString& id) {
 void MirrorBackend::sendFile(const QString& id,
                              const QString& path) {
     if (refuseIfMasterOff()) return;
-    if (deviceConfig(id).isEmpty()) return;
+    if (deviceConfig(id).isEmpty() || m_busy) return;
     QString local = path;
     if (local.startsWith(QLatin1String("file://")))
         local = QUrl(local).toLocalFile();
@@ -546,12 +584,14 @@ void MirrorBackend::sendFile(const QString& id,
         setError(tr("That file could not be found."));
         return;
     }
+    m_busy = true;
     setStatus(tr("Sending %1…")
                   .arg(QFileInfo(local).fileName()));
     runCli({QStringLiteral("-d"), id,
             QStringLiteral("--share"), local},
            [this](bool ok, const QString&,
                   const QString& err) {
+               m_busy = false;
                if (ok) setStatus(tr("File sent to your phone."));
                else setError(err.isEmpty()
                        ? tr("Sending failed. Is the phone "
@@ -563,17 +603,21 @@ void MirrorBackend::sendFile(const QString& id,
 void MirrorBackend::sendText(const QString& id,
                              const QString& text) {
     if (refuseIfMasterOff()) return;
-    if (deviceConfig(id).isEmpty() || text.trimmed().isEmpty())
+    if (deviceConfig(id).isEmpty() || text.trimmed().isEmpty()
+            || m_busy)
         return;
+    m_busy = true;
     runCli({QStringLiteral("-d"), id,
             QStringLiteral("--share-text"), text},
            [this](bool ok, const QString&,
                   const QString& err) {
+               m_busy = false;
                if (ok) setStatus(tr("Text sent to your phone."));
                else setError(err.isEmpty()
                        ? tr("Sending failed. Is the phone "
                             "reachable?")
                        : err);
+               emit sendTextFinished(ok);
            });
 }
 
@@ -584,8 +628,14 @@ void MirrorBackend::setPlugin(const QString& id,
     if (on && refuseIfMasterOff()) return;
     const QString key = pluginKey(plugin);
     const QString path = deviceConfig(id);
-    if (key.isEmpty() || path.isEmpty()) return;
+    // batch992 F8: one plugin change at a time -- rapid flips
+    // must not spawn overlapping daemon restarts.
+    if (key.isEmpty() || path.isEmpty() || m_pluginBusy)
+        return;
+    m_pluginBusy = true;
+    emit changed();
     if (!QFile::exists(path)) {
+        m_pluginBusy = false;
         setError(tr("Pair this phone first — there is no "
                     "device config to apply this to yet."));
         return;
@@ -597,11 +647,13 @@ void MirrorBackend::setPlugin(const QString& id,
         ini.endGroup();
         ini.sync();
         if (ini.status() != QSettings::NoError) {
+            m_pluginBusy = false;
             setError(tr("The setting could not be written."));
             return;
         }
     }
     if (pluginEnabled(id, key) != on) {
+        m_pluginBusy = false;
         setError(tr("The setting did not re-read as written."));
         return;
     }
@@ -611,8 +663,12 @@ void MirrorBackend::setPlugin(const QString& id,
         trustedExe(QStringLiteral("systemctl"));
     if (!systemctl.isEmpty()) {
         auto* proc = new QProcess(this);
-        connect(proc, &QProcess::finished, proc,
-                &QObject::deleteLater);
+        connect(proc, &QProcess::finished, this,
+                [this, proc](int, QProcess::ExitStatus) {
+                    proc->deleteLater();
+                    m_pluginBusy = false;
+                    refresh();
+                });
         proc->setProcessEnvironment(scrubbedEnvironment());
         proc->start(systemctl,
                     {QStringLiteral("--user"),

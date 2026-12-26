@@ -1,5 +1,6 @@
 #include "personalinputbackend.h"
 #include "procinput.h"  // batch501
+#include "passkeyprivacy.h"
 #include "glasswallpaper.h"
 #include "settingsfixturegate.h"
 #include <QDateTime>
@@ -8413,6 +8414,16 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
 
 void PersonalInputBackend::setAutofillPasskeys(bool on) {
     m_error.clear(); m_status.clear();
+    // Security batch1000: Privacy > Passkeys master OFF =
+    // this row never writes WebAuthn back on in Firefox,
+    // whatever the AutoFill row says. Turning passkeys
+    // off stays allowed.
+    if (on && !passkeyprivacy::passkeysMasterOn()) {
+        fail(tr("Passkeys are off in Settings > Privacy > "
+                "Passkeys, so AutoFill cannot turn them on "
+                "in Firefox."));
+        return;
+    }
     const QVector<PasskeyProfile> profiles = passkeyProfiles();
     if (profiles.isEmpty()) {
         fail(tr("No Firefox profile was found on this "

@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include <QElapsedTimer>
 #include <QProcess>
 #include <QDir>
@@ -149,6 +150,13 @@ QString CodeBackend::interpreterFor(const QString& language) const {
     return QString();
 }
 QVariant CodeBackend::runBuffer(const QString& language, const QString& text) const {
+    if (!developerToolsMasterOn())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("exitCode"), -1},
+                {QStringLiteral("output"), QString()},
+                {QStringLiteral("error"), QStringLiteral(
+                    "Developer Tools is off in Settings > Privacy. "
+                    "Turn it on there to run code. Nothing was executed.")}};
     QString interp = interpreterFor(language);
     QString want = language == QStringLiteral("python")
         ? QStringLiteral("python3") : QStringLiteral("node");

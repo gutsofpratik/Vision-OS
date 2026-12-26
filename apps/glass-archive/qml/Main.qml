@@ -29,9 +29,9 @@ GlassWindow {
             { label: qsTr("Extract…"), action: "app:extract" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
+        // No Copy/Paste: no clipboard verb exists in this app, so
+        // dead menu items are dropped (jo hai wahi kro).
         { title: qsTr("Edit"), items: [
-            { label: qsTr("Copy"), action: "app:copy" },
-            { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
@@ -40,12 +40,12 @@ GlassWindow {
         { title: qsTr("Help"), items: [
             { label: qsTr("About Archive"), action: "app:about" } ] } ]
     onMenuAction: actionId => {
-        if (actionId === "mode-open") win.mode = "open"
-        else if (actionId === "mode-create") win.mode = "create"
+        if (actionId === "mode-open") win.setMode("open")
+        else if (actionId === "mode-create") win.setMode("create")
         else if (actionId === "select-all" && win.mode === "open")
             win.selectAllContents()
-        else if (actionId === "extract" && Arc.rows.length > 0
-                 && !Arc.busy && Arc.unsafeCount === 0)
+        else if (actionId === "extract" && win.mode === "open"
+                 && win.canExtractAll)
             win.requestExtract()
     }
     // No generic confirm: the backend extracts at once when nothing
@@ -66,6 +66,7 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+        win.rebuildVisible()
         var args = Qt.application.arguments
         if (args.length > 1 && args[1] === "--create") {
             // Screenshot QA / "compress these" entry: rest are sources.
@@ -95,50 +96,103 @@ GlassWindow {
     // default currentIndex 0 tinted row 0 on open (and a model
     // reset re-tints it), so selection is gated on a real pick.
     property bool contentsPicked: false
-    // Multi-select by entry name (visible-rows order is the range
-    // order; duplicate names in an archive select together, as
-    // the backend extracts every entry carrying a picked name).
-    property var selectedNames: []
+    // Multi-select by row identity (index in Arc.rows), never by
+    // name: ZIPs legally carry duplicate names, and name-keying
+    // highlighted/counted both rows as one pick. Names are only
+    // resolved (deduped) at the extract call, where the backend
+    // extracts every entry carrying a picked name.
+    property var selectedIds: []
     property int contentsAnchor: -1
-    function isSelected(name) {
-        return win.selectedNames.indexOf(name) >= 0 }
+    property var visibleCache: []
+    readonly property bool narrow: win.width < 860
+    readonly property bool isRtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property bool emptyArchive: win.archivePath.length > 0
+        && Arc.rows.length === 0 && !Arc.busy && !Arc.isError
+    readonly property bool listFailed: win.archivePath.length > 0
+        && Arc.rows.length === 0 && !Arc.busy && Arc.isError
+    readonly property bool selectedUnsafe: {
+        for (let i = 0; i < win.visibleCache.length; i++)
+            if (win.visibleCache[i].unsafe
+                    && win.selectedIds.indexOf(win.visibleCache[i]._id) >= 0)
+                return true
+        return false
+    }
+    readonly property bool canExtractSelection: !Arc.busy
+        && win.selectedIds.length > 0 && !win.selectedUnsafe
+        && !Arc.extractConflictPending && !Arc.passwordPending
+    readonly property bool canExtractAll: !Arc.busy
+        && Arc.rows.length > 0 && Arc.unsafeCount === 0
+        && !Arc.extractConflictPending && !Arc.passwordPending
+    function rebuildVisible() {
+        var list = []
+        var f = win.filter.toLowerCase()
+        for (var i = 0; i < Arc.rows.length; i++) {
+            var r = Arc.rows[i]
+            if (f && String(r.name).toLowerCase().indexOf(f) < 0) continue
+            list.push({ _id: i, name: r.name, kind: r.kind,
+                        sizeText: r.sizeText, folder: r.folder,
+                        unsafe: r.unsafe })
+        }
+        win.visibleCache = list
+    }
+    function isSelectedId(id) { return win.selectedIds.indexOf(id) >= 0 }
+    function selectedNamesList() {
+        const names = []
+        for (let i = 0; i < win.visibleCache.length; i++)
+            if (win.isSelectedId(win.visibleCache[i]._id)
+                    && names.indexOf(win.visibleCache[i].name) < 0)
+                names.push(win.visibleCache[i].name)
+        return names
+    }
+    function extractSelected() {
+        if (win.canExtractSelection)
+            Arc.extractEntries(win.archivePath, win.selectedNamesList(),
+                               win.extractNewFolder)
+    }
+    function setMode(v) {
+        if (win.mode === v) return
+        win.mode = v
+        Qt.callLater(win.focusModePane)
+    }
+    function focusModePane() {
+        if (win.mode === "open") {
+            if (Arc.rows.length > 0) contents.forceActiveFocus()
+            else openBtn.forceActiveFocus()
+        } else addPath.forceActiveFocus()
+    }
     function selectAllContents() {
-        const rows = win.visibleRows(), names = []
-        for (let i = 0; i < rows.length; i++)
-            if (names.indexOf(rows[i].name) < 0) names.push(rows[i].name)
-        win.selectedNames = names
-        win.contentsPicked = names.length > 0
+        const rows = win.visibleCache, ids = []
+        for (let i = 0; i < rows.length; i++) ids.push(rows[i]._id)
+        win.selectedIds = ids
+        win.contentsPicked = ids.length > 0
         win.contentsAnchor = rows.length > 0 ? 0 : -1
     }
-    // macOS list grammar: plain click picks one (and anchors),
-    // Command/Control-click toggles one, Shift-click picks the
-    // range from the anchor (Command+Shift adds the range).
     function pickRow(index, modifiers) {
-        const rows = win.visibleRows()
+        const rows = win.visibleCache
         if (index < 0 || index >= rows.length) return
         const cmd = (modifiers & (Qt.ControlModifier
                                 | Qt.MetaModifier)) !== 0
         const shift = (modifiers & Qt.ShiftModifier) !== 0
-        let names
+        let ids
         if (shift && win.contentsAnchor >= 0) {
             const lo = Math.min(win.contentsAnchor, index)
             const hi = Math.max(win.contentsAnchor, index)
-            names = cmd ? win.selectedNames.slice() : []
+            ids = cmd ? win.selectedIds.slice() : []
             for (let i = lo; i <= hi; i++)
-                if (names.indexOf(rows[i].name) < 0)
-                    names.push(rows[i].name)
+                if (ids.indexOf(rows[i]._id) < 0) ids.push(rows[i]._id)
         } else if (cmd) {
-            names = win.selectedNames.slice()
-            const at = names.indexOf(rows[index].name)
-            if (at >= 0) names.splice(at, 1)
-            else names.push(rows[index].name)
+            ids = win.selectedIds.slice()
+            const at = ids.indexOf(rows[index]._id)
+            if (at >= 0) ids.splice(at, 1)
+            else ids.push(rows[index]._id)
             win.contentsAnchor = index
         } else {
-            names = [rows[index].name]
+            ids = [rows[index]._id]
             win.contentsAnchor = index
         }
-        win.selectedNames = names
-        win.contentsPicked = names.length > 0
+        win.selectedIds = ids
+        win.contentsPicked = ids.length > 0
     }
     property bool sourcePicked: false
     property string lastArchiveName: ""
@@ -149,8 +203,9 @@ GlassWindow {
             if (win.lastArchiveName !== Arc.archiveName) {
                 win.lastArchiveName = Arc.archiveName
                 win.contentsPicked = false
-                win.selectedNames = []
-                win.contentsAnchor = -1 } } }
+                win.selectedIds = []
+                win.contentsAnchor = -1 }
+            win.rebuildVisible() } }
     property bool extractNewFolder: true
     property string filter: ""
     property string format: ".zip"
@@ -166,17 +221,9 @@ GlassWindow {
             && createPw.text === createPw2.text)
     // Status bar grows smoothly when a job starts (no layout jump).
     property real statusH: Arc.busy ? 84 : 44
-    Behavior on statusH { NumberAnimation { duration: Theme.springMs
+    Behavior on statusH { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                             easing.type: Easing.OutCubic } }
-    function visibleRows() {
-        var list = Array.from(Arc.rows)
-        if (win.filter) {
-            var f = win.filter.toLowerCase()
-            list = list.filter(function(r) {
-                return String(r.name).toLowerCase().indexOf(f) >= 0 })
-        }
-        return list
-    }
+    function visibleRows() { return win.visibleCache }
     function applyFormat(ext) {
         win.format = ext
         var t = destPath.text
@@ -222,16 +269,22 @@ GlassWindow {
         for (var a in alias)
             if (t.endsWith(a)) { win.format = alias[a]; return }
     }
+    function addTypedPath() {
+        if (addPath.text.trim().length === 0) return
+        var before = Arc.sources.length
+        Arc.addSources([addPath.text.trim()])
+        if (Arc.sources.length > before) addPath.text = ""
+    }
     function handleDrop(urls) {
         if (Arc.extractConflictPending || Arc.passwordPending) return
         var paths = []
         for (var i = 0; i < urls.length; i++) paths.push(String(urls[i]))
         if (paths.length === 1 && Arc.isArchivePath(paths[0])) {
-            win.mode = "open"
+            win.setMode("open")
             win.archivePath = paths[0]
             Arc.list(paths[0])
         } else {
-            win.mode = "create"
+            win.setMode("create")
             Arc.addSources(paths)
         }
     }
@@ -273,6 +326,8 @@ GlassWindow {
     }
 
     GlassToolbar {
+        LayoutMirroring.enabled: win.isRtl
+        LayoutMirroring.childrenInherit: true
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
@@ -292,15 +347,17 @@ GlassWindow {
                          value: win.mode
                          options: [ { label: qsTr("Inspect"), value: "open" },
                                     { label: qsTr("Create"), value: "create" } ]
-                         onChanged: function(v) { win.mode = v } }
+                         onChanged: function(v) { win.setMode(v) } }
     }
 
     // ---- Open / inspect ----
     Item { visible: opacity > 0.01; enabled: win.mode === "open"
+           LayoutMirroring.enabled: win.isRtl
+           LayoutMirroring.childrenInherit: true
            opacity: win.mode === "open" ? 1 : 0
            scale: win.mode === "open" || Theme.reduceMotion ? 1 : 0.995
-           Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-           Behavior on scale { NumberAnimation { duration: Theme.springMs
+           Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+           Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                 easing.type: Easing.OutCubic } }
            anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
            anchors.leftMargin: 20; anchors.rightMargin: 20
@@ -311,9 +368,17 @@ GlassWindow {
                  anchors.centerIn: parent
                  width: Math.min(440, parent.width - 80); spacing: Theme.space16
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
-                         icon: "archive"; title: qsTr("No archive open")
-                         detail: qsTr("Open a ZIP, tar or 7z archive to see its contents before extracting.") }
-            GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                         icon: "archive"
+                         title: win.listFailed
+                             ? qsTr("Could not list this archive")
+                             : win.emptyArchive ? qsTr("Empty archive")
+                             : qsTr("No archive open")
+                         detail: win.listFailed ? Arc.status
+                             : win.emptyArchive
+                               ? qsTr("%1 contains no entries.").arg(Arc.archiveName)
+                               : qsTr("Open a ZIP, tar or 7z archive to see its contents before extracting.") }
+            GlassButton { id: openBtn
+                          anchors.horizontalCenter: parent.horizontalCenter
                           label: qsTr("Open…"); primary: true
                           enabled: !Arc.busy
                           onClicked: openArchiveDialog.open() } }
@@ -416,11 +481,12 @@ GlassWindow {
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout
-                   text: qsTr("%1 entr(ies) point outside the destination and block extraction.")
-                         .arg(Arc.unsafeCount) }
-            Rectangle { width: parent.width; radius: Theme.radiusCard
-                        color: Theme.dark ? Theme.grouped
-                                          : Qt.rgba(0, 0, 0, 0.035)
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
+                   Accessible.liveRegion: Accessible.Assertive
+                   text: qsTr("%n entry(ies) point outside the destination and block extraction.", "", Arc.unsafeCount) }
+            Rectangle { id: contentsCard; width: parent.width; radius: Theme.radiusCard
+                        color: Theme.glass
                         border.width: contents.activeFocus ? 1 : 1
                         border.color: contents.activeFocus
                                       ? Theme.focusRing : Theme.hairline
@@ -467,7 +533,7 @@ GlassWindow {
                     ListView { id: contents; width: parent.width
                                height: parent.height - 33; clip: true
                                boundsBehavior: Flickable.StopAtBounds
-                               model: win.visibleRows()
+                               model: win.visibleCache
                                currentIndex: -1
                                onModelChanged: if (!win.contentsPicked)
                                                    currentIndex = -1
@@ -510,17 +576,32 @@ GlassWindow {
                                Keys.onDownPressed: function(event) {
                                    contents.moveBy(1, event.modifiers) }
                                function extractSelection() {
-                                   if (Arc.busy) return
-                                   if (win.selectedNames.length > 0)
-                                       Arc.extractEntries(win.archivePath,
-                                           win.selectedNames,
-                                           win.extractNewFolder)
+                                   if (win.selectedIds.length > 0)
+                                       win.extractSelected()
                                    else if (contents.currentIndex >= 0
-                                           && win.visibleRows().length > 0)
+                                           && win.visibleCache.length > 0
+                                           && !Arc.busy
+                                           && !win.visibleCache[contents.currentIndex].unsafe
+                                           && !Arc.extractConflictPending
+                                           && !Arc.passwordPending)
                                        Arc.extractEntry(win.archivePath,
-                                           win.visibleRows()
-                                               [contents.currentIndex].name,
+                                           win.visibleCache[contents.currentIndex].name,
                                            win.extractNewFolder) }
+                               property string typeAhead: ""
+                               property double typeAheadAt: 0
+                               function typeAheadJump(ch) {
+                                   var now = Date.now()
+                                   if (now - contents.typeAheadAt > 800)
+                                       contents.typeAhead = ""
+                                   contents.typeAheadAt = now
+                                   contents.typeAhead += ch.toLowerCase()
+                                   for (var i = 0; i < win.visibleCache.length; i++)
+                                       if (String(win.visibleCache[i].name).toLowerCase().indexOf(contents.typeAhead) === 0) {
+                                           contents.currentIndex = i
+                                           win.pickRow(i, 0)
+                                           contents.positionViewAtIndex(i, ListView.Contain)
+                                           return }
+                               }
                                Keys.onReturnPressed: contents.extractSelection()
                                Keys.onEnterPressed: contents.extractSelection()
                                Keys.onPressed: function(event) {
@@ -538,6 +619,28 @@ GlassWindow {
                                        contents.moveBy(1000000,
                                                        event.modifiers)
                                        event.accepted = true }
+                                   else if (event.key === Qt.Key_Space
+                                            && contents.currentIndex >= 0) {
+                                       win.pickRow(contents.currentIndex,
+                                                   Qt.ControlModifier)
+                                       event.accepted = true }
+                                   else if (event.key === Qt.Key_Left) {
+                                       contents.moveBy(-1000000, event.modifiers)
+                                       event.accepted = true }
+                                   else if (event.key === Qt.Key_Right) {
+                                       contents.moveBy(1000000, event.modifiers)
+                                       event.accepted = true }
+                           else if ((event.key === Qt.Key_Delete
+                                             || event.key === Qt.Key_Backspace)
+                                            && win.selectedIds.length > 0) {
+                                       win.selectedIds = []
+                                       win.contentsPicked = false
+                                       event.accepted = true }
+                                   else if (event.text.length === 1
+                                            && event.text >= " "
+                                            && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) {
+                                       contents.typeAheadJump(event.text)
+                                       event.accepted = true }
                                    else if (event.key === Qt.Key_A
                                             && (event.modifiers
                                                 & (Qt.ControlModifier
@@ -546,14 +649,14 @@ GlassWindow {
                                        event.accepted = true } }
                                add: Transition { NumberAnimation {
                                    property: "opacity"; from: 0; to: 1
-                                   duration: Theme.fadeMs } }
+                                   duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                                displaced: Transition { NumberAnimation {
-                                   property: "y"; duration: Theme.springMs
+                                   property: "y"; duration: Theme.reduceMotion ? 0 : Theme.springMs
                                    easing.type: Easing.OutCubic } }
                         delegate: Item { id: row; required property var modelData
                             required property int index
                             readonly property bool selected:
-                                win.isSelected(row.modelData.name)
+                                win.isSelectedId(row.modelData._id)
                             width: contents.width; height: 30
                             Rectangle { anchors.fill: parent
                                 border.color: Theme.focusRing
@@ -568,22 +671,33 @@ GlassWindow {
                                        : (rowHover.containsMouse
                                           ? Theme.hover : "transparent")
                                 Behavior on color { ColorAnimation {
-                                    duration: Theme.fadeMs } } }
+                                    duration: Theme.reduceMotion ? 0 : Theme.fadeMs } } }
                             MouseArea { id: rowHover; anchors.fill: parent
                                         hoverEnabled: true; z: -1
+                                        acceptedButtons: Qt.LeftButton
+                                            | Qt.RightButton | Qt.MiddleButton
                                         onClicked: function(mouse) {
+                                            if (mouse.button === Qt.RightButton) {
+                                                if (!row.selected)
+                                                    win.pickRow(row.index, 0)
+                                                contents.currentIndex = row.index
+                                                contents.forceActiveFocus()
+                                                var pt = rowHover.mapToItem(win, mouse.x, mouse.y)
+                                                contentsMenu.openAt(pt.x, pt.y)
+                                                return }
                                             win.pickRow(row.index,
-                                                        mouse.modifiers)
+                                                mouse.button === Qt.MiddleButton
+                                                    ? Qt.ControlModifier
+                                                    : mouse.modifiers)
                                             contents.currentIndex = row.index
                                             contents.forceActiveFocus() }
-                                        onDoubleClicked: {
-                                            // Double-click extracts
-                                            // this one item (the
-                                            // button extracts a
-                                            // multi-selection).
+                                        onDoubleClicked: function(mouse) {
+                                            if (mouse.button !== Qt.LeftButton) return
                                             win.pickRow(row.index, 0)
                                             contents.currentIndex = row.index
-                                            if (!Arc.busy)
+                                            if (!Arc.busy && !row.modelData.unsafe
+                                                    && !Arc.extractConflictPending
+                                                    && !Arc.passwordPending)
                                                 Arc.extractEntry(
                                                     win.archivePath,
                                                     row.modelData.name,
@@ -653,7 +767,7 @@ GlassWindow {
                (Theme.toolbarHeight - win.statusH) / 2
            width: Math.min(560, parent.width - 80)
            visible: win.mode === "open" && Arc.rows.length > 0
-                    && win.visibleRows().length === 0
+                    && win.visibleCache.length === 0
         GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                     name: "search"; width: 24; height: 24
                     color: Theme.muted }
@@ -667,10 +781,12 @@ GlassWindow {
 
     // ---- Create ----
     Column { visible: opacity > 0.01; enabled: win.mode === "create"
+             LayoutMirroring.enabled: win.isRtl
+             LayoutMirroring.childrenInherit: true
              opacity: win.mode === "create" ? 1 : 0
              scale: win.mode === "create" || Theme.reduceMotion ? 1 : 0.995
-             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-             Behavior on scale { NumberAnimation { duration: Theme.springMs
+             Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+             Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                   easing.type: Easing.OutCubic } }
              anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
              anchors.leftMargin: 20; anchors.rightMargin: 20
@@ -680,7 +796,7 @@ GlassWindow {
                      size: Theme.largeTitle
                      title: qsTr("New Archive")
                      subtitle: Arc.sources.length > 0
-                               ? qsTr("%1 item(s) · %2").arg(Arc.sources.length)
+                               ? qsTr("%n item(s) · %1", "", Arc.sources.length)
                                      .arg(Arc.sourcesTotalText)
                                : qsTr("Drop files or folders anywhere in this window") }
         Row { id: addRow; width: parent.width; spacing: 8
@@ -689,21 +805,18 @@ GlassWindow {
                                  - clearBtn.width - Theme.space16
                              placeholder: qsTr("Path to a file or folder")
                              anchors.verticalCenter: parent.verticalCenter
-                             onAccepted: { Arc.addSources([addPath.text])
-                                           addPath.text = "" } }
+                             onAccepted: win.addTypedPath() }
             GlassGroup { id: addGroup
                          anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "plus"; label: qsTr("Add")
                                   enabled: addPath.text.trim().length > 0
-                                  onClicked: { Arc.addSources([addPath.text])
-                                               addPath.text = "" } } }
+                                  onClicked: win.addTypedPath() } }
             GlassButton { id: clearBtn; label: qsTr("Clear")
                           enabled: Arc.sources.length > 0
                           anchors.verticalCenter: parent.verticalCenter
                           onClicked: Arc.clearSources() } }
-        Rectangle { width: parent.width; radius: Theme.radiusCard
-                    color: Theme.dark ? Theme.grouped
-                                      : Qt.rgba(0, 0, 0, 0.035)
+        Rectangle { id: sourceCard; width: parent.width; radius: Theme.radiusCard
+                    color: Theme.glass
                     border.width: sourceList.activeFocus ? 1 : 1
                     border.color: sourceList.activeFocus
                                   ? Theme.focusRing : Theme.hairline
@@ -757,6 +870,21 @@ GlassWindow {
                            else if (event.key === Qt.Key_End) {
                                sourceList.moveBy(1000000)
                                event.accepted = true }
+                                   else if (event.key === Qt.Key_Space
+                                    && sourceList.currentIndex >= 0) {
+                               win.sourcePicked = !win.sourcePicked
+                               event.accepted = true }
+                           else if (event.key === Qt.Key_A
+                                    && (event.modifiers
+                                        & (Qt.ControlModifier | Qt.MetaModifier))
+                                    && sourceList.count > 0) {
+                               win.sourcePicked = true
+                               sourceList.currentIndex = 0
+                               event.accepted = true }
+                           else if (event.key === Qt.Key_Return
+                                    || event.key === Qt.Key_Enter) {
+                               addPath.forceActiveFocus()
+                               event.accepted = true }
                            else if ((event.key === Qt.Key_Delete
                                      || event.key === Qt.Key_Backspace)
                                     && sourceList.currentIndex >= 0) {
@@ -764,15 +892,15 @@ GlassWindow {
                                event.accepted = true } }
                        add: Transition { NumberAnimation {
                            property: "opacity"; from: 0; to: 1
-                           duration: Theme.fadeMs }
+                           duration: Theme.reduceMotion ? 0 : Theme.fadeMs }
                            NumberAnimation { property: "y"
-                               duration: Theme.springMs
+                               duration: Theme.reduceMotion ? 0 : Theme.springMs
                                easing.type: Easing.OutCubic } }
                        remove: Transition { NumberAnimation {
                            property: "opacity"; to: 0
-                           duration: Theme.fadeMs } }
+                           duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                        displaced: Transition { NumberAnimation {
-                           property: "y"; duration: Theme.springMs
+                           property: "y"; duration: Theme.reduceMotion ? 0 : Theme.springMs
                            easing.type: Easing.OutCubic } }
                 delegate: Item { id: srow; required property var modelData
                     required property int index
@@ -789,13 +917,18 @@ GlassWindow {
                                        : srowHover.containsMouse
                                        ? Theme.hover : "transparent"
                                 Behavior on color { ColorAnimation {
-                                    duration: Theme.fadeMs } } }
+                                    duration: Theme.reduceMotion ? 0 : Theme.fadeMs } } }
                     MouseArea { id: srowHover; anchors.fill: parent
                                 hoverEnabled: true; z: -1
-                                onClicked: {
+                                acceptedButtons: Qt.LeftButton
+                                    | Qt.RightButton | Qt.MiddleButton
+                                onClicked: function(mouse) {
                                     win.sourcePicked = true
                                     sourceList.currentIndex = srow.index
-                                    sourceList.forceActiveFocus() } }
+                                    sourceList.forceActiveFocus()
+                                    if (mouse.button === Qt.RightButton) {
+                                        var pt = srowHover.mapToItem(win, mouse.x, mouse.y)
+                                        sourceMenu.openAt(pt.x, pt.y) } } }
                     Item { width: 42; height: parent.height
                         GlassIcon { anchors.centerIn: parent
                                     name: srow.modelData.kind === "Folder"
@@ -879,36 +1012,36 @@ GlassWindow {
                    text: win.formatDetail(); color: Theme.muted
                    font.family: Theme.font
                    font.pixelSize: Theme.callout } }
-        Row { id: pwRow; width: parent.width; spacing: 12
+        Flow { id: pwRow; width: parent.width; spacing: 12
             Text { id: pwLabel; text: qsTr("Password-protect")
                    color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
-                   anchors.verticalCenter: parent.verticalCenter }
+                   }
             GlassToggle { id: pwToggle; on: win.encrypt
                           label: qsTr("Password-protect")
-                          anchors.verticalCenter: parent.verticalCenter
-                          onToggled: v => { win.encrypt = v
+                                                    onToggled: v => { win.encrypt = v
                               if (!v) { createPw.text = ""
                                         createPw2.text = "" } } }
             PasswordField { id: createPw
                             visible: win.encrypt
                             width: 190
-                            anchors.verticalCenter: parent.verticalCenter
-                            placeholder: qsTr("Password")
+                                                        placeholder: qsTr("Password")
                             accessibleName: qsTr("New archive password") }
             PasswordField { id: createPw2
                             visible: win.encrypt
                             width: 190
-                            anchors.verticalCenter: parent.verticalCenter
-                            placeholder: qsTr("Confirm password")
+                                                        placeholder: qsTr("Confirm password")
                             accessibleName: qsTr("Confirm new archive password") }
             Text { visible: win.encrypt
-                   width: Math.max(90, pwRow.width - pwLabel.width
-                       - pwToggle.width - createPw.width
-                       - createPw2.width - 48)
+                   width: win.narrow ? pwRow.width
+                       : Math.max(90, pwRow.width - pwLabel.width
+                           - pwToggle.width - createPw.width
+                           - createPw2.width - 48)
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
+                   Accessible.liveRegion: Accessible.Polite
                    wrapMode: Text.Wrap
-                   anchors.verticalCenter: parent.verticalCenter
-                   // A missing password is a hint, not an error; only
+                                      // A missing password is a hint, not an error; only
                    // mismatch / unencryptable format read as danger.
                    color: !win.encryptable
                           || (createPw.text.length > 0
@@ -931,7 +1064,8 @@ GlassWindow {
                              text: "~/Documents/archive.zip"
                              placeholder: qsTr("~/Documents/archive.zip")
                              anchors.verticalCenter: parent.verticalCenter
-                             onTextChanged: win.syncFormatFromDest() }
+                             onTextChanged: win.syncFormatFromDest()
+                             onAccepted: if (createBtn.enabled) createBtn.clicked() }
             GlassButton { id: createBtn
                           label: qsTr("Create Archive"); primary: true
                           enabled: !Arc.busy && Arc.sources.length > 0
@@ -948,8 +1082,11 @@ GlassWindow {
         Text { id: createNote; width: parent.width; wrapMode: Text.Wrap
                color: Arc.destinationExists(destPath.text)
                       ? Theme.dangerText : Theme.muted
-               Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+               Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                font.family: Theme.font; font.pixelSize: Theme.callout
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
+               Accessible.liveRegion: Accessible.Polite
                text: Arc.destinationExists(destPath.text)
                    ? qsTr("That file already exists — pick a new name. Create never overwrites.")
                    : win.encrypt
@@ -973,6 +1110,10 @@ GlassWindow {
                                - (Arc.busy ? cancelJobBtn.width + 10 : 0)
                        wrapMode: Text.Wrap; maximumLineCount: 2
                        elide: Text.ElideRight; text: Arc.status.indexOf("Drop ") === 0 ? qsTr("Open an archive to see its contents.") : Arc.status
+                       Accessible.role: Accessible.StaticText
+                       Accessible.name: text
+                       Accessible.liveRegion: Arc.isError
+                           ? Accessible.Assertive : Accessible.Polite
                        color: Arc.isError ? Theme.dangerText : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
@@ -999,7 +1140,7 @@ GlassWindow {
                                                         : parent.width * 0.28
                             x: Arc.progressPercent >= 0 ? 0 : progressAnim.value
                             Behavior on width { NumberAnimation {
-                                duration: Theme.fadeMs } } }
+                                duration: Theme.reduceMotion ? 0 : Theme.fadeMs } } }
                 QtObject { id: progressAnim; property real value: 0 }
                 NumberAnimation { target: progressAnim; property: "value"
                                   from: -progressFill.width; to: win.width
@@ -1016,10 +1157,8 @@ GlassWindow {
                          ? qsTr("%1% · %2").arg(Arc.progressPercent)
                                .arg(Arc.jobLabel)
                          : Arc.probing
-                           ? qsTr("%1 listing line(s) checked · %2 — nothing written yet")
-                                 .arg(Arc.progressLines).arg(Arc.jobLabel)
-                           : qsTr("%1 file(s) processed · %2")
-                                 .arg(Arc.progressLines).arg(Arc.jobLabel) } } }
+                           ? qsTr("%n listing line(s) checked · %1 — nothing written yet", "", Arc.progressLines).arg(Arc.jobLabel)
+                           : qsTr("%n file(s) processed · %1", "", Arc.progressLines).arg(Arc.jobLabel) } } }
 
     // ---- Extract conflict dialog ----
     // GlassDialog grammar (dim backdrop, centred near-opaque panel,
@@ -1094,8 +1233,7 @@ GlassWindow {
                        text: qsTr("Extracting into %1 would replace:")
                                  .arg(Arc.extractConflictDestination) }
                 Rectangle { width: parent.width; radius: Theme.radiusRow; clip: true
-                            color: Theme.dark ? Theme.grouped
-                                              : Qt.rgba(0, 0, 0, 0.035)
+                            color: Theme.glass
                             border.width: 1; border.color: Theme.hairline
                             height: nameCol.implicitHeight + 16
                     Column { id: nameCol; anchors.left: parent.left
@@ -1178,7 +1316,8 @@ GlassWindow {
         onShownChanged: {
             if (shown) { pwField.text = ""; pwField.forceActiveFocus() }
             else if (Arc.rows.length > 0) filterField.forceActiveFocus()
-            else path.forceActiveFocus()
+            else if (win.mode === "open") openBtn.forceActiveFocus()
+            else addPath.forceActiveFocus()
         }
         Accessible.role: Accessible.Dialog
         Accessible.name: pwTitle.text
@@ -1292,6 +1431,31 @@ GlassWindow {
                    onActivated: { pwField.text = ""
                                   Arc.cancelPassword() } } }
 
+    GlassScrollBar { parent: contentsCard; target: contents; mode: "always"
+                     anchors.right: parent.right; anchors.top: parent.top
+                     anchors.topMargin: 33; anchors.bottom: parent.bottom }
+    GlassScrollBar { parent: sourceCard; target: sourceList; mode: "always"
+                     anchors.right: parent.right; anchors.top: parent.top
+                     anchors.bottom: parent.bottom }
+    GlassContextMenu { id: contentsMenu
+        model: [
+            { label: qsTr("Extract Selected"), id: "extract-selected",
+              enabled: win.canExtractSelection,
+              why: win.selectedUnsafe
+                  ? qsTr("A selected entry is unsafe") : "" },
+            { label: qsTr("Select All"), id: "select-all" } ]
+        onTriggered: function(index, id) {
+            if (id === "extract-selected") win.extractSelected()
+            else if (id === "select-all") win.selectAllContents() } }
+    GlassContextMenu { id: sourceMenu
+        model: [
+            { label: qsTr("Remove"), id: "remove" },
+            { label: qsTr("Clear"), id: "clear",
+              enabled: Arc.sources.length > 0 } ]
+        onTriggered: function(index, id) {
+            if (id === "remove" && sourceList.currentIndex >= 0)
+                Arc.removeSource(sourceList.currentIndex)
+            else if (id === "clear") Arc.clearSources() } }
     DropArea { anchors.fill: parent; z: 50
         enabled: !conflictDlg.shown && !pwDlg.shown
         onDropped: function(drop) {
@@ -1303,9 +1467,9 @@ GlassWindow {
                     opacity: parent.containsDrag ? 1 : 0
                     scale: parent.containsDrag || Theme.reduceMotion ? 1 : 0.99
                     Behavior on opacity { NumberAnimation {
-                        duration: Theme.fadeMs } }
+                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
                     Behavior on scale { NumberAnimation {
-                        duration: Theme.springMs
+                        duration: Theme.reduceMotion ? 0 : Theme.springMs
                         easing.type: Easing.OutCubic } }
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                    Theme.accent.b, 0.12)
