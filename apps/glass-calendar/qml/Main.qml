@@ -751,6 +751,7 @@ GlassWindow {
                         ? field.label : field.placeholder
                     onAccepted: field.accepted() }
         Text { visible: input.text.length === 0
+               textFormat: Text.PlainText
                anchors.left: parent.left; anchors.right: parent.right
                anchors.leftMargin: Theme.space10
                anchors.rightMargin: Theme.space10
@@ -962,10 +963,12 @@ GlassWindow {
                                  anchors.verticalCenter: parent.verticalCenter
                                  width: parent.width - 32; spacing: 1
                             Text { text: hit.modelData.title; color: Theme.text
+                                   textFormat: Text.PlainText
                                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                                    font.weight: Font.DemiBold; elide: Text.ElideRight
                                    width: parent.width }
-                            Text { text: Calendar.dateLabel(hit.modelData.date, "ddd d MMM yyyy")
+                            Text { textFormat: Text.PlainText
+                                   text: Calendar.dateLabel(hit.modelData.date, "ddd d MMM yyyy")
                                        + "  ·  " + win.timeRange(hit.modelData)
                                        + (hit.modelData.rrule
                                           ? "  ·  " + Calendar.describeRecurrence(
@@ -1019,6 +1022,7 @@ GlassWindow {
                 color: (0.299 * crow.checkColor.r + 0.587 * crow.checkColor.g
                         + 0.114 * crow.checkColor.b) > 0.62 ? "#1c1c20" : "white" } }
         Text { anchors.left: parent.left; anchors.leftMargin: 34
+               textFormat: Text.PlainText
                anchors.verticalCenter: parent.verticalCenter
                text: crow.label
                color: crow.checked ? crow.labelColor : Theme.muted
@@ -1190,6 +1194,7 @@ GlassWindow {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.top: parent.top; anchors.margins: 8
                                 Text { width: parent.width; wrapMode: Text.Wrap
+                                       textFormat: Text.PlainText
                                        maximumLineCount: 2
                                        elide: Text.ElideRight
                                        lineHeight: Theme.lineHeightBody
@@ -1202,6 +1207,7 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption }
                                 Text { width: parent.width; wrapMode: Text.Wrap
+                                       textFormat: Text.PlainText
                                        maximumLineCount: 2
                                        elide: Text.ElideRight
                                        visible: text.length > 0
@@ -1327,10 +1333,12 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead } } } }
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText
                    visible: Calendar.syncError.length > 0
                    text: Calendar.syncError; color: win.calRedText
                    font.family: Theme.font; font.pixelSize: Theme.caption }
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText
                    visible: Calendar.accountConfigured
                    text: Calendar.syncStatus; color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.caption }
@@ -1432,6 +1440,7 @@ GlassWindow {
                                    ? remoteCal.modelData.color : "#0a84ff"
                             border.color: Theme.hairline; border.width: 1 }
                         Text { anchors.left: parent.left; anchors.leftMargin: 30
+                               textFormat: Text.PlainText
                                anchors.right: parent.right; anchors.rightMargin: 24
                                anchors.verticalCenter: parent.verticalCenter
                                text: remoteCal.modelData.name
@@ -1458,12 +1467,14 @@ GlassWindow {
                             Calendar.setDefaultCalendar(
                                 remoteCal.modelData.href) } }
                 Text { width: parent.width - 16; x: 8; topPadding: 4
+                       textFormat: Text.PlainText
                        wrapMode: Text.Wrap
                        visible: Calendar.accountConfigured
                        text: Calendar.syncStatus
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.caption }
                 Text { width: parent.width - 16; x: 8; topPadding: 2
+                       textFormat: Text.PlainText
                        wrapMode: Text.Wrap
                        visible: Calendar.syncError.length > 0
                        text: Calendar.syncError; color: win.calRedText
@@ -1746,6 +1757,7 @@ GlassWindow {
                                                    anchors.verticalCenter: parent.verticalCenter
                                                    color: Theme.muted }
                                             Text { anchors.left: parent.left
+                                                   textFormat: Text.PlainText
                                                    anchors.leftMargin: pill.modelData.rrule ? 21 : 9
                                                    anchors.right: parent.right
                                                    anchors.rightMargin: 4
@@ -1969,6 +1981,7 @@ GlassWindow {
                                                 Qt.color(win.colorFor(adPill.modelData.color)).b,
                                                 Theme.dark ? 0.38 : 0.16)
                                             Text { anchors.fill: parent; anchors.leftMargin: 7
+                                                   textFormat: Text.PlainText
                                                    verticalAlignment: Text.AlignVCenter
                                                    text: (adPill.modelData.isMultiDay
                                                           && !adPill.modelData.isSpanStart
@@ -2172,6 +2185,7 @@ GlassWindow {
                                              anchors.topMargin: blk.height < 36 ? 0 : 6
                                              spacing: 1; clip: true
                                         Text { text: blk.modelData.ev.title
+                                               textFormat: Text.PlainText
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Theme.callout
                                                font.weight: Font.DemiBold
@@ -2181,7 +2195,8 @@ GlassWindow {
                                                color: Theme.muted; font.family: Theme.font
                                                font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                                width: parent.width }
-                                        Text { visible: blk.height >= 52
+                                        Text { textFormat: Text.PlainText
+                                               visible: blk.height >= 52
                                                         && blk.modelData.ev.location.length > 0
                                                text: blk.modelData.ev.location
                                                color: Theme.muted; font.family: Theme.font
@@ -2349,7 +2364,8 @@ GlassWindow {
                                         anchors.verticalCenter: parent.verticalCenter
                                         color: win.editorType === "reminder" ? Theme.accent
                                              : win.colorFor(win.editorColor) }
-                                    Text { text: win.editorType === "reminder" ? qsTr("Reminders")
+                                    Text { textFormat: Text.PlainText
+                                           text: win.editorType === "reminder" ? qsTr("Reminders")
                                                : win.calendars.filter(function(c){return c.key===win.editorColor})[0].name
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     GlassIcon { name: "chevron-down"; width: 11; height: 11
@@ -3071,6 +3087,7 @@ GlassWindow {
                                       : (win.editingId.length > 0 ? qsTr("Save") : qsTr("Add Event"))
                         primary: true; onClicked: win.saveInspector() } }
                 Text { visible: Calendar.error.length > 0; text: Calendar.error
+                    textFormat: Text.PlainText
                     color: win.calRedText; font.family: Theme.font; font.pixelSize: Theme.callout
                     width: parent.width; wrapMode: Text.Wrap }
             } }
@@ -3360,6 +3377,7 @@ GlassWindow {
                             Accessible.onPressAction:
                                 win.editorColor = sw.modelData.key } }
                     Text { anchors.verticalCenter: parent.verticalCenter
+                           textFormat: Text.PlainText
                            text: win.calendars.filter(function(c) {
                                return c.key === win.editorColor })[0].name
                            color: Theme.muted; font.family: Theme.font
@@ -3537,6 +3555,7 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } } }
             Text { visible: Calendar.error.length > 0
+                   textFormat: Text.PlainText
                    text: Calendar.error; color: win.calRedText
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    width: parent.width; wrapMode: Text.Wrap }
@@ -3597,10 +3616,12 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.caption } }
                 Text { width: parent.width; wrapMode: Text.Wrap
+                       textFormat: Text.PlainText
                        visible: Calendar.syncError.length > 0
                        text: Calendar.syncError; color: win.calRedText
                        font.family: Theme.font; font.pixelSize: Theme.callout }
                 Text { width: parent.width; wrapMode: Text.Wrap
+                       textFormat: Text.PlainText
                        visible: Calendar.accountConfigured
                        text: Calendar.syncStatus; color: Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -3642,6 +3663,7 @@ GlassWindow {
                                        ? acctCal.modelData.color : "#0a84ff"
                                 border.color: Theme.hairline; border.width: 1 }
                             Text { anchors.left: parent.left; anchors.leftMargin: 34
+                                   textFormat: Text.PlainText
                                    anchors.right: parent.right
                                    anchors.rightMargin: 34
                                    anchors.verticalCenter: parent.verticalCenter
@@ -3677,6 +3699,7 @@ GlassWindow {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.top: parent.top; anchors.margins: 8
                                 Text { width: parent.width; wrapMode: Text.Wrap
+                                       textFormat: Text.PlainText
                                        text: conflictCard.modelData.title
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize

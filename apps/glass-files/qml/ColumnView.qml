@@ -24,6 +24,25 @@ Item {
     // the root does not move.
     property var springLoader: null
     signal paneActivated()
+    signal contextRequested(int row, real x, real y)
+    signal backgroundContext(real x, real y)
+    readonly property bool mirrored:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.enabled: mirrored
+    LayoutMirroring.childrenInherit: true
+    activeFocusOnTab: true
+    property var pendingCollapse: null
+    property var pendingToggle: null
+    property var dragMimeCache: ({})
+    readonly property var entriesCache: ({})
+    property string typeAheadBuffer: ""
+    property double typeAheadAt: 0
+    Timer { id: collapseTimer; interval: 250
+        onTriggered: {
+            if (root.pendingCollapse) {
+                const pc = root.pendingCollapse
+                root.pendingCollapse = null
+                root.select(pc.col, pc.entry, 0, pc.index) } } }
     // A folder DropArea sits inside the pane/column DropAreas;
     // while it is hovered the outer areas must stand down or the
     // drop fires twice (folder + pane folder) and the pane label
@@ -46,38 +65,136 @@ Item {
     function selectAll() {
         const list = entries(columns[activeColumn], refreshTick)
         multiPaths = list.map(function(e) { return e.path })
+        anchorIndex = 0
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].path === selections[activeColumn])
+                anchorIndex = i
+        if (list.length > 0 && !selections[activeColumn])
+            selections = selections.slice(0, activeColumn)
+                .concat([list[0].path])
+        columns = columns.slice(0, activeColumn + 1)
         previewPath = ""; preview = null; previewTags = []
         emitSelection()
     }
-    function moveSelection(dir) {
+    function moveSelection(dir, extend) {
         const list = entries(columns[activeColumn], refreshTick)
         if (list.length === 0) return
         let at = -1
         for (let i = 0; i < list.length; ++i)
             if (list[i].path === selections[activeColumn]) at = i
         const next = Math.max(0, Math.min(list.length - 1,
-                                          at < 0 ? 0 : at + dir))
+            at < 0 ? (dir < 0 ? list.length - 1 : 0) : at + dir))
+        if (extend) {
+            if (anchorIndex < 0) anchorIndex = at < 0 ? next : at
+            multiPaths = []
+            for (let i = Math.min(anchorIndex, next);
+                 i <= Math.max(anchorIndex, next); ++i)
+                multiPaths.push(list[i].path)
+            selections = selections.slice(0, activeColumn)
+                .concat([list[next].path])
+            columns = columns.slice(0, activeColumn + 1)
+            previewPath = ""; preview = null; previewTags = []
+            emitSelection()
+        } else select(activeColumn, list[next], 0, next)
+        revealSelection(activeColumn, next)
+    }
+    function jumpTo(index) {
+        const list = entries(columns[activeColumn], refreshTick)
+        if (list.length === 0) return
+        const next = Math.max(0, Math.min(list.length - 1, index))
         select(activeColumn, list[next], 0, next)
         revealSelection(activeColumn, next)
+    }
+    function currentRow() {
+        const list = entries(columns[activeColumn], refreshTick)
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].path === selections[activeColumn]) return i
+        return -1
+    }
+    function clearSelection(colIndex) {
+        activeColumn = colIndex; multiPaths = []; anchorIndex = -1
+        selections = selections.slice(0, colIndex).concat([""])
+        columns = columns.slice(0, colIndex + 1)
+        previewPath = ""; preview = null; previewTags = []
+        emitSelection()
+    }
+    function openSelection(clickedPath) {
+        const paths = multiPaths.indexOf(clickedPath) >= 0
+            ? multiPaths.slice() : [clickedPath]
+        for (let i = 0; i < paths.length; ++i)
+            root.model.openPath(paths[i])
+    }
+    function refreshAndPrune() {
+        refreshTick++
+        let cols = columns.slice(), sels = selections.slice()
+        for (let c = 0; c < cols.length; ++c) {
+            const list = entries(cols[c], refreshTick)
+            if (sels[c] && !list.some(function(e) {
+                    return e.path === sels[c] })) {
+                cols = cols.slice(0, c + 1)
+                sels = sels.slice(0, c).concat([""])
+                break } }
+        columns = cols; selections = sels
+        if (activeColumn >= columns.length)
+            activeColumn = Math.max(0, columns.length - 1)
+        const activeList = entries(columns[activeColumn], refreshTick)
+        multiPaths = multiPaths.filter(function(p) {
+            return activeList.some(function(e) { return e.path === p }) })
+        if (previewPath.length > 0) {
+            let found = null
+            for (let c = 0; c < columns.length && !found; ++c) {
+                const list = entries(columns[c], refreshTick)
+                for (let i = 0; i < list.length; ++i)
+                    if (list[i].path === previewPath) found = list[i] }
+            if (found) {
+                preview = found
+                previewTags = root.model.tagsForPath(previewPath)
+            } else {
+                previewPath = ""; preview = null; previewTags = [] } }
+        emitSelection()
+    }
+    function revealPreviewItem(item) {
+        if (!item) return
+        const pos = item.mapToItem(previewFlick.contentItem, 0, 0)
+        if (pos.y < previewFlick.contentY)
+            previewFlick.contentY = Math.max(0, pos.y - 8)
+        else if (pos.y + item.height
+                 > previewFlick.contentY + previewFlick.height)
+            previewFlick.contentY = pos.y + item.height
+                - previewFlick.height + 8
     }
     // Left/Right between Miller columns (also routed from the
     // window shortcuts, so no mouse click is needed first).
     function moveColumn(dir) {
-        if (dir < 0 && activeColumn > 0) {
+        // Physical Left/Right; RTL mirrors the column order.
+        const step = root.mirrored ? -dir : dir
+        if (step < 0 && activeColumn > 0) {
             activeColumn--
-            const list = entries(columns[activeColumn], refreshTick)
-            for (let i = 0; i < list.length; ++i)
-                if (list[i].path === selections[activeColumn]) {
-                    select(activeColumn, list[i], 0, i)
-                    revealSelection(activeColumn, i)
-                }
-        } else if (dir > 0 && activeColumn + 1 < columns.length) {
-            const list = entries(columns[activeColumn + 1],
-                                 refreshTick)
-            if (list.length > 0) {
-                select(activeColumn + 1, list[0], 0, 0)
-                revealSelection(activeColumn, 0)
-            }
+            const sel = selections[activeColumn] || ""
+            multiPaths = sel.length > 0 ? [sel] : []
+            anchorIndex = currentRow()
+            emitSelection()
+            revealSelection(activeColumn, Math.max(0, anchorIndex))
+        } else if (step > 0 && activeColumn + 1 < columns.length) {
+            activeColumn++
+            const sel = selections[activeColumn] || ""
+            if (sel.length > 0) {
+                multiPaths = [sel]; anchorIndex = currentRow()
+                emitSelection()
+                revealSelection(activeColumn, Math.max(0, anchorIndex))
+            } else {
+                const list = entries(columns[activeColumn], refreshTick)
+                if (list.length > 0
+                        && activeColumn + 1 >= columns.length
+                        && previewPath.length === 0) {
+                    select(activeColumn, list[0], 0, 0)
+                    revealSelection(activeColumn, 0)
+                } else {
+                    // Empty folder column: focus enters it with
+                    // no selection instead of refusing to move.
+                    multiPaths = []; anchorIndex = -1
+                    emitSelection()
+                    revealSelection(activeColumn, 0) } }
         }
     }
     // Arrow-stepping used to move the selection below the
@@ -95,12 +212,12 @@ Item {
                 }
             }
         }
-        const left = col * 240
-        const span = (columns.length > col + 1
-                      || previewPath.length > 0) ? 480 : 240
+        const left = col * 220
+        const span = 220 + (previewPath.length > 0 ? 260
+                      : columns.length > col + 1 ? 220 : 0)
         if (left < flick.contentX
                 || (span > flick.width
-                    && left + 240 > flick.contentX + flick.width))
+                    && left + 220 > flick.contentX + flick.width))
             flick.contentX = Math.min(
                 Math.max(0, flick.contentWidth - flick.width), left)
         else if (span <= flick.width
@@ -130,29 +247,55 @@ Item {
         emitSelection()
     }
     function entries(path, tick) {
-        // tick is a dependency only: bump it to re-read a column after
-        // tags/filter change without losing the drill-down.
-        return tick >= 0 ? root.model.entriesFor(path) : []
+        // tick is a dependency only: bump it to re-read a column
+        // after tags/filter/sort/hidden/external change without
+        // losing the drill-down. Cached per tick so delegates do
+        // not re-read directories (and reset scroll) on repaint.
+        if (tick < 0) return []
+        if (entriesCache._tick !== tick) {
+            for (const k in entriesCache) delete entriesCache[k]
+            entriesCache._tick = tick }
+        if (entriesCache[path] === undefined)
+            entriesCache[path] = root.model.entriesFor(path)
+        return entriesCache[path]
     }
     function select(colIndex, entry, modifiers, rowIndex) {
         modifiers = modifiers || 0
         const cmd = (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
         const shift = (modifiers & Qt.ShiftModifier) !== 0
-        if ((cmd || shift) && colIndex === activeColumn
-                && multiPaths.length > 0) {
+        if (cmd || shift) {
             const list = entries(columns[colIndex], refreshTick)
-            if (shift && anchorIndex >= 0) {
-                multiPaths = []
+            const sameCol = colIndex === activeColumn
+                && multiPaths.length > 0
+            let next
+            if (shift && sameCol && anchorIndex >= 0) {
+                const range = []
                 for (let i = Math.min(anchorIndex, rowIndex);
                      i <= Math.max(anchorIndex, rowIndex); ++i)
-                    multiPaths.push(list[i].path)
-            } else if (cmd) {
+                    range.push(list[i].path)
+                if (cmd && shift) {
+                    next = multiPaths.slice()
+                    for (let i = 0; i < range.length; ++i)
+                        if (next.indexOf(range[i]) < 0)
+                            next.push(range[i])
+                } else next = range
+            } else if (cmd && !shift && sameCol) {
                 const at = multiPaths.indexOf(entry.path)
-                let next = multiPaths.slice()
-                if (at >= 0) next.splice(at, 1); else next.push(entry.path)
-                multiPaths = next; anchorIndex = rowIndex
-            }
-            selections = selections.slice(0, colIndex).concat([entry.path])
+                next = multiPaths.slice()
+                if (at >= 0) next.splice(at, 1)
+                else next.push(entry.path)
+                anchorIndex = rowIndex
+            } else {
+                // First Cmd/Shift-click in another column (or
+                // with an empty selection) starts the selection
+                // there instead of plain-drilling.
+                next = [entry.path]; anchorIndex = rowIndex }
+            activeColumn = colIndex; multiPaths = next
+            if (next.length === 0)
+                selections = selections.slice(0, colIndex).concat([""])
+            else
+                selections = selections.slice(0, colIndex)
+                    .concat([entry.path])
             columns = columns.slice(0, colIndex + 1)
             previewPath = ""; preview = null; previewTags = []
             emitSelection()
@@ -246,18 +389,23 @@ Item {
                     width: 220; height: row.height; color: "transparent"
                     Rectangle { anchors.right: parent.right; width: 1
                                 height: parent.height; color: Theme.separator }
-                    DropArea { anchors.fill: parent; keys: ["text/uri-list"]
+                    DropArea { id: columnDrop; anchors.fill: parent
+                        keys: ["text/uri-list"]
                         enabled: root.folderDropHover === 0
+                        property string dropAction: ""
+                        onExited: dropAction = ""
                         onEntered: drag => {
                             const a = root.dropHandler
                                 ? root.dropHandler("probe", drag,
                                                    column.colPath, root.model)
                                 : ""
+                            columnDrop.dropAction = a
                             if (a.length > 0)
                                 drag.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
                             else drag.accepted = false }
                         onDropped: drop => {
+                            columnDrop.dropAction = ""
                             const a = root.dropHandler
                                 ? root.dropHandler("drop", drop,
                                                    column.colPath, root.model)
@@ -402,8 +550,7 @@ Item {
                                 ? Qt.CopyAction : Qt.MoveAction
                             Drag.keys: ["text/uri-list",
                                         "application/x-vision-files"]
-                            Drag.mimeData: root.dragMimeFor(
-                                               entryRow.modelData.path)
+                            Drag.mimeData: root.dragMimeCache
                             Drag.hotSpot.x: width / 2
                             Drag.hotSpot.y: height / 2
                             DropArea { id: folderDrop; anchors.fill: parent
@@ -412,6 +559,7 @@ Item {
                                 // Hover released on exit/drop/
                                 // destruction (see FileList).
                                 property bool hoverCounted: false
+                                property bool dropAccepted: false
                                 function endHover() {
                                     if (hoverCounted) {
                                         hoverCounted = false
@@ -424,20 +572,22 @@ Item {
                                             entryRow.modelData.path,
                                             root.model) }
                                 onExited: {
+                                    dropAccepted = false
                                     endHover()
                                     if (root.springLoader)
                                         root.springLoader.disarm(
                                             entryRow.modelData.path,
                                             root.model) }
                                 onEntered: drag => {
-                                    if (!hoverCounted) {
-                                        hoverCounted = true
-                                        root.folderDropHover++ }
                                     const a = root.dropHandler
                                         ? root.dropHandler("probe", drag,
                                               entryRow.modelData.path,
                                               root.model) : ""
                                     if (a.length > 0) {
+                                        dropAccepted = true
+                                        if (!hoverCounted) {
+                                            hoverCounted = true
+                                            root.folderDropHover++ }
                                         drag.accept(a === "move"
                                             ? Qt.MoveAction : Qt.CopyAction)
                                         // Spring: open the next
@@ -457,8 +607,11 @@ Item {
                                                         entryRow.modelData,
                                                         0, entryRow.index)
                                                 }, folderDrop)
-                                    } else drag.accepted = false }
+                                    } else {
+                                        dropAccepted = false
+                                        drag.accepted = false } }
                                 onDropped: drop => {
+                                    dropAccepted = false
                                     endHover()
                                     if (root.springLoader)
                                         root.springLoader.commit()
@@ -482,13 +635,31 @@ Item {
                                 paneActive: root.paneActive
                                 label: entryRow.modelData.displayName
                                        || entryRow.modelData.name } } }
+                    GlassScrollBar { target: list; z: 6
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom }
                     Text { anchors.centerIn: parent; visible: list.count === 0
-                           text: qsTr("Empty"); color: Theme.muted
+                           text: root.model.filter.length > 0
+                                 ? qsTr("No matches") : qsTr("Empty")
+                           textFormat: Text.PlainText
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text
+                           color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead } } }
             // Preview column
             Rectangle { visible: root.previewPath.length > 0
                         width: visible ? 260 : 0; height: row.height
                         color: "transparent"
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: root.preview !== null
+                            ? root.preview.name : ""
+                        MouseArea { anchors.fill: parent; z: 5
+                            acceptedButtons: Qt.RightButton
+                            onClicked: mouse => {
+                                const pt = mapToItem(null, mouse.x,
+                                                     mouse.y)
+                                root.contextRequested(-1, pt.x, pt.y) } }
                 Flickable { id: previewFlick
                             anchors.fill: parent; clip: true
                             contentWidth: width
@@ -518,7 +689,9 @@ Item {
                                 visible: previewImg.visible
                                          && previewImg.status === Image.Ready
                             Image { id: previewImg; anchors.fill: parent
-                                visible: root.preview !== null && root.preview.isImage
+                                visible: root.preview !== null
+                                         && root.preview.isImage
+                                         && !root.model.isArchiveEntryPath(root.previewPath)
                                 source: visible ? root.model.fileUrl(root.previewPath) : ""
                                 asynchronous: true; cache: true
                                 fillMode: Image.PreserveAspectFit
@@ -526,7 +699,9 @@ Item {
                         FileIcon { anchors.centerIn: parent
                                visible: root.preview === null
                                         || !root.preview.isImage
+                                        || root.model.isArchiveEntryPath(root.previewPath)
                                         || previewImg.status === Image.Error
+                                        || previewImg.status === Image.Loading
                                width: 96; height: 96
                                name: root.preview !== null ? root.preview.name : ""
                                suffix: root.preview !== null ? (root.preview.suffix || "") : ""
@@ -534,16 +709,29 @@ Item {
                                isDir: false
                                iconSource: root.preview !== null
                                    ? (root.preview.iconUrl || "") : "" } }
-                    Text { width: parent.width
+                    Text { id: previewName; width: parent.width
                            text: root.preview !== null ? root.preview.name : ""
+                           textFormat: Text.PlainText
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.weight: Font.DemiBold
                            wrapMode: Text.Wrap; maximumLineCount: 3
-                           elide: Text.ElideMiddle }
+                           elide: Text.ElideMiddle
+                           MouseArea { id: previewNameHover
+                               anchors.fill: parent; hoverEnabled: true
+                               acceptedButtons: Qt.NoButton }
+                           GlassTooltip {
+                               text: root.preview !== null
+                                     ? root.preview.name : ""
+                               shown: previewNameHover.containsMouse
+                                      && previewName.truncated } }
                     Text { width: parent.width
                            text: root.preview !== null
-                                 ? root.preview.size + " · " + root.preview.modified
+                                 ? ((root.preview.kind || "").length > 0
+                                    ? root.preview.kind + " · " : "")
+                                   + root.preview.size + " · "
+                                   + root.preview.modified
                                  : ""
+                           textFormat: Text.PlainText
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; wrapMode: Text.Wrap }
                     TagDots { tags: root.previewTags
@@ -558,43 +746,33 @@ Item {
                                 height: 24
                                 radius: height / 2
                                 activeFocusOnTab: true
-                                function remove() {
+                                function remove(restoreFocus) {
                                     root.model.setTagsForPath(
                                         root.previewPath,
                                         root.previewTags.filter(
                                             function(t) {
-                                                return t !== chip.modelData })) }
-                                Keys.onSpacePressed: remove()
-                                Keys.onReturnPressed: remove()
-                                Keys.onEnterPressed: remove()
-                                Keys.onDeletePressed: remove()
+                                                return t !== chip.modelData }))
+                                    if (restoreFocus)
+                                        newTag.forceActiveFocus() }
+                                Keys.onSpacePressed: remove(true)
+                                Keys.onReturnPressed: remove(true)
+                                Keys.onEnterPressed: remove(true)
+                                Keys.onDeletePressed: remove(true)
                                 onActiveFocusChanged:
-                                    if (chip.activeFocus) {
-                                        var pos = chip.mapToItem(
-                                            previewFlick.contentItem,
-                                            0, 0)
-                                        if (pos.y < previewFlick.contentY)
-                                            previewFlick.contentY =
-                                                Math.max(0, pos.y - 8)
-                                        else if (pos.y + chip.height
-                                                 > previewFlick.contentY
-                                                   + previewFlick.height)
-                                            previewFlick.contentY =
-                                                pos.y + chip.height
-                                                - previewFlick.height + 8
-                                    }
+                                    if (chip.activeFocus)
+                                        root.revealPreviewItem(chip)
                                 color: chipArea.pressed ? Theme.selection
-                                     : chipArea.containsMouse
+                                     : chipHover.containsMouse
                                        ? Theme.capsuleHover : Theme.capsule
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.hoverMs } }
                                 border.color: chip.activeFocus
                                               ? Theme.focusRing : Theme.hairline
-                                border.width: chip.activeFocus ? 1 : 1
+                                border.width: chip.activeFocus ? 2 : 1
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Remove tag %1")
                                                       .arg(chip.modelData)
-                                Accessible.onPressAction: remove()
+                                Accessible.onPressAction: remove(true)
                                 Text { id: chipText; anchors.left: parent.left
                                        anchors.right: parent.right
                                        anchors.rightMargin: 22
@@ -602,6 +780,7 @@ Item {
                                        anchors.leftMargin: 10
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: chip.modelData
+                                       textFormat: Text.PlainText
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.subhead }
                                 GlassIcon { anchors.right: parent.right
@@ -610,15 +789,27 @@ Item {
                                        name: "x"; width: 10; height: 10
                                        color: chipArea.containsMouse
                                               ? Theme.text : Theme.muted }
-                                MouseArea { id: chipArea
+                                MouseArea { id: chipHover
                                     anchors.fill: parent; hoverEnabled: true
-                                    onClicked: chip.remove() } } } }
+                                    acceptedButtons: Qt.NoButton }
+                                MouseArea { id: chipArea
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    width: 24; hoverEnabled: true
+                                    onClicked: chip.remove(false) } } } }
                     Row { visible: !root.model.isArchiveEntryPath(root.previewPath)
                           spacing: 8
                         GlassTextField { id: newTag; width: 150
                                          placeholder: qsTr("Add a tag")
+                                         onActiveFocusChanged:
+                                             if (activeFocus)
+                                                 root.revealPreviewItem(newTag)
                                          onAccepted: addTagButton.clicked() }
                         GlassButton { id: addTagButton; label: qsTr("Add")
+                            onActiveFocusChanged:
+                                if (activeFocus)
+                                    root.revealPreviewItem(addTagButton)
                             enabled: newTag.text.trim().length > 0
                             onClicked: {
                                 if (newTag.text.trim().length === 0) return
@@ -626,6 +817,35 @@ Item {
                                     root.previewTags.concat([newTag.text.trim()]))
                                 newTag.text = ""
                             } } }
-                    GlassButton { label: qsTr("Open"); primary: true
-                                  onClicked: root.model.openPath(root.previewPath) } } } } } }
+                    GlassButton { id: openButton
+                                  label: qsTr("Open"); primary: true
+                                  onActiveFocusChanged:
+                                      if (activeFocus)
+                                          root.revealPreviewItem(openButton)
+                                  onClicked: root.model.openPath(root.previewPath) } } }
+                GlassScrollBar { target: previewFlick; z: 6
+                    anchors.right: parent.right; anchors.top: parent.top
+                    anchors.bottom: parent.bottom } } } }
+
+    Rectangle { id: hThumb; z: 10; height: 7; radius: height / 2
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+        visible: flick.contentWidth > flick.width + 1
+        width: visible ? Math.max(36, flick.width * flick.width
+                                  / flick.contentWidth) : 0
+        x: visible && flick.contentWidth > flick.width
+           ? (flick.width - width) * flick.contentX
+             / (flick.contentWidth - flick.width) : 0
+        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.42)
+        MouseArea { anchors.fill: parent; anchors.margins: -4
+            property real startX: 0; property real startContentX: 0
+            onPressed: mouse => { startX = mouse.x
+                                  startContentX = flick.contentX }
+            onPositionChanged: mouse => {
+                if (!pressed) return
+                const span = flick.width - hThumb.width
+                if (span <= 0) return
+                flick.contentX = Math.max(0, Math.min(
+                    flick.contentWidth - flick.width,
+                    startContentX + (mouse.x - startX)
+                        * (flick.contentWidth - flick.width) / span)) } } }
 }

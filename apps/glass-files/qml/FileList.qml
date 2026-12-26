@@ -35,7 +35,52 @@ Item {
     readonly property bool scrolledTop: list.contentY > 2
     property bool dragForceCopy: false // Option/Alt held at press
     property int pendingToggle: -1
+    property int pendingCollapse: -1
     property bool suppressClick: false
+    // batch762 (Testing 759): sort is inert where the model
+    // cannot reorder (Recents keeps recency order); marquee +
+    // drag-mime cache + edge auto-scroll state below.
+    readonly property bool sortEnabled: model.specialMode !== "recents"
+    property var dragMimeCache: ({})
+    property real marqueeX0: 0; property real marqueeY0: 0
+    property real marqueeX1: 0; property real marqueeY1: 0
+    property bool marqueeActive: false
+    property var marqueeBase: []
+    property real dragPointerX: 0; property real dragPointerY: 0
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
+    function openSelection(row) {
+        const rows = selectedRows.indexOf(row) >= 0 ? selectedRows : [row]
+        let paths = []
+        for (let i = 0; i < rows.length; ++i) {
+            const m = model.infoMap(rows[i]); if (m.path) paths.push(m.path) }
+        // Paths captured first: opening a folder navigates and
+        // would renumber every later row index.
+        for (let i = 0; i < paths.length; ++i) model.openPath(paths[i])
+    }
+    function bgPress(mx, my, modifiers, button) {
+        paneActivated()
+        if (button !== Qt.LeftButton) return
+        marqueeX0 = marqueeX1 = mx; marqueeY0 = marqueeY1 = my
+        marqueeActive = true
+        marqueeBase = (modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                      ? selectedRows.slice() : []
+        if (marqueeBase.length === 0 && selectedRows.length > 0) {
+            selectedRows = []; selectionChanged([]) }
+    }
+    function bgMove(mx, my) {
+        if (!marqueeActive) return
+        marqueeX1 = mx; marqueeY1 = my
+        const top = Math.min(marqueeY0, my) + list.contentY
+        const bot = Math.max(marqueeY0, my) + list.contentY
+        let rows = marqueeBase.slice()
+        for (let i = 0; i < model.count; ++i) {
+            const it = list.itemAtIndex(i)
+            const y0 = it ? it.y : i * 24, y1 = y0 + (it ? it.height : 24)
+            if (y1 > top && y0 < bot && rows.indexOf(i) < 0) rows.push(i) }
+        selectedRows = rows; selectionChanged(rows)
+    }
+    function bgRelease() { marqueeActive = false }
     function dragPaths(row) {
         const rows = selectedRows.indexOf(row) >= 0 ? selectedRows : [row]
         let out = []
@@ -70,20 +115,32 @@ Item {
             pendingToggle = row; return
         }
         pendingToggle = -1
+        // Plain press on one of many keeps the selection for a
+        // possible drag; release without drag collapses to it.
+        pendingCollapse = (!(modifiers & (Qt.ShiftModifier
+                              | Qt.ControlModifier | Qt.MetaModifier))
+                           && selectedRows.length > 1
+                           && selectedRows.indexOf(row) >= 0) ? row : -1
         if (modifiers & Qt.ShiftModifier) clickRow(row, modifiers)
         else if (selectedRows.indexOf(row) < 0) clickRow(row, modifiers)
     }
     function releaseRow(row) {
-        if (suppressClick) { suppressClick = false; pendingToggle = -1; return }
+        if (suppressClick) { suppressClick = false; pendingToggle = -1
+                              pendingCollapse = -1; return }
         if (pendingToggle === row) {
             pendingToggle = -1; clickRow(row, Qt.ControlModifier)
+        } else if (pendingCollapse === row) {
+            pendingCollapse = -1; clickRow(row, 0)
         }
     }
     function clickRow(row, modifiers) {
         let rows = selectedRows.slice()
         if ((modifiers & Qt.ShiftModifier) && rows.length > 0) {
-            const from = rows[rows.length - 1]; rows = []
-            for (let i = Math.min(from, row); i <= Math.max(from, row); ++i) rows.push(i)
+            const from = rows[rows.length - 1]
+            // Ctrl+Shift adds the range (union), plain Shift replaces.
+            if (!(modifiers & (Qt.ControlModifier | Qt.MetaModifier))) rows = []
+            for (let i = Math.min(from, row); i <= Math.max(from, row); ++i)
+                if (rows.indexOf(i) < 0) rows.push(i)
         } else if (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) {
             const at = rows.indexOf(row)
             if (at >= 0) rows.splice(at, 1); else rows.push(row)
@@ -101,37 +158,40 @@ Item {
             // Date 115 frame px), header hairline separators
             // between columns, sort chevron at the far right.
             model: [
-                { label: qsTr("Name"), key: "name", x: 38, w: 0 },
-                { label: qsTr("Size"), key: "size", x: -304, w: 76 },
-                { label: qsTr("Kind"), key: "kind", x: -220, w: 92 },
-                { label: qsTr("Date Added"), key: "added", x: -124, w: 118 } ]
+                { label: qsTr("Name"), key: "name", w: 0 },
+                { label: qsTr("Size"), key: "size", w: 68 },
+                { label: qsTr("Kind"), key: "kind", w: 84 },
+                { label: qsTr("Date Added"), key: "added", w: 118 } ]
             delegate: Item {
                 id: colHead; required property var modelData
                 visible: colHead.modelData.key !== "added" || root.showAdded
                          ? (colHead.modelData.key !== "kind" || root.showKind)
                          : false
-                x: colHead.modelData.x < 0
-                   ? header.width + colHead.modelData.x
-                      + (!root.showAdded && colHead.modelData.key !== "added" ? 108 : 0)
-                      + (!root.showKind && colHead.modelData.key === "size" ? 92 : 0)
-                   : colHead.modelData.x
-                // Name column flexes over the columns actually
-                // shown (hidden Date/Kind used to shrink its
-                // hover/focus box to a stub).
+                // Header boxes sit exactly over their value
+                // columns (list margins 6 + row margins 8/16).
+                function colX(key) {
+                    const W = header.width
+                    if (key === "added") return W - 138
+                    if (key === "kind") return root.showAdded ? W - 238 : W - 104
+                    if (key === "size") return root.showAdded ? W - 322
+                        : root.showKind ? W - 188 : W - 88
+                    return 38 }
+                x: colX(colHead.modelData.key)
                 width: colHead.modelData.w > 0 ? colHead.modelData.w
-                     : Math.max(80, header.width - 38
-                         - (root.showAdded ? 108 : 0)
-                         - 84 - (root.showKind ? 100 : 8))
+                     : Math.max(60, colX("size") - 46)
                 height: header.height
-                activeFocusOnTab: true
+                activeFocusOnTab: visible && root.sortEnabled
+                onVisibleChanged: if (!visible && activeFocus) focus = false
                 function sort() {
+                    if (!root.sortEnabled) return
+                    root.paneActivated()
                     if (root.model.sortKey === modelData.key)
-                        root.model.sortAscending = !root.model.sortAscending
-                    else { root.model.sortKey = modelData.key
-                           root.model.sortAscending = true } }
-                Keys.onSpacePressed: sort()
-                Keys.onReturnPressed: sort()
-                Keys.onEnterPressed: sort()
+                        root.model.applySort(modelData.key,
+                                             !root.model.sortAscending)
+                    else root.model.applySort(modelData.key, true) }
+                Keys.onSpacePressed: event => { if (!event.isAutoRepeat) sort() }
+                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) sort() }
+                Keys.onEnterPressed: event => { if (!event.isAutoRepeat) sort() }
                 Rectangle { anchors.fill: parent
                     anchors.topMargin: 3; anchors.bottomMargin: 3
                     anchors.leftMargin: -6; anchors.rightMargin: 2
@@ -162,7 +222,7 @@ Item {
                 Row { anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     spacing: 3
-                    Text { id: headText
+                    Text { id: headText; textFormat: Text.PlainText
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.min(implicitWidth, colHead.width - 16)
                         elide: Text.ElideRight
@@ -172,29 +232,28 @@ Item {
                                                          : Theme.muted
                         font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: root.model.sortKey === colHead.modelData.key
-                                     ? Font.DemiBold : Font.Normal } }
-                GlassIcon { anchors.verticalCenter: parent.verticalCenter
-                        anchors.right: parent.right; anchors.rightMargin: 2
-                        visible: false // single indicator below
+                                     ? Font.DemiBold : Font.Normal }
+                    GlassIcon { anchors.verticalCenter: parent.verticalCenter
+                        visible: root.model.sortKey === colHead.modelData.key
                         name: "chevron-down"; width: 10; height: 10
                         color: Theme.muted
                         rotation: root.model.sortAscending ? 180 : 0
                         Behavior on rotation { NumberAnimation {
                             duration: Theme.reduceMotion ? 0 : Theme.fadeMs
-                            easing.type: Easing.OutCubic } } }
+                            easing.type: Easing.OutCubic } } } }
                 MouseArea { id: headArea; anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: colHead.sort() }
+                            enabled: root.sortEnabled
+                            onClicked: { colHead.forceActiveFocus()
+                                         colHead.sort() }
+                            onWheel: wheel => {
+                                const maxY = Math.max(0, list.contentHeight
+                                                         - list.height)
+                                list.contentY = Math.max(0, Math.min(maxY,
+                                    list.contentY
+                                    - wheel.angleDelta.y / 120 * 72)) } }
             }
         }
-        GlassIcon { anchors.verticalCenter: parent.verticalCenter
-            anchors.right: parent.right; anchors.rightMargin: 4
-            name: "chevron-down"; width: 10; height: 10
-            color: Theme.muted
-            rotation: root.model.sortAscending ? 180 : 0
-            Behavior on rotation { NumberAnimation {
-                duration: Theme.reduceMotion ? 0 : Theme.fadeMs
-                easing.type: Easing.OutCubic } } }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
             anchors.leftMargin: 8; anchors.right: parent.right
             anchors.rightMargin: 8; height: 1; color: Theme.separator }
@@ -210,7 +269,11 @@ Item {
             delegate: Rectangle { required property int index
                 width: parent.width; height: 24; radius: 6
                 y: index * 48 + 24 - (list.contentY % 48)
-                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.045)
+                // No zebra under Increase Contrast (bands were
+                // fixed-alpha with no IC step); grouped rows are
+                // taller than 24 so bands are decoration only.
+                color: Theme.increaseContrast ? "transparent"
+                     : Theme.dark ? Qt.rgba(1, 1, 1, 0.045)
                                   : Qt.rgba(0, 0, 0, 0.028) } } }
     ListView {
         id: list; anchors.top: header.bottom; anchors.bottom: parent.bottom
@@ -218,6 +281,8 @@ Item {
         anchors.leftMargin: 6; anchors.rightMargin: 6
         anchors.topMargin: 2; clip: true; model: root.model
         interactive: !root.dragging
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("%1 items").arg(root.model.count)
         delegate: Item {
             id: row
             required property int index; required property string name
@@ -237,7 +302,9 @@ Item {
             readonly property bool isSelected:
                 root.selectedRows.indexOf(row.index) >= 0
             width: list.width; height: 24 + row.headerH
-            Text { visible: row.headerH > 0
+            Text { visible: row.headerH > 0; textFormat: Text.PlainText
+                Accessible.role: Accessible.Heading
+                Accessible.name: row.groupLabel
                 anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.right: parent.right; anchors.rightMargin: 8
                 anchors.bottom: rowBg.top; anchors.bottomMargin: 4
@@ -264,14 +331,23 @@ Item {
                    // doubled the alpha: #f1 vs video #f4)
                    : "transparent"
             Accessible.role: Accessible.ListItem
+            Accessible.focusable: true
             Accessible.name: row.displayName
-            Accessible.description: row.kind
+            Accessible.description: row.kind + ", " + row.size
+                + (row.added.length > 0 ? ", " + row.added : "")
                 + (row.tags.length > 0
                    ? qsTr(", tagged %1").arg(row.tags.join(", ")) : "")
             Accessible.selected:
                 root.selectedRows.indexOf(row.index) >= 0
-            Accessible.onPressAction: root.clickRow(row.index, 0)
-            border.width: folderDrop.containsDrag ? 2 : 0
+            Accessible.onPressAction: root.openSelection(row.index)
+            Accessible.onShowMenuAction: {
+                if (root.selectedRows.indexOf(row.index) < 0)
+                    root.clickRow(row.index, 0)
+                const p = rowBg.mapToItem(null, 40, 12)
+                root.contextRequested(row.index, p.x, p.y) }
+            activeFocusOnTab: true
+            border.width: folderDrop.containsDrag && folderDrop.dropAccepted ? 2
+                        : activeFocus ? 1 : 0
             border.color: Theme.focusRing
             opacity: dragHandler.active ? 0.55 : 1
             Behavior on opacity { NumberAnimation {
@@ -304,7 +380,7 @@ Item {
                 width: visible ? 84 : 0; anchors.right: addedText.left
                 anchors.rightMargin: root.showAdded ? 16 : 8
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.kind; elide: Text.ElideRight
+                textFormat: Text.PlainText; text: row.kind; elide: Text.ElideRight
                 color: row.isSelected && root.paneActive ? Theme.text
                                                          : Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -312,7 +388,7 @@ Item {
                 width: visible ? 118 : 0; anchors.right: parent.right
                 anchors.rightMargin: visible ? 8 : 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.added; elide: Text.ElideRight
+                textFormat: Text.PlainText; text: row.added; elide: Text.ElideRight
                 color: row.isSelected && root.paneActive ? Theme.text
                                                          : Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -328,7 +404,12 @@ Item {
                         const p = area.mapToItem(null, mouse.x, mouse.y)
                         root.contextRequested(row.index, p.x, p.y)
                     } else root.releaseRow(row.index) }
-                onDoubleClicked: root.model.openIndex(row.index) }
+                onDoubleClicked: mouse => {
+                    if (mouse.button !== Qt.LeftButton) return
+                    if (mouse.modifiers & (Qt.ControlModifier
+                            | Qt.MetaModifier | Qt.ShiftModifier)) return
+                    root.pendingCollapse = -1
+                    root.openSelection(row.index) } }
             DragHandler { id: dragHandler; target: null
                 acceptedButtons: Qt.LeftButton; dragThreshold: 10
                 grabPermissions: PointerHandler.CanTakeOverFromItems
@@ -336,14 +417,21 @@ Item {
                 onActiveChanged: {
                     root.dragging = active
                     if (active) { root.paneActivated()
-                                   root.suppressClick = true } } }
+                                   root.suppressClick = true
+                                   root.pendingCollapse = -1
+                                   root.dragMimeCache =
+                                       root.dragMime(row.index) } }
+                onCentroidChanged: {
+                    root.dragPointerX = centroid.scenePosition.x
+                    root.dragPointerY = centroid.scenePosition.y }
+                Component.onDestruction: if (active) root.dragging = false }
             Drag.active: dragHandler.active
             Drag.dragType: Drag.Automatic
             Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
             Drag.proposedAction: root.dragForceCopy ? Qt.CopyAction
                                                      : Qt.MoveAction
             Drag.keys: ["text/uri-list", "application/x-vision-files"]
-            Drag.mimeData: root.dragMime(row.index)
+            Drag.mimeData: root.dragMimeCache
             Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
             DropArea { id: folderDrop; anchors.fill: parent
                 enabled: row.isDir; keys: ["text/uri-list"]
@@ -353,7 +441,9 @@ Item {
                 // onExited may never fire -- a stuck count would keep
                 // the pane background DropArea disabled for good.
                 property bool hoverCounted: false
+                property bool dropAccepted: false
                 function endHover() {
+                    dropAccepted = false
                     if (hoverCounted) {
                         hoverCounted = false
                         root.folderDropHover =

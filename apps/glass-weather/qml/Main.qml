@@ -171,6 +171,7 @@ GlassWindow {
         sheetWidth: 420; sheetHeight: 260
         Column { anchors.fill: parent; spacing: 16
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: win.pendingRename >= 0
@@ -1105,6 +1106,7 @@ GlassWindow {
                                 parent.width - Theme.sidebarWidth - 48)
                  height: 38
         Text { id: copyNoteText; anchors.centerIn: parent
+               textFormat: Text.PlainText
                width: parent.width - 32; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: win.copyNote; color: Theme.text
@@ -1158,6 +1160,7 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    leftPadding: 8; topPadding: 6; bottomPadding: 6 }
             Text { visible: !Weather.searching
+                   textFormat: Text.PlainText
                            && Weather.searchNote.length > 0
                    text: Weather.searchNote; color: Theme.muted
                    wrapMode: Text.Wrap; width: parent.width - 16
@@ -1188,11 +1191,13 @@ GlassWindow {
                              anchors.verticalCenter: parent.verticalCenter
                              spacing: 2
                         Text { text: searchRow.modelData.name
+                               textFormat: Text.PlainText
                                width: searchRow.width - 48
                                elide: Text.ElideRight
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
                         Text { text: searchRow.modelData.region
+                               textFormat: Text.PlainText
                                width: searchRow.width - 48
                                elide: Text.ElideRight
                                color: Theme.muted; font.family: Theme.font
@@ -1378,6 +1383,7 @@ GlassWindow {
                                                 ? 22 : 0)
                                          spacing: 0
                                     Text { width: parent.width
+                                           textFormat: Text.PlainText
                                            elide: Text.ElideRight
                                            color: Weather.locating
                                                   ? win.sideMuted : win.sideInk
@@ -1390,6 +1396,7 @@ GlassWindow {
                                                ? win.displayName(win.currentPlace)
                                                : qsTr("Current Location") }
                                     Text { width: parent.width
+                                           textFormat: Text.PlainText
                                            elide: Text.ElideRight
                                            color: win.sideMuted
                                            font.family: Theme.font
@@ -1405,6 +1412,7 @@ GlassWindow {
                                         enabled: !Weather.locating
                                         onClicked: Weather.useCurrentLocation() } }
                         Text { visible: Weather.locationNote.length > 0
+                               textFormat: Text.PlainText
                                width: parent.width; wrapMode: Text.Wrap
                                color: win.sideMuted; font.family: Theme.font
                                font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
@@ -1532,6 +1540,7 @@ GlassWindow {
                                             visible: placeCard.modelData.isCurrentLocation === true
                                             anchors.verticalCenter: parent.verticalCenter }
                                         Text { text: win.displayName(placeCard.modelData)
+                                               textFormat: Text.PlainText
                                                width: parent.width
                                                    - (placeCard.modelData.isCurrentLocation
                                                       ? 16 : 0)
@@ -1542,6 +1551,7 @@ GlassWindow {
                                                font.weight: Font.DemiBold
                                                anchors.verticalCenter: parent.verticalCenter } }
                                     Text { width: parent.width
+                                           textFormat: Text.PlainText
                                            elide: Text.ElideRight
                                            color: Qt.rgba(1,1,1,0.9)
                                            font.family: Theme.font
@@ -1554,6 +1564,7 @@ GlassWindow {
                                                : placeCard.modelData.region }
                                     Item { width: 1; height: 8 }
                                     Text { color: Qt.rgba(1,1,1,0.9)
+                                           textFormat: Text.PlainText
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            width: parent.width
@@ -1571,6 +1582,7 @@ GlassWindow {
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 0
                                     Text { anchors.right: parent.right
+                                           textFormat: Text.PlainText
                                            text: placeCard.modelData.hasData
                                                ? win.temp(placeCard.modelData.temp)
                                                : "—"
@@ -1579,6 +1591,7 @@ GlassWindow {
                                            font.pixelSize: Theme.title1
                                            font.weight: Font.Light }
                                     Text { anchors.right: parent.right
+                                           textFormat: Text.PlainText
                                            visible: placeCard.modelData.hasData === true
                                            color: Qt.rgba(1,1,1,0.9)
                                            font.family: Theme.font
@@ -1609,6 +1622,7 @@ GlassWindow {
                                                     height: 11; color: "white"
                                                     anchors.verticalCenter: parent.verticalCenter }
                                         Text { anchors.verticalCenter: parent.verticalCenter
+                                               textFormat: Text.PlainText
                                                color: "white"
                                                font.family: Theme.font
                                                font.pixelSize: Theme.caption
@@ -1875,6 +1889,7 @@ GlassWindow {
                              implicitHeight: errText.implicitHeight + 20
                              border.color: Theme.danger
                     Text { id: errText; x: 14; y: 10
+                           textFormat: Text.PlainText
                            width: parent.width - 28; wrapMode: Text.Wrap
                            text: Weather.error; color: Theme.text
                            font.family: Theme.font
@@ -1901,6 +1916,7 @@ GlassWindow {
                                         color: "white"
                                         anchors.verticalCenter: parent.verticalCenter }
                             Text { anchors.verticalCenter: parent.verticalCenter
+                                   textFormat: Text.PlainText
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: Theme.title3
                                    font.weight: Font.DemiBold
@@ -1915,6 +1931,7 @@ GlassWindow {
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    text: qsTr("· from last fetched forecast") } }
                         Text { width: parent.width; elide: Text.ElideRight
+                               textFormat: Text.PlainText
                                color: Qt.rgba(1,1,1,0.9)
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
@@ -1934,6 +1951,7 @@ GlassWindow {
                                                     alertRow.modelData.severity)
                                                 anchors.verticalCenter: parent.verticalCenter
                                         Text { id: sevText; anchors.centerIn: parent
+                                               textFormat: Text.PlainText
                                                // Dark ink on the pale fills
                                                // (watch yellow, warning
                                                // orange ~2.4:1 under white);
@@ -1955,6 +1973,7 @@ GlassWindow {
                                                text: win.severityLabel(
                                                    alertRow.modelData.severity) } }
                                     Text { anchors.verticalCenter: parent.verticalCenter
+                                           textFormat: Text.PlainText
                                            color: "white"; font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold
@@ -1965,6 +1984,7 @@ GlassWindow {
                                            elide: Text.ElideRight
                                            text: alertRow.modelData.title }
                                     Text { id: alertWhen
+                                           textFormat: Text.PlainText
                                            anchors.verticalCenter: parent.verticalCenter
                                            color: Qt.rgba(1,1,1,0.75)
                                            font.family: Theme.font
@@ -1973,6 +1993,7 @@ GlassWindow {
                                            elide: Text.ElideRight
                                            text: alertRow.modelData.when } }
                                 Text { width: parent.width; wrapMode: Text.Wrap
+                                       textFormat: Text.PlainText
                                        color: Qt.rgba(1,1,1,0.92)
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
@@ -1982,6 +2003,7 @@ GlassWindow {
                                        text: alertRow.modelData.detail }
                                 Row { spacing: 10; width: parent.width
                                     Text { color: Qt.rgba(1,1,1,0.65)
+                                           textFormat: Text.PlainText
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            width: Math.min(implicitWidth,
@@ -1997,6 +2019,7 @@ GlassWindow {
                                     // underline doubles as the focus
                                     // cue on the red alert plate.
                                     Text { id: moreText; color: "white"
+                                           textFormat: Text.PlainText
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            font.weight: Font.DemiBold
@@ -2038,6 +2061,7 @@ GlassWindow {
                                             width: parent.width; height: 1
                                             color: Qt.rgba(1,1,1,0.25) } } }
                         Text { visible: win.place !== null
+                               textFormat: Text.PlainText
                                         && win.place.alertsNote !== undefined
                                width: parent.width; wrapMode: Text.Wrap
                                color: Qt.rgba(1,1,1,0.65)
@@ -2053,6 +2077,7 @@ GlassWindow {
                                 color: Qt.rgba(1,1,1,0.92)
                                 anchors.verticalCenter: parent.verticalCenter }
                     Text { anchors.verticalCenter: parent.verticalCenter
+                           textFormat: Text.PlainText
                            color: Qt.rgba(1,1,1,0.90)
                            width: Math.min(implicitWidth, mainCol.width - 30)
                            elide: Text.ElideRight
@@ -2099,6 +2124,7 @@ GlassWindow {
                                       enabled: !Weather.locating
                                       onClicked: Weather.useCurrentLocation() }
                         Text { width: parent.width; wrapMode: Text.Wrap
+                               textFormat: Text.PlainText
                                horizontalAlignment: Text.AlignHCenter
                                visible: Weather.locationNote.length > 0
                                text: Weather.locationNote
@@ -2117,6 +2143,7 @@ GlassWindow {
                              implicitHeight: 190
                     Column { anchors.centerIn: parent; spacing: 8; width: 380
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                width: parent.width
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
@@ -2124,6 +2151,7 @@ GlassWindow {
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title1; font.weight: Font.DemiBold }
                         Text { width: parent.width; wrapMode: Text.Wrap
+                               textFormat: Text.PlainText
                                horizontalAlignment: Text.AlignHCenter
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.fontSize
@@ -2142,6 +2170,7 @@ GlassWindow {
                                ? 236 : 216
                     Column { anchors.centerIn: parent; spacing: 0
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                text: win.place ? win.displayName(win.place) : ""
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                elide: Text.ElideRight
@@ -2149,6 +2178,7 @@ GlassWindow {
                                color: "white"; font.family: Theme.font
                                font.pixelSize: 28; font.weight: Font.Medium }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
@@ -2166,10 +2196,12 @@ GlassWindow {
                                color: Qt.rgba(1,1,1,0.9)
                                font.family: Theme.font; font.pixelSize: Theme.callout }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                text: win.hasData ? win.temp(win.place.temp) : ""
                                color: "white"; font.family: Theme.font
                                font.pixelSize: 84; font.weight: Font.Light }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
@@ -2177,6 +2209,7 @@ GlassWindow {
                                color: "white"; font.family: Theme.font
                                font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
@@ -2186,6 +2219,7 @@ GlassWindow {
                                    ? qsTr("H:") + win.temp(win.place.hi)
                                      + qsTr("  L:") + win.temp(win.place.lo) : "" }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
@@ -2202,6 +2236,7 @@ GlassWindow {
                                           + (win.clockTick, "")
                                         : "") : "" }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               textFormat: Text.PlainText
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
@@ -2238,10 +2273,12 @@ GlassWindow {
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Text { color: "white"; font.family: Theme.font
+                                   textFormat: Text.PlainText
                                    font.pixelSize: 30; font.weight: Font.Light
                                    text: win.hasData && win.place.aqi !== undefined
                                        ? win.place.aqi : "—" }
                             Text { color: "white"; font.family: Theme.font
+                                   textFormat: Text.PlainText
                                    width: parent.width; elide: Text.ElideRight
                                    font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                                    text: win.hasData && win.place.aqi !== undefined
@@ -2268,6 +2305,7 @@ GlassWindow {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
                             Text { width: parent.width; wrapMode: Text.Wrap
+                                   textFormat: Text.PlainText
                                    maximumLineCount: 2; elide: Text.ElideRight
                                    lineHeight: Theme.lineHeightBody
                                    color: Qt.rgba(1,1,1,0.92)
@@ -2467,6 +2505,7 @@ GlassWindow {
                                     y: parent.height / 2 - 34
                                     color: Qt.rgba(0,0,0,0.55)
                                     Text { id: mapChipText
+                                           textFormat: Text.PlainText
                                         anchors.centerIn: parent
                                         width: parent.width - 16
                                         elide: Text.ElideRight
@@ -2496,6 +2535,7 @@ GlassWindow {
                                         height: mapNoteText.implicitHeight + 12
                                         color: Qt.rgba(0,0,0,0.55)
                                         Text { id: mapNoteText; x: 8; y: 6
+                                               textFormat: Text.PlainText
                                             width: mapArea.width - 32
                                             wrapMode: Text.Wrap
                                             maximumLineCount: 3
@@ -2561,6 +2601,7 @@ GlassWindow {
                                     border.width: 1; border.color: "white"
                                     visible: mapArea.activeFocus } }
                             Text { width: parent.width; elide: Text.ElideRight
+                                   textFormat: Text.PlainText
                                    color: Qt.rgba(1,1,1,0.85)
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout
@@ -2584,6 +2625,7 @@ GlassWindow {
                                    color: Qt.rgba(1,1,1,0.90); font.family: Theme.font
                                    font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
                             Text { width: parent.width - 130
+                                   textFormat: Text.PlainText
                                    horizontalAlignment: Text.AlignRight
                                    elide: Text.ElideRight
                                    color: "#d6ecff"; font.family: Theme.font
@@ -2660,6 +2702,7 @@ GlassWindow {
                                                           .arg(win.snow(modelData.snowfall))
                                                     : "")
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               textFormat: Text.PlainText
                                                width: parent.width
                                                horizontalAlignment: Text.AlignHCenter
                                                elide: Text.ElideRight
@@ -2676,6 +2719,7 @@ GlassWindow {
                                             kind: parent.modelData.kind
                                             isDay: parent.modelData.isDay }
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               textFormat: Text.PlainText
                                                width: parent.width
                                                horizontalAlignment: Text.AlignHCenter
                                                elide: Text.ElideRight
@@ -2685,6 +2729,7 @@ GlassWindow {
                                                font.pixelSize: 14
                                                font.weight: Font.DemiBold }
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               textFormat: Text.PlainText
                                                width: parent.width
                                                horizontalAlignment: Text.AlignHCenter
                                                elide: Text.ElideRight
@@ -2727,6 +2772,7 @@ GlassWindow {
                                    font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Text { width: parent.width - 300
+                                   textFormat: Text.PlainText
                                    horizontalAlignment: Text.AlignRight
                                    elide: Text.ElideRight
                                    color: Qt.rgba(1,1,1,0.90)
@@ -2815,6 +2861,7 @@ GlassWindow {
                                              width - padX, height - 4)
                             } }
                         Text { width: parent.width; elide: Text.ElideRight
+                               textFormat: Text.PlainText
                                color: Qt.rgba(1,1,1,0.85)
                                font.family: Theme.font
                                font.pixelSize: Theme.caption
@@ -2865,6 +2912,7 @@ GlassWindow {
                                           ? qsTr(", gusts to %1").arg(win.wind(dayRow.modelData.gustMax))
                                           : "")
                                 Text { anchors.left: parent.left
+                                       textFormat: Text.PlainText
                                        anchors.verticalCenter: parent.verticalCenter
                                        width: 58; elide: Text.ElideRight
                                        text: dayRow.modelData.day
@@ -2877,6 +2925,7 @@ GlassWindow {
                                     width: 26; height: 26
                                     kind: dayRow.modelData.kind; isDay: true }
                                 Text { x: 96; width: 150
+                                       textFormat: Text.PlainText
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: dayRow.modelData.condition
                                            + (dayRow.modelData.sunshineHours !== undefined
@@ -2887,6 +2936,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Text { x: 250; width: 46
+                                       textFormat: Text.PlainText
                                        anchors.verticalCenter: parent.verticalCenter
                                        horizontalAlignment: Text.AlignRight
                                        text: dayRow.modelData.precipProb > 0
@@ -2895,6 +2945,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.subhead }
                                 Text { id: loText; width: 38
+                                       textFormat: Text.PlainText
                                        anchors.right: rangeTrack.left
                                        anchors.rightMargin: 8
                                        anchors.verticalCenter: parent.verticalCenter
@@ -2939,6 +2990,7 @@ GlassWindow {
                                             GradientStop { position: 1
                                                            color: "#f2a13d" } } } }
                                 Text { id: hiText; width: 38
+                                       textFormat: Text.PlainText
                                        anchors.right: parent.right
                                        anchors.verticalCenter: parent.verticalCenter
                                        horizontalAlignment: Text.AlignRight
@@ -2995,6 +3047,7 @@ GlassWindow {
                                           ? qsTr(", UV max %1").arg(Number(compRow.modelData.uvMax).toFixed(1))
                                           : "")
                                 Text { anchors.left: parent.left
+                                       textFormat: Text.PlainText
                                        anchors.verticalCenter: parent.verticalCenter
                                        width: 150; elide: Text.ElideRight
                                        text: compRow.modelData.name
@@ -3005,6 +3058,7 @@ GlassWindow {
                                        font.weight: compRow.modelData.selected
                                            ? Font.DemiBold : Font.Normal }
                                 Text { x: 158; width: 170
+                                       textFormat: Text.PlainText
                                        anchors.verticalCenter: parent.verticalCenter
                                        elide: Text.ElideRight
                                        text: compRow.modelData.condition || ""
@@ -3012,6 +3066,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Text { anchors.right: compDelta.left
+                                       textFormat: Text.PlainText
                                        anchors.rightMargin: 10
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: compRow.modelData.tempC !== undefined
@@ -3021,6 +3076,7 @@ GlassWindow {
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold }
                                 Text { id: compDelta; width: 120
+                                       textFormat: Text.PlainText
                                        anchors.right: parent.right
                                        anchors.verticalCenter: parent.verticalCenter
                                        horizontalAlignment: Text.AlignRight
@@ -3221,6 +3277,7 @@ GlassWindow {
                                               : Qt.rgba(1,1,1,0.92)
                                        font.family: Theme.font; font.pixelSize: Theme.caption } }
                             Text { width: parent.width
+                                   textFormat: Text.PlainText
                                    horizontalAlignment: Text.AlignHCenter
                                    elide: Text.ElideRight
                                    color: Theme.reduceTransparency
@@ -3374,6 +3431,7 @@ GlassWindow {
                                         cx, cy - 6)
                                 } }
                             Text { width: parent.width; elide: Text.ElideRight
+                                   textFormat: Text.PlainText
                                    color: Qt.rgba(1,1,1,0.90)
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
@@ -3966,6 +4024,7 @@ GlassWindow {
                       visible: win.place !== null; spacing: 10
                     Column { width: footerRow.width - 60; spacing: 4
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           textFormat: Text.PlainText
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                            text: win.hasData
@@ -4009,6 +4068,7 @@ GlassWindow {
                      width: parent.width - 40
                 Row { width: parent.width
                     Text { text: win.popTitle; color: Qt.rgba(1,1,1,0.75)
+                           textFormat: Text.PlainText
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
@@ -4028,10 +4088,12 @@ GlassWindow {
                         MouseArea { anchors.fill: parent
                                     onClicked: win.popKey = "" } } }
                 Text { text: win.popValue; color: "white"
+                       textFormat: Text.PlainText
                        width: parent.width; elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: 34
                        font.weight: Font.Light }
                 Text { visible: win.popSub.length > 0
+                       textFormat: Text.PlainText
                        text: win.popSub; color: Qt.rgba(1,1,1,0.88)
                        width: parent.width; wrapMode: Text.Wrap
                        font.family: Theme.font
@@ -4107,6 +4169,7 @@ GlassWindow {
                             ctx.fillText(daily[j].day, j * bw + bw / 2, 122) }
                     } }
                 Text { width: parent.width; wrapMode: Text.Wrap
+                       textFormat: Text.PlainText
                        color: Qt.rgba(1,1,1,0.65); font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        text: win.popKey === "moon"

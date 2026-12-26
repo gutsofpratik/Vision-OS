@@ -10,6 +10,9 @@ import QtQuick
 Rectangle {
     id: root
     property string label: ""
+    // AT name when the visible label alone is ambiguous
+    // (e.g. one Remove per ACL principal, batch772).
+    property string accessibleName: ""
     property string accessibleName: "" // AT override (batch447: "Apply Title")
     property color labelColor: "transparent" // override (destructive red text)
     property bool primary: false

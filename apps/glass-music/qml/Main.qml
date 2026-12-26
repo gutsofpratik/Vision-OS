@@ -173,8 +173,25 @@ GlassWindow {
     readonly property bool shuffle: Music.shuffle
     readonly property bool repeat: Music.repeatOne
     property real seekDrag: -1      // 0..1 while dragging, else -1
-    property string sortKey: ""      // "" = view order; title|artist|album|format|size
-    property bool sortAscending: true
+    // Sort is per view/playlist/filter (batch787 F1): sorting
+    // Songs must never reorder a playlist, Favourites, Search or
+    // Recently Added, and a third click on the sorted header
+    // restores that view's own order. "" = view order.
+    property var sortByView: ({})
+    readonly property string sortScope:
+        win.view === "playlist" ? "playlist:" + win.playlistName
+        : win.albumFilter ? "album:" + win.albumFilter + "|"
+                            + win.albumArtistFilter
+        : win.artistFilter ? "artist:" + win.artistFilter
+        : win.genreFilter ? "genre:" + win.genreFilter
+        : win.composerFilter ? "composer:" + win.composerFilter
+        : win.view
+    readonly property var _sortState: win.sortByView[win.sortScope]
+    readonly property string sortKey:
+        win._sortState ? win._sortState.key : ""
+    readonly property bool sortAscending:
+        win._sortState ? win._sortState.ascending : true
+    property string _sortFocusPath: ""
     // Mini player (macOS Window > Mini Player): same window shrunk
     // to artwork + transport; library state untouched, Esc or the
     // expand button returns to the exact previous size.
@@ -247,6 +264,16 @@ GlassWindow {
     // Format/Size are not Music table grammar. Reserve is just
     // the hover heart + play buttons at the row's right edge.
     readonly property int trackFlexSubtract: 84
+    // Narrow main area (batch787 F2): Album drops first, then
+    // Artist (mac column grammar); hidden headers leave Tab/AT
+    // entirely (inapplicable removed, never faded) and rows use
+    // the same fractions so header and rows always agree.
+    readonly property bool showAlbumCol: win.mainWidth >= 520
+    readonly property bool showArtistCol: win.mainWidth >= 360
+    readonly property real titleColFrac: !win.showArtistCol ? 1
+        : !win.showAlbumCol ? 0.62 : 0.47
+    readonly property real artistColFrac: !win.showAlbumCol ? 0.38 : 0.29
+    readonly property real albumColFrac: 0.24
 
     readonly property string viewTitle: {
         if (win.view === "home") return qsTr("Home")
@@ -318,14 +345,7 @@ GlassWindow {
             var key = win.sortKey, dir = win.sortAscending ? 1 : -1
             out = out.slice()
             out.sort(function(a, b) {
-                var r
-                if (key === "size") r = (a.sizeBytes || 0) - (b.sizeBytes || 0)
-                else {
-                    var av = String(a[key]).toLowerCase()
-                    var bv = String(b[key]).toLowerCase()
-                    r = av < bv ? -1 : (av > bv ? 1 : 0)
-                }
-                return r * dir
+                return win.compareTracks(a, b, key, dir)
             })
         }
         return out
@@ -543,9 +563,103 @@ GlassWindow {
                               to: 0; duration: Theme.reduceMotion ? 0 : 180
                               easing.type: Easing.OutCubic } }
     }
+    // Music collation (batch787 F4): case/diacritic-insensitive,
+    // leading The/A/An skipped, numeric chunks compared as
+    // numbers (Track 2 before Track 10). Empty/missing values
+    // stay grouped last in BOTH directions, never the literal
+    // string "undefined" under U.
+    function collateKey(v) {
+        var t = (v === undefined || v === null) ? "" : String(v)
+        t = t.trim().toLowerCase()
+        t = t.replace(/^(the|a|an)\s+/, "")
+        if (t.normalize)
+            t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        return t
+    }
+    function compareText(av, bv) {
+        var a = win.collateKey(av), b = win.collateKey(bv)
+        if (a.length === 0 || b.length === 0)
+            return a.length === b.length ? 0 : (a.length === 0 ? 1 : -1)
+        var ac = a.match(/\d+|\D+/g) || [], bc = b.match(/\d+|\D+/g) || []
+        for (var i = 0; i < Math.min(ac.length, bc.length); i++) {
+            var an = /^\d+$/.test(ac[i]), bn = /^\d+$/.test(bc[i])
+            if (an && bn) {
+                var d = parseInt(ac[i], 10) - parseInt(bc[i], 10)
+                if (d !== 0) return d < 0 ? -1 : 1
+            } else if (ac[i] !== bc[i])
+                return ac[i] < bc[i] ? -1 : 1
+        }
+        return ac.length === bc.length ? 0
+             : (ac.length < bc.length ? -1 : 1)
+    }
+    function trackNo(t) {
+        var m = String(t.track || "").match(/^(\d+)/)
+        return m ? parseInt(m[1], 10) : 0
+    }
+    function compareTracks(a, b, key, dir) {
+        var ae = win.collateKey(a[key]).length === 0
+        var be = win.collateKey(b[key]).length === 0
+        if (ae || be) return ae === be ? 0 : (ae ? 1 : -1)
+        var r = win.compareText(a[key], b[key])
+        if (r === 0 && key === "album") {
+            r = win.compareText(a.artist, b.artist)
+            if (r === 0) r = win.trackNo(a) - win.trackNo(b)
+        } else if (r === 0 && key === "artist") {
+            r = win.compareText(a.album, b.album)
+            if (r === 0) r = win.trackNo(a) - win.trackNo(b)
+        } else if (r === 0 && key === "title")
+            r = win.compareText(a.artist, b.artist)
+        if (r === 0) r = win.compareText(a.title, b.title)
+        return (r < 0 ? -1 : r > 0 ? 1 : 0) * dir
+    }
+    // Three-state cycle per view (batch787 F1): ascending ->
+    // descending -> the view's own order again.
     function toggleSort(key) {
-        if (win.sortKey === key) win.sortAscending = !win.sortAscending
-        else { win.sortKey = key; win.sortAscending = true }
+        var next = {}
+        for (var k in win.sortByView) next[k] = win.sortByView[k]
+        if (win.sortKey !== key)
+            next[win.sortScope] = { key: key, ascending: true }
+        else if (win.sortAscending)
+            next[win.sortScope] = { key: key, ascending: false }
+        else delete next[win.sortScope]
+        win.sortByView = next
+        Qt.callLater(win.revealAfterSort)
+    }
+    function clearSort() {
+        if (win.sortKey.length === 0) return
+        var next = {}
+        for (var k in win.sortByView) next[k] = win.sortByView[k]
+        delete next[win.sortScope]
+        win.sortByView = next
+        Qt.callLater(win.revealAfterSort)
+    }
+    // Re-sorting recreates row delegates (batch787 F3): keep the
+    // selected/playing row on screen and restore row focus by
+    // path if the resort destroyed it.
+    function revealAfterSort() {
+        var list = win.currentTracks
+        var target = win.selected || win.nowPath
+        var at = -1
+        for (var i = 0; i < list.length; i++)
+            if (list[i].path === target) at = i
+        if (at >= 0 && trackFlick.contentHeight > trackFlick.height) {
+            var y = at * 50
+            if (y < trackFlick.contentY
+                    || y + 50 > trackFlick.contentY + trackFlick.height)
+                trackFlick.contentY = Math.max(0, Math.min(
+                    trackFlick.contentHeight - trackFlick.height,
+                    y - trackFlick.height / 2 + 25))
+        }
+        if (win._sortFocusPath.length > 0
+                && win.roleOf(win.activeFocusItem)
+                   === Accessible.NoRole) {
+            var kids = trackCol.children
+            for (var j = 0; j < kids.length; j++)
+                if (kids[j].modelData
+                        && kids[j].modelData.path === win._sortFocusPath) {
+                    kids[j].forceActiveFocus(); break
+                }
+        }
     }
     function moveSelection(dir) {
         var list = win.currentTracks
@@ -835,53 +949,222 @@ GlassWindow {
         property string label: ""
         property string sortKeyName: ""
         property int leftInset: 0
+        // A header with no sort key (or no label) is not a
+        // control: no Tab stop, no click, no Accessible button
+        // (it used to announce "Sort by X / Sorted ascending"
+        // with a chevron whenever win.sortKey was also "").
+        readonly property bool _live: hcell.enabled && hcell.visible
+            && hcell.sortKeyName.length > 0 && hcell.label.length > 0
+        readonly property bool _sorted: hcell.sortKeyName.length > 0
+            && win.sortKey === hcell.sortKeyName
+        // mac button grammar (GlassButton): Space arms on
+        // key-down, fires on key-up, Esc/focus-loss/hide cancels;
+        // held Return/Enter toggles once, never per auto-repeat
+        // (repeat parity used to pick the sort direction).
+        property bool _spaceHeld: false
+        property bool _returnHeld: false
+        property double _lastMouseToggle: 0
+        // Header <-> header arrow grammar (batch787 F6): Left/
+        // Right walk visible headers, Home/End jump, Down enters
+        // the rows, type-ahead jumps by first letter.
+        function _siblings() {
+            var out = []
+            if (!hcell.parent) return out
+            var kids = hcell.parent.children
+            for (var i = 0; i < kids.length; i++)
+                if (kids[i].sortKeyName !== undefined
+                        && kids[i].visible) out.push(kids[i])
+            return out
+        }
+        function _moveHeader(dir) {
+            var sibs = hcell._siblings()
+            var at = sibs.indexOf(hcell)
+            if (at < 0 || sibs.length === 0) return
+            var next = sibs[Math.max(0, Math.min(
+                sibs.length - 1, at + dir))]
+            next.forceActiveFocus()
+        }
+        readonly property bool _pressed: hcell._live
+            && ((hcellArea.pressed && hcellArea.containsMouse)
+                || hcell._spaceHeld)
+        readonly property bool _hover: hcell._live
+                                       && hcellArea.containsMouse
+        readonly property bool _focused: hcell.activeFocus
+            && hcell._live && Theme.keyboardNavigation
         height: 34
         objectName: "localFocus"
-        activeFocusOnTab: hcell.sortKeyName.length > 0
-        Keys.onSpacePressed: if (hcell.sortKeyName.length > 0)
-                                 win.toggleSort(hcell.sortKeyName)
-        Keys.onReturnPressed: if (hcell.sortKeyName.length > 0)
-                                  win.toggleSort(hcell.sortKeyName)
-        Keys.onEnterPressed: if (hcell.sortKeyName.length > 0)
-                                  win.toggleSort(hcell.sortKeyName)
-        Rectangle { anchors.fill: parent; radius: 6; color: "transparent"
-                    visible: hcell.activeFocus
-                    border.width: 1; border.color: Theme.focusRing }
+        activeFocusOnTab: hcell._live
+        onActiveFocusChanged: {
+            if (hcell.activeFocus) Theme.noteFocusArrival()
+            else { hcell._spaceHeld = false; hcell._returnHeld = false }
+        }
+        // Switching view / emptying the track list hides the
+        // table Column: a focused invisible header must not
+        // keep Space/Return toggling sort unseen.
+        onVisibleChanged: if (!hcell.visible) {
+            hcell._spaceHeld = false; hcell._returnHeld = false
+            if (hcell.activeFocus) hcell.focus = false
+        }
+        onEnabledChanged: if (!hcell.enabled) {
+            hcell._spaceHeld = false; hcell._returnHeld = false
+            if (hcell.activeFocus) hcell.focus = false
+        }
+        Keys.onPressed: event => {
+            Theme.noteKeyboard()
+            if (event.key === Qt.Key_Escape && hcell._spaceHeld) {
+                hcell._spaceHeld = false; event.accepted = true; return
+            }
+            if (!hcell._live) return
+            if (event.key === Qt.Key_Escape) {
+                // Esc returns to the view's own order (F1/F6).
+                win.clearSort(); event.accepted = true; return
+            }
+            if (event.key === Qt.Key_Left
+                    || event.key === Qt.Key_Right) {
+                var rtl = Qt.application.layoutDirection
+                          === Qt.RightToLeft
+                var dir = event.key === Qt.Key_Right ? 1 : -1
+                hcell._moveHeader(rtl ? -dir : dir)
+                event.accepted = true; return
+            }
+            if (event.key === Qt.Key_Home
+                    || event.key === Qt.Key_End) {
+                var sibs = hcell._siblings()
+                if (sibs.length > 0)
+                    (event.key === Qt.Key_Home ? sibs[0]
+                     : sibs[sibs.length - 1]).forceActiveFocus()
+                event.accepted = true; return
+            }
+            if (event.key === Qt.Key_Down) {
+                var rows = trackCol.children
+                for (var i = 0; i < rows.length; i++)
+                    if (rows[i].modelData) {
+                        rows[i].forceActiveFocus(); break
+                    }
+                event.accepted = true; return
+            }
+            if (event.text && event.text.length === 1
+                    && event.text.trim().length === 1) {
+                var all = hcell._siblings()
+                for (var j = 0; j < all.length; j++)
+                    if (all[j].label.toLowerCase().charAt(0)
+                            === event.text.toLowerCase()) {
+                        all[j].forceActiveFocus(); break
+                    }
+                event.accepted = true; return
+            }
+            if (event.key === Qt.Key_Space) {
+                if (!event.isAutoRepeat) hcell._spaceHeld = true
+                event.accepted = true
+            } else if (event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat && !hcell._returnHeld) {
+                    hcell._returnHeld = true
+                    win.toggleSort(hcell.sortKeyName)
+                }
+                event.accepted = true
+            }
+        }
+        Keys.onReleased: event => {
+            if (event.isAutoRepeat) return
+            if (event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                hcell._returnHeld = false; event.accepted = true; return
+            }
+            if (event.key !== Qt.Key_Space) return
+            if (hcell._spaceHeld && hcell._live)
+                win.toggleSort(hcell.sortKeyName)
+            hcell._spaceHeld = false; event.accepted = true
+        }
+        // Files column-header ladder: hover step, pressed step,
+        // drag-off un-highlights; ring only for keyboard focus.
+        Rectangle { anchors.fill: parent; radius: 6
+                    color: hcell._pressed ? Theme.selection
+                         : hcell._hover ? Theme.hover
+                         : hcell._sorted ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } }
+                    border.width: hcell._focused ? 1 : 0
+                    border.color: Theme.focusRing }
         Row { anchors.verticalCenter: parent.verticalCenter
               x: hcell.leftInset; spacing: 3
-            Text { anchors.verticalCenter: parent.verticalCenter
-                   width: Math.min(implicitWidth,
-                                   hcell.width - hcell.leftInset - 16)
+            Text { id: hcellLabel
+                   anchors.verticalCenter: parent.verticalCenter
+                   width: Math.max(0, Math.min(implicitWidth,
+                       hcell.width - hcell.leftInset
+                       - (hcell._sorted ? 16 : 4)))
                    text: hcell.label
-                   elide: Text.ElideRight
-                   color: win.sortKey === hcell.sortKeyName
-                          || hcellArea.containsMouse ? Theme.text
+                   Accessible.ignored: true
+                   elide: Qt.application.layoutDirection
+                          === Qt.RightToLeft ? Text.ElideLeft
+                                             : Text.ElideRight
+                   color: !hcell.enabled ? Theme.disabledText
+                        : hcell._sorted || hcell._hover ? Theme.text
                                                      : Theme.muted
                    Behavior on color { ColorAnimation {
                        duration: Theme.hoverMs } }
                    font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }
-            GlassIcon { visible: win.sortKey === hcell.sortKeyName
+            GlassIcon { visible: hcell._sorted || hcell._hover
+                        Accessible.ignored: true
+                        opacity: hcell._sorted ? 1 : 0.55
                         anchors.verticalCenter: parent.verticalCenter
                         name: "chevron-down"; width: 11; height: 11
-                        rotation: win.sortAscending ? 180 : 0
+                        rotation: hcell._sorted && win.sortAscending
+                                  ? 180 : 0
                         Behavior on rotation { NumberAnimation {
                             duration: Theme.reduceMotion ? 0 : Theme.fadeMs
                             easing.type: Easing.OutCubic } }
                         color: Theme.muted } }
-        MouseArea { id: hcellArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: hcell.sortKeyName.length > 0
-                    onClicked: win.toggleSort(hcell.sortKeyName) }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Sort by %1").arg(hcell.label)
-        Accessible.description: win.sortKey === hcell.sortKeyName
+        MouseArea { id: hcellArea; anchors.fill: parent
+                    hoverEnabled: hcell._live
+                    enabled: hcell._live
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                     | Qt.MiddleButton
+                    // Wheel over the header scrolls the table
+                    // (batch787 F5); right/middle are swallowed
+                    // on the header, never fall through.
+                    onWheel: wheel => {
+                        var maxY = Math.max(0,
+                            trackFlick.contentHeight
+                            - trackFlick.height)
+                        trackFlick.contentY = Math.max(0, Math.min(
+                            maxY, trackFlick.contentY
+                                  - wheel.angleDelta.y))
+                        wheel.accepted = true
+                    }
+                    onClicked: mouse => {
+                        if (mouse.button !== Qt.LeftButton) return
+                        // Double-click is one toggle, not two.
+                        var now = Date.now()
+                        if (now - hcell._lastMouseToggle < 400) return
+                        hcell._lastMouseToggle = now
+                        Theme.noteMouseFocus()
+                        if (!hcell.activeFocus)
+                            hcell.forceActiveFocus()
+                        win.toggleSort(hcell.sortKeyName)
+                    } }
+        // Full name on hover only when the label actually elides.
+        GlassTooltip { text: hcellLabel.truncated ? hcell.label : ""
+                       shown: hcell._hover }
+        Accessible.role: hcell._live ? Accessible.ColumnHeader
+                                     : Accessible.StaticText
+        Accessible.checked: hcell._sorted
+        Accessible.name: !hcell._live ? hcell.label
+            : !hcell._sorted ? qsTr("Sort by %1").arg(hcell.label)
+            : win.sortAscending
+              ? qsTr("%1 sorted ascending, sort descending")
+                    .arg(hcell.label)
+              : qsTr("%1 sorted descending, restore view order")
+                    .arg(hcell.label)
+        Accessible.description: hcell._sorted
             ? qsTr("Sorted %1").arg(win.sortAscending
                                     ? qsTr("ascending")
                                     : qsTr("descending")) : ""
+        Accessible.focusable: hcell._live
         Accessible.onPressAction:
-            if (hcell.sortKeyName.length > 0)
-                win.toggleSort(hcell.sortKeyName)
+            if (hcell._live) win.toggleSort(hcell.sortKeyName)
     }
     component SearchPill: Rectangle {
         id: pill
@@ -1581,8 +1864,14 @@ GlassWindow {
                         : qsTr("Nothing matches \u201c%1\u201d.").arg(win.query)
                 }
 
-                // Track table
+                // Track table. Header and rows mirror together
+                // in RTL (batch787 F8): artwork inset and chevron
+                // land on the trailing edges mac uses.
                 Column {
+                    LayoutMirroring.enabled:
+                        Qt.application.layoutDirection
+                        === Qt.RightToLeft
+                    LayoutMirroring.childrenInherit: true
                     visible: win.view !== "albums" && win.view !== "artists"
                              && win.view !== "genres" && win.view !== "composers"
                              && win.view !== "home" && win.view !== "radio"
@@ -1597,14 +1886,18 @@ GlassWindow {
                             anchors.fill: parent
                             anchors.leftMargin: 20; anchors.rightMargin: 20
                             spacing: 12
-                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * 0.47
+                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * win.titleColFrac
                                 anchors.verticalCenter: parent.verticalCenter
                                 leftInset: 44
                                 label: qsTr("Title"); sortKeyName: "title" }
-                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * 0.29
+                            HeaderCell { visible: win.showArtistCol
+                                width: win.showArtistCol
+                                    ? (parent.width - win.trackFlexSubtract) * win.artistColFrac : 0
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: qsTr("Artist"); sortKeyName: "artist" }
-                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * 0.24
+                            HeaderCell { visible: win.showAlbumCol
+                                width: win.showAlbumCol
+                                    ? (parent.width - win.trackFlexSubtract) * win.albumColFrac : 0
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: qsTr("Album"); sortKeyName: "album" }
                         }
@@ -1614,6 +1907,7 @@ GlassWindow {
                                     height: 1; color: Theme.separator }
                     }
                     Flickable {
+                        id: trackFlick
                         width: parent.width; height: parent.height - 34
                         clip: true
                         contentHeight: trackCol.implicitHeight + 16
@@ -1630,8 +1924,11 @@ GlassWindow {
                                     radius: Theme.radiusRow
                                     activeFocusOnTab: true
                                     onActiveFocusChanged:
-                                        if (activeFocus)
+                                        if (activeFocus) {
                                             win.selected = modelData.path
+                                            win._sortFocusPath
+                                                = modelData.path
+                                        }
                                     Keys.onReturnPressed:
                                         win.play(modelData.path)
                                     Keys.onEnterPressed:
@@ -1689,7 +1986,7 @@ GlassWindow {
                                         anchors.rightMargin: 8
                                         spacing: 12
                                         Item {
-                                            width: (parent.width - win.trackFlexSubtract) * 0.47
+                                            width: (parent.width - win.trackFlexSubtract) * win.titleColFrac
                                             height: parent.height
                                             Artwork {
                                                 id: rowArt
@@ -1726,7 +2023,8 @@ GlassWindow {
                                                 }
                                             }
                                         }
-                                        Text { width: (parent.width - win.trackFlexSubtract) * 0.29
+                                        Text { visible: win.showArtistCol
+                                               width: win.showArtistCol ? (parent.width - win.trackFlexSubtract) * win.artistColFrac : 0
                                                textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.artist
@@ -1736,7 +2034,8 @@ GlassWindow {
                                                       : Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
-                                        Text { width: (parent.width - win.trackFlexSubtract) * 0.24
+                                        Text { visible: win.showAlbumCol
+                                               width: win.showAlbumCol ? (parent.width - win.trackFlexSubtract) * win.albumColFrac : 0
                                                textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.album

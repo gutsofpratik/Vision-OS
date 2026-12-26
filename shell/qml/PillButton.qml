@@ -180,7 +180,8 @@ Rectangle {
     Loader { anchors.fill: parent; active: root.pressedVisual
         sourceComponent: Rectangle {
             radius: root.radius; color: Theme.pressedShade } }
-    Text { id: labelText; anchors.centerIn: parent; text: root.label
+    Text { id: labelText; anchors.centerIn: parent
+           textFormat: Text.PlainText; text: root.label
            width: Math.min(implicitWidth, root.width - 16)
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            Accessible.ignored: true // name lives on the pill

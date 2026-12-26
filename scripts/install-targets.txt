@@ -53,6 +53,7 @@ avahi
 udisks2
 # Audio compatibility (batch735): live profile Audio block carries
 # pipewire-alsa/pipewire-jack bridges + sof-firmware (Intel SOF);
+xdg-user-dirs
 # installed systems had pipewire/pulse/wireplumber alone, so ALSA/JACK
 # clients and SOF-DSP laptops lost audio parity with live.
 pipewire-alsa

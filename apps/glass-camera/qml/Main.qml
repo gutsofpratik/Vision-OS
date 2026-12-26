@@ -230,6 +230,34 @@ GlassWindow {
     readonly property bool canCapture: !!win.device && win.device.capture
                                        && !Camera.capturing
                                        && win.countdown === 0
+    // A capture-capable V4L2 node with neither MJPG nor YUYV and no
+    // QtMultimedia match cannot capture in this build (the V4L2
+    // stream refuses it verbatim); the stage must say so instead of
+    // "Camera ready" over green label-matched chips (batch774 F1).
+    readonly property bool deviceUsable: !!win.device
+        && (!win.device.capture || !!win.device.qtId
+            || !!win.device.captureFormat)
+    // One labelled home for format capability: the Devices detail
+    // in the panel. Capped with +N, empty stated, chosen format
+    // marked in words (never colour-only) -- batch774 F1/F3-F5/F8.
+    function formatSummary(dev) {
+        if (!dev) return ""
+        var list = dev.formats || []
+        if (list.length === 0)
+            return dev.formatsAreResolutions
+                ? qsTr("No resolutions reported")
+                : qsTr("No formats reported")
+        var shown = list.slice(0, 12).map(function(f) {
+            return f === dev.captureFormat
+                ? qsTr("%1 (used for capture)").arg(f) : f
+        })
+        var text = (dev.formatsAreResolutions
+                        ? qsTr("Resolutions: %1")
+                        : qsTr("Formats: %1")).arg(shown.join(", "))
+        if (list.length > shown.length)
+            text += qsTr(", +%1 more").arg(list.length - shown.length)
+        return text
+    }
     // The shutter stays live while recording (it stops), and in
     // Video mode without a preview it stays live too so the
     // backend can say why recording cannot start.
@@ -313,7 +341,9 @@ GlassWindow {
                     width: dsegLabel.implicitWidth + 24; height: 26
                     radius: 13
                     color: sel ? "white" : "transparent"
-                    Text { id: dsegLabel; anchors.centerIn: parent
+                    Text {
+                        textFormat: Text.PlainText
+                        id: dsegLabel; anchors.centerIn: parent
                            text: modelData.label
                            color: sel ? "#1c1c20" : "white"
                            font.family: Theme.font
@@ -337,7 +367,9 @@ GlassWindow {
         color: chip.good ? Qt.rgba(0.2, 0.75, 0.4, 0.20)
                          : Qt.rgba(1, 1, 1, 0.10)
         border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
-        Text { id: chipText; anchors.centerIn: parent; text: chip.label
+        Text {
+            textFormat: Text.PlainText
+            id: chipText; anchors.centerIn: parent; text: chip.label
                color: "white"; font.family: Theme.monoFont
                font.pixelSize: Theme.subhead }
     }
@@ -381,7 +413,9 @@ GlassWindow {
             GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                         name: "camera"; width: 48; height: 48
                         color: Qt.rgba(1, 1, 1, 0.55) }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.Wrap
                    horizontalAlignment: Text.AlignHCenter
                    text: !win.device ? qsTr("No camera detected")
                          : !win.device.capture
@@ -391,24 +425,25 @@ GlassWindow {
                            : qsTr("Camera ready")
                    color: "white"; font.family: Theme.font
                    font.pixelSize: Theme.title2; font.weight: Font.DemiBold }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text {
+                textFormat: Text.PlainText
+                width: parent.width; wrapMode: Text.Wrap
                    horizontalAlignment: Text.AlignHCenter
                    text: !win.device
                        ? qsTr("No camera is connected.")
+                       : !win.deviceUsable
+                         ? qsTr("%1 offers neither MJPG nor YUYV, so "
+                                + "this build cannot capture from it.")
+                               .arg(win.device.name)
                        : win.device.error ? win.device.error
                        : Camera.previewError ? Camera.previewError
                        : qsTr("%1 is ready. The shutter saves a photo "
                               + "to Pictures.").arg(win.device.name)
-                   color: Qt.rgba(1, 1, 1, 0.68)
+                   textFormat: Text.PlainText
+                   color: Qt.rgba(1, 1, 1,
+                                  Theme.increaseContrast ? 0.92 : 0.68)
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    lineHeight: 1.4 }
-            Flow { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
-                  width: Math.min(parent.width, implicitWidth)
-                  visible: !!win.device
-                Repeater { model: win.device ? win.device.formats : []
-                    delegate: FormatChip { required property string modelData
-                        label: modelData
-                        good: modelData === "MJPG" || modelData === "YUYV" } } }
             GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                           visible: !win.device
                           label: qsTr("Check again")
@@ -419,7 +454,9 @@ GlassWindow {
                     anchors.centerIn: countdownText
                     width: 156; height: 156; radius: 78
                     color: Qt.rgba(0, 0, 0, 0.38) }
-        Text { id: countdownText
+        Text {
+            textFormat: Text.PlainText
+            id: countdownText
                visible: win.countdown > 0; anchors.centerIn: parent
                text: win.countdown; color: "white"
                // Alert, not StaticText: the name changes every
@@ -477,7 +514,9 @@ GlassWindow {
                     color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
             Row { id: capRow; anchors.centerIn: parent; spacing: 10
-                Text { id: capText
+                Text {
+                    textFormat: Text.PlainText
+                    id: capText
                        text: Camera.burstActive
                            ? qsTr("Burst %1 of %2")
                                  .arg(Camera.burstDone)
@@ -527,7 +566,9 @@ GlassWindow {
                             color: Camera.recordingPaused
                                    ? Theme.muted : Theme.dangerFill
                             anchors.verticalCenter: parent.verticalCenter }
-                Text { text: (Camera.recordingPaused
+                Text {
+                    textFormat: Text.PlainText
+                    text: (Camera.recordingPaused
                               ? qsTr("Paused · ") : "")
                              + Camera.recordingDurationText
                              + (Camera.recordingWithAudio
@@ -536,7 +577,9 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
-                Text { id: pauseAction
+                Text {
+                    textFormat: Text.PlainText
+                    id: pauseAction
                        text: Camera.recordingPaused
                              ? qsTr("Resume") : qsTr("Pause")
                        color: pauseArea.containsMouse
@@ -575,7 +618,9 @@ GlassWindow {
                height: statusText.implicitHeight + 18; radius: Theme.radiusCard
                color: Qt.rgba(0, 0, 0, 0.45)
                border.color: Qt.rgba(1, 1, 1, 0.18); border.width: 1
-            Text { id: statusText
+            Text {
+                textFormat: Text.PlainText
+                id: statusText
                anchors.centerIn: parent
                width: Math.min(524, stage.width - 84)
                horizontalAlignment: Text.AlignHCenter
@@ -606,7 +651,9 @@ GlassWindow {
             Text { text: qsTr("Camera"); color: "white"
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold }
-            Text { visible: Camera.deviceDetails.length > 0
+            Text {
+                textFormat: Text.PlainText
+                visible: Camera.deviceDetails.length > 0
                    text: win.device ? win.device.name : ""
                    color: Qt.rgba(1, 1, 1, 0.78)
                    font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -628,7 +675,9 @@ GlassWindow {
 
     // Honest truncation note when Pictures outgrows the
     // bounded recent-photos scan (recentphotos.h).
-    Text { visible: (Camera.recentPhotosNote || "").length > 0
+    Text {
+        textFormat: Text.PlainText
+        visible: (Camera.recentPhotosNote || "").length > 0
            anchors.horizontalCenter: parent.horizontalCenter
            anchors.bottom: recentFlick.top; anchors.bottomMargin: 6
            width: Math.min(parent.width - 40, 560)
@@ -939,7 +988,9 @@ GlassWindow {
                             : qsTr("Take photo") }
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                Text { visible: Camera.recording || win.burstCount > 1
+                Text {
+                    textFormat: Text.PlainText
+                    visible: Camera.recording || win.burstCount > 1
                        text: Camera.recording
                            ? (Camera.recordingPaused
                               ? qsTr("Paused %1")
@@ -1050,6 +1101,15 @@ GlassWindow {
                     Repeater { model: Camera.deviceDetails
                         delegate: Item { id: devItem
                             required property var modelData
+                                   textFormat: Text.PlainText
+                                   LayoutMirroring.enabled:
+                                       Qt.application.layoutDirection
+                                           === Qt.RightToLeft
+                                   Accessible.role: Accessible.StaticText
+                                   Accessible.name: qsTr("%1. %2")
+                                       .arg(devItem.modelData.name)
+                                       .arg(win.formatSummary(
+                                                devItem.modelData))
                             width: panelCol.width
                             height: devDetail.implicitHeight + Theme.sidebarRow + 6
                             SidebarItem { label: devItem.modelData.name
@@ -1065,7 +1125,9 @@ GlassWindow {
                                               ? qsTr("Ready") : ""
                                           onClicked: win.chooseDevice(
                                               devItem.modelData) }
-                            Text { id: devDetail
+                            Text {
+                                textFormat: Text.PlainText
+                                id: devDetail
                                    anchors.top: parent.top
                                    anchors.topMargin: Theme.sidebarRow + 2
                                    anchors.left: parent.left
@@ -1074,12 +1136,15 @@ GlassWindow {
                                    wrapMode: Text.WrapAnywhere
                                    text: devItem.modelData.error
                                        ? devItem.modelData.error
-                                       : qsTr("%1 · %2 · %3\n%4")
+                                       : qsTr("%1 · %2\n%3%4")
                                              .arg(devItem.modelData.path
                                                   || devItem.modelData.qtId)
                                              .arg(devItem.modelData.driver || qsTr("unknown driver"))
-                                             .arg(devItem.modelData.formats.join(", "))
-                                             .arg(devItem.modelData.bus || "")
+                                             .arg(win.formatSummary(
+                                                      devItem.modelData))
+                                             .arg(devItem.modelData.bus
+                                                  ? "\n" + devItem.modelData.bus
+                                                  : "")
                                    color: devItem.modelData.error
                                           ? Theme.dangerText : Theme.muted
                                    font.family: Theme.monoFont
@@ -1139,7 +1204,9 @@ GlassWindow {
                                     function() {
                                         return Camera.recordingQuality })
                             } } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text {
+                        textFormat: Text.PlainText
+                        width: parent.width; wrapMode: Text.Wrap
                            text: Camera.recording
                                ? qsTr("A quality change applies to the next recording.")
                                : qsTr("Higher quality makes larger files.")
@@ -1168,7 +1235,9 @@ GlassWindow {
                                     function() {
                                         return Camera.recordingFormat })
                             } } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text {
+                        textFormat: Text.PlainText
+                        width: parent.width; wrapMode: Text.Wrap
                            text: Camera.recording
                                ? qsTr("A format change applies to the next recording.")
                                : qsTr("Only containers this system can record are listed; the codec is chosen by the system for the container.")
@@ -1303,7 +1372,9 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     Row { width: parent.width; spacing: 8
-                        Text { width: parent.width - 52
+                        Text {
+                            textFormat: Text.PlainText
+                            width: parent.width - 52
                                anchors.verticalCenter: parent.verticalCenter
                                text: Camera.picturesDir; color: Theme.text
                                font.family: Theme.monoFont
@@ -1315,7 +1386,9 @@ GlassWindow {
                                               label: qsTr("Open Pictures")
                                               onClicked: Camera.openPictures() } } }
                 }
-                Text { visible: Camera.status.length > 0
+                Text {
+                    textFormat: Text.PlainText
+                    visible: Camera.status.length > 0
                        width: parent.width; wrapMode: Text.Wrap
                        text: Camera.status; color: Theme.muted
                        font.family: Theme.font
@@ -1358,12 +1431,16 @@ GlassWindow {
                          anchors.right: viewerActions.left
                          anchors.rightMargin: 16
                          anchors.verticalCenter: parent.verticalCenter
-                    Text { width: parent.width; elide: Text.ElideRight
+                    Text {
+                        textFormat: Text.PlainText
+                        width: parent.width; elide: Text.ElideRight
                            text: win.viewing ? win.viewing.name : ""
                            color: "white"; font.family: Theme.font
                            font.pixelSize: Theme.title3
                            font.weight: Font.DemiBold }
-                    Text { width: parent.width; elide: Text.ElideRight
+                    Text {
+                        textFormat: Text.PlainText
+                        width: parent.width; elide: Text.ElideRight
                            text: !win.viewing ? ""
                                : win.viewing.kind === "video"
                                  ? qsTr("Video · %1 KB · %2")
@@ -1422,7 +1499,9 @@ GlassWindow {
                            name: "image"; width: 40; height: 40
                            color: Qt.rgba(1, 1, 1, 0.55)
                            visible: viewerImage.status === Image.Error }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text {
+                        textFormat: Text.PlainText
+                        width: parent.width; wrapMode: Text.Wrap
                            horizontalAlignment: Text.AlignHCenter
                            text: viewerImage.status === Image.Error
                                ? qsTr("This photo could not be opened. It may have been moved or deleted.")
@@ -1492,7 +1571,9 @@ GlassWindow {
                                          === MM.MediaPlayer.BufferingMedia
                                       || viewerPlayer.mediaStatus
                                          === MM.MediaPlayer.StalledMedia)
-                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                    Text {
+                        textFormat: Text.PlainText
+                        anchors.horizontalCenter: parent.horizontalCenter
                            width: parent.width; wrapMode: Text.Wrap
                            horizontalAlignment: Text.AlignHCenter
                            text: win.viewerError.length > 0
@@ -1529,7 +1610,9 @@ GlassWindow {
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.skipViewer(10000) }
-                Text { id: elapsedText; text: Camera.formatPlaybackTime(
+                Text {
+                    textFormat: Text.PlainText
+                    id: elapsedText; text: Camera.formatPlaybackTime(
                                  viewerPlayer.position)
                        color: "white"; font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
@@ -1556,7 +1639,9 @@ GlassWindow {
                                           Math.round(v),
                                           viewerPlayer.duration)
                               } }
-                Text { id: remainText; text: viewerPlayer.duration > 0
+                Text {
+                    textFormat: Text.PlainText
+                    id: remainText; text: viewerPlayer.duration > 0
                            ? "-" + Camera.formatPlaybackTime(
                                  viewerPlayer.duration
                                  - viewerPlayer.position)
@@ -1665,7 +1750,9 @@ GlassWindow {
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: Camera.cancelTrim() }
-                Text { width: Math.max(0, parent.width - 640)
+                Text {
+                    textFormat: Text.PlainText
+                    width: Math.max(0, parent.width - 640)
                        anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
                        text: !Camera.exportAvailable
@@ -1726,7 +1813,9 @@ GlassWindow {
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: Camera.cancelExport() }
-                Text { width: Math.max(0, parent.width - 560)
+                Text {
+                    textFormat: Text.PlainText
+                    width: Math.max(0, parent.width - 560)
                        anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
                        text: !Camera.exportAvailable

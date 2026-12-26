@@ -1911,6 +1911,13 @@ QVariantMap componentToMap(const ICal::Component& comp,
     m[QStringLiteral("kind")] = todo ? QStringLiteral("todo")
                                      : QStringLiteral("event");
     m[QStringLiteral("uid")] = comp.value(QStringLiteral("UID"));
+    // Security batch791: SUMMARY/LOCATION/DESCRIPTION and the
+    // ORGANIZER CN below are remote-chosen verbatim text. Every
+    // QML Text sink showing them (month/all-day/timeline pills,
+    // search hits, invitation cards, conflict cards) must stay
+    // textFormat: Text.PlainText, never AutoText -- a title
+    // carrying <img src="http://127.0.0.1:8080/x.png"> would
+    // otherwise be parsed as markup and fetched on display.
     m[QStringLiteral("title")] = ICal::unescapeText(
         comp.value(QStringLiteral("SUMMARY")));
     if (m.value(QStringLiteral("title")).toString().isEmpty())

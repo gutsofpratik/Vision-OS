@@ -281,6 +281,19 @@ QVariant TextBackend::saveFile(const QString& path, const QString& text) {
                         + format.encoding + QStringLiteral(" — nothing written"));
     } else bytes = body.toUtf8();
 
+    // Batch788: one cap for both directions. loadFile refuses
+    // files over kMaxTextFileBytes, so saveFile must refuse
+    // them too -- otherwise a >16 MiB paste saved
+    // "successfully", overwrote the previous good file, and
+    // the next Open failed with the 16 MB limit error,
+    // trapping the document outside the app that wrote it.
+    // Judge the encoded bytes (BOM/UTF-16/CRLF expansion
+    // included), before QSaveFile touches the file.
+    if (bytes.size() > kMaxTextFileBytes)
+        return fail(QStringLiteral(
+            "this document is over the 16 MB limit Text can "
+            "reopen — nothing was written"));
+
     const bool existed = QFileInfo::exists(target);
     const QFileDevice::Permissions perms = QFile::permissions(target);
     QSaveFile f(target);

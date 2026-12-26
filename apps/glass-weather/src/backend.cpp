@@ -32,6 +32,13 @@
 #include <QUrlQuery>
 #include <QVariantMap>
 
+// Consumer contract (security batch796): name/region and alert
+// title/detail/when/source carry remote text verbatim (Open-Meteo
+// geocoding, BigDataCloud reverse geocode, NWS event/headline/
+// description/instruction/senderName) and persist in places.json.
+// Every QML sink for them (and search/location/map notes, error)
+// must pin textFormat: Text.PlainText -- never AutoText, which
+// would parse an <img src=...> value as markup and fetch it.
 // Place map keys (numeric values are metric; display converts for
 // °F and the chosen wind/pressure units, src/units.*):
 //   name, nickname (optional, user rename), region, lat, lon,

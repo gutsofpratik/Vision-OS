@@ -71,6 +71,13 @@ private:
     NotificationServer* m_server;
 };
 
+// Consumer contract (batch771): this un-escapes &lt;/&gt; AFTER
+// tag removal, so stored summary/body can contain literal '<'
+// '>' '"' (e.g. an <img> tag spelled with entities), and app
+// name / action labels are stored verbatim -- QML sinks showing
+// them (NotificationCard summary/body, NotificationCentre group
+// header, PillButton label) must stay textFormat: Text.PlainText,
+// never AutoText, or a sender fetches <img> URLs via the shell.
 static QString stripMarkup(QString s) {
     static const QRegularExpression tag(QStringLiteral("<[^>]*>"));
     s.remove(tag);

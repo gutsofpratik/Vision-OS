@@ -121,6 +121,9 @@ public:
     QString specialMode() const { return m_special; }
     bool clipboardHasFiles() const;
     Q_INVOKABLE void navigate(const QString& path);
+    // batch762: one batched sort change, reorders in place
+    // (selection/scroll survive via entriesWillReorder pair).
+    Q_INVOKABLE void applySort(const QString& key, bool ascending);
     Q_INVOKABLE void openIndex(int row);   // folder -> navigate, file -> default app
     Q_INVOKABLE void openPath(const QString& path);
     Q_INVOKABLE void goUp();
@@ -294,6 +297,7 @@ public:
     // extracting (same tool detection as extractPath: bsdtar
     // -tf, else unzip -Z1 / tar -tf). Returns {entries:
     // [{name, dir, depth, unsafe}], total, truncated,
+    Q_INVOKABLE void copyText(const QString& text);
     // unsafeCount, error}. name is the archive-internal path
     // ("./" stripped), depth its nesting level (0 = top).
     // Folder rows are synthesised for archives that store only

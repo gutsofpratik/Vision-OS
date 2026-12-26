@@ -18,6 +18,15 @@
 #include <functional>
 #include <sys/statvfs.h>
 
+// Security batch786 consumer contract: lsblk LABEL/MODEL (and the
+// parentName derived from them) are device-chosen verbatim
+// strings -- a plugged-in volume's label or firmware model can
+// literally be <img src=http://127.0.0.1/x>; status/error and
+// SMART detail embed volume names, mount points and tool output.
+// Every QML sink for them (Main.qml, GlassDialog title/message,
+// whose title embeds the volume name) must pin
+// textFormat: Text.PlainText -- QML's AutoText default would
+// parse the label as rich text and fetch an <img> URL.
 namespace {
 QString formatBytes(qint64 bytes) {
     const char* units[] = {"B", "KB", "MB", "GB", "TB", "PB"};

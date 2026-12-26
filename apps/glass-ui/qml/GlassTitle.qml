@@ -18,11 +18,15 @@ Column {
     readonly property bool _hasSubtitle: root.subtitle.length > 0
     Text { width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
+           // batch761: titles/subtitles carry file/archive names
+           // (e.g. Arc.archiveName) -- never AutoText markup.
+           textFormat: Text.PlainText
            text: root.title; color: Theme.text; font.family: Theme.font
            font.pixelSize: root.size; font.weight: Font.DemiBold }
     Text { visible: root._hasSubtitle
            width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
+           textFormat: Text.PlainText // batch761, as title above
            text: root._hasSubtitle ? root.subtitle : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout }
 }

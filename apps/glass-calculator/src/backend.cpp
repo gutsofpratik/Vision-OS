@@ -434,14 +434,46 @@ struct Parser {
             if (a < 0) fail(QStringLiteral("square root of a negative number"));
             return std::sqrt(a); }
         if (c.isDigit() || c == '.') { int st = i; bool dot = false;
-            while (i < s.size() && (s[i].isDigit() || (s[i] == '.' && !dot))) {
+            while (i < s.size() && (s[i].isDigit() || s[i] == ','
+                                    || (s[i] == '.' && !dot))) {
                 if (s[i] == '.') dot = true; i++; }
             // scientific notation, only when digits follow the e
             if (i < s.size() && (s[i] == 'e' || s[i] == 'E')) {
                 int j = i + 1; if (j < s.size() && (s[j] == '+' || s[j] == '-')) j++;
                 if (j < s.size() && s[j].isDigit()) {
                     i = j; while (i < s.size() && s[i].isDigit()) i++; } }
-            bool numOk = false; double v = s.mid(st, i - st).toDouble(&numOk);
+            QString numText = s.mid(st, i - st);
+            // Backend batch768: format() displays grouped numbers
+            // ("1,234,567.5") but this scanner stopped at the
+            // first comma, so the calculator could not read back
+            // its own result ("1,000 + 1" was an error). Accept
+            // exactly the grouping format() emits -- first group
+            // 1-3 digits, then groups of three, commas only in
+            // the integer part. Malformed comma forms ("1,00",
+            // "1,0000") stay unreadable rather than guessed: a
+            // comma is a decimal separator in other locales.
+            if (numText.contains(',')) {
+                int epos = numText.indexOf('e');
+                if (epos < 0) epos = numText.indexOf('E');
+                const QString mantissa = epos < 0
+                    ? numText : numText.left(epos);
+                const QString intPart = mantissa.section('.', 0, 0);
+                const QStringList groups = intPart.split(',');
+                bool grouped = !mantissa.section('.', 1).contains(',')
+                    && groups.first().size() >= 1
+                    && groups.first().size() <= 3;
+                for (int g = 1; grouped && g < groups.size(); ++g)
+                    grouped = groups.at(g).size() == 3;
+                for (const QString& g : groups)
+                    for (const QChar ch : g)
+                        grouped = grouped && ch.isDigit();
+                if (!grouped) {
+                    fail(QStringLiteral("that number is not readable"));
+                    return 0;
+                }
+                numText.remove(',');
+            }
+            bool numOk = false; double v = numText.toDouble(&numOk);
             if (!numOk) fail(QStringLiteral("that number is not readable"));
             return v; }
         int st = i; while (i < s.size() && (s[i].isLetter() || s[i].isDigit())) i++;

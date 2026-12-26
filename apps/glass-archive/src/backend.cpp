@@ -783,6 +783,13 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                                          m_rows, m_entries, total);
             m_totalText = formatBytes(total);
             QFileInfo info(m_pendingArchive);
+            // Consumer contract (batch761): entry names, the
+            // archive file name, source/conflict paths and status
+            // text are untrusted archive/file text handed to QML
+            // verbatim -- every dynamic Text sink rendering them
+            // (Archive Main.qml, GlassTitle) must stay
+            // textFormat: Text.PlainText, never AutoText markup
+            // (an <img> entry name would be fetched on listing).
             m_archiveName = info.fileName();
             m_archiveEncrypted = false;
             for (const QVariant& rv : m_rows)

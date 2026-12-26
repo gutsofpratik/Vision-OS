@@ -20,6 +20,12 @@ static QString recentPath() {
         + QStringLiteral("/recent.json");
 }
 namespace {
+// One editor cap for both directions (batch783): readFile refuses
+// files over this, so writeFile must refuse them too -- otherwise
+// a >2 MiB paste saved "successfully" and the next Open failed
+// with the editor-limit error, trapping the document outside the
+// app that wrote it.
+constexpr qint64 kMaxEditorBytes = 2 * 1024 * 1024;
 // 12 remembered paths never need more than this (batch391).
 constexpr qint64 kMaxRecentBytes = 64 * 1024;
 // Bounded regular-file-only read of the recents store: a planted
@@ -200,7 +206,7 @@ QVariant WriterBackend::readFile(const QString& path) {
     if (!fi.isFile())
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("No file at ") + p}};
-    if (fi.size() > 2 * 1024 * 1024)
+    if (fi.size() > kMaxEditorBytes)
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("File is over the 2 MB editor limit.")}};
     QFile f(p);
@@ -222,11 +228,22 @@ QVariant WriterBackend::writeFile(const QString& path, const QString& text) {
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Folder does not exist: ")
                     + fi.absolutePath() + QStringLiteral(" — create it in Files first.")}};
+    const QByteArray bytes = text.toUtf8();
+    // Batch783: refuse before touching the file, so the original
+    // stays byte-exact and the user can trim/copy instead of
+    // saving a document Writer itself will not reopen.
+    if (bytes.size() > kMaxEditorBytes)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), p},
+                {QStringLiteral("error"),
+                 QStringLiteral("That document is over the 2 MB editor "
+                                "limit and was not saved — Writer could "
+                                "not reopen it. Trim it or save a copy "
+                                "elsewhere first.")}};
     QSaveFile f(p);
     if (!f.open(QIODevice::WriteOnly))
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Could not write ") + p}};
-    const QByteArray bytes = text.toUtf8();
     // A short write (full disk / size limit) must never rename
     // the truncated temp over the document and claim success:
     // the original stays byte-exact and the pane shows the

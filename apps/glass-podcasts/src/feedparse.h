@@ -18,6 +18,13 @@
 //    regardless of element order.
 //  - Extension-namespace elements sharing a local name with a
 //    core field (itunes:title/summary/subtitle, media:title/
+// Security batch781 consumer contract: feed/episode titles and
+// dates are feed-controlled verbatim strings (XML entities
+// decode, so &lt;img ...&gt; arrives as a literal <img ...>),
+// and the feed title persists as the subscription title. Every
+// QML sink for them (Main.qml, SidebarItem label) must pin
+// textFormat: Text.PlainText -- QML's AutoText default would
+// parse the title as rich text and fetch an <img> URL.
 //    description, dc:title) never beat the core RSS/Atom field
 //    whatever their order (batch618: the parser matched local
 //    names only, so a later itunes:title replaced the episode

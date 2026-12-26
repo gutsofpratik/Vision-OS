@@ -229,6 +229,23 @@ GlassWindow {
         return nat.length > 0 && nat !== name
             ? name + " · " + nat : name
     }
+    // Pill label (batch779 F3): Detect admits the detected
+    // language once known, like the pane title already did.
+    function langButtonLabel(code) {
+        if (code === "auto" && win.onlineDetected.length > 0)
+            return qsTr("Detect language · %1")
+                .arg(win.langName(win.onlineDetected))
+        return win.langLabel(code)
+    }
+    function closeOtherPicker(side) {
+        if (side !== "from" && fromPicker.shown) fromPicker.close()
+        if (side !== "to" && toPicker.shown) toPicker.close()
+    }
+    // Chip pair/fix arrow follows reading direction (batch789 F8).
+    function chipArrow() {
+        return Qt.application.layoutDirection === Qt.RightToLeft
+            ? " \u2190 " : " \u2192 "
+    }
     function esc(t) {
         return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     }
@@ -556,54 +573,320 @@ GlassWindow {
     component Chip: Rectangle {
         id: chip
         property string label: ""; property string sub: ""
-        // Item.enabled gates tab/press/hover; disabled chips
-        // desaturate instead of pretending to be tappable.
+        // Copy chips confirm in place (batch789 F7), reusing the
+        // pane Copy -> Copied grammar and its 1600ms dwell.
+        property bool copyChip: false
         signal tapped()
         // maxWidth: 280 overflowed the 204px pane interior at
         // the 820 minimum; pane Flow passes its own width.
         property real maxWidth: 280
-        width: Math.min(chipText.implicitWidth + 22, chip.maxWidth)
+        readonly property bool _isChip: true
+        readonly property bool _hasLabel: chip.label.trim().length > 0
+        // F1: a chip is live only when it and every ancestor are
+        // visible+enabled (section switch, cleared input, model
+        // churn hide Flows without touching the chip itself).
+        property bool _ancestorLive: true
+        readonly property bool _live: chip.enabled && chip.visible
+            && chip._hasLabel && chip._ancestorLive
+        property bool _spaceHeld: false
+        property bool _copied: false
+        property double _lastTapMs: 0
+        property string _typeBuffer: ""
+        property int _tick: 0
+        property var _connected: []
+        readonly property bool _rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property bool _focused: chip.activeFocus && chip._live
+                                         && Theme.keyboardNavigation
+        readonly property bool _pressed: chip._live
+            && ((chipArea.pressed && chipArea.containsMouse)
+                || chip._spaceHeld)
+        // F5: one Tab stop per Flow group (first live chip, or
+        // the chip holding focus so Tab leaves the group).
+        readonly property bool _tabStop: {
+            var t = chip._tick
+            var sibs = chip._siblings()
+            for (var i = 0; i < sibs.length; ++i)
+                if (sibs[i]._liveNow()) return sibs[i] === chip
+            return false
+        }
+        width: chip._hasLabel
+            ? Math.min(chipText.implicitWidth + 22, chip.maxWidth) : 0
         height: 30; radius: 15
+        opacity: chip._hasLabel ? 1 : 0
         objectName: "localFocus"
-        activeFocusOnTab: chip.enabled
-        // Chips live far down the scrolling main column;
-        // Tab focus below the fold must scroll into view.
-        onActiveFocusChanged: if (activeFocus) {
+        LayoutMirroring.enabled: chip._rtl
+        LayoutMirroring.childrenInherit: true
+        activeFocusOnTab: chip._live && (chip._tabStop || chip.activeFocus)
+        function _liveNow() {
+            if (!chip.enabled || !chip.visible || !chip._hasLabel)
+                return false
+            var p = chip.parent
+            while (p) {
+                if (p.visible === false || p.enabled === false
+                        || (p.opacity !== undefined && p.opacity < 0.01))
+                    return false
+                p = p.parent
+            }
+            return true
+        }
+        function _refreshLive() {
+            var ok = true; var p = chip.parent
+            while (p) {
+                if (p.visible === false || p.enabled === false
+                        || (p.opacity !== undefined && p.opacity < 0.01))
+                    { ok = false; break }
+                p = p.parent
+            }
+            chip._ancestorLive = ok
+            chip._tick++
+            var sibs = chip._siblings()
+            for (var i = 0; i < sibs.length; ++i)
+                if (sibs[i] !== chip) sibs[i]._tick++
+            chip._releaseIfDead()
+        }
+        function _releaseIfDead() {
+            if (chip._liveNow()) return
+            chip._spaceHeld = false
+            if (chip.activeFocus) chip.focus = false
+        }
+        function _wireAncestors() {
+            for (var i = 0; i < chip._connected.length; ++i) {
+                try { chip._connected[i].visibleChanged.disconnect(chip._refreshLive) } catch (e) {}
+                try { chip._connected[i].enabledChanged.disconnect(chip._refreshLive) } catch (e) {}
+                try { chip._connected[i].opacityChanged.disconnect(chip._refreshLive) } catch (e) {}
+                try { chip._connected[i].childrenChanged.disconnect(chip._refreshLive) } catch (e) {}
+            }
+            chip._connected = []
+            var p = chip.parent
+            while (p) {
+                if (p.visibleChanged) p.visibleChanged.connect(chip._refreshLive)
+                if (p.enabledChanged) p.enabledChanged.connect(chip._refreshLive)
+                if (p.opacityChanged) p.opacityChanged.connect(chip._refreshLive)
+                chip._connected.push(p)
+                p = p.parent
+            }
+            if (chip.parent && chip.parent.childrenChanged)
+                chip.parent.childrenChanged.connect(chip._refreshLive)
+            chip._refreshLive()
+        }
+        function _siblings() {
+            var out = []
+            if (!chip.parent) return out
+            var kids = chip.parent.children
+            for (var i = 0; i < kids.length; ++i)
+                if (kids[i]._isChip === true) out.push(kids[i])
+            return out
+        }
+        function _focusSibling(step) {
+            var sibs = chip._siblings()
+            var idx = sibs.indexOf(chip)
+            for (var n = 1; n <= sibs.length; ++n) {
+                var c = sibs[(idx + step * n + sibs.length * n) % sibs.length]
+                if (c !== chip && c._liveNow()) { c.forceActiveFocus(); return }
+            }
+        }
+        function _focusEdge(last) {
+            var sibs = chip._siblings()
+            for (var i = 0; i < sibs.length; ++i) {
+                var c = sibs[last ? sibs.length - 1 - i : i]
+                if (c._liveNow()) { c.forceActiveFocus(); return }
+            }
+        }
+        function _focusRow(dir) {
+            // Up/Down: nearest live chip in the row above/below.
+            var sibs = chip._siblings(); var best = null; var bestScore = 1e18
+            for (var i = 0; i < sibs.length; ++i) {
+                var c = sibs[i]
+                if (c === chip || !c._liveNow()) continue
+                var dy = c.y - chip.y
+                if ((dir < 0 && dy > -4) || (dir > 0 && dy < 4)) continue
+                var score = Math.abs(dy) * 1000 + Math.abs(c.x - chip.x)
+                if (score < bestScore) { bestScore = score; best = c }
+            }
+            if (best) best.forceActiveFocus()
+            else chip._focusSibling(dir)
+        }
+        function _typeAhead(text) {
+            chip._typeBuffer += text.toLowerCase()
+            typeTimer.restart()
+            var sibs = chip._siblings()
+            var idx = sibs.indexOf(chip)
+            for (var n = 1; n <= sibs.length; ++n) {
+                var c = sibs[(idx + n) % sibs.length]
+                var name = c.label.replace(/^[≠≈\s]+/, "").toLowerCase()
+                if (c._liveNow() && name.indexOf(chip._typeBuffer) === 0) {
+                    c.forceActiveFocus(); return
+                }
+            }
+            // No match for the whole buffer: retry with last letter.
+            chip._typeBuffer = text.toLowerCase()
+            for (var m = 1; m <= sibs.length; ++m) {
+                var d = sibs[(idx + m) % sibs.length]
+                var nm = d.label.replace(/^[≠≈\s]+/, "").toLowerCase()
+                if (d._liveNow() && nm.indexOf(chip._typeBuffer) === 0) {
+                    d.forceActiveFocus(); return
+                }
+            }
+        }
+        function activate(fromMouse) {
+            if (!chip._liveNow()) { chip._releaseIfDead(); return }
+            var now = Date.now()
+            // F6: a double-click is one tap (suggestion chips
+            // re-deal their model on the first tap).
+            if (fromMouse && now - chip._lastTapMs < 400) return
+            chip._lastTapMs = now
+            if (chip.copyChip) { chip._copied = true; copiedChipTimer.restart() }
+            chip.tapped()
+        }
+        function _reveal() {
+            // Chips live far down the scrolling main column;
+            // keyboard focus below the fold must scroll into view.
             var p = chip.parent
             while (p && p.contentY === undefined) p = p.parent
-            if (p) {
+            if (p && chip.activeFocus && chip._liveNow()) {
                 var y = chip.mapToItem(p.contentItem, 0, 0).y
                 if (y < p.contentY) p.contentY = Math.max(0, y - 8)
                 else if (y + chip.height > p.contentY + p.height)
-                    p.contentY = y + chip.height - p.height + 8 } }
-        Keys.onSpacePressed: if (chip.enabled) chip.tapped()
-        Keys.onReturnPressed: if (chip.enabled) chip.tapped()
-        Keys.onEnterPressed: if (chip.enabled) chip.tapped() // keypad
-        Accessible.role: Accessible.Button
-        Accessible.name: chip.label
+                    p.contentY = y + chip.height - p.height + 8
+            }
+        }
+        onParentChanged: chip._wireAncestors()
+        Component.onCompleted: chip._wireAncestors()
+        Component.onDestruction: {
+            // F5: focused delegate destroyed by a model change
+            // hands focus to a live neighbour, never to nowhere.
+            if (chip.activeFocus) {
+                var sibs = chip._siblings()
+                var idx = sibs.indexOf(chip)
+                var target = null
+                for (var n = 1; n < sibs.length && !target; ++n) {
+                    var c = sibs[(idx + n) % sibs.length]
+                    if (c !== chip && c._liveNow()) target = c
+                }
+                if (target) Qt.callLater(function() {
+                    if (target && target._liveNow()) target.forceActiveFocus()
+                })
+            }
+            for (var i = 0; i < chip._connected.length; ++i) {
+                try { chip._connected[i].visibleChanged.disconnect(chip._refreshLive) } catch (e) {}
+                try { chip._connected[i].enabledChanged.disconnect(chip._refreshLive) } catch (e) {}
+                try { chip._connected[i].opacityChanged.disconnect(chip._refreshLive) } catch (e) {}
+            }
+        }
+        onVisibleChanged: chip._refreshLive()
+        onEnabledChanged: chip._refreshLive()
+        onLabelChanged: chip._refreshLive()
+        // F3: reveal on keyboard arrival only; a mouse click
+        // must not yank the column under the pointer.
+        onActiveFocusChanged: {
+            if (chip.activeFocus) {
+                Theme.noteFocusArrival()
+                if (Theme.keyboardNavigation)
+                    Qt.callLater(chip._reveal)
+            } else chip._spaceHeld = false
+        }
+        // F2: Space arms on key-down, fires on release, Esc or
+        // focus loss cancels; Return/Enter fire once per press.
+        Keys.onPressed: function(event) {
+            Theme.noteKeyboard()
+            if (!chip._liveNow()) { chip._releaseIfDead(); return }
+            if (event.key === Qt.Key_Escape && chip._spaceHeld) {
+                chip._spaceHeld = false; event.accepted = true; return
+            }
+            if (event.isAutoRepeat) { event.accepted = true; return }
+            if (event.key === Qt.Key_Space) {
+                chip._spaceHeld = true; event.accepted = true
+            } else if (event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                chip.activate(false); event.accepted = true
+            } else if (event.key === Qt.Key_Left) {
+                chip._focusSibling(chip._rtl ? 1 : -1); event.accepted = true
+            } else if (event.key === Qt.Key_Right) {
+                chip._focusSibling(chip._rtl ? -1 : 1); event.accepted = true
+            } else if (event.key === Qt.Key_Up) {
+                chip._focusRow(-1); event.accepted = true
+            } else if (event.key === Qt.Key_Down) {
+                chip._focusRow(1); event.accepted = true
+            } else if (event.key === Qt.Key_Home) {
+                chip._focusEdge(false); event.accepted = true
+            } else if (event.key === Qt.Key_End) {
+                chip._focusEdge(true); event.accepted = true
+            } else if (event.text.length === 1
+                    && event.text.trim().length === 1
+                    && !(event.modifiers & (Qt.ControlModifier
+                        | Qt.AltModifier | Qt.MetaModifier))) {
+                chip._typeAhead(event.text); event.accepted = true
+            }
+        }
+        Keys.onReleased: function(event) {
+            if (event.key !== Qt.Key_Space || event.isAutoRepeat) return
+            if (chip._spaceHeld) chip.activate(false)
+            chip._spaceHeld = false; event.accepted = true
+        }
+        // F4: disabled info chip (unknown word) is static text
+        // AT can read; empty label is inert (see _live/width).
+        Accessible.role: chip.enabled ? Accessible.Button
+                                      : Accessible.StaticText
+        Accessible.name: chip._copied ? qsTr("Copied")
+            : chip.enabled ? chip.label
+            : chip.sub.length ? chip.label + "  ·  " + chip.sub
+                              : chip.label
         Accessible.description: chip.sub
-        Accessible.focusable: chip.enabled
-        Accessible.onPressAction: if (chip.enabled) chip.tapped()
+        Accessible.focusable: chip._live
+        Accessible.onPressAction: chip.activate(false)
+        // F6: hover is the capsuleHover step (selection read as
+        // current), pressed steps deeper; drag-off un-presses.
         color: !chip.enabled ? Theme.disabledCapsule
-               : chipArea.containsMouse ? Theme.selection : Theme.grouped
-        border.width: chip.activeFocus && chip.enabled ? 1 : 1
-        border.color: chip.activeFocus ? Theme.focusRing : Theme.separator
-        scale: chipArea.pressed && chip.enabled
-               && !Theme.reduceMotion ? Theme.pressScale : 1
+               : chip._pressed ? Theme.sidebarSelectionHover
+               : chipArea.containsMouse && chip._live
+                 ? Theme.capsuleHover : Theme.grouped
+        border.width: chip._focused ? Theme.focusRingWidth + 1 : 1
+        border.color: chip._focused ? Theme.focusRing : Theme.separator
+        scale: chip._pressed && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
         Text { id: chipText; anchors.centerIn: parent
-               width: parent.width - 22; elide: Text.ElideRight
+               width: parent.width - 22
+               elide: chip._rtl ? Text.ElideLeft : Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
-               text: chip.sub.length ? chip.label + "  ·  " + chip.sub : chip.label
+               Accessible.ignored: true
+               text: chip._copied ? qsTr("Copied")
+                     : chip.sub.length ? chip.label + "  ·  " + chip.sub
+                                       : chip.label
                color: chip.enabled ? Theme.text : Theme.disabledText
                font.family: Theme.font
                font.pixelSize: Theme.callout }
+        // F7: full label+sub on hover only when elided.
+        GlassTooltip {
+            text: chip.sub.length ? chip.label + "  ·  " + chip.sub
+                                  : chip.label
+            shown: chipArea.containsMouse && chipText.truncated
+                   && chip._hasLabel }
+        Timer { id: copiedChipTimer; interval: 1600
+                onTriggered: chip._copied = false }
+        Timer { id: typeTimer; interval: 800
+                onTriggered: chip._typeBuffer = "" }
         MouseArea { id: chipArea; anchors.fill: parent
-                    hoverEnabled: chip.enabled; enabled: chip.enabled
-                    onClicked: { chip.forceActiveFocus(); chip.tapped() } }
+                    // Right/middle swallowed, no invented menu
+                    // (jo hai wahi kro); wheel untouched so the
+                    // column still scrolls over a chip.
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                     | Qt.MiddleButton
+                    hoverEnabled: chip._live
+                    enabled: chip._hasLabel && chip._ancestorLive
+                    cursorShape: chip._live ? Qt.PointingHandCursor
+                                            : Qt.ArrowCursor
+                    onClicked: function(mouse) {
+                        if (mouse.button !== Qt.LeftButton) return
+                        if (!chip._liveNow()) return
+                        Theme.noteMouseFocus()
+                        chip.forceActiveFocus()
+                        chip.activate(true)
+                    }
+                    onDoubleClicked: function(mouse) { mouse.accepted = true } }
     }
     component SectionLabel: GlassSectionLabel { }
     // Language dropdown button (mac Translate grammar): pill with
@@ -613,41 +896,111 @@ GlassWindow {
         id: langBtn
         property string code: "en"
         property string sideLabel: ""
-        signal tapped()
+        property bool open: false
+        property var prevFocus: null
+        property var nextFocus: null
+        signal tapped(string initialQuery)
+        readonly property bool offline:
+            Translator.isOfflineLang(langBtn.code)
         height: 36; radius: 18
-        color: langBtnArea.containsMouse ? Theme.capsuleHover
-                                         : Theme.capsule
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+        color: !langBtn.enabled ? Theme.disabledCapsule
+               : langBtn.open ? Theme.selection
+               : langBtnArea.containsMouse ? Theme.capsuleHover
+                                           : Theme.capsule
         border.width: 1
-        border.color: langBtn.activeFocus ? Theme.focusRing
-                                          : Theme.hairline
+        border.color: Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-        activeFocusOnTab: true
-        Keys.onSpacePressed: langBtn.tapped()
-        Keys.onReturnPressed: langBtn.tapped()
-        Keys.onEnterPressed: langBtn.tapped()
-        Keys.onDownPressed: langBtn.tapped()
+        scale: langBtnArea.pressed && langBtn.enabled
+               && !Theme.reduceMotion ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
+        activeFocusOnTab: langBtn.enabled
+        function activate(query) {
+            if (langBtn.enabled) langBtn.tapped(query || "") }
+        Keys.onPressed: function(event) {
+            if (!langBtn.enabled || event.isAutoRepeat) return
+            if (event.key === Qt.Key_Space
+                    || event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Down
+                    || event.key === Qt.Key_Up) {
+                langBtn.activate(""); event.accepted = true
+            } else if (event.key === Qt.Key_Left && langBtn.prevFocus) {
+                langBtn.prevFocus.forceActiveFocus()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Right && langBtn.nextFocus) {
+                langBtn.nextFocus.forceActiveFocus()
+                event.accepted = true
+            } else if (event.text.length === 1
+                    && event.text.trim().length === 1
+                    && !(event.modifiers
+                         & (Qt.ControlModifier | Qt.AltModifier
+                            | Qt.MetaModifier))) {
+                // Type-ahead: open the picker already searching.
+                langBtn.activate(event.text); event.accepted = true
+            }
+        }
         Accessible.role: Accessible.Button
-        Accessible.focusable: true
-        Accessible.name: qsTr("%1 language: %2. Press to choose from all languages.")
-            .arg(langBtn.sideLabel).arg(win.langLabel(langBtn.code))
-        Accessible.onPressAction: langBtn.tapped()
+        Accessible.focusable: langBtn.enabled
+        Accessible.checked: langBtn.open
+        Accessible.name: (langBtn.sideLabel.length > 0
+                ? qsTr("%1 language: %2").arg(langBtn.sideLabel)
+                : qsTr("Language: %2"))
+            .arg(win.langButtonLabel(langBtn.code))
+            + (langBtn.offline ? qsTr(", works offline")
+               : langBtn.code !== "auto" ? qsTr(", online") : "")
+        Accessible.description:
+            qsTr("Press to choose from all languages.")
+        Accessible.onPressAction: langBtn.activate("")
+        Rectangle { anchors.fill: parent
+                    anchors.margins: -Theme.focusRingOffset
+                    radius: parent.radius + Theme.focusRingOffset
+                    color: "transparent"
+                    visible: langBtn.activeFocus && langBtn.enabled
+                    border.width: Theme.focusRingWidth
+                    border.color: Theme.focusRing }
         Text { anchors.left: parent.left; anchors.leftMargin: 16
-               anchors.right: langChevron.left; anchors.rightMargin: 6
+               anchors.right: offlinePillTag.visible
+                              ? offlinePillTag.left : langChevron.left
+               anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
-               text: win.langLabel(langBtn.code)
-               color: Theme.text; font.family: Theme.font
+               Accessible.ignored: true
+               text: win.langButtonLabel(langBtn.code)
+               color: langBtn.enabled ? Theme.text
+                                      : Theme.disabledText
+               font.family: Theme.font
                font.pixelSize: Theme.callout
                font.weight: Font.DemiBold }
+        Text { id: offlinePillTag
+               visible: langBtn.offline
+               anchors.right: langChevron.left
+               anchors.rightMargin: 6
+               anchors.verticalCenter: parent.verticalCenter
+               Accessible.ignored: true
+               text: qsTr("Offline")
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead }
         GlassIcon { id: langChevron; name: "chevron-down"
                     width: 14; height: 14; color: Theme.muted
+                    Accessible.ignored: true
+                    rotation: langBtn.open ? 180 : 0
+                    Behavior on rotation { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0
+                                  : Theme.pressMs
+                        easing.type: Easing.OutCubic } }
                     anchors.right: parent.right
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter }
         MouseArea { id: langBtnArea; anchors.fill: parent
-                    hoverEnabled: true
+                    hoverEnabled: langBtn.enabled
+                    enabled: langBtn.enabled
                     onClicked: { langBtn.forceActiveFocus()
-                                 langBtn.tapped() } }
+                                 langBtn.activate("") } }
     }
     // Searchable language picker: search field + scrollable list
     // of every language (native name, Offline tag for the bundled
@@ -661,11 +1014,21 @@ GlassWindow {
         property string query: ""
         signal picked(string code)
         panelWidth: 348; panelHeight: 470
-        function openPicker(anchor, code) {
+        function openPicker(anchor, code, initialQuery) {
+            // Already open: never silently reset query/current
+            // (batch779 F1); one picker at a time.
+            if (picker.shown) return
+            win.closeOtherPicker(picker.side)
             picker.current = code
-            picker.query = ""; pickerSearch.text = ""
+            picker.query = initialQuery || ""
+            pickerSearch.text = picker.query
             picker.openAt(anchor)
             pickerSearch.forceActiveFocus()
+        }
+        function focusRow(i) {
+            var it = pickerList.itemAtIndex(i)
+            if (it) it.forceActiveFocus()
+            else pickerSearch.forceActiveFocus()
         }
         function rows() {
             var out = []
@@ -689,8 +1052,16 @@ GlassWindow {
                 onAccepted: {
                     var r = picker.rows()
                     if (r.length > 0) {
+                        picker.suppressFocusReturn = true
                         picker.picked(r[0].code); picker.close() } }
-                Keys.onEscapePressed: picker.close() }
+                Keys.onEscapePressed: picker.close()
+                Keys.onTabPressed: function(event) {
+                    event.accepted = true
+                    if (pickerList.count > 0) picker.focusRow(0) }
+                Keys.onBacktabPressed: function(event) {
+                    event.accepted = true
+                    if (pickerList.count > 0)
+                        picker.focusRow(pickerList.count - 1) } }
             Text { width: parent.width; wrapMode: Text.Wrap
                    visible: picker.rows().length === 0
                    color: Theme.muted; font.family: Theme.font
@@ -702,6 +1073,7 @@ GlassWindow {
                 model: picker.rows()
                 delegate: Rectangle { id: langRow
                     required property var modelData
+                    required property int index
                     width: pickerList.width; height: 38
                     radius: Theme.radiusRow
                     readonly property bool isCurrent:
@@ -713,11 +1085,36 @@ GlassWindow {
                     border.color: Theme.focusRing
                     activeFocusOnTab: true
                     function activate() {
+                        picker.suppressFocusReturn = true
                         picker.picked(langRow.modelData.code)
                         picker.close() }
-                    Keys.onSpacePressed: langRow.activate()
-                    Keys.onReturnPressed: langRow.activate()
-                    Keys.onEnterPressed: langRow.activate()
+                    Keys.onPressed: function(event) {
+                        if (event.isAutoRepeat) return
+                        if (event.key === Qt.Key_Space
+                                || event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter) {
+                            langRow.activate(); event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                            picker.close(); event.accepted = true
+                        } else if (event.key === Qt.Key_Down
+                                && langRow.index + 1 < pickerList.count) {
+                            picker.focusRow(langRow.index + 1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Up) {
+                            if (langRow.index > 0)
+                                picker.focusRow(langRow.index - 1)
+                            else pickerSearch.forceActiveFocus()
+                            event.accepted = true
+                        }
+                    }
+                    Keys.onTabPressed: function(event) {
+                        if (langRow.index + 1 >= pickerList.count) {
+                            event.accepted = true
+                            pickerSearch.forceActiveFocus() } }
+                    Keys.onBacktabPressed: function(event) {
+                        if (langRow.index === 0) {
+                            event.accepted = true
+                            pickerSearch.forceActiveFocus() } }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: langRow.modelData.name
                         + (langRow.modelData.offline
@@ -840,8 +1237,11 @@ GlassWindow {
                                          width: (parent.width - 56) / 2
                             code: win.fromLang
                             sideLabel: qsTr("Source")
-                            onTapped: fromPicker.openPicker(
-                                fromLangBtn, win.fromLang) }
+                            open: fromPicker.shown
+                            prevFocus: toLangBtn; nextFocus: swapDisc
+                            onTapped: function(q) {
+                                fromPicker.openPicker(
+                                    fromLangBtn, win.fromLang, q) } }
                         // Soft shadow (glass-ui pattern: offset
                         // shadowSoft rect), accent focus ring
                         // outside the disc, hover wash. Glyph is
@@ -905,11 +1305,15 @@ GlassWindow {
                                          width: (parent.width - 56) / 2
                             code: win.toLang
                             sideLabel: qsTr("Target")
-                            onTapped: toPicker.openPicker(
-                                toLangBtn, win.toLang) } }
+                            open: toPicker.shown
+                            prevFocus: swapDisc; nextFocus: fromLangBtn
+                            onTapped: function(q) {
+                                toPicker.openPicker(
+                                    toLangBtn, win.toLang, q) } } }
                     // Recent language pairs (persisted), one tap
                     // back; the current pair is not repeated.
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate"
                                     && Translator.recentPairs.length > 1
                         Text { text: qsTr("Recent"); color: Theme.muted
@@ -920,7 +1324,7 @@ GlassWindow {
                             Chip { required property var modelData
                                    visible: !(modelData.from === win.fromLang
                                               && modelData.to === win.toLang)
-                                   label: win.langName(modelData.from) + " → "
+                                   label: win.langName(modelData.from) + win.chipArrow()
                                           + win.langName(modelData.to)
                                    onTapped: {
                                        win.fromLang = modelData.from
@@ -1059,6 +1463,7 @@ GlassWindow {
                                 // Language guess is offered, never
                                 // applied on its own.
                                 Flow { width: parent.width; spacing: 8
+                                       layoutDirection: Qt.application.layoutDirection
                                        visible: win.detectedLang.length > 0
                                                 && win.detectedLang !== win.fromLang
                                                 && input.text.trim().length > 0
@@ -1074,6 +1479,7 @@ GlassWindow {
                                 // Wraps at narrow widths instead of
                                 // squeezing the buttons off the pane.
                                 Flow { width: parent.width; spacing: 8
+                                       layoutDirection: Qt.application.layoutDirection
                                     Text { id: charCount
                                            width: Math.min(implicitWidth,
                                                            parent.width)
@@ -1248,6 +1654,7 @@ GlassWindow {
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
                                 Flow { width: parent.width; spacing: 8
+                                       layoutDirection: Qt.application.layoutDirection
                                     Text { width: Math.min(implicitWidth,
                                                            parent.width)
                                            elide: Text.ElideRight
@@ -1309,6 +1716,7 @@ GlassWindow {
                                                font.pixelSize: Theme.subhead } }
                                     Repeater { model: win.numberWords
                                         Chip { required property var modelData
+                                               copyChip: true
                                                maxWidth: parent.width
                                                label: String(modelData.value)
                                                sub: modelData.word
@@ -1326,8 +1734,10 @@ GlassWindow {
                              visible: win.section === "translate" && win.wordBreakdown.length > 0
                         SectionLabel { text: qsTr("Word by word") }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             Repeater { model: win.wordBreakdown
                                 Chip { required property var modelData
+                                       copyChip: true
                                        // Unknown gloss: nothing to
                                        // copy, so not a button.
                                        enabled: modelData.known === true
@@ -1361,6 +1771,7 @@ GlassWindow {
                                                    modelData.target) } } } } }
                     // suggestions
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                           visible: height > 1; clip: true
                           height: win.section === "translate"
                                   && win.suggestions.length > 0
@@ -1383,6 +1794,7 @@ GlassWindow {
                                        input.text = t; win.run(); input.forceActiveFocus() } } } }
                     // did-you-mean fixes for unknown words
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                           visible: height > 1; clip: true
                           height: win.section === "translate"
                                   && win.unknownFixes.length > 0
@@ -1401,13 +1813,14 @@ GlassWindow {
                         Repeater { model: win.unknownFixes
                             Chip { required property var modelData
                                    label: win.stripCore(modelData.source)
-                                          + " → " + modelData.word
+                                          + win.chipArrow() + modelData.word
                                    sub: modelData.gloss
                                    onTapped: win.applyFix(modelData.source,
                                                           modelData.word) } } }
                     // Stored example sentence for a single known
                     // word; tapping loads it for translation.
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate" && win.example.en !== undefined
                         Text { text: qsTr("Example"); color: Theme.muted
                                font.family: Theme.font
@@ -1432,6 +1845,7 @@ GlassWindow {
                     // adjective comparative/superlative. Tap a
                     // form to translate it.
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate" && win.grammar.known === true
                         Text { text: win.grammar.past !== undefined
                                      ? qsTr("Verb forms")
@@ -1460,6 +1874,7 @@ GlassWindow {
                     // Stored antonym + synonyms for a single
                     // English word; tap to translate that word.
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate" && win.antonym.known === true
                                     || win.synonyms.length > 0
                         Text { text: qsTr("Opposite / similar")
@@ -1469,7 +1884,9 @@ GlassWindow {
                                height: 30
                                verticalAlignment: Text.AlignVCenter }
                         Chip { visible: win.antonym.known === true
-                               label: qsTr("≠ %1").arg(win.antonym.antonym || "")
+                               label: Qt.application.layoutDirection === Qt.RightToLeft
+                                    ? qsTr("%1 ≠").arg(win.antonym.antonym || "")
+                                    : qsTr("≠ %1").arg(win.antonym.antonym || "")
                                sub: win.toLang === "mr"
                                     ? (win.antonym.mr || "")
                                     : (win.antonym.hi || "")
@@ -1481,7 +1898,9 @@ GlassWindow {
                                            input.forceActiveFocus() } }
                         Repeater { model: win.synonyms
                             Chip { required property var modelData
-                                   label: qsTr("≈ %1").arg(modelData.en)
+                                   label: Qt.application.layoutDirection === Qt.RightToLeft
+                                          ? qsTr("%1 ≈").arg(modelData.en)
+                                          : qsTr("≈ %1").arg(modelData.en)
                                    sub: win.toLang === "mr"
                                         ? modelData.mr : modelData.hi
                                    Accessible.description: qsTr("Similar word %1. Press to translate it.")
@@ -1494,6 +1913,7 @@ GlassWindow {
                     // stored dictionary forms (tap to copy). The
                     // sentence itself is never rewritten.
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate" && win.negation.negated === true
                         Text { text: qsTr("Negation (%1) in %2")
                                      .arg((win.negation.markers || []).join(", "))
@@ -1504,6 +1924,7 @@ GlassWindow {
                                verticalAlignment: Text.AlignVCenter }
                         Repeater { model: win.negation.words || []
                             Chip { required property var modelData
+                                   copyChip: true
                                    label: modelData.form
                                    sub: modelData.en
                                         + (modelData.roman
@@ -1513,6 +1934,7 @@ GlassWindow {
                     // The third language too, from translateAll:
                     // tap to make it the target.
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate"
                                     && win.alsoOther.lang !== undefined
                                     && input.text.trim().length > 0
@@ -1530,6 +1952,7 @@ GlassWindow {
                     // Unknown words, deduplicated: tap one to add
                     // it to My glossary (fields prefilled).
                     Flow { width: parent.width; spacing: 8
+                           layoutDirection: Qt.application.layoutDirection
                            visible: win.section === "translate" && win.unknowns.length > 0
                         Text { text: qsTr("Not in dictionary — add to glossary")
                                color: Theme.muted; font.family: Theme.font
@@ -1559,6 +1982,7 @@ GlassWindow {
                              visible: win.section === "tools"
                         SectionLabel { text: qsTr("Tools") }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             GlassButton { label: qsTr("Import text…")
                                 onClicked: win.openImport("text") }
                             GlassButton {
@@ -1674,6 +2098,7 @@ GlassWindow {
                                        ? win.flashQueue[win.flashIndex].target
                                        : "" }
                             Flow { width: parent.width; spacing: 8
+                                   layoutDirection: Qt.application.layoutDirection
                                 GlassButton { label: qsTr("Reveal")
                                     visible: !win.flashRevealed
                                     onClicked: win.flashRevealed = true }
@@ -1715,6 +2140,7 @@ GlassWindow {
                                      + (win.quiz.roman
                                         ? "  ·  " + win.quiz.roman : "") }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             Repeater { model: win.quiz.options || []
                                 Chip { required property string modelData
                                        required property int index
@@ -1728,6 +2154,7 @@ GlassWindow {
                                            .arg(modelData)
                                        onTapped: win.pickQuiz(index) } } }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             GlassButton { label: qsTr("Next question")
                                 visible: win.quizPicked >= 0
                                 onClicked: win.nextQuiz() }
@@ -1740,6 +2167,7 @@ GlassWindow {
                              visible: win.section === "practice"
                         SectionLabel { text: qsTr("Word of the day") }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             Chip { label: win.wordDay.en || ""
                                    sub: (win.wordDay.hi || "")
                                         + (win.wordDay.roman
@@ -1774,6 +2202,7 @@ GlassWindow {
                                        font.pixelSize: Theme.subhead
                                        font.weight: Font.DemiBold }
                                 Flow { width: parent.width; spacing: 8
+                                       layoutDirection: Qt.application.layoutDirection
                                     Repeater { model: modelData.phrases
                                         Chip { required property string modelData
                                                label: modelData
@@ -1818,6 +2247,7 @@ GlassWindow {
                                          .arg(win.dictResults.length)
                                    : qsTr("No dictionary entry matches — unknown words are marked, never guessed.") }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             Repeater { model: win.dictResults
                                 Chip { required property var modelData
                                        label: modelData.en
@@ -1848,6 +2278,7 @@ GlassWindow {
                         SectionLabel { text: qsTr("My glossary (%1)")
                                            .arg(Translator.glossaryCount) }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             GlassTextField { id: glossEn; width: 180
                                 placeholder: qsTr("English")
                                 Accessible.name: qsTr("Glossary English word") }
@@ -1913,6 +2344,7 @@ GlassWindow {
                                        return qsTr("Glossary notes: %1")
                                            .arg(notes.join("; ")) } }
                         Flow { width: parent.width; spacing: 8
+                               layoutDirection: Qt.application.layoutDirection
                             Repeater { model: Translator.glossary
                                 Row { required property var modelData
                                       required property int index
@@ -2255,10 +2687,66 @@ GlassWindow {
                    Translator.exportList("favourites"),
                    "translate-favourites.txt") }
 
+    // Open picker must not detach or go stale (batch779 F5):
+    // scroll / shortcut pair-change dismisses it (resize and
+    // wheel are handled in GlassPopover).
+    Connections { target: mainFlick
+        function onContentYChanged() {
+            if (fromPicker.shown) fromPicker.close()
+            if (toPicker.shown) toPicker.close() } }
+    Connections { target: win
+        function onFromLangChanged() {
+            if (fromPicker.shown
+                    && fromPicker.current !== win.fromLang)
+                fromPicker.close() }
+        function onToLangChanged() {
+            if (toPicker.shown
+                    && toPicker.current !== win.toLang)
+                toPicker.close() } }
     LangPicker { id: fromPicker; side: "from"
+                 clickAwayHandler: function(x, y) {
+                     // Clicking the other pill / swap while open
+                     // acts on it instead of being eaten (F2);
+                     // own pill falls through = toggle-close.
+                     var targets = [swapDisc, toLangBtn]
+                     for (var i = 0; i < targets.length; ++i) {
+                         var t = targets[i]
+                         var p = t.mapToItem(win, 0, 0)
+                         if (x >= p.x && x <= p.x + t.width
+                                 && y >= p.y && y <= p.y + t.height) {
+                             if (t === swapDisc) { fromPicker.suppressFocusReturn = true; toPicker.suppressFocusReturn = true; win.swap() }
+                             else if (t === fromLangBtn)
+                                 Qt.callLater(function() {
+                                     fromPicker.openPicker(
+                                         fromLangBtn, win.fromLang, "") })
+                             else Qt.callLater(function() {
+                                     toPicker.openPicker(
+                                         toLangBtn, win.toLang, "") })
+                             return true } }
+                     return false }
                  onPicked: function(code) { win.setFrom(code)
                                             input.forceActiveFocus() } }
     LangPicker { id: toPicker; side: "to"
+                 clickAwayHandler: function(x, y) {
+                     // Clicking the other pill / swap while open
+                     // acts on it instead of being eaten (F2);
+                     // own pill falls through = toggle-close.
+                     var targets = [fromLangBtn, swapDisc]
+                     for (var i = 0; i < targets.length; ++i) {
+                         var t = targets[i]
+                         var p = t.mapToItem(win, 0, 0)
+                         if (x >= p.x && x <= p.x + t.width
+                                 && y >= p.y && y <= p.y + t.height) {
+                             if (t === swapDisc) { fromPicker.suppressFocusReturn = true; toPicker.suppressFocusReturn = true; win.swap() }
+                             else if (t === fromLangBtn)
+                                 Qt.callLater(function() {
+                                     fromPicker.openPicker(
+                                         fromLangBtn, win.fromLang, "") })
+                             else Qt.callLater(function() {
+                                     toPicker.openPicker(
+                                         toLangBtn, win.toLang, "") })
+                             return true } }
+                     return false }
                  onPicked: function(code) { win.setTo(code)
                                             input.forceActiveFocus() } }
 }

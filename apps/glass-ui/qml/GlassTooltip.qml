@@ -53,6 +53,7 @@ Item {
             id: label
             anchors.centerIn: parent
             textFormat: Text.PlainText
+            textFormat: Text.PlainText
             text: root.text; textFormat: Text.PlainText
             color: Theme.text
             font.family: Theme.font

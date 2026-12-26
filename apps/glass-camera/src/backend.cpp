@@ -164,12 +164,19 @@ bool openUrlTrustedHandler(const QUrl& url) {
     proc.setProcessEnvironment(scrubbedEnvironment());
     return proc.startDetached();
 }
+// Security batch776 consumer contract: name/driver/bus below are
+// device-chosen strings (V4L2 cap.card/driver/bus_info, or the
+// QtMultimedia description) and status/error carry file names --
+// QML must render them Text.PlainText, never AutoText markup
+// (a 32-byte card name fits <img src=http://127.0.0.1/x>).
 QVariantMap probeDevice(const QString& path) {
     QVariantMap out{{QStringLiteral("path"), path},
                     {QStringLiteral("name"), path},
                     {QStringLiteral("driver"), QString()},
                     {QStringLiteral("bus"), QString()},
                     {QStringLiteral("formats"), QStringList()},
+                    {QStringLiteral("captureFormat"), QString()},
+                    {QStringLiteral("formatsAreResolutions"), false},
                     {QStringLiteral("capture"), false},
                     {QStringLiteral("error"), QString()}};
     int fd = ::open(path.toLocal8Bit().constData(), O_RDWR | O_NONBLOCK);
@@ -195,15 +202,30 @@ QVariantMap probeDevice(const QString& path) {
             QStringLiteral("not a V4L2 device: %1")
                 .arg(QString::fromLocal8Bit(std::strerror(errno)));
     }
+    // Dedupe and drop empty fourcc: some drivers repeat a format
+    // per size class, and a blank label rendered as an empty pill
+    // (Testing batch774 F4). captureFormat is the format the V4L2
+    // capture path would actually use (MJPEG preferred, then YUYV,
+    // mirroring V4l2Stream::open) and stays empty when this device
+    // cannot capture -- capability truth, not a label match (F1).
     QStringList formats;
     for (quint32 i = 0; i < 32; i++) {
         v4l2_fmtdesc fmt{};
         fmt.index = i;
         fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
         if (xioctl(fd, VIDIOC_ENUM_FMT, &fmt) != 0) break;
-        formats << fourcc(fmt.pixelformat);
+        const QString f = fourcc(fmt.pixelformat);
+        if (!f.isEmpty() && !formats.contains(f)) formats << f;
     }
     out[QStringLiteral("formats")] = formats;
+    if (out.value(QStringLiteral("capture")).toBool()) {
+        if (formats.contains(QStringLiteral("MJPG")))
+            out[QStringLiteral("captureFormat")] =
+                QStringLiteral("MJPG");
+        else if (formats.contains(QStringLiteral("YUYV")))
+            out[QStringLiteral("captureFormat")] =
+                QStringLiteral("YUYV");
+    }
     ::close(fd);
     return out;
 }
@@ -598,6 +620,11 @@ void CameraBackend::refresh() {
                 {QStringLiteral("driver"), QStringLiteral("QtMultimedia")},
                 {QStringLiteral("bus"), QString()},
                 {QStringLiteral("formats"), formats},
+                // Qt-only devices report resolutions, not fourcc,
+                // and capture through QtMultimedia -- there is no
+                // MJPG/YUYV choice to mark (Testing batch774 F1).
+                {QStringLiteral("captureFormat"), QString()},
+                {QStringLiteral("formatsAreResolutions"), true},
                 {QStringLiteral("capture"), true},
                 {QStringLiteral("error"), QString()},
                 {QStringLiteral("qtId"), id},
@@ -610,6 +637,10 @@ void CameraBackend::refresh() {
             d[QStringLiteral("qtId")] = QString();
         if (!d.contains(QStringLiteral("qtDescription")))
             d[QStringLiteral("qtDescription")] = QString();
+        if (!d.contains(QStringLiteral("captureFormat")))
+            d[QStringLiteral("captureFormat")] = QString();
+        if (!d.contains(QStringLiteral("formatsAreResolutions")))
+            d[QStringLiteral("formatsAreResolutions")] = false;
         m_details[i] = d;
     }
     // Selected camera unplugged: stop previewing a ghost.

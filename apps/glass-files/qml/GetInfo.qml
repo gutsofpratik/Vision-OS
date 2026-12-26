@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import GlassUI
 import GlassFiles
 // Inspector: preview, name/kind, metadata rows, real tag editing
@@ -8,6 +9,9 @@ GlassPanel {
     property int row: -1; radius: Theme.radiusCard; color: Theme.grouped
     property var model: Files // active pane's model (dual pane)
     border.width: 0
+    LayoutMirroring.enabled:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     property var currentTags: []
     property var info: ({})
     property string aclPrincipalKind: "user"
@@ -19,7 +23,84 @@ GlassPanel {
     function refresh() {
         currentTags = row >= 0 ? root.model.tagsForRow(row) : []
         info = row >= 0 ? root.model.infoMap(row) : ({})
+            root._restoreAclFocus()
     }
+    // ACL focus survival (batch772 F1): every ACL edit emits a
+    // notice, refresh() replaces info wholesale and both ACL
+    // Repeaters recreate every delegate -- the focused chip
+    // ceases to exist. Chips/Remove register by stable key
+    // (scope|tag|id|perm); after a refresh that left focus
+    // nowhere, restore to the same key, or the nearest
+    // surviving row in the same scope after a Remove.
+    property string _aclFocusKey: ""
+    property var _aclFocusTargets: ({})
+    property var _aclFocusOrder: []
+    function _registerAclFocus(key, item) {
+        var t = root._aclFocusTargets; t[key] = item
+        root._aclFocusTargets = t
+        if (root._aclFocusOrder.indexOf(key) < 0)
+            root._aclFocusOrder =
+                root._aclFocusOrder.concat([key]) }
+    function _unregisterAclFocus(key, item) {
+        if (root._aclFocusTargets[key] === item) {
+            var t = root._aclFocusTargets; delete t[key]
+            root._aclFocusTargets = t }
+        root._aclFocusOrder = root._aclFocusOrder.filter(
+            function(k) { return k !== key }) }
+    function _aclFocusFallback(key) {
+        var scope = key.split("|")[0]
+        for (var i = 0; i < root._aclFocusOrder.length; ++i) {
+            var k = root._aclFocusOrder[i]
+            if (root._aclFocusTargets[k]
+                    && k.split("|")[0] === scope)
+                return root._aclFocusTargets[k] }
+        for (var j = 0; j < root._aclFocusOrder.length; ++j)
+            if (root._aclFocusTargets[root._aclFocusOrder[j]])
+                return root._aclFocusTargets[
+                    root._aclFocusOrder[j]]
+        return null }
+    function _restoreAclFocus() {
+        if (!root._aclFocusKey) return
+        Qt.callLater(function() {
+            var win = root.Window.window
+            var cur = win ? win.activeFocusItem : null
+            if (cur && cur !== root && cur !== infoFlick
+                    && cur !== col) {
+                // Focus lives somewhere real: never steal it.
+                if (!cur.focusKey) root._aclFocusKey = ""
+                return }
+            var t = root._aclFocusTargets[root._aclFocusKey]
+                    || root._aclFocusFallback(root._aclFocusKey)
+            if (t) t.forceActiveFocus() }) }
+    function moveAclFocus(key, delta) {
+        var order = root._aclFocusOrder.filter(function(k) {
+            return !!root._aclFocusTargets[k] })
+        var i = order.indexOf(key); if (i < 0) return
+        var j = Math.max(0, Math.min(order.length - 1, i + delta))
+        root._aclFocusTargets[order[j]].forceActiveFocus() }
+    function moveAclFocusRow(key, dir) {
+        var parts = key.split("|")
+        var order = root._aclFocusOrder.filter(function(k) {
+            return !!root._aclFocusTargets[k] })
+        var i = order.indexOf(key); if (i < 0) return
+        for (var j = i + dir; j >= 0 && j < order.length;
+             j += dir) {
+            var p = order[j].split("|")
+            if (p[0] === parts[0] && p[3] === parts[3]
+                    && (p[1] !== parts[1] || p[2] !== parts[2])) {
+                root._aclFocusTargets[order[j]]
+                    .forceActiveFocus(); return } }
+        root.moveAclFocus(key, dir) }
+    function aclFocusHomeEnd(key, end) {
+        var prefix = key.split("|").slice(0, 3).join("|") + "|"
+        var mine = root._aclFocusOrder.filter(function(k) {
+            return k.indexOf(prefix) === 0
+                   && !!root._aclFocusTargets[k] })
+        if (mine.length)
+            root._aclFocusTargets[end ? mine[mine.length - 1]
+                                      : mine[0]]
+                .forceActiveFocus() }
+
     onRowChanged: refresh()
     onModelChanged: refresh()
     Component.onCompleted: refresh()
@@ -377,24 +458,93 @@ GlassPanel {
     // mask): label + effective perms when the mask caps it, then
     // Read/Write/Execute chips and Remove for named entries.
     // Real setxattr via the backend, verified there by re-read.
+    // Batch772 (Testing769 F1-F10): focus survives the delegate
+    // recreation every edit causes (root registry above), Remove
+    // is named + confirmed on its own line, chips speak scope /
+    // effective / read-only reason, capped grants read capped,
+    // Space press-release + arrow roving, right-click menu with
+    // only applicable actions, read-only on-fill stays distinct.
     component AclRow: Column {
         id: aclRow
         property var entry: ({})
         // "access" edits this item; "default" edits what new
         // items in this folder inherit.
         property string scope: "access"
+        property string _menuFocusKey: ""
+        readonly property bool editable:
+            root.info.canEditPermissions === true
+        readonly property string principalLabel:
+            (aclRow.entry.label || "").length > 0
+            ? aclRow.entry.label : qsTr("Unknown principal")
+        readonly property string scopeLabel:
+            aclRow.scope === "default"
+            ? qsTr("default access control list")
+            : qsTr("access control list")
         width: parent ? parent.width : 232; spacing: 4
+        function openMenu(item, x, y) {
+            aclRow._menuFocusKey = item.focusKey || ""
+            var entries = []
+            if (aclRow.entry.removable === true && aclRow.editable)
+                entries.push({ label: qsTr("Remove %1…")
+                                   .arg(aclRow.principalLabel),
+                               id: "remove", danger: true })
+            entries.push({ label: qsTr("Copy principal"),
+                           id: "copy" })
+            aclMenu.model = entries
+            // Menu clamps to its parent: window, not this row
+            // (GlassPopupButton precedent).
+            if (aclRow.Window.window
+                    && aclMenu.parent
+                       !== aclRow.Window.window.contentItem)
+                aclMenu.parent = aclRow.Window.window.contentItem
+            var p = item.mapToItem(null, x, y)
+            aclMenu.openAt(p.x, p.y)
+        }
         Row { width: parent.width; spacing: 8
-            Text { width: 74; text: aclRow.entry.label || ""
+            Text { id: principalText; width: 74
+                   text: aclRow.principalLabel
+                   textFormat: Text.PlainText
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    horizontalAlignment: Text.AlignRight
-                   wrapMode: Text.Wrap }
-            Text { width: parent.width - 82
-                   text: aclRow.entry.effective || ""
-                   color: Theme.muted; font.family: Theme.font
+                   wrapMode: Text.Wrap; maximumLineCount: 2
+                   elide: Text.ElideRight
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: aclRow.principalLabel
+                   MouseArea { id: principalHover
+                       anchors.fill: parent; hoverEnabled: true
+                       acceptedButtons: Qt.RightButton
+                       cursorShape: Qt.ArrowCursor
+                       onClicked: mouse =>
+                           aclRow.openMenu(principalText,
+                                           mouse.x, mouse.y) }
+                   GlassTooltip { text: aclRow.principalLabel
+                       shown: principalHover.containsMouse
+                              && principalText.truncated } }
+            Text { id: effectiveText; color: Theme.text
+                   width: parent.width - 82
+                   text: aclRow.entry.effective
+                         || (aclRow.entry.tag === "mask"
+                             ? qsTr("Caps named and owning-group "
+                                    + "access")
+                             : aclRow.scope === "default"
+                               && (aclRow.entry.tag === "owner"
+                                   || aclRow.entry.tag === "everyone")
+                               ? qsTr("Inherited; mode rows above are this folder")
+                               : "")
+                   textFormat: Text.PlainText
+                   font.family: Theme.font
                    font.pixelSize: Theme.caption
-                   elide: Text.ElideRight } }
+                   elide: Text.ElideRight
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: effectiveText.text
+                   MouseArea { id: effectiveHover
+                       anchors.fill: parent; hoverEnabled: true
+                       acceptedButtons: Qt.NoButton
+                       cursorShape: Qt.ArrowCursor }
+                   GlassTooltip { text: effectiveText.text
+                       shown: effectiveHover.containsMouse
+                              && effectiveText.truncated } } }
         Flow { x: 82; width: parent.width - 82; spacing: 6
             Repeater { model: [["read", qsTr("Read"), 4],
                                ["write", qsTr("Write"), 2],
@@ -403,14 +553,84 @@ GlassPanel {
                     required property var modelData
                     readonly property bool on:
                         aclRow.entry[aclChip.modelData[0]] === true
+                    // Granted past the mask: the kernel will
+                    // deny it, so it must not read plain ON.
+                    readonly property bool capped: aclChip.on
+                        && aclRow.entry.capped === true
+                        && ((aclRow.entry.effectivePerms || 0)
+                            & aclChip.modelData[2]) === 0
+                    readonly property string focusKey:
+                        aclRow.scope + "|"
+                        + (aclRow.entry.tag || "") + "|"
+                        + (aclRow.entry.id || 0) + "|"
+                        + aclChip.modelData[0]
+                    readonly property string executeWhy:
+                        aclChip.modelData[0] !== "execute" ? ""
+                        : root.info.isDir === true
+                          ? qsTr("Search (traverse) this folder")
+                          : qsTr("Run this file")
+                    property bool _spaceHeld: false
+                    property real _lastMouseToggle: 0
                     objectName: "localFocus"
-                    activeFocusOnTab: root.info.canEditPermissions === true
-                    Keys.onSpacePressed: aclChip.toggle()
-                    Keys.onReturnPressed: aclChip.toggle()
-                    Keys.onEnterPressed: aclChip.toggle()
+                    activeFocusOnTab: aclRow.editable
+                    Component.onCompleted:
+                        root._registerAclFocus(aclChip.focusKey,
+                                               aclChip)
+                    Component.onDestruction:
+                        root._unregisterAclFocus(aclChip.focusKey,
+                                                 aclChip)
+                    onActiveFocusChanged: {
+                        if (aclChip.activeFocus)
+                            root._aclFocusKey = aclChip.focusKey
+                        else aclChip._spaceHeld = false }
+                    // mac checkbox grammar: Space highlights on
+                    // press, fires on release, Esc cancels;
+                    // Return is the default button's, not ours.
+                    // Arrows/Home/End rove the whole ACL grid.
+                    Keys.onPressed: event => {
+                        Theme.noteKeyboard()
+                        if (!aclRow.editable) return
+                        var rtl = aclChip.LayoutMirroring.enabled
+                        if (event.key === Qt.Key_Space) {
+                            if (!event.isAutoRepeat)
+                                aclChip._spaceHeld = true
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape
+                                   && aclChip._spaceHeld) {
+                            aclChip._spaceHeld = false
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Left) {
+                            root.moveAclFocus(aclChip.focusKey,
+                                              rtl ? 1 : -1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Right) {
+                            root.moveAclFocus(aclChip.focusKey,
+                                              rtl ? -1 : 1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Up) {
+                            root.moveAclFocusRow(aclChip.focusKey, -1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Down) {
+                            root.moveAclFocusRow(aclChip.focusKey, 1)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Home) {
+                            root.aclFocusHomeEnd(aclChip.focusKey,
+                                                 false)
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_End) {
+                            root.aclFocusHomeEnd(aclChip.focusKey,
+                                                 true)
+                            event.accepted = true } }
+                    Keys.onReleased: event => {
+                        if (event.key !== Qt.Key_Space
+                                || event.isAutoRepeat) return
+                        if (aclChip._spaceHeld && aclRow.editable)
+                            aclChip.toggle()
+                        aclChip._spaceHeld = false
+                        event.accepted = true }
                     function toggle() {
-                        if (root.info.canEditPermissions !== true)
-                            return
+                        if (!aclRow.editable) return
+                        root._aclFocusKey = aclChip.focusKey
                         var perms = aclChip.on
                             ? aclRow.entry.perms
                                   & ~aclChip.modelData[2]
@@ -424,56 +644,146 @@ GlassPanel {
                             root.model.setAclEntryForRow(
                                 root.row, aclRow.entry.tag,
                                 aclRow.entry.id, perms) }
-                    width: aclText.implicitWidth + 18; height: 22
-                    radius: 11
-                    // No blanket 0.45 opacity when read-only: it put
-                    // the label under 4.5:1 (permChip above already
-                    // uses the disabled tokens; mirror it).
-                    color: root.info.canEditPermissions !== true
-                           ? Theme.disabledCapsule
-                           : aclArea.pressed ? Theme.selection
-                           : aclChip.on ? Theme.selection
-                           : aclArea.containsMouse ? Theme.capsuleHover
-                                                   : Theme.capsule
+                    width: Math.min(aclText.implicitWidth + 18,
+                                    parent.width)
+                    height: 22; radius: 11
+                    color: !aclRow.editable
+                           ? aclChip.on ? Theme.disabledSelection
+                                        : Theme.disabledCapsule
+                           : aclArea.pressed || aclChip._spaceHeld
+                             ? aclChip.on ? Theme.selectionPressed
+                                          : Theme.selection
+                             : aclChip.capped ? Theme.capsuleHover
+                             : aclChip.on ? Theme.selection
+                             : aclArea.containsMouse
+                               ? Theme.capsuleHover : Theme.capsule
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
-                    border.width: aclChip.activeFocus ? 1 : 1
-                    border.color: aclChip.activeFocus ? Theme.focusRing
+                    border.width: aclChip.activeFocus
+                                  && Theme.keyboardNavigation ? 2 : 1
+                    border.color: aclChip.activeFocus
+                                  ? Theme.focusRing
                                   : aclChip.on ? Theme.accentText
                                                : Theme.hairline
                     Text { id: aclText; anchors.centerIn: parent
+                           width: Math.min(implicitWidth,
+                                           parent.width - 18)
+                           elide: Text.ElideRight
                            text: aclChip.modelData[1]
-                           color: root.info.canEditPermissions === true
+                           textFormat: Text.PlainText
+                           color: aclRow.editable
                                   ? Theme.text : Theme.disabledText
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
+                           font.strikeout: aclChip.capped
                            font.weight: aclChip.on ? Font.DemiBold
                                                    : Font.Normal }
                     MouseArea { id: aclArea; anchors.fill: parent
-                                hoverEnabled: true
-                                enabled: root.info.canEditPermissions === true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: aclChip.toggle() }
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton
+                                         | Qt.RightButton
+                        cursorShape: Qt.ArrowCursor
+                        onClicked: mouse => {
+                            Theme.noteMouseFocus()
+                            aclChip.forceActiveFocus()
+                            if (mouse.button === Qt.RightButton) {
+                                aclRow.openMenu(aclChip, mouse.x,
+                                                mouse.y)
+                                return }
+                            if (!aclRow.editable) return
+                            // Double-click must not toggle twice
+                            // (two setxattr round-trips, net nil).
+                            var now = Date.now()
+                            if (now - aclChip._lastMouseToggle < 400)
+                                return
+                            aclChip._lastMouseToggle = now
+                            aclChip.toggle() }
+                        onDoubleClicked: mouse =>
+                            mouse.accepted = true }
+                    GlassTooltip {
+                        text: aclChip.capped
+                              ? qsTr("%1 granted but capped by the "
+                                     + "mask; %2")
+                                    .arg(aclChip.modelData[1])
+                                    .arg(aclRow.entry.effective
+                                         || "")
+                              : aclChip.executeWhy
+                        shown: aclArea.containsMouse
+                               && (aclChip.capped
+                                   || aclChip.executeWhy.length > 0) }
                     Accessible.role: Accessible.CheckBox
-                    Accessible.name: qsTr("%1 %2")
-                        .arg(aclRow.entry.label || "")
+                    Accessible.name: qsTr("%1, %2, %3")
+                        .arg(aclRow.scopeLabel)
+                        .arg(aclRow.principalLabel)
                         .arg(aclChip.modelData[1])
+                    Accessible.description: [
+                        aclRow.entry.effective || "",
+                        aclChip.capped
+                            ? qsTr("Granted but capped by the mask")
+                            : "",
+                        aclChip.executeWhy,
+                        aclRow.editable ? ""
+                            : root.info.permEditWhy || ""]
+                        .filter(function(s) { return s.length > 0 })
+                        .join(". ")
                     Accessible.checked: aclChip.on
-                    // AT toggle was missing (permChip has it):
-                    // screen-reader press did nothing here.
-                    Accessible.onToggleAction: aclChip.toggle() } }
-            GlassButton { visible: aclRow.entry.removable === true
-                          label: qsTr("Remove"); danger: true
-                          enabled: root.info.canEditPermissions === true
-                          onClicked: aclRow.scope === "default"
-                              ? root.model
-                                    .removeDefaultAclEntryForRow(
-                                        root.row,
-                                        aclRow.entry.tag,
-                                        aclRow.entry.id)
-                              : root.model.removeAclEntryForRow(
-                                    root.row, aclRow.entry.tag,
-                                    aclRow.entry.id) } }
+                    Accessible.onToggleAction: if (root.info.canEditPermissions === true) aclChip.toggle() } } }
+        function openRemoveAlert() {
+            if (aclRow.Window.window
+                    && removeAlert.parent
+                       !== aclRow.Window.window.contentItem)
+                removeAlert.parent =
+                    aclRow.Window.window.contentItem
+            removeAlert.open() }
+        GlassContextMenu { id: aclMenu
+            onTriggered: (index, id) => {
+                if (id === "remove") aclRow.openRemoveAlert()
+                else if (id === "copy") {
+                    root._aclFocusKey = aclRow._menuFocusKey
+                    root.model.copyText(aclRow.principalLabel) } } }
+        GlassAlert { id: removeAlert
+            title: qsTr("Remove %1?").arg(aclRow.principalLabel)
+            message: qsTr("%1 will lose its entry in the %2. "
+                          + "This cannot be undone.")
+                         .arg(aclRow.principalLabel)
+                         .arg(aclRow.scopeLabel)
+            confirmLabel: qsTr("Remove")
+            destructive: true
+            onConfirmed: {
+                // Focus lands on the nearest surviving row
+                // (this key is about to cease to exist).
+                root._aclFocusKey = aclRow.scope + "|"
+                    + (aclRow.entry.tag || "") + "|"
+                    + (aclRow.entry.id || 0) + "|read"
+                if (aclRow.scope === "default")
+                    root.model.removeDefaultAclEntryForRow(
+                        root.row, aclRow.entry.tag, aclRow.entry.id)
+                else
+                    root.model.removeAclEntryForRow(
+                        root.row, aclRow.entry.tag, aclRow.entry.id) } }
+        // Own line, out of the chips' misclick path; absent
+        // entirely when this item can never be edited.
+        Item { x: 82; width: parent.width - 82
+               height: aclRemove.visible ? 24 : 0
+            GlassButton { id: aclRemove; small: true
+                visible: aclRow.entry.removable === true
+                         && aclRow.editable
+                label: qsTr("Remove"); danger: true
+                accessibleName: qsTr("Remove %1, %2")
+                    .arg(aclRow.principalLabel)
+                    .arg(aclRow.scopeLabel)
+                property string focusKey: aclRow.scope + "|"
+                    + (aclRow.entry.tag || "") + "|"
+                    + (aclRow.entry.id || 0) + "|remove"
+                Component.onCompleted:
+                    root._registerAclFocus(aclRemove.focusKey,
+                                           aclRemove)
+                Component.onDestruction:
+                    root._unregisterAclFocus(aclRemove.focusKey,
+                                             aclRemove)
+                onActiveFocusChanged: if (aclRemove.activeFocus)
+                    root._aclFocusKey = aclRemove.focusKey
+                onClicked: aclRow.openRemoveAlert() } }
     }
     Text { visible: root.row < 0; anchors.centerIn: parent
            width: parent.width - 32; horizontalAlignment: Text.AlignHCenter

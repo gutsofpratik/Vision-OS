@@ -128,6 +128,20 @@ struct Grid {
                                 }
                         } else {
                             pos = save2; err.clear();
+                    // Backend batch763: plain cells parse scientific
+                    // notation (1e3) and formatNum emits it (5e+307),
+                    // but this scanner stopped at 'e', so =1e3 was
+                    // #ERR. Consume an exponent part when present;
+                    // an incomplete one (1e, 1e+) is consumed too so
+                    // toDouble rejects it instead of reading plain 1.
+                    // E3 never reaches here: cellRef claimed it above.
+                    if (pos > start && pos < s.size()
+                        && (s[pos] == QLatin1Char('e') || s[pos] == QLatin1Char('E'))) {
+                        ++pos;
+                        if (pos < s.size() && (s[pos] == QLatin1Char('+')
+                                               || s[pos] == QLatin1Char('-'))) ++pos;
+                        while (pos < s.size() && s[pos].isDigit()) ++pos;
+                    }
                             vals << expr();
                             while (eat(QLatin1Char(',')) || eat(QLatin1Char(';'))) vals << expr();
                         }
@@ -210,8 +224,14 @@ struct Grid {
 };
 QString formatNum(double v) {
     if (!std::isfinite(v)) return QStringLiteral("#ERR");
-    if (std::abs(v - std::round(v)) < 1e-9 && std::abs(v) < 1e15)
-        return QString::number(qint64(std::round(v)));
+    // Backend batch778: only an exact integer displays as one.
+    // The old within-1e-9 test showed a real nonzero cell
+    // (0.0000000001, =1/3000000000) as "0" while dependents
+    // still computed with the true value. The 'g' display
+    // below already rounds float noise (0.1+0.2 -> 0.3) and
+    // keeps tiny values scientific, like large ones (5e+307).
+    if (v == std::round(v) && std::abs(v) < 1e15)
+        return QString::number(qint64(v));
     return QString::number(v, 'g', 10);
 }
 QString expandPath(const QString& path) {

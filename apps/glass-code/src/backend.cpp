@@ -11,6 +11,13 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 
+namespace {
+// One editor cap for both directions (batch793): readFile refuses
+// files over this, so writeFile must refuse them too -- otherwise
+// a >2 MiB paste saved "successfully", overwrote the previous
+// good file, and the next Open failed with the editor-limit error.
+constexpr qint64 kMaxEditorBytes = 2 * 1024 * 1024;
+} // namespace
 static QString recentPath() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
         + QStringLiteral("/recent.json");
@@ -85,7 +92,7 @@ QVariant CodeBackend::readFile(const QString& path) {
     if (!fi.isFile())
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("No file at ") + p}};
-    if (fi.size() > 2 * 1024 * 1024)
+    if (fi.size() > kMaxEditorBytes)
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("File is over the 2 MB editor limit.")}};
     QFile f(p);
@@ -107,11 +114,23 @@ QVariant CodeBackend::writeFile(const QString& path, const QString& text) {
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Folder does not exist: ")
                     + fi.absolutePath() + QStringLiteral(" — create it in Files first.")}};
+    const QByteArray bytes = text.toUtf8();
+    // Batch793: refuse before touching the file, so the original
+    // stays byte-exact and the user can trim/copy instead of
+    // saving a file Code itself will not reopen.
+    if (bytes.size() > kMaxEditorBytes)
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), p},
+                {QStringLiteral("error"),
+                 QStringLiteral("That file is over the 2 MB editor "
+                                "limit and was not saved — Code could "
+                                "not reopen it. Trim it or save a copy "
+                                "elsewhere first.")}};
     QSaveFile f(p);
     if (!f.open(QIODevice::WriteOnly))
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Could not write ") + p}};
-    f.write(text.toUtf8());
+    f.write(bytes);
     if (!f.commit())
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Could not save ") + p}};

@@ -114,6 +114,41 @@ int main(int argc, char** argv) {
     }
     expect(!GlassA11y::readBool(key, true),
            "shared store wins over local");
+    // Backend batch773: an unrecognised shared value is not a
+    // choice the user made, so it must not shadow the real
+    // Settings-local migration value behind it. Only a
+    // recognised shared bool/string wins; junk falls through.
+    {
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        shared.setValue(QStringLiteral("a11y/") + key,
+                        QStringLiteral("maybe"));
+        shared.sync();
+    }
+    expect(GlassA11y::readBool(key, false),
+           "junk shared value falls through to local true");
+    {
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        shared.setValue(QStringLiteral("a11y/") + key, 2);
+        shared.sync();
+        QSettings local(QStringLiteral("GlassOS"),
+                        QStringLiteral("glass-settings"));
+        local.setValue(QStringLiteral("glass-settings-team1/") + key,
+                       QStringLiteral("false"));
+        local.sync();
+    }
+    expect(!GlassA11y::readBool(key, true),
+           "numeric junk shared falls through to local false");
+    {
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        shared.setValue(QStringLiteral("a11y/") + key,
+                        QStringLiteral("true"));
+        shared.sync();
+    }
+    expect(GlassA11y::readBool(key, false),
+           "recognised shared string still wins over local");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

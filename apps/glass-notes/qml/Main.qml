@@ -60,6 +60,8 @@ GlassWindow {
         if (list.length > 0) win.openNote(list[0])
         if (st === "lock" && win.selectedId.length > 0)
             win.openPassword(win.selectedLocked() ? "unlock" : "set")
+        if (win.menuOpen.length > 0)
+            Qt.callLater(win.repositionMenu)
         if (st === "smart-edit")
             win.openSmartEditor(Notes.smartFolders.length > 0
                                 ? Notes.smartFolders[0] : null, "")
@@ -70,14 +72,36 @@ GlassWindow {
     property bool searchOpen: false
     property string menuOpen: ""      // list | style | share | note | attach | table
     property real menuRight: 60       // px from window right edge, set by anchor
-    function toggleMenu(id, anchor) {
-        if (win.menuOpen === id) { win.menuOpen = ""; return }
-        if (anchor) {
-            var pt = anchor.mapToItem(win.contentItem, anchor.width, 0)
-            win.menuRight = Math.max(12, win.width - pt.x)
-        }
-        win.menuOpen = id
+    // MenuPop container grammar (batch797, testing794 F2/F3/F6):
+    // remember the anchor so position can be recomputed/clamped on
+    // resize/sidebar/search shifts and focus can return to it.
+    property var menuAnchor: null
+    property var _menuIds: ({})
+    function menuWidth(id) {
+        return (id === "style" || id === "share") ? 264 : 240 }
+    function repositionMenu() {
+        var a = win.menuAnchor
+        if (!a && win.menuOpen.length > 0)
+            a = win._menuAnchors[win.menuOpen]
+        if (!a) return
+        win.menuAnchor = a
+        var pt = a.mapToItem(win.contentItem, a.width, 0)
+        win.menuRight = Math.min(Math.max(12, win.width - pt.x),
+            Math.max(12, win.width - win.menuWidth(win.menuOpen) - 12))
     }
+    function toggleMenu(id, anchor) {
+        if (win.menuOpen === id) { win.closeMenu(); return }
+        if (anchor) win.menuAnchor = anchor
+        win.menuOpen = id
+        win.repositionMenu()
+    }
+    function closeMenu() { win.menuOpen = "" }
+    onWidthChanged: if (win.menuOpen.length > 0) win.repositionMenu()
+    onSidebarOpenChanged: menuReposTimer.restart()
+    onSearchOpenChanged: menuReposTimer.restart()
+    Timer { id: menuReposTimer; interval: Theme.springMs + 60
+            onTriggered: if (win.menuOpen.length > 0)
+                             win.repositionMenu() }
     property string sortMode: "edited" // edited | title | created
     property string viewMode: "list"   // list | gallery
     readonly property color notesOrange: "#e8a13e"
@@ -431,12 +455,19 @@ GlassWindow {
         win.queueSave()
     }
 
-    Shortcut { sequence: "Ctrl+N"; onActivated: win.newNote() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceFocus() }
+    Shortcut { sequence: "Ctrl+N"
+               enabled: win.menuOpen.length === 0
+               onActivated: win.newNote() }
+    Shortcut { sequence: "Ctrl+F"
+               enabled: win.menuOpen.length === 0
+               onActivated: searchField.forceFocus() }
     Shortcut { sequence: "Ctrl+Shift+P"
                enabled: win.selectedId.length > 0
+                        && win.menuOpen.length === 0
                onActivated: Notes.togglePin(win.selectedId) }
-    Shortcut { sequence: "Ctrl+D"; enabled: win.selectedId.length > 0
+    Shortcut { sequence: "Ctrl+D"
+               enabled: win.selectedId.length > 0
+                        && win.menuOpen.length === 0
                onActivated: {
                    var id = Notes.duplicateNote(win.selectedId)
                    if (id.length > 0) win.openNote(Notes.noteById(id)) } }
@@ -451,9 +482,12 @@ GlassWindow {
                onActivated: { win.query = ""; searchField.text = ""
                               win.menuOpen = ""; win.searchOpen = false } }
     Shortcut { sequence: "Ctrl+Shift+F"
+               enabled: win.menuOpen.length === 0
                onActivated: win.viewMode = win.viewMode === "gallery"
                             ? "list" : "gallery" }
-    Shortcut { sequence: "Ctrl+Shift+L"; enabled: win.selectedId.length > 0
+    Shortcut { sequence: "Ctrl+Shift+L"
+               enabled: win.selectedId.length > 0
+                        && win.menuOpen.length === 0
                onActivated: {
                    if (!win.selectedLocked()) win.openPassword("set")
                    else if (win.selectedShut()) win.openPassword("unlock")
@@ -541,6 +575,7 @@ GlassWindow {
         property bool underline: false
         property bool strike: false
         property bool enabledBtn: true
+        property string menuId: "" // set on menu anchors (batch797 F3)
         signal clicked()
         width: tb.icon.length > 0 ? 34
              : Math.max(32, tbText.implicitWidth + 16)
@@ -612,7 +647,10 @@ GlassWindow {
                    font.pixelSize: Theme.callout } }
         Accessible.role: Accessible.Button
         Accessible.focusable: true
-        Accessible.name: tb.tip.length > 0 ? tb.tip : tb.label
+        Accessible.name: (tb.tip.length > 0 ? tb.tip : tb.label)
+            + (tb.menuId.length > 0
+               ? (win.menuOpen === tb.menuId
+                  ? qsTr(", expanded") : qsTr(", collapsed")) : "")
         Accessible.onPressAction: if (tb.enabledBtn) tb.clicked()
     }
 
@@ -1374,6 +1412,7 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: mrow.label
+               textFormat: Text.PlainText
                color: mrow.danger && mrow.enabledRow
                     ? Theme.dangerText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -1387,48 +1426,132 @@ GlassWindow {
         Accessible.checked: mrow.checked
         Accessible.onPressAction: if (mrow.enabledRow) mrow.picked()
     }
-    // Soft shadow for floating menus (GlassPopover/ContextMenu
-    // carry one; these bespoke MenuPops were hairline-only and
-    // read as part of the list underneath).
-    Component { id: menuShadowComp
-        Rectangle { property var target: null
-            anchors.fill: target; anchors.margins: -2
-            anchors.topMargin: 4; anchors.bottomMargin: -6
-            radius: Theme.radiusPopover + 2
-            color: Theme.shadowSoft; z: 89
-            visible: target ? target.visible : false
-            opacity: target ? target.opacity
-                              * (Theme.reduceTransparency ? 0 : 0.55)
-                            : 0 } }
+    // MenuPop (batch797, batch794 F1-F8): shown drives fade/
+    // scale, visible outlives the exit (GlassPopover grammar);
+    // menuGlass material (Clear/Tinted/RT/IC follow Theme, blur/
+    // refraction untouched); no shadow (Pratik Dec 24).
     component MenuPop: GlassPanel {
         id: pop
         property string menuId: ""
+        property string menuName: ""
         default property alias content: popCol.children
-        visible: win.menuOpen === pop.menuId
+        readonly property bool _rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property bool shown: pop.menuId.length > 0
+            && win.menuOpen === pop.menuId
+        visible: pop.shown || pop.opacity > 0.01
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
-        anchors.right: parent.right; anchors.rightMargin: win.menuRight
-        width: 240; radius: Theme.radiusPopover; color: Theme.panelColor; z: 90
+        x: pop._rtl ? win.menuRight
+                    : win.width - win.menuRight - pop.width
+        width: 240; radius: Theme.radiusPopover; color: Theme.menuGlass; z: 90
         border.color: Theme.hairline; border.width: 1
         height: Math.min(popCol.implicitHeight + 16, win.height - 76)
-        opacity: visible ? 1 : 0
-        scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
-        transformOrigin: Item.TopRight
+        opacity: pop.shown ? 1 : 0
+        scale: pop.shown || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
+        transformOrigin: pop._rtl ? Item.TopLeft : Item.TopRight
+        LayoutMirroring.enabled: pop._rtl
+        LayoutMirroring.childrenInherit: true
+        Accessible.role: Accessible.PopupMenu
+        Accessible.name: pop.menuName
+        Accessible.description: pop.shown && !pop._anyEnabledRow()
+            ? qsTr("No actions available") : ""
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
-                                         : Theme.popoverInMs } }
-        Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : Theme.popoverInMs
+                    : pop.shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
-        Component.onCompleted: menuShadowComp.createObject(win.contentItem,
-                                                           { target: pop })
-        Flickable { anchors.fill: parent; anchors.margins: 8; clip: true
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0
+                    : pop.shown ? Theme.popoverInMs : Theme.popoverOutMs
+            easing.type: Easing.OutCubic } }
+        function _rows(item, out) {
+            if (!item.children) return out
+            for (var i = 0; i < item.children.length; i++) {
+                var c = item.children[i]
+                if (c.activeFocusOnTab === true
+                        && c.visible && c.enabledRow !== false
+                        && c.enabledBtn !== false)
+                    out.push(c)
+                pop._rows(c, out)
+            }
+            return out
+        }
+        function _anyEnabledRow() {
+            return pop._rows(popCol, []).length > 0 }
+        function _focusFirstRow() {
+            var rows = pop._rows(popCol, [])
+            if (rows.length > 0) rows[0].forceActiveFocus()
+        }
+        function _restoreAnchorFocus() {
+            // Only reclaim focus stranded inside the closing pop;
+            // a pick that already focused the editor/field keeps it.
+            var f = win.activeFocusItem, inside = false
+            while (f) { if (f === pop) { inside = true; break }
+                        f = f.parent }
+            var a = win.menuAnchor
+            if (inside && a && a.visible !== false)
+                a.forceActiveFocus()
+        }
+        onShownChanged: {
+            if (pop.shown) Qt.callLater(pop._focusFirstRow)
+            else if (win.menuOpen.length === 0)
+                pop._restoreAnchorFocus()
+        }
+        Component.onCompleted: {
+            if (pop.menuId.length === 0)
+                console.warn("MenuPop with empty menuId")
+            else if (win._menuIds[pop.menuId])
+                console.warn("duplicate MenuPop menuId", pop.menuId)
+            else win._menuIds[pop.menuId] = true
+        }
+        // Swallow clicks/wheel on the padding so nothing behind
+        // the pop scrolls or fires (F2).
+        MouseArea { anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                     | Qt.MiddleButton
+                    onWheel: wheel => { wheel.accepted = true } }
+        Flickable { id: popFlick
+                    anchors.fill: parent; anchors.margins: 8; clip: true
                     contentHeight: popCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: popCol; width: parent.width; spacing: 2 } }
+        // Scroll affordance for many-row menus (F5): automatic
+        // bar + scroll-edge fades to the menu material.
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 8
+                    anchors.left: parent.left; anchors.leftMargin: 8
+                    anchors.right: parent.right; anchors.rightMargin: 8
+                    height: 12; z: 2
+                    visible: popFlick.contentY > 1
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Theme.menuGlass }
+                        GradientStop { position: 1; color: Qt.rgba(Theme.menuGlass.r, Theme.menuGlass.g, Theme.menuGlass.b, 0) } } }
+        Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+                    anchors.left: parent.left; anchors.leftMargin: 8
+                    anchors.right: parent.right; anchors.rightMargin: 8
+                    height: 12; z: 2
+                    visible: popFlick.contentY
+                        < popFlick.contentHeight - popFlick.height - 1
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Qt.rgba(Theme.menuGlass.r, Theme.menuGlass.g, Theme.menuGlass.b, 0) }
+                        GradientStop { position: 1; color: Theme.menuGlass } } }
+        GlassScrollBar { target: popFlick; mode: "automatic"; z: 3
+                         anchors.right: parent.right
+                         anchors.top: parent.top; anchors.topMargin: 8
+                         anchors.bottom: parent.bottom
+                         anchors.bottomMargin: 8 }
     }
-    MouseArea { anchors.fill: parent; z: 80; visible: win.menuOpen.length > 0
-                onClicked: win.menuOpen = "" }
+    // Dismissal catcher (batch797 F2): any button press or wheel
+    // outside dismisses and is consumed; the toolbar strip is
+    // exempt so anchor clicks switch/toggle in one click and the
+    // traffic lights keep working.
+    MouseArea { anchors.fill: parent; z: 80
+                anchors.topMargin: Theme.toolbarHeight
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                 | Qt.MiddleButton
+                visible: win.menuOpen.length > 0
+                onPressed: win.closeMenu()
+                onWheel: wheel => { win.closeMenu()
+                                    wheel.accepted = true } }
     // One fixed toggle both states (was two buttons swapping
     // across the window on toggle).
     GlassGroup { x: 78; y: 5; z: 70
@@ -1468,31 +1591,35 @@ GlassWindow {
               anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassGroup { pad: 3
-                GlassIconButton { icon: "more"; label: qsTr("List options")
+                GlassIconButton { id: listAnchor
+                    icon: "more"; label: qsTr("List options")
                     implicitWidth: 30; implicitHeight: 28
                     selected: win.menuOpen === "list"
-                    onClicked: win.toggleMenu("list", parent) } }
+                    onClicked: win.toggleMenu("list", listAnchor) } }
             GlassGroup { pad: 3
                 GlassIconButton { icon: "edit"; label: qsTr("Compose")
                     implicitWidth: 30; implicitHeight: 28
                     onClicked: win.newNote() } }
             GlassGroup { pad: 3
-                ToolBtn { label: "Aa"; tip: qsTr("Format")
+                ToolBtn { id: styleAnchor; menuId: "style"
+                          label: "Aa"; tip: qsTr("Format")
                           enabledBtn: win.selectedId.length > 0
                                       && !win.selectedShut()
-                          onClicked: win.toggleMenu("style", parent) }
+                          onClicked: win.toggleMenu("style", styleAnchor) }
                 ToolBtn { icon: "list"; tip: qsTr("Checklist")
                           enabledBtn: win.selectedId.length > 0
                                       && !win.selectedShut()
                           onClicked: win.format("checklist") }
-                ToolBtn { icon: "grid"; tip: qsTr("Table")
+                ToolBtn { id: tableAnchor; menuId: "table"
+                          icon: "grid"; tip: qsTr("Table")
                           enabledBtn: win.selectedId.length > 0
                                       && !win.selectedShut()
-                          onClicked: win.toggleMenu("table", parent) }
-                ToolBtn { icon: "plus"; tip: qsTr("Attach")
+                          onClicked: win.toggleMenu("table", tableAnchor) }
+                ToolBtn { id: attachAnchor; menuId: "attach"
+                          icon: "plus"; tip: qsTr("Attach")
                           enabledBtn: win.selectedId.length > 0
                                       && !win.selectedShut()
-                          onClicked: win.toggleMenu("attach", parent) } }
+                          onClicked: win.toggleMenu("attach", attachAnchor) } }
             GlassGroup { pad: 3
                 GlassIconButton { icon: "lock"
                     visible: win.selectedLocked()
@@ -1501,16 +1628,18 @@ GlassWindow {
                     implicitWidth: 30; implicitHeight: 28
                     onClicked: win.selectedShut()
                         ? win.openPassword("unlock") : win.relockSelected() }
-                GlassIconButton { icon: "share"; label: qsTr("Share")
+                GlassIconButton { id: shareAnchor
+                    icon: "share"; label: qsTr("Share")
                     implicitWidth: 30; implicitHeight: 28
                     enabled: win.selectedId.length > 0
                     selected: win.menuOpen === "share"
-                    onClicked: win.toggleMenu("share", parent) }
-                GlassIconButton { icon: "more"; label: qsTr("Note options")
+                    onClicked: win.toggleMenu("share", shareAnchor) }
+                GlassIconButton { id: noteAnchor
+                    icon: "more"; label: qsTr("Note options")
                     implicitWidth: 30; implicitHeight: 28
                     enabled: win.selectedId.length > 0
                     selected: win.menuOpen === "note"
-                    onClicked: win.toggleMenu("note", parent) } }
+                    onClicked: win.toggleMenu("note", noteAnchor) } }
             Field { id: searchField; icon: "search"; placeholder: qsTr("Search")
                     width: win.searchOpen ? 170 : 0; visible: width > 4; clip: true
                     Behavior on width { NumberAnimation { duration: Theme.springMs
@@ -1521,8 +1650,12 @@ GlassWindow {
                     implicitWidth: 30; implicitHeight: 28
                     onClicked: { win.searchOpen = true; searchField.forceFocus() } } } }
     }
+    readonly property var _menuAnchors: ({
+        "list": listAnchor, "style": styleAnchor,
+        "table": tableAnchor, "attach": attachAnchor,
+        "share": shareAnchor, "note": noteAnchor })
     // Toolbar menus (real actions; pending ones labelled, never faked)
-    MenuPop { menuId: "list"
+    MenuPop { menuId: "list"; menuName: qsTr("List options")
         MenuRow { label: qsTr("Sort by Date Edited"); checkable: true; checked: win.sortMode === "edited"
                   onPicked: { win.sortMode = "edited"; win.menuOpen = "" } }
         MenuRow { label: qsTr("Sort by Date Created"); checkable: true; checked: win.sortMode === "created"
@@ -1557,12 +1690,11 @@ GlassWindow {
                                       noteBody.text = ""; win.loading = false }
                                   win.showToast(qsTr("All notes locked")) } } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
-        Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("New Folder")
                   onPicked: { win.menuOpen = ""; win.newFolder() } }
         MenuRow { label: qsTr("Recently Deleted")
                   onPicked: { win.folder = "Recently Deleted"; win.menuOpen = "" } } }
-    MenuPop { menuId: "style"; width: 264
+    MenuPop { menuId: "style"; menuName: qsTr("Format"); width: 264
         Repeater { model: [
                 { label: qsTr("Title"), kind: "title", size: 20, bold: true, mono: false },
                 { label: qsTr("Heading"), kind: "heading", size: 16, bold: true, mono: false },
@@ -1635,7 +1767,7 @@ GlassWindow {
                           label: modelData.label; tip: modelData.label
                           onClicked: { win.format(modelData.kind)
                                        win.menuOpen = "" } } } } }
-    MenuPop { menuId: "table"
+    MenuPop { menuId: "table"; menuName: qsTr("Table")
         MenuRow { label: qsTr("Insert Table")
                   onPicked: { win.format("table"); win.menuOpen = "" } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -1656,10 +1788,11 @@ GlassWindow {
     // Share sheet (mac grammar, honest routes): mail compose, mail with
     // PDF attached via xdg-email, copy, export. Sync is folder-based
     // (sidebar), not an account, so there is no "invite people" row.
-    MenuPop { menuId: "share"; width: 264
+    MenuPop { menuId: "share"; menuName: qsTr("Share"); width: 264
         Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                rightPadding: 10; topPadding: 6; bottomPadding: 2
                text: win.selectedNote(win.rev).title || qsTr("Untitled")
+               textFormat: Text.PlainText
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                elide: Text.ElideRight; maximumLineCount: 1 }
@@ -1713,7 +1846,7 @@ GlassWindow {
                                      selectedFile)
             win.reportResult(r, qsTr("Exported to %1")
                                  .arg(r.path ? r.path.split("/").pop() : "")) } }
-    MenuPop { menuId: "attach"
+    MenuPop { menuId: "attach"; menuName: qsTr("Attach")
         MenuRow { label: qsTr("Attach File…")
                   onPicked: { win.menuOpen = ""; attachDialog.open() } }
         Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
@@ -1725,7 +1858,7 @@ GlassWindow {
                font.pixelSize: Theme.callout } }
     FileDialog { id: attachDialog; title: qsTr("Attach file")
         onAccepted: Notes.addAttachment(win.selectedId, selectedFile) }
-    MenuPop { menuId: "note"
+    MenuPop { menuId: "note"; menuName: qsTr("Note options")
         MenuRow { label: win.selectedNote(win.rev).pinned ? qsTr("Unpin Note")
                                                           : qsTr("Pin Note")
                   onPicked: { Notes.togglePin(win.selectedId); win.menuOpen = "" } }
@@ -2571,6 +2704,7 @@ GlassWindow {
                     width: Math.min(implicitWidth, editorPane.width - 80)
                     elide: Text.ElideRight
                     text: win.selectedNote(win.rev).title || qsTr("Untitled")
+                    textFormat: Text.PlainText
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                 Text { anchors.horizontalCenter: parent.horizontalCenter

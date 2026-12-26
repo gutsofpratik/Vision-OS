@@ -160,6 +160,12 @@ void FontsBackend::drain() {
     if (m_out.size() > kMaxStdout && !m_overStdout) {
         m_overStdout = true;
         // Refuse now: pipeline children of a hostile fc-list
+        // Consumer contract (batch766): family names and
+        // m_error (fc-list stderr) may still contain markup
+        // characters (<, >, quotes) -- QML sinks showing them
+        // (Font Book selected/preview, EmptyState, SidebarItem
+        // label/badge) must stay textFormat: Text.PlainText,
+        // never AutoText, or a hostile font fetches <img> URLs.
         // could hold the pipe long after the shell is killed.
         QProcess* proc = m_proc;
         failRun(QStringLiteral(

@@ -157,6 +157,33 @@ QDateTime dueMoment(const QString& due) {
         return QDateTime(QDate::fromString(due, Qt::ISODate), QTime(23, 59));
     return QDateTime::fromString(due, QStringLiteral("yyyy-MM-dd HH:mm"));
 }
+// One repeat cycle forward, keeping the anchor day-of-month
+// (batch798): plain addMonths/addYears clamp Jan 31 to Feb 28
+// and the clamped day then sticks, so a monthly 31st reminder
+// drifted to the 28th forever (yearly Feb 29 likewise). The
+// anchor is the stored repeatAnchorDay when present, else the
+// due day itself; short months clamp for that cycle only.
+int repeatAnchorDay(const QVariantMap& m, const QDateTime& due) {
+    const int stored =
+        m.value(QStringLiteral("repeatAnchorDay")).toInt();
+    return (stored >= 1 && stored <= 31) ? stored : due.date().day();
+}
+QDateTime advanceRepeat(const QDateTime& from, const QString& repeat,
+                        int anchorDay) {
+    if (repeat == QStringLiteral("Daily")) return from.addDays(1);
+    if (repeat == QStringLiteral("Weekly")) return from.addDays(7);
+    if (repeat != QStringLiteral("Monthly")
+        && repeat != QStringLiteral("Yearly"))
+        return from;
+    const QDate first(from.date().year(), from.date().month(), 1);
+    const QDate target = repeat == QStringLiteral("Monthly")
+        ? first.addMonths(1)
+        : first.addYears(1);
+    QDateTime out = from;
+    out.setDate(QDate(target.year(), target.month(),
+                      qMin(anchorDay, target.daysInMonth())));
+    return out;
+}
 QString dueLabel(const QString& due, bool overdue) {
     if (due.isEmpty()) return QString();
     const QDate date = QDate::fromString(due.left(10), Qt::ISODate);
@@ -899,6 +926,8 @@ void RemindersBackend::setItemExtras(const QString& id, const QString& repeat,
     for (QVariant& v : m_items) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
+            if (m.value(QStringLiteral("repeat")).toString() != repeat)
+                m.remove(QStringLiteral("repeatAnchorDay"));
             m[QStringLiteral("repeat")] = repeat;
             m[QStringLiteral("early")] = early;
             m[QStringLiteral("location")] = location.trimmed();
@@ -926,6 +955,11 @@ void RemindersBackend::updateItem(const QString& id, const QString& title,
         if (m.value(QStringLiteral("id")).toString() == id) {
             m[QStringLiteral("title")] = title.trimmed();
             m[QStringLiteral("notes")] = notes.trimmed();
+            // A hand-edited due date re-anchors the repeat; the
+            // stored anchor belongs to the old date (batch798).
+            if (m.value(QStringLiteral("due")).toString()
+                != due.trimmed())
+                m.remove(QStringLiteral("repeatAnchorDay"));
             m[QStringLiteral("due")] = due.trimmed();
             m[QStringLiteral("priority")] = qBound(0, priority, 3);
             m[QStringLiteral("flagged")] = flagged;
@@ -976,17 +1010,24 @@ void RemindersBackend::toggleDone(const QString& id) {
                 QDateTime next = dueMoment(due);
                 if (dateOnly) next.setTime(QTime(9, 0));
                 const QDateTime now = QDateTime::currentDateTime();
+                const int anchorDay = repeatAnchorDay(m, next);
                 int cycles = 0;
                 for (int guard = 0; next.isValid() && next <= now && guard < 10000; ++guard) {
-                    if (repeat == QStringLiteral("Daily")) next = next.addDays(1);
-                    else if (repeat == QStringLiteral("Weekly")) next = next.addDays(7);
-                    else if (repeat == QStringLiteral("Monthly")) next = next.addMonths(1);
-                    else if (repeat == QStringLiteral("Yearly")) next = next.addYears(1);
-                    else break;
+                    const QDateTime advanced =
+                        advanceRepeat(next, repeat, anchorDay);
+                    if (advanced == next) break; // unknown repeat
+                    next = advanced;
                     ++cycles;
                 }
                 if (next.isValid() && next > now) {
                     spawn = m;
+                    // Remember the anchor so a clamped cycle
+                    // (Feb 28 for a 31st monthly) restores the
+                    // original day next cycle (batch798).
+                    if (repeat == QStringLiteral("Monthly")
+                        || repeat == QStringLiteral("Yearly"))
+                        spawn[QStringLiteral("repeatAnchorDay")] =
+                            anchorDay;
                     spawn[QStringLiteral("id")] = newId();
                     spawn[QStringLiteral("done")] = false;
                     spawn[QStringLiteral("completedAt")] = QString();
@@ -1012,16 +1053,15 @@ void RemindersBackend::toggleDone(const QString& id) {
                             QDateTime shifted = dueMoment(sdue);
                             if (sdue.size() == 10)
                                 shifted.setTime(QTime(9, 0));
-                            for (int c = 0; c < cycles; ++c) {
-                                if (repeat == QStringLiteral("Daily"))
-                                    shifted = shifted.addDays(1);
-                                else if (repeat == QStringLiteral("Weekly"))
-                                    shifted = shifted.addDays(7);
-                                else if (repeat == QStringLiteral("Monthly"))
-                                    shifted = shifted.addMonths(1);
-                                else if (repeat == QStringLiteral("Yearly"))
-                                    shifted = shifted.addYears(1);
-                            }
+                            const int subAnchor =
+                                repeatAnchorDay(s, shifted);
+                            for (int c = 0; c < cycles; ++c)
+                                shifted = advanceRepeat(
+                                    shifted, repeat, subAnchor);
+                            if (repeat == QStringLiteral("Monthly")
+                                || repeat == QStringLiteral("Yearly"))
+                                s[QStringLiteral("repeatAnchorDay")] =
+                                    subAnchor;
                             s[QStringLiteral("due")] = sdue.size() == 10
                                 ? shifted.date().toString(Qt::ISODate)
                                 : shifted.toString(

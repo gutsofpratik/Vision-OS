@@ -241,6 +241,7 @@ GlassWindow {
                              : ta.selected ? Theme.accentText : Theme.text }
         }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 38
+               textFormat: Text.PlainText
                width: parent.width; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: ta.label
@@ -287,6 +288,7 @@ GlassWindow {
             color: Theme.panelColor
             border.color: Theme.hairline; border.width: 1
             Text { id: taTipText; anchors.centerIn: parent
+                   textFormat: Text.PlainText
                    width: Math.min(implicitWidth, 240)
                    elide: Text.ElideRight
                    text: taTip.opacity > 0.01 ? ta._tipText : ""
@@ -524,6 +526,7 @@ GlassWindow {
         // with the pane instead of jumping when it toggles.
         // Min x clears the fixed toggle cluster (78..116).
         Text { x: Math.max(128, win.sidebarAnim + 20)
+               textFormat: Text.PlainText
                anchors.top: parent.top; anchors.topMargin: 16
                width: Math.max(60, parent.width - x - 280)
                elide: Text.ElideRight
@@ -629,6 +632,7 @@ GlassWindow {
                     Accessible.name: srow.modelData.kind === "volume"
                                      ? "" : srow.modelData.label
                     Text { visible: srow.modelData.kind === "header"
+                           textFormat: Text.PlainText
                            x: Theme.groupHeaderLeft
                            anchors.bottom: parent.bottom
                            anchors.bottomMargin: 5
@@ -646,6 +650,7 @@ GlassWindow {
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter }
                         Text { width: parent.width - 24; elide: Text.ElideRight
+                               textFormat: Text.PlainText
                                text: srow.modelData.kind === "disk"
                                      ? srow.modelData.label : ""
                                color: Theme.text; font.family: Theme.font
@@ -661,6 +666,7 @@ GlassWindow {
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter }
                         Text { text: srow.modelData.kind === "volumes"
+                               textFormat: Text.PlainText
                                      ? srow.modelData.label : ""
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.fontSize
@@ -692,6 +698,7 @@ GlassWindow {
                                           === win.keyOf(win.selected())
                                        ? Theme.accentInk : Theme.muted }
                             Text { elide: Text.ElideRight
+                                   textFormat: Text.PlainText
                                    width: parent.width - 24
                                           - (ejectBtn.visible ? 28 : 0)
                                           - (roleText.visible
@@ -713,6 +720,7 @@ GlassWindow {
                                           === win.keyOf(win.selected())
                                        ? Font.DemiBold : Font.Normal }
                             Text { id: roleText
+                                   textFormat: Text.PlainText
                                    visible: srow.modelData.kind === "volume"
                                             && !!srow.modelData.vol.role
                                    anchors.verticalCenter: parent.verticalCenter
@@ -878,6 +886,7 @@ GlassWindow {
                             detailFade.restart()
                         } } }
                 Text { visible: Disks.error.length > 0
+                       textFormat: Text.PlainText
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; text: Disks.error }
@@ -905,10 +914,12 @@ GlassWindow {
                                  anchors.verticalCenter: parent.verticalCenter
                                  spacing: 3
                             Text { width: parent.width; elide: Text.ElideRight
+                                   textFormat: Text.PlainText
                                    text: win.selected() ? win.selected().name : ""
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.title1; font.weight: Font.Bold }
                             Text { width: parent.width; elide: Text.ElideRight
+                                   textFormat: Text.PlainText
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout
                                    text: win.selected()
@@ -922,6 +933,7 @@ GlassWindow {
                                             ? qsTr(" · read-only") : "")
                                        : "" }
                             Text { width: parent.width; elide: Text.ElideMiddle
+                                   textFormat: Text.PlainText
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead
                                    text: win.selected()
@@ -939,6 +951,7 @@ GlassWindow {
                                         border.color: Theme.hairline
                                         border.width: 1
                                 Text { anchors.centerIn: parent
+                                       textFormat: Text.PlainText
                                        width: parent.width - 12
                                        elide: Text.ElideRight
                                        horizontalAlignment: Text.AlignHCenter
@@ -949,6 +962,7 @@ GlassWindow {
                                        font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold } }
                             Text { width: 118; horizontalAlignment: Text.AlignHCenter
+                                   textFormat: Text.PlainText
                                    elide: Text.ElideRight
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption
@@ -1027,6 +1041,7 @@ GlassWindow {
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
                         Text { visible: win.selected() !== null
+                               textFormat: Text.PlainText
                                         && !win.selected().mounted
                                width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
@@ -1141,6 +1156,7 @@ GlassWindow {
                                        ? Disks.smartStatus
                                        : qsTr("Not checked — First Aid") } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           textFormat: Text.PlainText
                            visible: win.selected() !== null
                                     && win.selected().mounted
                                     && !win.selected().canUnmount
@@ -1148,6 +1164,7 @@ GlassWindow {
                            font.pixelSize: Theme.callout
                            text: win.selected() ? win.selected().unmountReason : "" }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           textFormat: Text.PlainText
                            visible: win.selected() !== null
                                     && !!win.selected().subvolumes
                                     && win.selected().subvolumes.length > 1
@@ -1158,6 +1175,7 @@ GlassWindow {
                                      win.selected().subvolumes.join(", "))
                                : "" }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           textFormat: Text.PlainText
                            visible: Disks.smartDevice.length > 0
                                     && win.selected() !== null
                                     && Disks.smartDevice === win.selected().device
@@ -1177,6 +1195,7 @@ GlassWindow {
                     anchors.leftMargin: 20; anchors.right: parent.right
                     anchors.rightMargin: 20; height: 1; color: Theme.separator }
         Text { anchors.left: parent.left; anchors.leftMargin: 20
+               textFormat: Text.PlainText
                anchors.right: statusAction.visible ? statusAction.left
                                                     : parent.right
                anchors.rightMargin: statusAction.visible ? 12 : 20
@@ -1191,6 +1210,7 @@ GlassWindow {
         // Cancel a running job, or a quiet refreshing note while
         // lsblk merges in — the list itself never blocks on either.
         Text { id: statusAction
+               textFormat: Text.PlainText
                anchors.right: parent.right; anchors.rightMargin: 20
                anchors.verticalCenter: parent.verticalCenter
                visible: Disks.busy || Disks.refreshing

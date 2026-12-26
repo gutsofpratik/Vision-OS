@@ -1815,17 +1815,25 @@ void FilesModel::showAllTags() {
     m_special = QStringLiteral("alltags"); m_tagFilter.clear();
     m_activeSavedSearch.clear(); reload();
 }
+// batch762 (Testing 759 F4): sorting reorders in place, never
+// reload() -- reload emitted pathChanged (selection cleared)
+// and reset the view scroll. Recents keeps recency order, so
+// applySort is inert there and persists nothing.
+void FilesModel::applySort(const QString& key, bool ascending) {
+    if (m_special == QStringLiteral("recents")) return;
+    if (m_sortKey == key && m_sortAscending == ascending) return;
+    m_sortKey = key; m_sortAscending = ascending;
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    s.setValue(QStringLiteral("sortKey"), key);
+    s.setValue(QStringLiteral("sortAscending"), ascending);
+    emit sortChanged();
+    resortInPlace();
+}
 void FilesModel::setSortKey(const QString& k) {
-    if (m_sortKey == k) return; m_sortKey = k;
-    QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))
-        .setValue(QStringLiteral("sortKey"), k);
-    emit sortChanged(); reload();
+    applySort(k, m_sortAscending);
 }
 void FilesModel::setSortAscending(bool a) {
-    if (m_sortAscending == a) return; m_sortAscending = a;
-    QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))
-        .setValue(QStringLiteral("sortAscending"), a);
-    emit sortChanged(); reload();
+    applySort(m_sortKey, a);
 }
 void FilesModel::setGroupBy(const QString& k) {
     const QString key = grouping::normalisedKey(k);
@@ -2286,6 +2294,7 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
         if (!listing.ok) return rows;
         const QString prefix = inner.isEmpty()
             ? QString() : inner + QLatin1Char('/');
+        QVector<ArchiveBrowse::Entry> matched;
         for (const ArchiveBrowse::Entry& e : listing.entries) {
             if (!e.path.startsWith(prefix)) continue;
             const QString rest = e.path.mid(prefix.size());
@@ -2299,6 +2308,38 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
             if (!m_filter.isEmpty()
                 && !name.contains(m_filter, Qt::CaseInsensitive))
                 continue;
+            matched.append(e);
+        }
+        // Column view honours the same sort as list/icons/gallery
+        // (batch764 F6): dirs first only for Name, direction
+        // applies to the key, name breaks ties.
+        std::stable_sort(matched.begin(), matched.end(),
+            [this](const ArchiveBrowse::Entry& a,
+                   const ArchiveBrowse::Entry& b) {
+            if (m_sortKey == QStringLiteral("name") && a.isDir != b.isDir)
+                return a.isDir;
+            int cmp = 0;
+            if (m_sortKey == QStringLiteral("size"))
+                cmp = (a.size < b.size) ? -1 : (a.size > b.size ? 1 : 0);
+            else if (m_sortKey == QStringLiteral("modified")
+                     || m_sortKey == QStringLiteral("added"))
+                cmp = (a.modified < b.modified) ? -1
+                    : (a.modified > b.modified ? 1 : 0);
+            else if (m_sortKey == QStringLiteral("kind")) {
+                auto kind = [](const ArchiveBrowse::Entry& e) {
+                    const QString n = QFileInfo(e.path).fileName();
+                    return e.isSymlink ? QStringLiteral("Alias")
+                        : FileKind::kindFor(n, QFileInfo(n).suffix(),
+                                            e.isDir); };
+                cmp = kind(a).compare(kind(b), Qt::CaseInsensitive);
+            }
+            if (cmp == 0)
+                cmp = QFileInfo(a.path).fileName().compare(
+                    QFileInfo(b.path).fileName(), Qt::CaseInsensitive);
+            return m_sortAscending ? cmp < 0 : cmp > 0;
+        });
+        for (const ArchiveBrowse::Entry& e : matched) {
+            const QString name = QFileInfo(e.path).fileName();
             QVariantMap m;
             m[QStringLiteral("name")] = name;
             m[QStringLiteral("path")] =
@@ -2325,24 +2366,34 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
                 iconUrlFor(name, e.isDir);
             rows.append(m);
         }
-        std::sort(rows.begin(), rows.end(),
-                  [](const QVariant& a, const QVariant& b) {
-            const QVariantMap ma = a.toMap(), mb = b.toMap();
-            const bool da = ma.value(QStringLiteral("isDir")).toBool();
-            const bool db = mb.value(QStringLiteral("isDir")).toBool();
-            if (da != db) return da;
-            return ma.value(QStringLiteral("name")).toString()
-                       .compare(mb.value(QStringLiteral("name"))
-                                    .toString(),
-                                Qt::CaseInsensitive) < 0;
-        });
         return rows;
     }
     const QDir dir(path);
     if (!dir.exists()) return rows;
-    const QFileInfoList all = dir.entryInfoList(
+    QFileInfoList all = dir.entryInfoList(
         QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
-        QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+        QDir::Name | QDir::IgnoreCase);
+    // Same sort grammar as sortEntries() for the other views.
+    std::stable_sort(all.begin(), all.end(),
+        [this](const QFileInfo& a, const QFileInfo& b) {
+        if (m_sortKey == QStringLiteral("name") && a.isDir() != b.isDir())
+            return a.isDir();
+        int cmp = 0;
+        if (m_sortKey == QStringLiteral("size"))
+            cmp = (a.size() < b.size()) ? -1 : (a.size() > b.size() ? 1 : 0);
+        else if (m_sortKey == QStringLiteral("modified")
+                 || m_sortKey == QStringLiteral("added")) {
+            const bool added = m_sortKey == QStringLiteral("added");
+            auto when = [added](const QFileInfo& fi) {
+                return added && fi.birthTime().isValid()
+                    ? fi.birthTime() : fi.lastModified(); };
+            cmp = (when(a) < when(b)) ? -1 : (when(a) > when(b) ? 1 : 0);
+        } else if (m_sortKey == QStringLiteral("kind"))
+            cmp = kindOf(a).compare(kindOf(b), Qt::CaseInsensitive);
+        if (cmp == 0)
+            cmp = a.fileName().compare(b.fileName(), Qt::CaseInsensitive);
+        return m_sortAscending ? cmp < 0 : cmp > 0;
+    });
     for (const QFileInfo& fi : all) {
         if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
         if (!m_filter.isEmpty() &&
@@ -2706,7 +2757,9 @@ static QVariantList aclEntryRows(
         row[QStringLiteral("tag")] = e.tag;
         row[QStringLiteral("id")] = e.hasId ? int(e.id) : 0;
         row[QStringLiteral("label")] =
-            e.tag == QStringLiteral("group")
+            e.tag == QStringLiteral("mask")
+                ? QStringLiteral("Mask (cap)")
+            : e.tag == QStringLiteral("group")
                 ? QStringLiteral("Owning group")
                 : e.tag == QStringLiteral("owner")
                     ? QStringLiteral("Owner")
@@ -2723,6 +2776,12 @@ static QVariantList aclEntryRows(
             ? QStringLiteral("effective %1")
                   .arg(FilePermissions::aclPerms(e.effective))
             : QString();
+        // Granted vs effective as data, not just the caption:
+        // a chip granted past the mask must read capped.
+        row[QStringLiteral("effectivePerms")] =
+            e.hasEffective ? e.effective : e.perms;
+        row[QStringLiteral("capped")] =
+            e.hasEffective && e.effective != e.perms;
         row[QStringLiteral("removable")] =
             e.tag == QStringLiteral("named-user")
             || e.tag == QStringLiteral("named-group");
@@ -4805,6 +4864,10 @@ bool FilesModel::copyText(const QString& text) {
     QGuiApplication::clipboard()->setText(text);
     emit notice(tr("Copied."));
     return true;
+}
+void FilesModel::copyText(const QString& text) {
+    QGuiApplication::clipboard()->setText(text);
+    emit notice(tr("Copied."));
 }
 bool FilesModel::makeAlias(const QStringList& paths) {
     QString archiveOf;

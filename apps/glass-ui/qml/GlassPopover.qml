@@ -33,6 +33,15 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     signal dismissed()
+    // Anchor that opened us: Esc/click-away returns focus to it
+    // (mac popup grammar); a pick that moves focus itself sets
+    // suppressFocusReturn before close().
+    property var anchorItem: null
+    property bool suppressFocusReturn: false
+    // Optional: function(x, y) -> bool, called on click-away in
+    // popover coordinates; return true when the click was
+    // forwarded to another control instead of being eaten.
+    property var clickAwayHandler: null
     visible: root._shown || panel.opacity > 0.01
     anchors.fill: parent
     z: 19000
@@ -62,12 +71,24 @@ Item {
         arrow.x = Math.max(panel.x + 14,
                            Math.min(cx - 8, panel.x + pw - 30))
         arrow.y = root.arrowAbove ? panel.y - 8 : panel.y + ph - 1
+        root.anchorItem = anchor
+        root.suppressFocusReturn = false
         root._shown = true
         root.forceActiveFocus()
     }
     function close() {
-        if (root._shown) { root._shown = false; root.dismissed() }
+        if (!root._shown) return
+        root._shown = false; root.dismissed()
+        if (!root.suppressFocusReturn && root.anchorItem
+                && root.anchorItem.visible
+                && root.anchorItem.enabled !== false)
+            root.anchorItem.forceActiveFocus()
+        root.suppressFocusReturn = false
     }
+    // Resize detaches the panel from its anchor: dismiss
+    // instead of floating at stale coordinates.
+    onWidthChanged: if (root._shown) root.close()
+    onHeightChanged: if (root._shown) root.close()
 
     property int _deferTries: 0
     // Panel size cached: shadow + panel each re-ran the same
@@ -82,7 +103,17 @@ Item {
     // used to carry a full-window MouseArea from startup).
     Loader { anchors.fill: parent; active: root._shown
              sourceComponent: MouseArea {
-                                          onClicked: root.close() } }
+                                          onClicked: function(mouse) {
+                                              if (root.clickAwayHandler)
+                                                  root.clickAwayHandler(
+                                                      mouse.x, mouse.y)
+                                              root.close() }
+                                          // Wheel scrolls the page
+                                          // under a stale panel:
+                                          // dismiss instead.
+                                          onWheel: function(wheel) {
+                                              wheel.accepted = true
+                                              root.close() } } }
 
     // No popover shadow (Pratik Dec 24): hairline only.
     Rectangle {

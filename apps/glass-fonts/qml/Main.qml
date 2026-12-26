@@ -103,6 +103,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+R"; onActivated: win.doRefresh() }
     // F9 right-click selects; only applicable action kept (Preview
     // no-op removed, never faded), anchored to clicked row.
+                   textFormat: Text.PlainText
     GlassContextMenu { id: fontMenu
         model: [{ label: qsTr("Specimen Popover"), id: "specimen" }]
         onTriggered: (index, id) => {
@@ -114,6 +115,7 @@ GlassWindow {
             Text { width: parent.width; elide: Text.ElideRight
                    text: win.hasSelection ? win.selected : qsTr("No family selected")
                    color: Theme.text; font.family: Theme.font
+                       textFormat: Text.PlainText
                    font.pixelSize: 15; font.bold: true
                    Accessible.role: Accessible.StaticText; Accessible.name: text }
             Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.text

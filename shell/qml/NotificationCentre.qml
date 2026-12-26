@@ -473,6 +473,7 @@ Window {
                                                + (group.itemCount === 1
                                                   ? " notification"
                                                   : " notifications")
+                                           textFormat: Text.PlainText
                                            text: group.appName
                                                  + "  ·  " + group.itemCount
                                            color: win.floatMuted; elide: Text.ElideRight

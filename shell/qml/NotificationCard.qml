@@ -509,7 +509,8 @@ Rectangle {
                        font.family: Theme.font
                        font.pixelSize: Theme.caption
                        font.weight: root.inkMutedWeight } }
-            Text { text: root.item.summary || ""; color: root.ink; width: parent.width
+            Text { textFormat: Text.PlainText
+                   text: root.item.summary || ""; color: root.ink; width: parent.width
                    Accessible.ignored: true
                    style: root.inkTextStyle
                    styleColor: root.inkHalo
@@ -519,7 +520,8 @@ Rectangle {
                    font.pixelSize: root.captionLarge ? Theme.title3
                                      : Theme.fontSize
                    font.bold: true }
-            Text { text: root.item.body || ""; color: root.inkMuted; width: parent.width
+            Text { textFormat: Text.PlainText
+                   text: root.item.body || ""; color: root.inkMuted; width: parent.width
                    Accessible.ignored: true
                    style: root.inkTextStyle
                    styleColor: root.inkHalo

@@ -22,15 +22,18 @@ Column {
             weight: "regular"
             width: 36; height: 36; color: Theme.muted }
         Text { visible: root._hasGlyph; anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: root._hasGlyph ? root.glyph : ""; color: Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.largeTitle } }
     Text { visible: root._hasTitle
+           textFormat: Text.PlainText
            width: root.width; elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter
            text: root._hasTitle ? root.title : ""
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
     Text { visible: root._hasDetail
+           textFormat: Text.PlainText
            width: root.width; text: root._hasDetail ? root.detail : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout
            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }

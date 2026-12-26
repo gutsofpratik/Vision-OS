@@ -118,17 +118,21 @@ Rectangle {
                ? (root._slab ? Theme.accentInk
                   : root._accentText ? Theme.appAccentText : Theme.text)
                : Theme.muted }
-    Text { anchors.left: parent.left
+    Text {
+        textFormat: Text.PlainText
+        anchors.left: parent.left
            anchors.leftMargin: !root._hasIcon ? Theme.sidebarPad
                                : root._chip ? Theme.sidebarChipLabelX
                                             : Theme.sidebarLabelX
            anchors.right: parent.right
            anchors.rightMargin: (root._hasBadge
+           textFormat: Text.PlainText
                                 ? badgeText.width
                                   + Theme.space10 + Theme.space8
                                 : Theme.space10)
                                 + root.labelRightInset
            elide: Text.ElideRight
+           textFormat: Text.PlainText
            anchors.verticalCenter: parent.verticalCenter
            // Labels are names, never markup (testing574 F13: a
            // file named "<b>bold</b> note.md" rendered bold).
@@ -141,12 +145,15 @@ Rectangle {
            font.family: Theme.font
            font.pixelSize: Theme.sidebarFontSize
            font.weight: root.selected ? Font.DemiBold : Font.Medium }
-    Text { id: badgeText; visible: root._hasBadge
+    Text {
+        textFormat: Text.PlainText
+        id: badgeText; visible: root._hasBadge
         anchors.right: parent.right
         anchors.rightMargin: Theme.space10
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, 64); elide: Text.ElideRight
         horizontalAlignment: Text.AlignRight
+        textFormat: Text.PlainText
         text: root._hasBadge ? root.badge : ""
         color: root.selected && root._slab ? Theme.accentInk
                                              : Theme.muted

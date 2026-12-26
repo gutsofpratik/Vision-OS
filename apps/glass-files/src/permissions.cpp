@@ -143,7 +143,7 @@ QString aclEntryLabel(const AclEntry& entry, const QString& name) {
     if (entry.tag == QStringLiteral("named-user"))
         return QStringLiteral("Named user %1").arg(name);
     if (entry.tag == QStringLiteral("group"))
-        return QStringLiteral("Group");
+        return QStringLiteral("Owning group");
     if (entry.tag == QStringLiteral("named-group"))
         return QStringLiteral("Named group %1").arg(name);
     if (entry.tag == QStringLiteral("mask"))

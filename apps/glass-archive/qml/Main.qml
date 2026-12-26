@@ -261,6 +261,7 @@ GlassWindow {
                     Accessible.role: Accessible.EditableText
                     Accessible.name: pf.accessibleName }
         Text { visible: pfInput.text.length === 0
+               textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                anchors.left: parent.left; anchors.right: parent.right
                anchors.leftMargin: Theme.space10
                anchors.rightMargin: Theme.space10
@@ -336,6 +337,7 @@ GlassWindow {
                                { label: qsTr("Beside archive"), value: "beside" } ]
                     onChanged: function(v) { win.extractNewFolder = v === "new" } }
                 Text { id: filterCount; visible: win.filter.length > 0
+                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("%1 of %2").arg(win.visibleRows().length)
                              .arg(Arc.rows.length)
@@ -403,12 +405,14 @@ GlassWindow {
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: win.requestExtract() } }
             Text { id: destText; width: parent.width; elide: Text.ElideMiddle
+                   textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                    color: Theme.muted; font.family: Theme.monoFont
                    font.pixelSize: Theme.subhead
                    text: qsTr("Extracts into  %1")
                          .arg(Arc.extractDestination(win.archivePath,
                                                      win.extractNewFolder)) }
             Text { id: unsafeText; visible: Arc.unsafeCount > 0
+                   textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -593,6 +597,7 @@ GlassWindow {
                                         color: row.modelData.unsafe
                                                ? Theme.dangerText : Theme.muted } }
                                 Text { width: row.width - 334; height: 30
+                                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                        verticalAlignment: Text.AlignVCenter
                                        elide: Text.ElideMiddle
                                        text: row.modelData.name
@@ -601,6 +606,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Text { width: 130; height: 30
+                                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                        elide: Text.ElideRight
                                        verticalAlignment: Text.AlignVCenter
                                        text: row.modelData.kind
@@ -608,6 +614,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout }
                                 Text { width: 110; height: 30; rightPadding: 14
+                                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                        elide: Text.ElideRight
                                        verticalAlignment: Text.AlignVCenter
                                        horizontalAlignment: Text.AlignRight
@@ -651,6 +658,7 @@ GlassWindow {
                     name: "search"; width: 24; height: 24
                     color: Theme.muted }
         Text { width: parent.width
+               textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                horizontalAlignment: Text.AlignHCenter
                elide: Text.ElideRight
                text: qsTr("No entries match \u201c%1\u201d").arg(win.filter)
@@ -799,14 +807,17 @@ GlassWindow {
                              anchors.verticalCenter: parent.verticalCenter
                              spacing: 1
                         Text { width: parent.width; elide: Text.ElideRight
+                               textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                text: srow.modelData.name; color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.fontSize }
                         Text { width: parent.width; elide: Text.ElideMiddle
+                               textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                text: srow.modelData.path; color: Theme.muted
                                font.family: Theme.monoFont
                                font.pixelSize: Theme.subhead } }
                     Text { anchors.right: parent.right; anchors.rightMargin: 58
+                           textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                            anchors.verticalCenter: parent.verticalCenter
                            width: 164; elide: Text.ElideRight
                            horizontalAlignment: Text.AlignRight
@@ -863,6 +874,7 @@ GlassWindow {
                     options: Arc.createFormats()
                     onChanged: function(v) { win.applyFormat(v) } } }
             Text { width: parent.width; wrapMode: Text.Wrap
+                   textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                    visible: text.length > 0
                    text: win.formatDetail(); color: Theme.muted
                    font.family: Theme.font
@@ -957,6 +969,7 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter; spacing: 6
             Row { width: parent.width; spacing: 10
                 Text { width: parent.width
+                               textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                - (Arc.busy ? cancelJobBtn.width + 10 : 0)
                        wrapMode: Text.Wrap; maximumLineCount: 2
                        elide: Text.ElideRight; text: Arc.status.indexOf("Drop ") === 0 ? qsTr("Open an archive to see its contents.") : Arc.status
@@ -996,6 +1009,7 @@ GlassWindow {
                                            && Arc.progressPercent < 0
                                            && !Theme.reduceMotion } }
             Text { visible: Arc.busy; color: Theme.muted
+                   textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                    width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    text: Arc.progressPercent >= 0
@@ -1064,6 +1078,7 @@ GlassWindow {
                 GlassIcon { name: "warning"; width: 40; height: 40
                             color: Theme.danger }
                 Text { id: conflictTitle; width: parent.width
+                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                        wrapMode: Text.Wrap
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.title3
@@ -1073,6 +1088,7 @@ GlassWindow {
                            : qsTr("%1 items already exist")
                                  .arg(Arc.extractConflicts.length) }
                 Text { width: parent.width; wrapMode: Text.Wrap
+                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; lineHeight: 1.25
                        text: qsTr("Extracting into %1 would replace:")
@@ -1090,12 +1106,14 @@ GlassWindow {
                         Repeater { model: Array.from(Arc.extractConflicts)
                                               .slice(0, 6)
                             Text { required property string modelData
+                                   textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                    width: nameCol.width
                                    elide: Text.ElideMiddle
                                    text: modelData; color: Theme.text
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout } }
                         Text { visible: Arc.extractConflicts.length > 6
+                               textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                                width: nameCol.width; color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
@@ -1207,6 +1225,7 @@ GlassWindow {
                        font.weight: Font.DemiBold
                        text: qsTr("Password required") }
                 Text { width: parent.width; wrapMode: Text.Wrap
+                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; lineHeight: 1.25
                        text: qsTr("%1 is password-protected. Enter its password to continue — it is kept in memory for this session only.")
@@ -1240,6 +1259,7 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 Text { visible: Arc.passwordError.length > 0
+                       textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.callout
