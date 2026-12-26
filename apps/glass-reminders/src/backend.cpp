@@ -298,6 +298,21 @@ int peelSuffix(QString& work, QuickParse& qp, const QDateTime& now) {
         return 1;
     };
 
+    // Backend batch914: "every other <weekday>" is a fortnightly
+    // repeat, which cannot be represented -- the repeat peel
+    // below already leaves "every other week/day/..." whole,
+    // but the bare-weekday peel further down ate the weekday
+    // out of "every other Friday", mangling the title to
+    // "Gym every other" and inventing a one-off due date with
+    // no repeat. Stop peeling here so the phrase stays in the
+    // title verbatim; chain suffixes after it (flagged/#tag/
+    // time) were peeled by earlier iterations, when the text
+    // did not yet end with the weekday.
+    if (tryPat(QStringLiteral("every\\s+other\\s+(?:")
+               + weekdayPat() + QStringLiteral(")s?"))
+            .hasMatch())
+        return -1;
+
     // #tag (accumulates)
     if (auto m = tryPat(QStringLiteral("#([\\p{L}0-9][\\p{L}0-9_-]*)"));
         m.hasMatch()) {

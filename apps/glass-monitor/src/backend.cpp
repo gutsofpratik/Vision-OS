@@ -670,6 +670,9 @@ void MonitorBackend::refresh() {
             : QStringLiteral("%1:%2").arg(int(cpuSec) / 60)
                   .arg(int(cpuSec) % 60, 2, 10, QLatin1Char('0'));
         m_procs.append(QVariantMap{{QStringLiteral("pid"), r.pid},
+            // batch907 F2: identity snapshot for selection/sheets.
+            {QStringLiteral("startTicks"),
+             QString::number(procStarts.value(r.pid))},
             {QStringLiteral("name"), r.name}, {QStringLiteral("user"), r.user},
             {QStringLiteral("processName"), r.processName},
             {QStringLiteral("appName"), r.appName},
@@ -752,6 +755,14 @@ int MonitorBackend::ownUid() const { return int(::getuid()); }
 QVariantMap MonitorBackend::processInfo(int pid) const {
     QVariantMap m;
     const QString base = QStringLiteral("/proc/") + QString::number(pid);
+    // batch907 F2: same pid-reuse identity guard as quit/signal.
+    const bool identityMismatch = m_procStartTicks.contains(pid)
+        && procStartTicksNow(pid) != m_procStartTicks.value(pid);
+    if (identityMismatch) {
+        m[QStringLiteral("error")] = QStringLiteral(
+            "pid %1 changed since it was listed (exited or reused)").arg(pid);
+        return m;
+    }
     if (!QDir(base).exists()) {
         m[QStringLiteral("error")] = QStringLiteral("pid %1 is no longer running").arg(pid);
         return m;
@@ -780,9 +791,12 @@ QVariantMap MonitorBackend::processInfo(int pid) const {
 QVariantMap MonitorBackend::sampleProcess(int pid) const {
     QVariantMap m;
     const QString base = QStringLiteral("/proc/") + QString::number(pid);
-    if (pid <= 0 || !QDir(base).exists()) {
-        m[QStringLiteral("error")] =
-            QStringLiteral("pid %1 is no longer running").arg(pid);
+    const bool identityMismatch = m_procStartTicks.contains(pid)
+        && procStartTicksNow(pid) != m_procStartTicks.value(pid);
+    if (pid <= 0 || identityMismatch || !QDir(base).exists()) {
+        m[QStringLiteral("error")] = identityMismatch
+            ? QStringLiteral("pid %1 changed since it was listed (exited or reused)").arg(pid)
+            : QStringLiteral("pid %1 is no longer running").arg(pid);
         return m;
     }
     m[QStringLiteral("pid")] = pid;

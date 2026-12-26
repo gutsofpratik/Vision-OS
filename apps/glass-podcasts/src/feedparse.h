@@ -142,6 +142,18 @@ inline QString decodeHtmlEntities(const QString& in) {
 
 inline QString stripHtml(const QString& in) {
     QString s = in;
+    // Backend batch924: every tag was removed with no separator,
+    // so block markup glued words together ("<p>First para.</p>
+    // <p>Second</p>" read "First para.Second", "line<br>next"
+    // read "linenext"). Block-level tags are word boundaries;
+    // inline tags (<b>, <i>, <a>) are not and stay glued.
+    s.replace(QRegularExpression(
+                  QStringLiteral(
+                      "</?(?:p|br|div|li|ul|ol|tr|td|th|table|thead|tbody|"
+                      "h[1-6]|blockquote|pre|hr|section|article|header|"
+                      "footer|figure|figcaption)(?:\\s[^>]*)?/?>"),
+                  QRegularExpression::CaseInsensitiveOption),
+              QStringLiteral(" "));
     s.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
     s = decodeHtmlEntities(s).simplified();
     if (s.size() > 280) {

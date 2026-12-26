@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include "burst.h"
 #include "poster.h"
 #include "recentphotos.h"
@@ -163,6 +164,31 @@ bool openUrlTrustedHandler(const QUrl& url) {
     proc.setArguments({url.toString(QUrl::FullyEncoded)});
     proc.setProcessEnvironment(scrubbedEnvironment());
     return proc.startDetached();
+}
+// Security batch920: Settings Privacy > Camera master switch.
+// Settings enforces OFF only against the flatpak permission
+// ledger; native Camera never read the switch, so opening it
+// started live preview and the shutter captured via
+// QImageCapture / direct V4L2, bypassing the portal. Mirror
+// Settings' privacyMasterOn() exactly: shared store first,
+// legacy Settings-local copy second, default on.
+bool cameraMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-camera");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
+QString cameraMasterOffNote() {
+    return QStringLiteral(
+        "Camera is off in Settings, so Camera can't use the "
+        "camera. Turn it on in Settings, under Privacy, then "
+        "try again.");
 }
 // Security batch776 consumer contract: name/driver/bus below are
 // device-chosen strings (V4L2 cap.card/driver/bus_info, or the
@@ -757,6 +783,11 @@ void CameraBackend::captureStill(const QString& devicePath, int width,
         m_status = QStringLiteral("A capture is already running.");
         emit changed(); return;
     }
+    if (!cameraMasterOn()) {
+        // Master OFF: no QImageCapture, no V4L2 stream, no file.
+        m_status = cameraMasterOffNote();
+        emit changed(); return;
+    }
     // Live Qt camera: capture through QImageCapture (the device is
     // already open for preview, so the V4L2 route would hit EBUSY).
     if (m_camera && m_previewActive && m_imageCapture) {
@@ -914,6 +945,10 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
     }
     if (m_capturing) {
         m_status = QStringLiteral("A capture is already running.");
+        emit changed(); return;
+    }
+    if (!cameraMasterOn()) {
+        m_status = cameraMasterOffNote();
         emit changed(); return;
     }
     if (!BurstPlan::isBurst(count)) { // 1 frame is just a still
@@ -1094,6 +1129,11 @@ QString CameraBackend::recordingDurationText() const {
     return VideoRec::durationText(m_recordingMs);
 }
 void CameraBackend::startRecording() {
+    if (!cameraMasterOn()) {
+        // Master OFF: no microphone attach, no file, no record.
+        m_status = cameraMasterOffNote();
+        emit changed(); return;
+    }
     if (m_recording) {
         m_status = QStringLiteral("Already recording — press the "
                                   "shutter to stop.");
@@ -1616,6 +1656,14 @@ void CameraBackend::selectDevice(const QString& devicePath,
         // the user stops the recording first, then switches.
         m_status = QStringLiteral("Stop the video recording before "
                                   "switching cameras.");
+        emit changed();
+        return;
+    }
+    if (!cameraMasterOn() && !(devicePath.isEmpty() && qtId.isEmpty())) {
+        // Master OFF: stop any preview, never start QCamera.
+        stopCamera();
+        m_previewError = cameraMasterOffNote();
+        m_status = cameraMasterOffNote();
         emit changed();
         return;
     }

@@ -390,9 +390,10 @@ GlassWindow {
         if (act === "ms" || act === "m+" || act === "m-") {
             var mv = win.rpnEntry.length ? parseFloat(win.rpnEntry)
                 : win.rpnStack.length ? win.rpnStack[win.rpnStack.length - 1] : 0
-            if (act === "ms") Calc.memoryStore(mv)
-            else if (act === "m+") Calc.memoryAdd(mv)
-            else Calc.memorySubtract(mv)
+            var memOk = act === "ms" ? Calc.memoryStore(mv)
+                : act === "m+" ? Calc.memoryAdd(mv)
+                : Calc.memorySubtract(mv)
+            win.errorText = memOk ? "" : Calc.error
             return }
         if (act === "(" || act === ")" || act === "×10^(") return // no parens in RPN
         if (/^(asin|acos|atan|asinh|acosh|atanh|sin|cos|tan|sinh|cosh|tanh|sqrt|cbrt|log|ln|exp)\($/.test(act)
@@ -532,9 +533,13 @@ GlassWindow {
         if (act === "second") { win.second = !win.second; return }
         if (act === "mc") { Calc.memoryClear(); return }
         if (act === "mr") { win.insertText("(" + String(Calc.memory) + ")", true); return }
-        if (act === "ms") { Calc.memoryStore(win.currentValue()); return }
-        if (act === "m+") { Calc.memoryAdd(win.currentValue()); return }
-        if (act === "m-") { Calc.memorySubtract(win.currentValue()); return }
+        if (act === "ms" || act === "m+" || act === "m-") {
+            var cv = win.currentValue()
+            var okMem = act === "ms" ? Calc.memoryStore(cv)
+                : act === "m+" ? Calc.memoryAdd(cv)
+                : Calc.memorySubtract(cv)
+            win.errorText = okMem ? "" : Calc.error
+            return }
         if (act === "rand") { win.insertText(String(Math.random().toFixed(6)), true); return }
         // Postfix / binary sci keys act on the current value: after "="
         // they continue from the result (x² squares it), never start a

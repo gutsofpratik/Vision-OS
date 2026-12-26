@@ -105,6 +105,22 @@ Rectangle {
     // qa/cc-view.
     readonly property bool qaBannerHover:
         ShellPrefs.getString("qa/banner-hover", "") === "1"
+    // Batch917 (Testing913): input/AT/focus gated until the
+    // stagger entry is actually visible; RTL remainder (652
+    // carries LayoutMirroring base -- hand-merge, dedupe rtl).
+    readonly property bool inputReady: root.entered > 0.9
+    readonly property bool rtl: Qt.application.layoutDirection
+                                === Qt.RightToLeft
+    readonly property bool hasActionPills: !root.bannerMode
+        || (root.item.actions || []).some(
+            function(a) { return a.key !== "default" })
+    property int pillFocusCount: 0
+    readonly property bool actionsShown: cardHover.hovered
+        || root.activeFocus || root.pillFocusCount > 0 || root.qaBannerHover
+    readonly property bool centreOpen: ShellState.notificationsOpen
+    onCentreOpenChanged: if (!root.bannerMode) root.dwellCancel()
+    onVisibleChanged: if (root.bannerMode && !visible)
+                          root.dwellCancel()
     readonly property bool captionClassic:
         Theme.captionStyle === "Classic"
     readonly property bool captionLarge:
@@ -165,8 +181,15 @@ Rectangle {
     readonly property bool hasDefaultAction:
         (root.item.actions || []).some(
             function(a) { return a.key === "default" })
-    activeFocusOnTab: !root.bannerMode && Theme.keyboardNavigation
-    Accessible.role: Accessible.Button
+    // Batch917 F2/F3: banner takes keyboard focus too (reveals
+    // pills, Esc closes); NC card with no default action is
+    // not a dead Button (banner click still opens centre).
+    readonly property bool activatable: root.bannerMode
+                                       || root.hasDefaultAction
+    activeFocusOnTab: Theme.keyboardNavigation && root.inputReady
+    Accessible.ignored: !root.inputReady
+    Accessible.role: root.activatable ? Accessible.Button
+                                      : Accessible.StaticText
     Accessible.name: (root.item.urgency >= 2
                           ? "Critical notification. " : "")
         + (root.item.app ? root.item.app + ": " : "")
@@ -232,7 +255,9 @@ Rectangle {
         visible: !root.captionClassic
                  && Theme.captionStyle !== "Transparent background"
                  && !Theme.reduceTransparency
-        color: Theme.glassStrong }
+        // Batch917 F8: single veil -- root glassStrong only;
+        // stacking this second fill made Clear read milky.
+        color: "transparent" }
     // Liquid Glass card material (same tokens as GlassPanel):
     // top light falloff, inner glow, fading specular/bottom rims.
     // Classic/Transparent caption styles and Reduce Transparency
@@ -430,18 +455,20 @@ Rectangle {
             width: 11; height: 11; color: Theme.text
             haloColor: root.badgeHalo }
         MouseArea { anchors.fill: parent; anchors.margins: -10
-            enabled: badge.opacity > 0.5
+            enabled: badge.opacity > 0.5 && root.inputReady
             onClicked: root.closeClicked() } }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
           anchors.top: parent.top; anchors.margins: 12; spacing: 10
         Rectangle { width: 38; height: 38; radius: 9
-            color: root.iconPath !== "" ? "transparent" : Theme.off
+            color: Theme.off
             clip: true
             // app_icon is a freedesktop NAME (or absolute path):
             // resolve through the one shell resolver, bell only
             // when truly unresolved.
             Image { id: iconImg; anchors.fill: parent
-                    source: root.iconPath !== "" ? "file://" + root.iconPath : ""
+                    anchors.margins: 3
+                    fillMode: Image.PreserveAspectCrop
+                    source: Theme.fileUrl(root.iconPath)
                     sourceSize.width: 76; sourceSize.height: 76
                     asynchronous: true
                     visible: status === Image.Ready }
@@ -455,7 +482,7 @@ Rectangle {
                   visible: !root.bannerMode
                 Text { text: root.item.app || ""; color: root.inkMuted; elide: Text.ElideRight
                        Accessible.ignored: true // card name carries it
-                       width: parent.width - timeText.implicitWidth - 19
+                       width: Math.max(0, parent.width - timeText.width - 19)
                        font.family: Theme.font; font.pixelSize: Theme.subhead; font.bold: true }
                 Rectangle { width: 7; height: 7; radius: 3.5
                             anchors.verticalCenter: parent.verticalCenter
@@ -486,6 +513,7 @@ Rectangle {
                            parent.width - bannerWhen.implicitWidth
                            - bannerUrgency.implicitWidth - 12)
                        style: root.inkTextStyle
+                   horizontalAlignment: Text.AlignLeading
                        styleColor: root.inkHalo
                        font.family: Theme.font
                        font.pixelSize: Theme.caption

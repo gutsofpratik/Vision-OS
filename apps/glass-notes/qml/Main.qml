@@ -554,7 +554,7 @@ GlassWindow {
                         ? qsTr("Hide password") : qsTr("Show password")
                     Accessible.onPressAction:
                         field.revealed = !field.revealed }
-        Text { visible: input.text.length === 0
+        Text { textFormat: Text.PlainText; visible: input.text.length === 0
                anchors.left: parent.left
                anchors.leftMargin: field.icon.length > 0 ? 32 : 12
                anchors.verticalCenter: parent.verticalCenter
@@ -599,7 +599,7 @@ GlassWindow {
         GlassIcon { visible: tb.icon.length > 0; name: tb.icon
                     anchors.centerIn: parent; width: 16; height: 16
                     color: tb.enabledBtn ? Theme.text : Theme.disabledText }
-        Text { id: tbText; anchors.centerIn: parent; text: tb.label
+        Text { textFormat: Text.PlainText; id: tbText; anchors.centerIn: parent; text: tb.label
                visible: tb.icon.length === 0
                color: tb.enabledBtn ? Theme.text : Theme.disabledText
                font.family: Theme.font
@@ -639,7 +639,7 @@ GlassWindow {
             x: tb._tipX; y: tb.height + 6
             color: Theme.panelColor
             border.color: Theme.hairline; border.width: 1
-            Text { id: tbTipText; anchors.centerIn: parent
+            Text { textFormat: Text.PlainText; id: tbTipText; anchors.centerIn: parent
                    width: Math.min(implicitWidth, 260)
                    elide: Text.ElideRight
                    text: tbTip.opacity > 0.01 ? tb.tip : ""
@@ -678,7 +678,7 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.sidebarGlyph; height: Theme.sidebarGlyph; color: win.notesAccent }
-        Text { anchors.left: parent.left
+        Text { textFormat: Text.PlainText; anchors.left: parent.left
                anchors.leftMargin: sr.icon.length > 0 ? Theme.sidebarLabelX : Theme.sidebarPad
                anchors.right: parent.right
                anchors.rightMargin: sr.badge.length > 0 ? badgeText.width + 18 : 10
@@ -688,7 +688,7 @@ GlassWindow {
                color: sr.selected ? win.notesAccent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sr.selected ? Font.DemiBold : Font.Medium }
-        Text { id: badgeText
+        Text { textFormat: Text.PlainText; id: badgeText
                visible: sr.badge.length > 0; anchors.right: parent.right
                anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                text: sr.badge; color: Theme.muted; font.family: Theme.font
@@ -724,7 +724,7 @@ GlassWindow {
         Keys.onReturnPressed: chip.picked()
         Keys.onEnterPressed: chip.picked()
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        Text { id: chipText; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: chipText; anchors.centerIn: parent
                width: Math.min(implicitWidth, 236)
                elide: Text.ElideRight
                text: chip.label
@@ -1027,7 +1027,7 @@ GlassWindow {
                         width: 9; height: 9; radius: 4.5
                         opacity: tChip._live ? 1 : 0.45
                         color: tChip.tagHex }
-                    Text { id: tChipText; anchors.left: parent.left
+                    Text { textFormat: Text.PlainText; id: tChipText; anchors.left: parent.left
                            anchors.leftMargin: tChip.tagHex.length > 0
                                                ? 25 : 11
                            anchors.verticalCenter: parent.verticalCenter
@@ -1202,7 +1202,7 @@ GlassWindow {
                         }
                     }
                     onAccepted: if (win.addTagFromField(text)) text = "" }
-                Text { visible: tagInput.text.length === 0
+                Text { textFormat: Text.PlainText; visible: tagInput.text.length === 0
                        anchors.left: parent.left; anchors.leftMargin: 11
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Add tag…")
@@ -1407,7 +1407,7 @@ GlassWindow {
             color: mrow.danger && mrow.enabledRow
                  ? Theme.dangerText
                  : mrow.enabledRow ? Theme.muted : Theme.text }
-        Text { anchors.left: parent.left; anchors.leftMargin: 30
+        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 30
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
@@ -1578,12 +1578,12 @@ GlassWindow {
                 // minimum width a fixed 240 title slides under it.
                 readonly property real titleW: Math.max(70, Math.min(240,
                     notesToolbar.width - toolbarActions.width - 56))
-                Text { text: win.folderTitle(); color: Theme.text
+                Text { textFormat: Text.PlainText; text: win.folderTitle(); color: Theme.text
                        width: Math.min(implicitWidth, parent.titleW)
                        elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
-                Text { text: win.countLabel(); color: Theme.muted
+                Text { textFormat: Text.PlainText; text: win.countLabel(); color: Theme.muted
                        width: Math.min(implicitWidth, parent.titleW)
                        elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.subhead } } }
@@ -1715,7 +1715,7 @@ GlassWindow {
                 function pick() { win.format(styleRow.modelData.kind)
                                   win.menuOpen = "" }
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                Text { anchors.left: parent.left; anchors.leftMargin: 12
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 12
                        anchors.right: parent.right; anchors.rightMargin: 12
                        anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
@@ -1780,7 +1780,7 @@ GlassWindow {
                       label: modelData.label
                       onPicked: { win.format(modelData.kind)
                                   win.menuOpen = "" } } }
-        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+        Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                topPadding: 6; bottomPadding: 6
                text: qsTr("Row and column actions apply to the table your cursor is in.")
                color: Theme.muted; font.family: Theme.font
@@ -1821,7 +1821,7 @@ GlassWindow {
                               win.reportResult(Notes.copyNote(win.selectedId),
                                                qsTr("Copied")) } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
-        Text { leftPadding: 10; topPadding: 4; bottomPadding: 2
+        Text { textFormat: Text.PlainText; leftPadding: 10; topPadding: 4; bottomPadding: 2
                text: qsTr("Export"); color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.subhead
                font.weight: Font.DemiBold }
@@ -1849,7 +1849,7 @@ GlassWindow {
     MenuPop { menuId: "attach"; menuName: qsTr("Attach")
         MenuRow { label: qsTr("Attach File…")
                   onPicked: { win.menuOpen = ""; attachDialog.open() } }
-        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+        Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                topPadding: 6; bottomPadding: 6
                text: Notes.syncConfigured
                    ? qsTr("Copied into this note (25 MB max) and included in folder sync.")
@@ -1883,7 +1883,7 @@ GlassWindow {
                   label: qsTr("Remove Lock…")
                   onPicked: { win.menuOpen = ""; win.openPassword("remove") } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
-        Text { leftPadding: 10; topPadding: 4; bottomPadding: 2
+        Text { textFormat: Text.PlainText; leftPadding: 10; topPadding: 4; bottomPadding: 2
                text: qsTr("Move to Folder"); color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.subhead
                font.weight: Font.DemiBold }
@@ -1994,7 +1994,7 @@ GlassWindow {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16
                                             color: Theme.dark ? "#e8b93e" : "#b8860b" }
-                                        Text { anchors.left: parent.left
+                                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
                                                anchors.rightMargin: 52
@@ -2032,7 +2032,7 @@ GlassWindow {
                                                 onClicked: {
                                                     win.pendingFolderDelete = fRow.modelData
                                                     folderDialog.open() } } }
-                                        Text { anchors.right: parent.right
+                                        Text { textFormat: Text.PlainText; anchors.right: parent.right
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter: parent.verticalCenter
                                                visible: (!fArea.containsMouse
@@ -2092,7 +2092,7 @@ GlassWindow {
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16
                                             color: Theme.accentText }
-                                        Text { anchors.left: parent.left
+                                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
                                                anchors.rightMargin: 52
@@ -2127,7 +2127,7 @@ GlassWindow {
                                                     win.pendingSmartDelete = smartRow.modelData.id
                                                     win.pendingSmartDeleteName = smartRow.modelData.name
                                                     smartDialog.open() } } }
-                                        Text { anchors.right: parent.right
+                                        Text { textFormat: Text.PlainText; anchors.right: parent.right
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter: parent.verticalCenter
                                                visible: !smartArea.containsMouse
@@ -2153,7 +2153,7 @@ GlassWindow {
                         Column { width: parent.width; spacing: 4
                             visible: Notes.tags.length > 0
                             GlassSidebarSection { text: qsTr("Tags"); compact: true; inset: 8 }
-                            Text { visible: Notes.tags.length === 0
+                            Text { textFormat: Text.PlainText; visible: Notes.tags.length === 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
                                    text: qsTr("No tags yet. Add one under a note's title and it appears here.")
@@ -2195,7 +2195,7 @@ GlassWindow {
                                             color: tagRow.modelData.color
                                                    ? tagRow.modelData.color
                                                    : Theme.accentText }
-                                        Text { anchors.left: parent.left
+                                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
                                                anchors.rightMargin: 80
@@ -2269,7 +2269,7 @@ GlassWindow {
                                                 onClicked: {
                                                     win.pendingTagDelete = tagRow.modelData.name
                                                     tagDialog.open() } } }
-                                        Text { anchors.right: parent.right
+                                        Text { textFormat: Text.PlainText; anchors.right: parent.right
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter: parent.verticalCenter
                                                visible: !tagArea.containsMouse
@@ -2445,7 +2445,7 @@ GlassWindow {
                                         } else if (Notes.createFolder(folderField.text)) {
                                             win.folder = folderField.text.trim()
                                             folderField.text = "" } } } } }
-                        Text { visible: Notes.error.length > 0
+                        Text { textFormat: Text.PlainText; visible: Notes.error.length > 0
                                text: Notes.error; color: Theme.dangerText
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
@@ -2464,7 +2464,7 @@ GlassWindow {
                 Row { width: parent.width; spacing: 8
                     visible: win.folder === "Recently Deleted"
                              && win.listFor(win.rev).length > 0
-                    Text { width: parent.width - 44
+                    Text { textFormat: Text.PlainText; width: parent.width - 44
                            text: qsTr("Recently Deleted")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout
@@ -2529,7 +2529,7 @@ GlassWindow {
                                 width: win.viewMode === "gallery"
                                        ? (listCol.width - 10) / 2 : listCol.width
                                 spacing: 6
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                     visible: win.viewMode === "list"
                                         && (cardWrap.index === 0
                                             || win.dateBucket(cardWrap.modelData.updated)
@@ -2593,7 +2593,10 @@ GlassWindow {
                                                       ? Theme.muted : Theme.accentText
                                                width: 12; height: 12
                                                anchors.verticalCenter: parent.verticalCenter }
-                                        Text { text: card.modelData.title.length > 0
+                                        // batch891: PlainText everywhere in Notes -- synced
+                                        // title/folder/preview are untrusted (folder
+                                        // sync); AutoText fetched <img> URLs on open.
+                                        Text { textFormat: Text.PlainText; text: card.modelData.title.length > 0
                                                      ? card.modelData.title
                                                      : qsTr("Untitled")
                                                color: card.isHot && !Theme.dark ? "#1c1c20"
@@ -2606,7 +2609,7 @@ GlassWindow {
                                                    - (card.modelData.pinned ? 18 : 0)
                                                    - (card.modelData.locked === true
                                                       ? 18 : 0) } }
-                                    Text { text: win.dateLabel(card.modelData.updated)
+                                    Text { textFormat: Text.PlainText; text: win.dateLabel(card.modelData.updated)
                                                + (card.modelData.locked === true
                                                   && card.modelData.sessionUnlocked !== true
                                                   ? "   " + qsTr("Locked")
@@ -2621,7 +2624,7 @@ GlassWindow {
                                            maximumLineCount: 2; elide: Text.ElideRight
                                            width: parent.width
                                            lineHeight: Theme.lineHeightBody }
-                                    Text { visible: win.folder === "All Notes"
+                                    Text { textFormat: Text.PlainText; visible: win.folder === "All Notes"
                                                   || win.folder === "Pinned"
                                                   || win.tagName().length > 0
                                                   || win.query.trim().length > 0
@@ -2632,7 +2635,7 @@ GlassWindow {
                                            font.pixelSize: Theme.caption
                                            font.weight: Font.DemiBold }
                                     Text { visible: (card.modelData.tags || []).length > 0
-                                           textFormat: Text.RichText
+                                           textFormat: Text.PlainText
                                            text: { var t = win.rev
                                                return (card.modelData.tags || [])
                                                .map(function(tag) {
@@ -2739,7 +2742,7 @@ GlassWindow {
                             onTextChanged: win.queueSave()
                             Keys.onReturnPressed: noteBody.forceActiveFocus()
                             Keys.onEnterPressed: noteBody.forceActiveFocus() // keypad
-                            Text { visible: noteTitle.text.length === 0
+                            Text { textFormat: Text.PlainText; visible: noteTitle.text.length === 0
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: qsTr("Title"); color: Theme.muted
                                    font.family: Theme.font
@@ -2747,7 +2750,7 @@ GlassWindow {
                                    font.weight: Font.DemiBold } }
                         // Wrap, never elide: at minimum width the
                         // elided tail was the save status itself.
-                        Text { width: parent.width; wrapMode: Text.Wrap
+                        Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                text: qsTr("Edited %1").arg(win.dateLabel(win.selectedNote(win.rev).updated)) }
@@ -2783,7 +2786,7 @@ GlassWindow {
                                         duration: Theme.fadeMs } }
                                     width: Math.min(chipText.implicitWidth + 44,
                                                     writeCol.width)
-                                    Text { id: chipText; anchors.left: parent.left
+                                    Text { textFormat: Text.PlainText; id: chipText; anchors.left: parent.left
                                            anchors.leftMargin: 12
                                            anchors.verticalCenter: parent.verticalCenter
                                            text: chip.modelData.name; color: Theme.text
@@ -2846,7 +2849,7 @@ GlassWindow {
                                     else if (y + 30 > editScroll.contentY
                                              + editScroll.height)
                                         editScroll.contentY = y - editScroll.height + 80 } }
-                            Text { visible: Notes.plainText(noteBody.text).trim().length === 0
+                            Text { textFormat: Text.PlainText; visible: Notes.plainText(noteBody.text).trim().length === 0
                                    anchors.top: parent.top; anchors.left: parent.left
                                    text: qsTr("Start writing…")
                                    color: Theme.muted; font.family: Theme.font
@@ -2910,7 +2913,7 @@ GlassWindow {
                     contentHeight: sfCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
         Column { id: sfCol; width: parent.width; spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    lineHeight: Theme.lineHeightBody
@@ -2963,12 +2966,12 @@ GlassWindow {
                                      label: modelData.name
                                      chosen: win.sfTagColor === modelData.name
                                      onPicked: win.sfTagColor = modelData.name } } }
-                Text { width: parent.width; wrapMode: Text.Wrap
+                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        text: qsTr("Matches notes carrying a tag of that colour. Colour a tag from the sidebar Tags section.") } }
             Row { width: parent.width
-                Text { width: parent.width - 54; height: 26
+                Text { textFormat: Text.PlainText; width: parent.width - 54; height: 26
                        verticalAlignment: Text.AlignVCenter
                        elide: Text.ElideRight
                        text: qsTr("Pinned notes only"); color: Theme.text
@@ -2978,7 +2981,7 @@ GlassWindow {
                               label: qsTr("Pinned notes only")
                               onToggled: value => win.sfPinned = value } }
             Row { width: parent.width
-                Text { width: parent.width - 54; height: 26
+                Text { textFormat: Text.PlainText; width: parent.width - 54; height: 26
                        verticalAlignment: Text.AlignVCenter
                        elide: Text.ElideRight
                        text: qsTr("With attachments"); color: Theme.text
@@ -2987,7 +2990,7 @@ GlassWindow {
                 GlassToggle { on: win.sfAttachments
                               label: qsTr("With attachments")
                               onToggled: value => win.sfAttachments = value } }
-            Text { visible: win.sfError.length > 0; width: parent.width
+            Text { textFormat: Text.PlainText; visible: win.sfError.length > 0; width: parent.width
                    wrapMode: Text.Wrap; text: win.sfError
                    color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
@@ -3011,7 +3014,7 @@ GlassWindow {
             (win.pwMode === "change" ? pwCurrentField : pwField).forceFocus()
         onCancelled: { pwTimer.stop(); win.pwBusy = false }
         Column { width: parent.width; spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    lineHeight: Theme.lineHeightBody
@@ -3042,7 +3045,7 @@ GlassWindow {
                     visible: win.pwMode === "set" || win.pwMode === "change"
                     placeholder: qsTr("Verify password")
                     onAccepted: win.submitPassword() }
-            Text { visible: win.pwError.length > 0; width: parent.width
+            Text { textFormat: Text.PlainText; visible: win.pwError.length > 0; width: parent.width
                    wrapMode: Text.Wrap; text: win.pwError
                    color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
@@ -3111,7 +3114,7 @@ GlassWindow {
         Behavior on anchors.bottomMargin {
             NumberAnimation { duration: Theme.springMs
                               easing.type: Easing.OutCubic } }
-        Text { id: toastText; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: toastText; anchors.centerIn: parent
                width: parent.width - 36; horizontalAlignment: Text.AlignHCenter
                wrapMode: Text.Wrap; text: win.toast
                color: Theme.text; font.family: Theme.font

@@ -22,6 +22,9 @@ GlassWindow {
     visible: true; title: qsTr("Activity Monitor")
     color: "transparent"
     toolbarHeight: 60
+    // batch907 F10: mirror leading/trailing under RTL (mac grammar).
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
@@ -35,27 +38,107 @@ GlassWindow {
             onTriggered: Mon.refresh() }
 
     readonly property color stripe: Theme.dark
-        ? Qt.rgba(1, 1, 1, 0.018) : Qt.rgba(0, 0, 0, 0.022)
+        ? Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.045 : 0.018)
+        : Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.05 : 0.022)
     property string tab: "cpu"
     property string filter: ""
     property string sortKey: "cpu"
     property bool sortAsc: false
     property int selectedPid: -1
     property string selectedName: ""
+    // batch907 F1/F2: a collapsed app group is its own selection
+    // identity -- actions never silently target its main helper.
+    property bool selectedIsGroup: false
+    property string selectedGroupKey: ""
+    property int selectedChildCount: 0
+    property var selectedStartTicks: 0
+    property int inspectorPid: -1
+    property int samplePid: -1
+    property string typeAhead: ""
+    readonly property bool modalOpen: inspectorSheet.shown || sampleSheet.shown
+        || quitAlert.shown || viewMenu.shown || columnMenu.shown || rowMenu.shown
+    readonly property bool canAct: !win.selectedIsGroup && win.selectedPid > 0
+        && win.tab !== "network"
+    function clearSelection() {
+        win.selectedPid = -1; win.selectedName = ""
+        win.selectedIsGroup = false; win.selectedGroupKey = ""
+        win.selectedChildCount = 0; win.selectedStartTicks = 0 }
+    // F2: selection dies with its row (filter/view/exit/reuse),
+    // never lingers enabled on an invisible or dead process.
+    function validateSelection() {
+        if (quitAlert.shown) return // backend identity guard decides
+        if (win.selectedIsGroup) {
+            var found = win.rows().some(function(r) {
+                return r.isGroup && r.groupKey === win.selectedGroupKey })
+            if (!found) win.clearSelection()
+            return }
+        if (win.selectedPid <= 0) return
+        var vis = win.rows().some(function(r) {
+            return !r.isGroup && r.pid === win.selectedPid })
+        var live = Array.from(Mon.processes).some(function(r) {
+            return r.pid === win.selectedPid
+                && (!win.selectedStartTicks || !r.startTicks
+                    || String(r.startTicks) === String(win.selectedStartTicks)) })
+        if (!vis || !live) win.clearSelection() }
+    onFilterChanged: win.validateSelection()
+    onViewFilterChanged: win.validateSelection()
+    Connections { target: Mon; function onChanged() { win.validateSelection() } }
+    Timer { id: typeAheadTimer; interval: 800
+            onTriggered: win.typeAhead = "" }
+    function foldText(t) { // F6 diacritic folding, both sides
+        return String(t || "").toLowerCase().normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "") }
+    function historyCaption() { // F7/F8 caption follows reality
+        if (!refreshTimer.running) return qsTr("Paused · 0–100%")
+        return qsTr("Last %1 min · 0–100%")
+            .arg(Math.round(60 * refreshTimer.interval / 60000 * 10) / 10) }
+    function emptyTitle() { // F6 per-tab/filter empty copy
+        if (win.filter) return qsTr("No matches")
+        if (win.tab === "network") return qsTr("No interfaces")
+        if (!refreshTimer.running) return qsTr("Updates paused")
+        return win.viewFilter === "mine" ? qsTr("No processes of yours")
+                                        : qsTr("No processes") }
+    function emptyDetail() {
+        if (win.filter) return qsTr("Nothing matches “%1”.").arg(win.filter)
+        if (win.tab === "network")
+            return qsTr("Network interfaces appear here as they are reported.")
+        if (!refreshTimer.running)
+            return qsTr("Resume updates in View options to see live processes.")
+        return win.viewFilter === "mine"
+            ? qsTr("Switch to All Processes in View options to see every process.")
+            : qsTr("Processes appear here as they run.") }
     property bool searchOpen: false
     property string viewFilter: "mine" // mine | all
     property var expandedGroups: ({}) // groupKey -> true (app disclosure)
     property var inspector: null
     property var sample: null
     function openSample() {
-        if (win.selectedPid <= 0 || win.tab === "network") return
-        win.sample = Mon.sampleProcess(win.selectedPid)
+        if (!win.canAct) return
+        win.samplePid = win.selectedPid // F2 snapshot, not live selection
+        win.sample = Mon.sampleProcess(win.samplePid)
         sampleSheet.open()
     }
     // One selection/sort path for mouse, keys and Accessible press.
     function selectRow(p) {
-        if (p && p.pid !== undefined) {
-            win.selectedPid = p.pid; win.selectedName = p.name } }
+        if (!p || p.pid === undefined) return
+        if (p.isGroup) {
+            win.selectedPid = -1; win.selectedIsGroup = true
+            win.selectedGroupKey = p.groupKey
+            win.selectedChildCount = p.childCount || 0
+            win.selectedName = p.name; win.selectedStartTicks = 0
+        } else {
+            win.selectedPid = p.pid; win.selectedName = p.name
+            win.selectedIsGroup = false; win.selectedGroupKey = ""
+            win.selectedChildCount = 0
+            win.selectedStartTicks = p.startTicks || 0 } }
+    function focusHeader(i) {
+        var cells = []
+        for (var j = 0; j < headerRow.children.length; j++)
+            if (headerRow.children[j].isHeaderCell)
+                cells.push(headerRow.children[j])
+        if (cells.length)
+            cells[Math.max(0, Math.min(cells.length - 1, i))]
+                .forceActiveFocus() }
     function sortBy(col) {
         if (win.sortKey === col.sort) win.sortAsc = !win.sortAsc
         else { win.sortKey = col.sort
@@ -63,8 +146,9 @@ GlassWindow {
                           || col.key === "state"
                           || col.key === "operstate" } }
     function inspectSelected() {
-        if (win.selectedPid > 0 && win.tab !== "network") {
-            win.inspector = Mon.processInfo(win.selectedPid)
+        if (win.canAct) {
+            win.inspectorPid = win.selectedPid
+            win.inspector = Mon.processInfo(win.inspectorPid)
             inspectorSheet.open() } }
     // Keyboard selection over the current (sorted/filtered) rows.
     // Delegates are recreated on every refresh, so focus lives on
@@ -79,7 +163,11 @@ GlassWindow {
                 table.contentY + delta * 28)); return }
         var idx = -1
         for (var i = 0; i < list.length; i++)
-            if (list[i].pid === win.selectedPid) { idx = i; break }
+            if (win.selectedIsGroup
+                    ? (list[i].isGroup
+                       && list[i].groupKey === win.selectedGroupKey)
+                    : (!list[i].isGroup
+                       && list[i].pid === win.selectedPid)) { idx = i; break }
         idx = idx < 0 ? (delta >= 0 ? 0 : list.length - 1)
                       : Math.max(0, Math.min(list.length - 1, idx + delta))
         win.selectRow(list[idx])
@@ -88,7 +176,7 @@ GlassWindow {
                                         || win.tab === "energy"
                                         || win.tab === "disk"
     function setTab(id) {
-        win.tab = id; win.selectedPid = -1
+        win.tab = id; win.clearSelection()
         win.sortKey = win.defaultSortKey()
         win.sortAsc = false
     }
@@ -145,13 +233,19 @@ GlassWindow {
         // numbers do not huddle at the right edge (report 20 #7).
         if (col.w > 0) {
             if (sum + 140 > avail)
-                return Math.max(36, col.w * (avail - 140) / sum)
+                return Math.max(64, col.w * (avail - 140) / sum)
             if (avail - sum > 340 && sum > 0)
                 return col.w * (avail - 340) / sum
             return col.w
         }
         return Math.max(140, Math.min(340, avail - sum))
     }
+    // F5: total width at honest minimums; beyond the viewport the
+    // table scrolls horizontally instead of clipping columns away.
+    function tableContentWidth(avail) {
+        var sum = 0, cols = win.columns()
+        for (var i = 0; i < cols.length; i++) sum += Math.max(64, cols[i].w)
+        return Math.max(avail, 140 + sum) }
     function defaultSortKey() {
         return win.tab === "memory" ? "rssKb" : win.tab === "energy" ? "cpuTimeSec"
              : win.tab === "disk" ? "ioWriteKb" : win.tab === "network" ? "rateKb" : "cpu"
@@ -184,23 +278,18 @@ GlassWindow {
     // symbolic glyph is only the fallback for unmatched processes.
     function iconFor(p) {
         var n = String((p && (p.appName || p.name)) || "").toLowerCase()
-        if (win.tab === "network") return "wifi"
-        if (n.indexOf("calculator") >= 0) return "calculator"
-        if (n.indexOf("activity monitor") >= 0 || n.indexOf("monitor") >= 0) return "monitor"
-        if (n === "files" || n.indexOf("finder") >= 0) return "folder"
-        if (n === "music") return "music"
-        if (n.indexOf("terminal") >= 0 || n === "sh" || n === "bash"
-                || n === "zsh" || n === "fish") return "terminal"
-        if (n.indexOf("cc1") >= 0 || n.indexOf("gcc") >= 0
-                || n.indexOf("clang") >= 0 || n.indexOf("cmake") >= 0
-                || n.indexOf("ninja") >= 0 || n.indexOf("python") >= 0
-                || n === "ld" || n === "c++" || n.indexOf("collect2") >= 0)
-            return "code"
-        if (n.indexOf("browser") >= 0 || n.indexOf("firefox") >= 0
-                || n.indexOf("chrom") >= 0) return "globe"
-        if (n.indexOf("settings") >= 0) return "gear"
-        if (p && p.isApp) return "app-window"
-        return "app-window"
+        if (win.tab === "network") {
+            if (n === "lo") return "refresh" // loopback
+            if (/^(wl|wlan|wifi|ath)/.test(n)) return "wifi"
+            if (/^(tun|tap|wg|utun|ppp|vpn)/.test(n)) return "vpn"
+            return "devices" } // ethernet / other wired
+        var exact = { "calculator": "calculator",
+                      "activity monitor": "monitor", "files": "folder",
+                      "finder": "folder", "music": "music",
+                      "terminal": "terminal", "sh": "terminal",
+                      "bash": "terminal", "zsh": "terminal",
+                      "fish": "terminal", "settings": "gear" }
+        return exact[n] || "app-window"
     }
     function humanKb(kb) {
         if (kb >= 1048576) return (kb / 1048576).toFixed(2) + " GB"
@@ -229,7 +318,8 @@ GlassWindow {
     }
     function cellText(p, key) {
         if (key === "name") return p.name
-            + (p.isGroup ? "  (" + p.childCount + ")" : "")
+            + (p.isGroup ? "  (" + p.childCount
+                           + (win.filter ? qsTr(" matching") : "") + ")" : "")
             + (!p.isGroup && p.state && p.state !== "S" && p.state !== "R"
                ? "  (" + p.state + ")" : "")
         if (key === "cpu") return Mon.cpuReady ? p.cpu.toFixed(1) : "…"
@@ -257,19 +347,28 @@ GlassWindow {
         if (win.tab !== "network" && win.viewFilter === "mine")
             list = list.filter(function(p) { return p.uid === Mon.ownUid })
         if (win.filter) {
-            var f = win.filter.toLowerCase()
+            var f = win.foldText(win.filter)
             list = list.filter(function(p) {
-                return String(p.name).toLowerCase().indexOf(f) >= 0
-                    || String(p.appName || "").toLowerCase().indexOf(f) >= 0
-                    || String(p.processName || "").toLowerCase().indexOf(f) >= 0
-                    || String(p.user || "").toLowerCase().indexOf(f) >= 0
+                return win.foldText(p.name).indexOf(f) >= 0
+                    || win.foldText(p.appName).indexOf(f) >= 0
+                    || win.foldText(p.processName).indexOf(f) >= 0
+                    || win.foldText(p.user).indexOf(f) >= 0
+                    || win.foldText(win.stateWord(p.state)).indexOf(f) >= 0
                     || String(p.pid || "") === f })
         }
         var k = win.sortKey, asc = win.sortAsc
         function cmp(a, b) {
-            var va = a[k], vb = b[k]
-            var c = (typeof va === "string") ? String(va).localeCompare(String(vb))
-                                             : (va || 0) - (vb || 0)
+            var va = a[k], vb = b[k], c
+            if (typeof va === "string" || typeof vb === "string")
+                c = String(va || "").localeCompare(String(vb || ""))
+            else {
+                var na = isFinite(va) ? va : -1e18 // unknown, never NaN
+                var nb = isFinite(vb) ? vb : -1e18
+                c = na - nb }
+            if (c === 0) { // tie-break: rows never jump on refresh
+                c = String(a.name || "").localeCompare(String(b.name || ""))
+                if (c === 0) c = (a.pid || 0) - (b.pid || 0)
+                return c }
             return asc ? c : -c }
         if (win.tab === "network") { list.sort(cmp); return list }
         // Group helpers under their app (mac grammar): one row per
@@ -542,15 +641,18 @@ GlassWindow {
     Rectangle { anchors.fill: parent; z: -2; color: Theme.content
                 radius: win.chromeActive ? Theme.windowRadius : 0 }
 
-    Shortcut { sequence: "Ctrl+F"
+    // F4: shortcuts never leak through sheets/menus/alerts.
+    Shortcut { sequence: "Ctrl+F"; enabled: !win.modalOpen
                onActivated: { win.searchOpen = true; searchInput.forceActiveFocus() } }
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.setTab("cpu") }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.setTab("memory") }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.setTab("energy") }
-    Shortcut { sequence: "Ctrl+4"; onActivated: win.setTab("disk") }
-    Shortcut { sequence: "Ctrl+5"; onActivated: win.setTab("network") }
+    Shortcut { sequence: "Ctrl+1"; enabled: !win.modalOpen; onActivated: win.setTab("cpu") }
+    Shortcut { sequence: "Ctrl+2"; enabled: !win.modalOpen; onActivated: win.setTab("memory") }
+    Shortcut { sequence: "Ctrl+3"; enabled: !win.modalOpen; onActivated: win.setTab("energy") }
+    Shortcut { sequence: "Ctrl+4"; enabled: !win.modalOpen; onActivated: win.setTab("disk") }
+    Shortcut { sequence: "Ctrl+5"; enabled: !win.modalOpen; onActivated: win.setTab("network") }
+    Shortcut { sequence: "Ctrl+I"; enabled: !win.modalOpen && win.canAct
+               onActivated: win.inspectSelected() }
     Shortcut { sequence: "Ctrl+Shift+S"
-               enabled: win.selectedPid > 0 && win.tab !== "network"
+               enabled: !win.modalOpen && win.canAct
                onActivated: win.openSample() }
 
     // ---- Toolbar: traffic + title left · segmented centre · right ---
@@ -587,13 +689,12 @@ GlassWindow {
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup { visible: !win.searchOpen
                 GlassIconButton { icon: "x"; label: qsTr("Quit Process")
-                                  enabled: win.selectedPid > 0 && win.tab !== "network"
+                                  enabled: win.canAct
                                   onClicked: { quitAlert.force = false
                                                quitAlert.open() } }
                 GlassIconButton { icon: "info"; label: qsTr("Inspect Process")
-                                  enabled: win.selectedPid > 0 && win.tab !== "network"
-                                  onClicked: { win.inspector = Mon.processInfo(win.selectedPid)
-                                               inspectorSheet.open() } }
+                                  enabled: win.canAct
+                                  onClicked: win.inspectSelected() }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("View options")
                                   onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                                viewMenu.openAt(p.x - 180, p.y + 6) } } }
@@ -612,7 +713,7 @@ GlassWindow {
                 border.color: searchInput.activeFocus
                               || searchCapsule.activeFocus
                               ? Theme.focusRing : Theme.hairline
-                Behavior on width { NumberAnimation { duration: Theme.springMs
+                Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                       easing.type: Easing.OutCubic } }
                 MouseArea { id: searchArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: {
@@ -623,13 +724,14 @@ GlassWindow {
                 GlassIcon { name: "search"; width: 17; height: 17; color: Theme.text
                             x: win.searchOpen ? 12 : (parent.width - width) / 2
                             anchors.verticalCenter: parent.verticalCenter
-                            Behavior on x { NumberAnimation { duration: Theme.springMs
+                            Behavior on x { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                               easing.type: Easing.OutCubic } } }
                 TextInput { id: searchInput
                     anchors.left: parent.left; anchors.leftMargin: 37
                     anchors.right: parent.right; anchors.rightMargin: 30
                     anchors.verticalCenter: parent.verticalCenter
                     visible: win.searchOpen; clip: true
+                    selectByMouse: true
                     color: Theme.text; font.family: Theme.font
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
@@ -689,7 +791,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead } } } }
     }
     Shortcut { sequence: "Escape"
-               enabled: win.searchOpen && !quitAlert.shown
+               enabled: win.searchOpen && !win.modalOpen
                onActivated: { searchInput.text = ""; win.searchOpen = false
                               searchCapsule.forceActiveFocus() } }
     GlassAlert {
@@ -702,8 +804,8 @@ GlassWindow {
             : qsTr("The process (pid %1) will be asked to quit. Unsaved work in it may be lost. Use Force Quit below if it does not respond.").arg(win.selectedPid)
         confirmLabel: force ? qsTr("Force Quit") : qsTr("Quit")
         destructive: true
-        onConfirmed: { Mon.quitProcess(win.selectedPid, force)
-                       win.selectedPid = -1 }
+        onConfirmed: { if (win.canAct) Mon.quitProcess(win.selectedPid, force)
+                       win.clearSelection() }
     }
 
     GlassContextMenu { id: viewMenu
@@ -717,13 +819,14 @@ GlassWindow {
             { label: qsTr("Pause Updates"), id: "pause", checked: !refreshTimer.running },
             { separator: true },
             { label: qsTr("Suspend Selected"), id: "stop",
-              enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
+              enabled: win.canAct, why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
             { label: qsTr("Resume Selected"), id: "continue",
-              enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
+              enabled: win.canAct, why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
             { label: qsTr("Sample Selected Process"), id: "sample",
-              enabled: win.selectedPid > 0 && win.tab !== "network",
-              why: qsTr("Select a process first") },
-            { label: qsTr("Export Process List (CSV)"), id: "export" },
+              enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
+            // F7: export dumps every process; label its true scope.
+            { label: qsTr("Export All Processes (CSV)"), id: "export" },
             { label: qsTr("CPU History"), id: "cpuHistory", checked: cpuHistoryWin.visible },
             { separator: true },
             { label: qsTr("Columns…"), id: "columns" } ]
@@ -733,7 +836,8 @@ GlassWindow {
             else if (id === "i2") { refreshTimer.interval = 2000; refreshTimer.running = true }
             else if (id === "i5") { refreshTimer.interval = 5000; refreshTimer.running = true }
             else if (id === "pause") refreshTimer.running = false
-            else if (id === "stop" || id === "continue") Mon.signalProcess(win.selectedPid, id)
+            else if (id === "stop" || id === "continue") {
+                if (win.canAct) Mon.signalProcess(win.selectedPid, id) }
             else if (id === "sample") win.openSample()
             else if (id === "export") Mon.exportCsv()
             else if (id === "cpuHistory") cpuHistoryWin.visible = !cpuHistoryWin.visible
@@ -755,6 +859,31 @@ GlassWindow {
                         && win.sortKey === win.columnDef(key).sort) {
                     // Never sort by a column that just disappeared.
                     win.sortKey = win.defaultSortKey(); win.sortAsc = false } } } }
+    // F3: mac row menu -- right-click / Menu key / Shift+F10.
+    GlassContextMenu { id: rowMenu
+        model: [
+            { label: qsTr("Inspect Process"), id: "inspect", enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
+            { label: qsTr("Sample Process"), id: "sample", enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
+            { separator: true },
+            { label: qsTr("Suspend"), id: "stop", enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
+            { label: qsTr("Resume"), id: "continue", enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
+            { separator: true },
+            { label: qsTr("Quit Process"), id: "quit", enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") },
+            { label: qsTr("Force Quit"), id: "forcequit", enabled: win.canAct,
+              why: win.selectedIsGroup ? qsTr("Expand the group and select one process") : qsTr("Select a process first") } ]
+        onTriggered: (index, id) => {
+            if (!win.canAct) return
+            if (id === "inspect") win.inspectSelected()
+            else if (id === "sample") win.openSample()
+            else if (id === "stop" || id === "continue")
+                Mon.signalProcess(win.selectedPid, id)
+            else if (id === "quit" || id === "forcequit") {
+                quitAlert.force = id === "forcequit"; quitAlert.open() } } }
     GlassSheet { id: inspectorSheet; title: qsTr("Process Inspector")
         sheetWidth: 560; sheetHeight: 484
         Column { spacing: 12; width: parent.width
@@ -835,30 +964,28 @@ GlassWindow {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14; height: 1
                                 color: Theme.separator } } } } }
-            Row { width: parent.width; spacing: 8
+            Flow { width: parent.width; spacing: 8
                 GlassButton { id: inspSuspend; label: qsTr("Suspend")
-                    enabled: win.selectedPid > 0
-                    onClicked: Mon.signalProcess(win.selectedPid, "stop") }
+                    enabled: win.inspectorPid > 0 && !(win.inspector && win.inspector.error)
+                    onClicked: Mon.signalProcess(win.inspectorPid, "stop") }
                 GlassButton { id: inspResume; label: qsTr("Resume")
-                    enabled: win.selectedPid > 0
-                    onClicked: Mon.signalProcess(win.selectedPid,
+                    enabled: win.inspectorPid > 0 && !(win.inspector && win.inspector.error)
+                    onClicked: Mon.signalProcess(win.inspectorPid,
                                                  "continue") }
                 GlassButton { id: inspQuit; label: qsTr("Quit"); danger: true
-                    enabled: win.selectedPid > 0
+                    enabled: win.inspectorPid > 0 && !(win.inspector && win.inspector.error)
                     onClicked: { inspectorSheet.close()
                                  quitAlert.force = false
                                  quitAlert.open() } }
                 GlassButton { id: inspSample; label: qsTr("Sample")
-                    enabled: win.selectedPid > 0
-                    onClicked: win.openSample() }
-                Item { width: Math.max(0, parent.width - inspSuspend.width
-                        - inspResume.width - inspQuit.width - inspSample.width
-                        - inspRefresh.width
-                        - inspDone.width - 48); height: 1 }
+                    enabled: win.inspectorPid > 0 && !(win.inspector && win.inspector.error)
+                    onClicked: { win.samplePid = win.inspectorPid
+                                 win.sample = Mon.sampleProcess(win.samplePid)
+                                 sampleSheet.open() } }
                 GlassButton { id: inspRefresh; label: qsTr("Refresh")
-                    enabled: win.selectedPid > 0
+                    enabled: win.inspectorPid > 0
                     onClicked: win.inspector =
-                        Mon.processInfo(win.selectedPid) }
+                        Mon.processInfo(win.inspectorPid) }
                 GlassButton { id: inspDone; label: qsTr("Done"); primary: true
                     onClicked: inspectorSheet.close() } } } }
     GlassSheet { id: sampleSheet; title: qsTr("Sample Process")
@@ -888,10 +1015,11 @@ GlassWindow {
                                       : "")))
                             : "" } }
                 GlassButton { label: qsTr("Sample Again")
-                    enabled: win.selectedPid > 0
+                    enabled: win.samplePid > 0
                     onClicked: win.sample =
-                        Mon.sampleProcess(win.selectedPid) } }
-            Rectangle { width: parent.width; height: 300
+                        Mon.sampleProcess(win.samplePid) } }
+            Rectangle { width: parent.width
+                        height: Math.max(140, Math.min(300, win.height - 420))
                         radius: Theme.radiusMedia
                         color: Theme.grouped; clip: true
                         border.color: Theme.hairline; border.width: 1
@@ -982,10 +1110,17 @@ GlassWindow {
         clip: true
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                     color: Theme.separator }
-        Row { anchors.fill: parent
+        Row { id: headerRow; height: parent.height
+              width: win.tableContentWidth(header.width)
+              x: -table.contentX
             Repeater { model: win.columns()
                 delegate: Item { id: hcell; required property var modelData
-                    activeFocusOnTab: true
+                    required property int index
+                    property bool isHeaderCell: true
+                    // F3: one Tab stop for the whole header; arrows move.
+                    activeFocusOnTab: hcell.index === 0
+                    Keys.onLeftPressed: win.focusHeader(hcell.index - 1)
+                    Keys.onRightPressed: win.focusHeader(hcell.index + 1)
                     Keys.onSpacePressed: win.sortBy(hcell.modelData)
                     Keys.onReturnPressed: win.sortBy(hcell.modelData)
                     Keys.onEnterPressed: win.sortBy(hcell.modelData)
@@ -1000,7 +1135,8 @@ GlassWindow {
                         border.width: hcell.activeFocus ? 1 : 0
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
-                    width: win.columnWidth(hcell.modelData, header.width)
+                    width: win.columnWidth(hcell.modelData,
+                                           win.tableContentWidth(header.width))
                     height: header.height
                     // Sort was mouse-only (right-click = column
                     // chooser). Accessible press sorts like a left
@@ -1071,8 +1207,39 @@ GlassWindow {
         Accessible.description: qsTr("Arrow keys move the selection. Return inspects the selected process.")
         Keys.onUpPressed: win.moveSelection(-1)
         Keys.onDownPressed: win.moveSelection(1)
+        Keys.onLeftPressed: { // F3 disclosure, mac grammar
+            if (win.selectedIsGroup
+                    && win.expandedGroups[win.selectedGroupKey])
+                win.toggleGroup(win.selectedGroupKey) }
+        Keys.onRightPressed: {
+            if (win.selectedIsGroup
+                    && !win.expandedGroups[win.selectedGroupKey])
+                win.toggleGroup(win.selectedGroupKey) }
         Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_PageUp) {
+            if (event.key === Qt.Key_Menu
+                    || (event.key === Qt.Key_F10
+                        && (event.modifiers & Qt.ShiftModifier))) {
+                var p = table.mapToItem(null, 40, 40)
+                rowMenu.openAt(p.x, p.y); event.accepted = true }
+            else if (event.text && event.text.length === 1
+                    && !(event.modifiers & (Qt.ControlModifier
+                                            | Qt.MetaModifier | Qt.AltModifier))) {
+                // F3 type-ahead over visible row names.
+                win.typeAhead += event.text; typeAheadTimer.restart()
+                var list = win.rows(), start = 0
+                for (var i = 0; i < list.length; i++)
+                    if (!list[i].isGroup && list[i].pid === win.selectedPid)
+                        start = i + 1
+                for (var j = 0; j < list.length; j++) {
+                    var r = list[(start + j) % list.length]
+                    if (win.foldText(r.name).indexOf(
+                            win.foldText(win.typeAhead)) === 0) {
+                        win.selectRow(r)
+                        table.positionViewAtIndex(
+                            (start + j) % list.length, ListView.Contain)
+                        break } }
+                event.accepted = true }
+            else if (event.key === Qt.Key_PageUp) {
                 win.moveSelection(-10); event.accepted = true }
             else if (event.key === Qt.Key_PageDown) {
                 win.moveSelection(10); event.accepted = true }
@@ -1085,16 +1252,28 @@ GlassWindow {
         Connections { target: win; function onTabChanged() { tableFade.restart() } }
         SequentialAnimation { id: tableFade
             NumberAnimation { target: table; property: "opacity"
-                from: 0.3; to: 1; duration: Theme.fadeMs
+                from: Theme.reduceMotion ? 1 : 0.3; to: 1
+                duration: Theme.reduceMotion ? 0 : Theme.fadeMs
                 easing.type: Easing.OutCubic } }
+        contentWidth: win.tableContentWidth(table.width)
+        flickableDirection: Flickable.HorizontalAndVerticalFlick
         model: win.rows()
         delegate: Item { id: row; required property var modelData
             required property int index
-            width: table.width; height: 25
-            readonly property bool selected: row.modelData.pid !== undefined
-                                             && row.modelData.pid === win.selectedPid
+            width: win.tableContentWidth(table.width)
+            height: Math.max(25, Theme.fontSize + 12) // F5 text size
+            readonly property bool selected: row.modelData.isGroup
+                ? (win.selectedIsGroup
+                   && row.modelData.groupKey === win.selectedGroupKey)
+                : (!win.selectedIsGroup && row.modelData.pid !== undefined
+                   && row.modelData.pid === win.selectedPid)
             Accessible.role: Accessible.ListItem
-            Accessible.name: row.modelData.pid !== undefined
+            Accessible.name: row.modelData.isGroup
+                ? qsTr("%1, group of %2 processes, %3").arg(row.modelData.name)
+                      .arg(row.modelData.childCount)
+                      .arg(win.expandedGroups[row.modelData.groupKey]
+                           ? qsTr("expanded") : qsTr("collapsed"))
+                : row.modelData.pid !== undefined
                 ? qsTr("%1, pid %2").arg(row.modelData.name)
                                     .arg(row.modelData.pid)
                 : String(row.modelData.name)
@@ -1120,13 +1299,17 @@ GlassWindow {
             Row { anchors.fill: parent
                 Repeater { model: win.columns()
                     delegate: Item { id: cell; required property var modelData
-                        width: win.columnWidth(cell.modelData, table.width)
+                        width: win.columnWidth(cell.modelData,
+                                               win.tableContentWidth(table.width))
+                        property bool iconBroken: false
+                        onModelDataChanged: iconBroken = false
                         height: row.height
                         GlassIcon { visible: cell.modelData.key === "name"
                                              && !!row.modelData.isGroup
                                     name: "chevron-right"
                                     width: 12; height: 12
-                                    rotation: win.expandedGroups[row.modelData.groupKey] ? 90 : 0
+                                    rotation: win.expandedGroups[row.modelData.groupKey] ? 90
+                                        : (LayoutMirroring.enabled ? 180 : 0)
                                     color: row.selected ? Theme.accentInk
                                                         : Theme.muted
                                     anchors.left: parent.left
@@ -1134,6 +1317,9 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter }
                         Image { visible: cell.modelData.key === "name"
                                          && !!row.modelData.iconPath
+                                         && !cell.iconBroken
+                                onStatusChanged: if (status === Image.Error)
+                                                     cell.iconBroken = true
                                 source: Theme.fileUrl(row.modelData.iconPath)
                                 width: 16; height: 16
                                 sourceSize.width: 32; sourceSize.height: 32
@@ -1142,7 +1328,8 @@ GlassWindow {
                                 anchors.leftMargin: row.modelData.isChild ? 26 : 14
                                 anchors.verticalCenter: parent.verticalCenter }
                         GlassIcon { visible: cell.modelData.key === "name"
-                                             && !row.modelData.iconPath
+                                             && (!row.modelData.iconPath
+                                                 || cell.iconBroken)
                                     name: win.iconFor(row.modelData)
                                     width: 16; height: 16
                                     color: row.selected ? Theme.accentInk
@@ -1157,7 +1344,11 @@ GlassWindow {
                                anchors.leftMargin: cell.modelData.num ? 0
                                    : cell.modelData.key === "name"
                                      ? (row.modelData.isChild ? 48 : 36) : 12
-                               width: parent.width - 16
+                               width: Math.max(0, parent.width
+                                   - (cell.modelData.num ? 24
+                                      : cell.modelData.key === "name"
+                                        ? (row.modelData.isChild ? 56 : 44)
+                                        : 20))
                                elide: Text.ElideRight
                                horizontalAlignment: cell.modelData.num
                                                     ? Text.AlignRight : Text.AlignLeft
@@ -1174,10 +1365,18 @@ GlassWindow {
                         onClicked: win.toggleGroup(row.modelData.groupKey) }
             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
-                        onDoubleClicked: {
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onDoubleClicked: function(mouse) {
+                            if (mouse.button !== Qt.LeftButton) return
                             win.selectRow(row.modelData)
                             win.inspectSelected() }
-                        onClicked: win.selectRow(row.modelData) } }
+                        onClicked: function(mouse) {
+                            win.selectRow(row.modelData)
+                            table.forceActiveFocus()
+                            if (mouse.button === Qt.RightButton
+                                    && win.tab !== "network") {
+                                var p = rowArea.mapToItem(null, mouse.x, mouse.y)
+                                rowMenu.openAt(p.x, p.y) } } } }
     }
     Rectangle { id: tableThumb; z: 3; width: 5; radius: 2.5
         anchors.right: table.right; anchors.rightMargin: 2
@@ -1203,11 +1402,8 @@ GlassWindow {
                             * (table.contentHeight - table.height) } }
     EmptyState { visible: table.count === 0; anchors.centerIn: table; z: 1
                  icon: win.filter ? "search" : "monitor"
-                 title: win.filter ? qsTr("No matches")
-                                   : qsTr("No processes")
-                 detail: win.filter
-                         ? qsTr("Nothing matches “%1”.").arg(win.filter)
-                         : qsTr("Processes appear here as they run.") }
+                 title: win.emptyTitle()
+                 detail: win.emptyDetail() }
 
     Rectangle { anchors.fill: table; radius: Theme.radiusChip
                 color: "transparent"
@@ -1225,7 +1421,7 @@ GlassWindow {
         height: win.detailVisible ? 148 + detailStrip.height : 134
         radius: 12; color: Theme.grouped
         border.color: Theme.hairline; border.width: 1
-        Behavior on height { NumberAnimation { duration: Theme.springMs
+        Behavior on height { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                easing.type: Easing.OutCubic } }
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
@@ -1235,15 +1431,18 @@ GlassWindow {
         Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
             Row { id: cardRow; width: parent.width
                   height: win.detailVisible ? 104 : 112; spacing: 18
-                Column { width: 196; anchors.verticalCenter: parent.verticalCenter
+                Column { id: leftStats
+                         width: Math.min(196, cardRow.width * 0.26)
+                         anchors.verticalCenter: parent.verticalCenter
                     Repeater { model: win.stats().slice(0, 3)
                         delegate: StatRow { required property var modelData
-                            width: 196
+                            width: leftStats.width
                             label: modelData.l; value: modelData.v } } }
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
-                Column { width: cardRow.width - 196 - 244 - 18 * 4 - 2
+                Column { width: Math.max(160, cardRow.width - leftStats.width
+                                         - rightStats.width - 18 * 4 - 2)
                          anchors.verticalCenter: parent.verticalCenter
                          spacing: 5
                     Item { width: parent.width; height: 18
@@ -1309,7 +1508,8 @@ GlassWindow {
                             ctx.lineTo(px(h.length - 1), height)
                             ctx.lineTo(px(0), height); ctx.closePath()
                             ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g,
-                                                    Theme.accent.b, 0.20); ctx.fill()
+                                                    Theme.accent.b,
+                                                    Theme.increaseContrast ? 0.34 : 0.20); ctx.fill()
                             ctx.beginPath()
                             ctx.arc(px(h.length - 1), py(h[h.length - 1]),
                                     3, 0, Math.PI * 2)
@@ -1320,7 +1520,9 @@ GlassWindow {
                                width: parent.width
                                       - (coreRow.visible ? coreRow.width + 12 : 0)
                                elide: Text.ElideRight
-                               text: (win.tab === "disk" || win.tab === "network"
+                               text: !refreshTimer.running
+                                     ? qsTr("Paused")
+                                     : (win.tab === "disk" || win.tab === "network"
                                      ? qsTr("Last %1 min · auto-scaled")
                                      : qsTr("Last %1 min · 0–100%"))
                                      .arg(Math.round(60 * refreshTimer.interval / 60000 * 10) / 10)
@@ -1330,14 +1532,16 @@ GlassWindow {
                         Row { id: coreRow; visible: win.tab === "cpu"
                               anchors.right: parent.right
                               anchors.bottom: parent.bottom; spacing: 3
-                            Repeater { model: Mon.perCore
+                            Repeater { model: Mon.perCore.slice(0, 48)
                                 delegate: Item { id: coreBar
                                     required property var modelData
-                                    // Many-core machines: 5px bars
-                                    // overran the graph column (and
-                                    // the label width went negative).
-                                    width: Mon.perCore.length > 40 ? 2
-                                         : Mon.perCore.length > 24 ? 3 : 5
+                                    required property int index
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: qsTr("Core %1, %2%")
+                                        .arg(coreBar.index + 1)
+                                        .arg(Math.round(coreBar.modelData.percent))
+                                    width: Math.max(2, Math.min(5,
+                                        Math.floor(190 / Math.max(1, Math.min(48, Mon.perCore.length))) - 3))
                                     height: 18
                                     Rectangle { anchors.bottom: parent.bottom
                                                 width: parent.width; height: parent.height
@@ -1368,7 +1572,7 @@ GlassWindow {
                               label: qsTr("Uptime"); value: Mon.uptime }
                     Repeater { model: win.tab === "cpu" ? [] : win.stats().slice(3)
                         delegate: StatRow { required property var modelData
-                            width: 244
+                            width: rightStats.width
                             label: modelData.l; value: modelData.v } } } }
             // ---- Detail strip: memory breakdown / energy / volumes --
             Rectangle { visible: win.detailVisible; width: parent.width
@@ -1391,6 +1595,16 @@ GlassWindow {
                    Keys.onUpPressed: contentY = Math.max(0, contentY - 36)
                    Keys.onDownPressed: contentY = Math.min(
                        Math.max(0, contentHeight - height), contentY + 36)
+                   Keys.onPressed: function(event) {
+                       var maxY = Math.max(0, contentHeight - height)
+                       if (event.key === Qt.Key_PageDown)
+                           contentY = Math.min(maxY, contentY + height)
+                       else if (event.key === Qt.Key_PageUp)
+                           contentY = Math.max(0, contentY - height)
+                       else if (event.key === Qt.Key_Home) contentY = 0
+                       else if (event.key === Qt.Key_End) contentY = maxY
+                       else return
+                       event.accepted = true }
                 Item { id: detailContent; width: detailStrip.width
                        height: implicitHeight
                        implicitHeight: win.tab === "memory"
@@ -1418,7 +1632,7 @@ GlassWindow {
                                     width: parent.width * Math.min(1, memRow.modelData.kb
                                         / Math.max(1, Mon.memBreakdown[0].kb))
                                     Behavior on width { NumberAnimation {
-                                        duration: Theme.springMs
+                                        duration: Theme.reduceMotion ? 0 : Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
                             Text { textFormat: Text.PlainText; text: memRow.modelData.value; color: Theme.text
                                    font.family: Theme.monoFont
@@ -1463,7 +1677,8 @@ GlassWindow {
                            text: Mon.batteryPresent ? Mon.batteryDetail
                                : qsTr("No battery or thermal sensors are reported on this machine. Energy per process is shown as CPU time.") }
                     Flow { id: thermalFlow
-                           width: parent.width - (Mon.batteryPresent ? 532 : 476)
+                           width: Math.max(110, parent.width - energyText.width
+                                           - (Mon.batteryPresent ? 202 : 32))
                            anchors.verticalCenter: parent.verticalCenter
                            spacing: 14
                         Repeater { model: Mon.thermals
@@ -1482,7 +1697,7 @@ GlassWindow {
                        anchors.top: parent.top; spacing: 20
                     Repeater { model: Mon.volumes
                         delegate: Column { id: volRow; required property var modelData
-                            width: 262; spacing: 4
+                            width: Math.min(262, diskFlow.width); spacing: 4
                             Row { width: parent.width; spacing: 8
                                 Text { textFormat: Text.PlainText; id: volMount
                                        text: volRow.modelData.mount; color: Theme.text
@@ -1508,7 +1723,7 @@ GlassWindow {
                                                    volRow.modelData.percent / 100)
                                             Behavior on width {
                                                 NumberAnimation {
-                                                    duration: Theme.springMs
+                                                    duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                     easing.type: Easing.OutCubic } } } } } } }
                 Text { textFormat: Text.PlainText; visible: win.tab === "disk" && Mon.volumes.length === 0
                        anchors.verticalCenter: parent.verticalCenter
@@ -1520,6 +1735,15 @@ GlassWindow {
                         color: "transparent"
                         border.width: 1; border.color: Theme.focusRing
                         visible: detailStrip.activeFocus }
+            Rectangle { width: 4; radius: 2; color: Theme.muted; opacity: 0.45
+                        anchors.right: parent.right; anchors.rightMargin: 2
+                        visible: detailStrip.contentHeight > detailStrip.height + 1
+                        height: Math.max(24, detailStrip.height * detailStrip.height
+                                         / Math.max(1, detailStrip.contentHeight))
+                        y: (detailStrip.height - height)
+                           * detailStrip.contentY
+                           / Math.max(1, detailStrip.contentHeight
+                                         - detailStrip.height) }
             }
         }
     }
@@ -1531,19 +1755,28 @@ GlassWindow {
                                      ? forceQuitBtn.width + 32 : 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
-               text: Mon.status ? Mon.status
-                   : win.selectedPid > 0
-                     ? qsTr("Selected: %1 (pid %2)").arg(win.selectedName).arg(win.selectedPid)
-                     : !refreshTimer.running ? qsTr("Updates paused")
-                     : win.tab === "network"
-                       ? qsTr("Per-interface figures — per-process network is not available on this system")
-                       : ""
-               color: Theme.muted; font.family: Theme.font
+               text: (!refreshTimer.running ? qsTr("Updates paused")
+                      : Mon.status ? Mon.status
+                      : win.selectedIsGroup
+                        ? qsTr("Selected: %1 (%2 processes) — expand to act on one")
+                              .arg(win.selectedName).arg(win.selectedChildCount)
+                      : win.selectedPid > 0
+                        ? qsTr("Selected: %1 (pid %2)").arg(win.selectedName).arg(win.selectedPid)
+                        : win.tab === "network"
+                          ? qsTr("Per-interface figures — per-process network is not available on this system")
+                          : "")
+                      + (!refreshTimer.running && Mon.status
+                         ? " · " + Mon.status : "")
+               Accessible.role: Accessible.AlertMessage
+               Accessible.name: text
+               color: /^(refused|could not)/.test(Mon.status)
+                      ? Theme.dangerText : Theme.muted
+               font.family: Theme.font
                font.pixelSize: Theme.callout }
         GlassButton { id: forceQuitBtn
                       anchors.right: parent.right; anchors.rightMargin: 20
                       anchors.verticalCenter: parent.verticalCenter
-                      visible: win.selectedPid > 0 && win.tab !== "network"
+                      visible: win.canAct
                       label: qsTr("Force Quit"); danger: true
                       onClicked: { quitAlert.force = true
                                    quitAlert.open() } } }
@@ -1573,6 +1806,9 @@ GlassWindow {
                      height: parent.height - 52
                 Accessible.role: Accessible.StaticText // Accessible.Image is Qt 6.5+; undefined on 6.4
                 Accessible.name: qsTr("CPU History")
+                Accessible.description: (Mon.cpuReady
+                    ? Mon.cpuPercent.toFixed(0) + "%" : "0%")
+                    + " · " + win.historyCaption()
                 onWidthChanged: requestPaint()
                 Connections { target: Mon; function onChanged() { cpuHistGraph.requestPaint() } }
                 onPaint: {

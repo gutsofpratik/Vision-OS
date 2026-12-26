@@ -160,6 +160,13 @@ QString locatingNote() {
     return QStringLiteral("Finding your location…");
 }
 
+QString locationMasterOffNote() {
+    return QStringLiteral(
+        "Location Services is off in Settings, so Weather can't "
+        "find your current location. Turn it on in Settings, "
+        "under Privacy, or search for a city.");
+}
+
 QString approximateNote() {
     return QStringLiteral(
         "Showing your approximate location from your internet "

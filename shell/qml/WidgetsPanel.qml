@@ -776,7 +776,7 @@ Window {
                                     : ""
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
-                                    Text { visible: win.editing
+                                    Text { textFormat: Text.PlainText; visible: win.editing
                                            text: card.modelData.title; color: win.floatMuted
                                            style: win.floatTextStyle
                                            styleColor: win.floatHalo
@@ -784,13 +784,13 @@ Window {
                                            font.family: Theme.font; font.pixelSize: Theme.subhead
                                            font.bold: true }
                                     // Clock
-                                    Text { visible: card.modelData.id === "clock"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "clock"
                                            text: win.clockText;
                                            Accessible.ignored: true
                                            color: Theme.text
                                            font.family: Theme.font; font.weight: Font.Medium
                                            font.pixelSize: card.modelData.large ? 52 : 38 }
-                                    Text { visible: card.modelData.id === "clock"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "clock"
                                            text: win.dateText
                                            width: parent.width
                                            elide: Text.ElideRight
@@ -801,7 +801,7 @@ Window {
                                            font.weight: win.floatWeight
                                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                     // Calendar
-                                    Text { visible: card.modelData.id === "calendar"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "calendar"
                                            text: win.monthText
                                            width: parent.width
                                            elide: Text.ElideRight
@@ -815,7 +815,7 @@ Window {
                                                Qt.application.layoutDirection
                                            columns: 7; spacing: 6
                                            Repeater { model: win.weekdayLetters
-                                               Text { required property string modelData
+                                               Text { textFormat: Text.PlainText; required property string modelData
                                                    width: 30;
                                            Accessible.ignored: true
                                                    horizontalAlignment: Text.AlignHCenter
@@ -830,7 +830,7 @@ Window {
                                                    width: 30; height: 30; radius: 15
                                                    color: cell.modelData.today ? Theme.danger
                                                                           : "transparent"
-                                                   Text { anchors.centerIn: parent
+                                                   Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                                        Accessible.ignored: true
                                                        text: cell.modelData.day > 0
                                                              ? cell.modelData.day : ""
@@ -889,7 +889,7 @@ Window {
                                                    font.pixelSize: Theme.callout
                                                    elide: Text.ElideRight
                                                    width: parent.width } } }
-                                    Text { visible: card.modelData.id === "weather"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "weather"
                                                    && !!win.weather.available
                                                    && card.modelData.large
                                            Accessible.ignored: true
@@ -912,7 +912,7 @@ Window {
                                            name: "cloud"; width: 30; height: 30
                                            haloColor: win.floatHalo
                                            color: win.floatMuted }
-                                    Text { visible: card.modelData.id === "weather"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "weather"
                                                    && !!!win.weather.available
                                            Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
@@ -927,7 +927,7 @@ Window {
                                     // Battery: only real readings; battery < 0 means no
                                     // Battery supply was found/readable, never a
                                     // fabricated "Mains power / plugged in" claim.
-                                    Text { visible: card.modelData.id === "battery"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "battery"
                                            Accessible.ignored: true
                                            text: System.battery >= 0
                                                  ? Math.min(100, Math.max(0,
@@ -955,7 +955,7 @@ Window {
                                                             spring: Theme.springPanel
                                                             damping: Theme.springDamping
                                                             epsilon: 0.1 } } } }
-                                    Text { visible: card.modelData.id === "battery"
+                                    Text { textFormat: Text.PlainText; visible: card.modelData.id === "battery"
                                                    && System.battery < 0
                                            Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
@@ -1266,7 +1266,7 @@ Window {
                                                     w.large = !w.large
                                                 }) } } }
                             } } }
-                        Text { visible: win.editing && win.hidden().length > 0
+                        Text { textFormat: Text.PlainText; visible: win.editing && win.hidden().length > 0
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
                                text: "Removed widgets"; color: win.floatMuted
@@ -1277,7 +1277,7 @@ Window {
                         Repeater { model: win.editing ? win.hidden() : []
                             Row { id: hiddenRow; required property var modelData
                                 width: widgetCol.width - 24; spacing: 8
-                                Text { text: hiddenRow.modelData.title; color: Theme.text
+                                Text { textFormat: Text.PlainText; text: hiddenRow.modelData.title; color: Theme.text
                                        style: win.floatTextStyle
                                        styleColor: win.floatHalo
                                        width: parent.width - 70
@@ -1316,7 +1316,7 @@ Window {
                                                 editPill
                                                     .forceActiveFocus()
                                             } }) } } } }
-                        Text { visible: win.shown().length === 0 && !win.editing
+                        Text { textFormat: Text.PlainText; visible: win.shown().length === 0 && !win.editing
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
                                // Batch667 F9: battery-only on a

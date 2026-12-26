@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include <QClipboard>
 #include <QDateTime>
 #include <QDir>
@@ -8,6 +9,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 #include <algorithm>
@@ -224,8 +226,38 @@ void RecorderBackend::refreshList() {
         m_error.clear();
     emit changed();
 }
+namespace {
+// Security batch915: Settings Privacy > Microphone master
+// switch. Settings enforces OFF only against the flatpak
+// permission ledger; native Voice Memos never read the switch,
+// so a Record tap still spawned pw-record/arecord and captured
+// the microphone directly, bypassing the portal. Mirror
+// Settings' privacyMasterOn() exactly: shared store first,
+// legacy Settings-local copy second, default on.
+bool microphoneMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-microphone");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
+} // namespace
+
 void RecorderBackend::startRecording() {
     if (m_recording) return;
+    if (!microphoneMasterOn()) {
+        // Master OFF: no tool lookup, no folder/file, no capture.
+        m_error = QStringLiteral(
+            "Microphone is off in Settings, so Voice Memos can't "
+            "record. Turn it on in Settings, under Privacy, then "
+            "try again.");
+        emit changed(); return;
+    }
     m_tool = trustedRecorderTool();
     if (m_tool.isEmpty()) {
         m_error = QStringLiteral("No recorder found: neither pw-record (PipeWire) "

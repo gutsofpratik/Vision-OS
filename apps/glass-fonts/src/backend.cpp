@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QStandardPaths>
 
 namespace {
@@ -254,10 +255,25 @@ void FontsBackend::finishRun(int exitCode, int exitStatus) {
     if (m_pending) { m_pending = false; startRefresh(); }
 }
 QVariantList FontsBackend::search(const QString& query) const {
-    if (query.trimmed().isEmpty()) return m_families;
+    // Backend batch919: the whole query was one substring, so a
+    // multi-word family was unfindable unless typed verbatim in
+    // order with single spaces ("display playfair" missed
+    // Playfair Display, "noto  sans" missed everything). Every
+    // whitespace token must match, order-free.
+    const QStringList tokens = query.split(
+        QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (tokens.isEmpty()) return m_families;
     QVariantList out;
-    for (const QVariant& v : m_families)
-        if (v.toMap().value(QStringLiteral("family")).toString()
-                .contains(query.trimmed(), Qt::CaseInsensitive)) out << v;
+    for (const QVariant& v : m_families) {
+        const QString family =
+            v.toMap().value(QStringLiteral("family")).toString();
+        bool all = true;
+        for (const QString& token : tokens)
+            if (!family.contains(token, Qt::CaseInsensitive)) {
+                all = false;
+                break;
+            }
+        if (all) out << v;
+    }
     return out;
 }

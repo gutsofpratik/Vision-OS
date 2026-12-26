@@ -522,22 +522,34 @@ QString MusicBackend::albumGroupKey(const QString& album,
     return AlbumGroup::key(album, albumArtist);
 }
 QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) const {
-    QVariantList out; QString q = query.trimmed();
+    // Batch889: match word by word, not the whole query as one
+    // substring of a single field -- "beatles abbey" (artist +
+    // album) and "come beatles" (title + artist) found nothing
+    // though one track carries every word. Each whitespace token
+    // must appear (case-insensitive substring, as before) in at
+    // least one searchable field; a token matched nowhere still
+    // excludes the track, so this is AND across words, never OR,
+    // and single-word / exact-phrase searches behave as before.
+    const QStringList tokens = query.simplified().split(
+        QLatin1Char(' '), Qt::SkipEmptyParts);
+    static const char* const kFields[] = {
+        "title", "artist", "album", "albumArtist", "genre",
+        "composer"};
+    QVariantList out;
     for (const QVariant& v : m_tracks) { QVariantMap m = v.toMap();
         if (favouritesOnly && !m.value(QStringLiteral("favourite")).toBool()) continue;
-        if (!q.isEmpty() && !m.value(QStringLiteral("title")).toString()
-                .contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("artist")).toString()
-                .contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("album")).toString()
-                .contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("albumArtist")).toString()
-                .contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("genre")).toString()
-                .contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("composer")).toString()
-                .contains(q, Qt::CaseInsensitive)) continue;
-        out << v; }
+        bool match = true;
+        for (const QString& token : tokens) {
+            bool found = false;
+            for (const char* field : kFields)
+                if (m.value(QLatin1String(field)).toString()
+                        .contains(token, Qt::CaseInsensitive)) {
+                    found = true;
+                    break;
+                }
+            if (!found) { match = false; break; }
+        }
+        if (match) out << v; }
     return out;
 }
 void MusicBackend::toggleFavourite(const QString& path) {

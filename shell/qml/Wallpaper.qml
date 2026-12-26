@@ -121,6 +121,132 @@ Window {
     property string deskSort: "Name"
     property bool deskStacks: false
     property bool deskSnap: true
+    // batch902 (Testing898 F1/F3-F10; F2 PlainText is
+    // security861 READY, DeskSlider internals frontend687
+    // READY, tile-preview RM frontend877 READY -- not
+    // duplicated): keyboard/AT desktop, View Options
+    // escape/clamp/popups, cell budget/overflow, icon
+    // identity, gesture decay, art-error status, real
+    // stack piles, human units, Get Info/status, RTL.
+    readonly property bool deskRtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    property int deskFocusIndex: -1
+    property int deskItemHi: -1
+    property string deskPopup: ""
+    property string deskStacksExpanded: ""
+    property string deskStatus: ""
+    property string deskIconTypeBuffer: ""
+    readonly property int deskCellHeight: win.deskLabelRight
+        ? Math.max(win.deskIconSize,
+                   win.deskTextSize * 2 + 14
+                   + (win.deskShowInfo ? win.deskTextSize + 4 : 0))
+        : win.deskIconSize + 3 + win.deskTextSize * 2 + 10
+          + (win.deskShowInfo ? win.deskTextSize + 4 : 0)
+    readonly property int deskRows: Math.max(1, Math.floor(
+        Math.max(96, win.height - 150)
+        / (win.deskCellHeight + win.deskGridSpacing)))
+    readonly property int deskMaxCols: Math.max(1, Math.floor(
+        (win.width - 28) / ((win.deskLabelRight ? 168 : 88)
+                            + Math.max(2, win.deskGridSpacing - 4))))
+    readonly property int deskOverflowCount: Math.max(0,
+        desktopModel.count - win.deskRows * win.deskMaxCols)
+    function deskHumanSize(bytes) {
+        var n = Number(bytes) || 0
+        if (n < 1024) return n + " B"
+        if (n < 1024 * 1024)
+            return Math.round(n / 1024) + " KB"
+        if (n < 1024 * 1024 * 1024)
+            return (n / 1048576).toFixed(1) + " MB"
+        return (n / 1073741824).toFixed(2) + " GB" }
+    function deskStackKind(isDir, suffix) {
+        if (isDir) return "Folders"
+        var e = String(suffix || "").toLowerCase()
+        if (["png","jpg","jpeg","webp","gif","bmp","svg"].indexOf(e) >= 0)
+            return "Images"
+        if (["mp3","wav","flac","ogg","m4a"].indexOf(e) >= 0)
+            return "Audio"
+        if (["mp4","mov","mkv","webm"].indexOf(e) >= 0) return "Video"
+        if (["pdf","doc","docx","odt","txt","md","rtf"].indexOf(e) >= 0)
+            return "Documents"
+        if (["zip","tar","gz","xz","7z","rar"].indexOf(e) >= 0)
+            return "Archives"
+        return "Other" }
+    function deskIconNameFor(isDir, suffix) {
+        if (isDir) return "folder"
+        var e = String(suffix || "").toLowerCase()
+        if (e === "pdf") return "application-pdf"
+        if (["zip","tar","gz","xz","7z","rar","bz2"].indexOf(e) >= 0)
+            return "package-x-generic"
+        if (["mp3","wav","flac","ogg","m4a","aac"].indexOf(e) >= 0)
+            return "audio-x-generic"
+        if (["mp4","mov","mkv","webm","avi"].indexOf(e) >= 0)
+            return "video-x-generic"
+        if (["png","jpg","jpeg","webp","gif","bmp","svg"].indexOf(e) >= 0)
+            return "image-x-generic"
+        if (["desktop","appimage"].indexOf(e) >= 0)
+            return "application-x-executable"
+        if (["doc","docx","odt","rtf"].indexOf(e) >= 0)
+            return "x-office-document"
+        if (["xls","xlsx","ods","csv"].indexOf(e) >= 0)
+            return "x-office-spreadsheet"
+        if (["ppt","pptx","odp"].indexOf(e) >= 0)
+            return "x-office-presentation"
+        return "text-x-generic" }
+    function deskStackCount(kind) {
+        var n = 0
+        for (var i = 0; i < desktopModel.count; ++i)
+            if (win.deskStackKind(desktopModel.get(i, "fileIsDir"),
+                    desktopModel.get(i, "fileSuffix")) === kind) n++
+        return n }
+    function deskIsStackHead(index, isDir, suffix) {
+        var kind = win.deskStackKind(isDir, suffix)
+        for (var i = 0; i < index; ++i)
+            if (win.deskStackKind(desktopModel.get(i, "fileIsDir"),
+                    desktopModel.get(i, "fileSuffix")) === kind)
+                return false
+        return true }
+    function deskSelectIndex(i) {
+        if (desktopModel.count === 0) return
+        i = Math.max(0, Math.min(desktopModel.count - 1, i))
+        win.deskFocusIndex = i
+        win.selectedDesktopItem =
+            String(desktopModel.get(i, "filePath")) }
+    function deskMoveSelection(delta) {
+        var cur = win.deskFocusIndex >= 0 ? win.deskFocusIndex : 0
+        win.deskSelectIndex(cur + delta) }
+    function deskTypeAheadIcon(ch) {
+        win.deskIconTypeBuffer += ch
+        deskIconTypeTimer.restart()
+        for (var n = 1; n <= desktopModel.count; ++n) {
+            var i = (Math.max(0, win.deskFocusIndex) + n)
+                    % desktopModel.count
+            if (String(desktopModel.get(i, "fileName"))
+                    .toLowerCase().indexOf(
+                        win.deskIconTypeBuffer) === 0) {
+                win.deskSelectIndex(i); return } } }
+    function deskTrashPath(path) {
+        if (Apps.moveToTrash(path)) {
+            win.selectedDesktopItem = ""
+            win.deskStatus = qsTr("Moved to Trash")
+        } else win.deskStatus = qsTr("Could not move to Trash")
+        deskStatusTimer.restart() }
+    function deskItemActivateHi() {
+        var actions = ["open", "info", "trash"]
+        var p = win.deskMenuPath, n = win.deskMenuName
+        var a = actions[win.deskItemHi]
+        win.deskMenuPath = ""; win.deskItemHi = -1
+        if (p === "" || ShellState.locked || !a) return
+        if (a === "open") {
+            if (!Apps.openPath(p)) {
+                win.deskStatus = qsTr("Could not open ") + n
+                deskStatusTimer.restart() }
+        } else if (a === "info") {
+            win.deskStatus = n; deskStatusTimer.restart()
+        } else win.deskTrashPath(p) }
+    Timer { id: deskIconTypeTimer; interval: 800
+            onTriggered: win.deskIconTypeBuffer = "" }
+    Timer { id: deskStatusTimer; interval: 4000
+            onTriggered: win.deskStatus = "" }
     readonly property string desktopDir: {
         var u = String(StandardPaths.writableLocation(
             StandardPaths.DesktopLocation))
@@ -160,7 +286,11 @@ Window {
         while (taken[name]) name = "untitled folder " + (n++)
         // Native creation (security batch67): no spawned bare
         // coreutil for a PATH shadow to impersonate.
-        Apps.makeFolder(win.desktopDir + "/" + name) }
+        if (Apps.makeFolder(win.desktopDir + "/" + name)) {
+            win.selectedDesktopItem = win.desktopDir + "/" + name
+            win.deskStatus = qsTr("Folder created: ") + name
+        } else win.deskStatus = qsTr("Could not create folder")
+        deskStatusTimer.restart() }
     function setDeskTextSize(delta) {
         win.deskTextSize = Math.max(9, Math.min(16,
             win.deskTextSize + delta))
@@ -171,7 +301,11 @@ Window {
         // on indexOf (testing394 F4); non-strings are inert.
         if (typeof action !== "string") return
         if (action === "new-folder") win.newDesktopFolder()
-        else if (action === "get-info") Apps.openPath(win.desktopDir)
+        else if (action === "get-info") {
+            win.deskStatus = qsTr("Desktop — ")
+                + desktopModel.count + qsTr(" items, ")
+                + win.desktopDir
+            deskStatusTimer.restart() }
         else if (action === "wallpaper")
             Apps.launchExec("glass-settings --pane=Wallpaper")
         else if (action === "widgets") ShellState.toggleWidgets()
@@ -464,6 +598,7 @@ Window {
     // point, clamped so its edges never leave the screen.
     function setZoom(on, px, py) {
         win.zoomed = on
+        if (on) { win.zoomPx = px; win.zoomPy = py }
         var s = on ? 1.6 : 1
         artWrap.scale = s
         artWrap.x = Math.max(win.width * (1 - s),
@@ -472,11 +607,27 @@ Window {
                               Math.min(0, py * (1 - s)))
     }
     property real gestureAccum: 0
+    property double gestureLastAt: 0
+    property double pinchWheelUntil: 0
+    property real zoomPx: 0
+    property real zoomPy: 0
+    function reclampZoom() {
+        if (win.zoomed) win.setZoom(true, win.zoomPx, win.zoomPy) }
+    onWidthChanged: win.reclampZoom()
+    onHeightChanged: win.reclampZoom()
+    onSourceChanged: win.reclampZoom()
     property double gestureCooldownUntil: 0
     function noteDesktopScroll(deltaX, atRightEdge) {
         if (ShellState.locked) return
         var now = Date.now()
         if (now < win.gestureCooldownUntil) return
+        // Incidental scrolls must not sum forever: a pause
+        // or a direction change starts a fresh gesture.
+        if (now - win.gestureLastAt > 400
+                || (win.gestureAccum !== 0
+                    && (deltaX > 0) !== (win.gestureAccum > 0)))
+            win.gestureAccum = 0
+        win.gestureLastAt = now
         win.gestureAccum += deltaX
         if (Math.abs(win.gestureAccum) < 120) return
         var dir = win.gestureAccum > 0 ? 1 : -1
@@ -516,7 +667,12 @@ Window {
     WheelHandler {
         acceptedModifiers: Qt.ControlModifier
         onWheel: event => {
+            // One fire per ctrl-wheel gesture, not per notch.
+            if (Date.now() < win.pinchWheelUntil) {
+                event.accepted = true; return }
             win.notePinch(event.angleDelta.y > 0 ? 1.35 : 0.7)
+            if (win.pinchFired)
+                win.pinchWheelUntil = Date.now() + 700
             win.pinchFired = false
             event.accepted = true
         } }
@@ -541,7 +697,8 @@ Window {
         onScaleChanged: if (pinch.startScale > 0)
             win.notePinch(scale / pinch.startScale)
         onRotationChanged: {
-            if (!win.rotateGesture || ShellState.locked) return
+            if (!win.rotateGesture || ShellState.locked
+                    || Theme.reduceMotion) return
             win.artRotation = Math.max(-24, Math.min(24,
                 rotation - pinch.startRotation))
         }
@@ -577,6 +734,8 @@ Window {
             // showDesktop on the dismissing click.
             var hadOverlay = ShellState.overlayOwner !== ""
                 || win.deskCtxOpen || win.deskMenuPath !== ""
+                || win.viewOptionsOpen
+            win.viewOptionsOpen = false; win.deskPopup = ""
             win.closeDesktopMenus()
             win.selectedDesktopItem = ""
             // Always dismiss, owner or not: the Dock preview
@@ -613,8 +772,12 @@ Window {
             "customize/wallpaper-col-shuffle-wallpapers", "")
         win.shuffle = v === true || v === "true" || v === 1
                       || v === "1"
-        win.shuffleCadence = String(ShellPrefs.sharedGet(
+        var cadence = String(ShellPrefs.sharedGet(
             "customize/wallpaper-col-change-picture", "Every hour"))
+        var deskCadenceValid = ["Every hour", "Every day",
+            "At login"].indexOf(cadence) >= 0
+        win.shuffleCadence = deskCadenceValid ? cadence
+                                              : "Every hour"
         // Assign only on change: touching interval/running on
         // every shared-store write restarted the hour/day
         // countdown, so a busy Settings session could starve
@@ -623,7 +786,7 @@ Window {
             ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000
         if (shuffleTimer.interval !== interval)
             shuffleTimer.interval = interval
-        var running = win.shuffle
+        var running = win.shuffle && !ShellState.locked
             && win.shuffleCadence !== "At login"
         if (shuffleTimer.running !== running)
             shuffleTimer.running = running
@@ -704,7 +867,7 @@ Window {
     // a full-screen Canvas FBO sat allocated behind every
     // ready picture for the whole session.
     Loader { anchors.fill: parent
-        active: art.status !== Image.Ready
+        active: art.status === Image.Error
                 || win.fill === "fit" || win.fill === "centre"
         sourceComponent: Canvas {
         property bool lightSnapshot: Theme.light
@@ -776,30 +939,47 @@ Window {
             : FolderListModel.Name }
     Grid { id: desktopIcons
         visible: win.showDesktopItems && !ShellState.locked
-        anchors.right: parent.right; anchors.rightMargin: 14
+        LayoutMirroring.enabled: win.deskRtl
+        LayoutMirroring.childrenInherit: true
+        x: win.deskRtl ? 14
+                       : Math.max(0, win.width - width - 14)
         anchors.top: parent.top; anchors.topMargin: 40
         height: Math.max(96, win.height - 150)
         flow: Grid.TopToBottom
-        rows: Math.max(1, Math.floor(
-            height / (win.deskIconSize + 42 + win.deskGridSpacing)))
-        layoutDirection: Qt.RightToLeft
+        rows: win.deskRows
+        layoutDirection: win.deskRtl ? Qt.LeftToRight
+                                     : Qt.RightToLeft
         rowSpacing: win.deskGridSpacing
         columnSpacing: Math.max(2, win.deskGridSpacing - 4)
         Repeater { model: desktopModel
             delegate: Item { id: deskItem
+                required property int index
                 required property string fileName
                 required property string filePath
                 required property url fileUrl
                 required property bool fileIsDir
                 required property string fileSuffix
                 width: win.deskLabelRight ? 168 : 88
-                height: win.deskLabelRight
-                    ? Math.max(win.deskIconSize, 44)
-                    : win.deskIconSize + 40
+                height: win.deskCellHeight
+                readonly property string stackKind:
+                    win.deskStackKind(deskItem.fileIsDir,
+                                      deskItem.fileSuffix)
+                // Real stacks: one pile head per kind with a
+                // count badge; click expands that kind.
+                // Overflow past the usable columns hides
+                // behind the "+N more" pill, never off-edge.
+                visible: deskItem.index
+                        < win.deskRows * win.deskMaxCols
+                    && (!win.deskStacks
+                        || win.deskStacksExpanded
+                           === deskItem.stackKind
+                        || win.deskIsStackHead(deskItem.index,
+                               deskItem.fileIsDir,
+                               deskItem.fileSuffix))
                 readonly property bool selected:
                     win.selectedDesktopItem === deskItem.filePath
                 readonly property bool isImage: win.deskShowPreview
-                    && ["png","jpg","jpeg","webp","gif","bmp"]
+                    && ["png","jpg","jpeg","webp","gif","bmp","svg"]
                         .indexOf(deskItem.fileSuffix.toLowerCase()) >= 0
                 required property var fileSize
                 required property var fileModified
@@ -811,25 +991,46 @@ Window {
                               : (parent.width - width) / 2
                            y: win.deskLabelRight
                               ? (parent.height - height) / 2 : 0
+                        Rectangle { id: deskIconWash
+                            anchors.fill: parent; radius: 10
+                            color: deskItem.selected
+                                ? Qt.rgba(Theme.accent.r,
+                                          Theme.accent.g,
+                                          Theme.accent.b, 0.45)
+                                : "transparent" }
+                        Rectangle { anchors.fill: parent
+                            radius: 8; clip: true
+                            color: "transparent"
+                            border.width: deskItem.isImage ? 1 : 0
+                            border.color: Theme.hairline
                         Image { anchors.fill: parent
                             visible: deskItem.isImage
                             source: deskItem.isImage
                                     ? deskItem.fileUrl : ""
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true; cache: false
-                            sourceSize.width: 96
-                            sourceSize.height: 96 }
+                            sourceSize.width: Math.round(
+                                win.deskIconSize
+                                * Screen.devicePixelRatio)
+                            sourceSize.height: Math.round(
+                                win.deskIconSize
+                                * Screen.devicePixelRatio) } }
                         Image { id: deskIcon; anchors.fill: parent
                             visible: !deskItem.isImage
                                      && status === Image.Ready
                             source: { var scanTick = Apps.count
                                 var r = Apps.resolveIconName(
-                                deskItem.fileIsDir ? "folder"
-                                                   : "text-x-generic")
+                                    win.deskIconNameFor(
+                                        deskItem.fileIsDir,
+                                        deskItem.fileSuffix))
                                 return r !== "" ? "file://" + r : "" }
                             asynchronous: true
-                            sourceSize.width: 96
-                            sourceSize.height: 96 }
+                            sourceSize.width: Math.round(
+                                win.deskIconSize
+                                * Screen.devicePixelRatio)
+                            sourceSize.height: Math.round(
+                                win.deskIconSize
+                                * Screen.devicePixelRatio) }
                         GlassUI.GlassIcon {
                             anchors.centerIn: parent
                             visible: !deskItem.isImage
@@ -899,9 +1100,8 @@ Window {
                            y: deskLabelPill.y
                               + deskLabelPill.height + 1
                            text: deskItem.fileIsDir ? "Folder"
-                               : Math.max(1, Math.round(
-                                     Number(deskItem.fileSize) / 1024))
-                                 + " KB"
+                               : win.deskHumanSize(
+                                     deskItem.fileSize)
                            // Batch46: same no-veil halo as the
                            // label above (info line is smaller).
                            color: "white"
@@ -910,7 +1110,80 @@ Window {
                            font.family: Theme.font
                            font.weight: Font.DemiBold
                            font.pixelSize: Math.max(8, win.deskTextSize - 1) } }
+                activeFocusOnTab: Theme.keyboardNavigation
+                    && deskItem.visible
+                Keys.onUpPressed: win.deskMoveSelection(-1)
+                Keys.onDownPressed: win.deskMoveSelection(1)
+                Keys.onLeftPressed: win.deskMoveSelection(
+                    win.deskRtl ? win.deskRows : -win.deskRows)
+                Keys.onRightPressed: win.deskMoveSelection(
+                    win.deskRtl ? -win.deskRows : win.deskRows)
+                Keys.onReturnPressed:
+                    if (!ShellState.locked)
+                        Apps.openPath(deskItem.filePath)
+                Keys.onEnterPressed:
+                    if (!ShellState.locked)
+                        Apps.openPath(deskItem.filePath)
+                Keys.onSpacePressed:
+                    win.deskSelectIndex(deskItem.index)
+                Keys.onDeletePressed:
+                    if (!ShellState.locked)
+                        win.deskTrashPath(deskItem.filePath)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Backspace
+                            && (event.modifiers
+                                & Qt.ControlModifier)
+                            && !ShellState.locked)
+                        win.deskTrashPath(deskItem.filePath)
+                    else if (event.text.length === 1
+                            && event.text >= "a"
+                            && event.text <= "z")
+                        win.deskTypeAheadIcon(event.text) }
+                Connections { target: win
+                    function onDeskFocusIndexChanged() {
+                        if (win.deskFocusIndex === deskItem.index
+                                && Theme.keyboardNavigation)
+                            deskItem.forceActiveFocus() } }
+                Rectangle { visible: win.deskStacks
+                        && win.deskStacksExpanded
+                           !== deskItem.stackKind
+                        && win.deskStackCount(
+                               deskItem.stackKind) > 1
+                    z: 2; radius: 8; height: 16
+                    width: stackCountText.implicitWidth + 10
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    color: Theme.accent
+                    Text { id: stackCountText
+                        anchors.centerIn: parent
+                        text: win.deskStackCount(
+                                  deskItem.stackKind)
+                        color: "white"; font.family: Theme.font
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold } }
+                HoverHandler { id: deskHoverItem }
+                Rectangle { id: deskFullNameTip
+                    visible: (deskHoverItem.hovered
+                              || deskItem.selected)
+                        && deskItem.fileName.length > 18
+                    z: 3; radius: 6; height: 20
+                    width: Math.min(260,
+                        fullNameText.implicitWidth + 14)
+                    x: Math.max(0, Math.min(
+                        (parent.width - width) / 2,
+                        win.width - width))
+                    y: -22; color: Qt.rgba(0, 0, 0, 0.72)
+                    Text { id: fullNameText
+                        anchors.centerIn: parent
+                        width: parent.width - 12
+                        elide: Text.ElideMiddle
+                        horizontalAlignment: Text.AlignHCenter
+                        text: deskItem.fileName; color: "white"
+                        font.family: Theme.font
+                        font.pixelSize: 11 } }
                 Accessible.role: Accessible.Button
+                Accessible.checkable: true
+                Accessible.checked: deskItem.selected
                 Accessible.name: deskItem.fileName
                 Accessible.description: deskItem.fileIsDir
                     ? qsTr("Folder on the desktop. Press to open.")
@@ -922,6 +1195,15 @@ Window {
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: mouse => {
                         win.selectedDesktopItem = deskItem.filePath
+                        win.deskFocusIndex = deskItem.index
+                        if (win.deskStacks
+                                && mouse.button === Qt.LeftButton
+                                && win.deskStackCount(
+                                       deskItem.stackKind) > 1)
+                            win.deskStacksExpanded =
+                                win.deskStacksExpanded
+                                === deskItem.stackKind
+                                ? "" : deskItem.stackKind
                         if (mouse.button === Qt.RightButton
                                 && !ShellState.locked) {
                             var pt = deskItem.mapToItem(null,
@@ -943,8 +1225,11 @@ Window {
                                        !== "desktop")
                                 ShellState.closeOverlays()
                         } }
-                    onDoubleClicked: if (!ShellState.locked)
-                        Apps.openPath(deskItem.filePath) } } } }
+                    onDoubleClicked: if (!ShellState.locked
+                            && !Apps.openPath(deskItem.filePath)) {
+                        win.deskStatus =
+                            qsTr("Could not open ") + deskItem.fileName
+                        deskStatusTimer.restart() } } } } }
         // Context menu: Open / Move to Trash (recoverable).
         // Window child, NOT a Grid cell: inside desktopIcons the
         // positioner overrode x/y and anchors.fill meant the grid.
@@ -977,8 +1262,7 @@ Window {
             scale: win.deskMenuPath !== "" ? 1 : 0.97
             transformOrigin: Item.TopRight
             Behavior on opacity { NumberAnimation {
-                duration: win.deskMenuPath !== ""
-                          ? Theme.popInMs : Theme.popOutMs
+                duration: Theme.reduceMotion ? 0 : Theme.popInMs
                 easing.type: Easing.OutQuint } }
             Behavior on scale { enabled: !Theme.reduceMotion
                 NumberAnimation { duration: win.deskMenuPath !== ""
@@ -995,10 +1279,15 @@ Window {
                      anchors.margins: 6; spacing: 0
                 Repeater { model: [
                     { label: "Open", action: "open", glyph: "folder-open" },
+                    { label: "Get Info", action: "info", glyph: "info" },
                     { label: "Move to Trash", action: "trash",
                       glyph: "trash" } ]
                     Item { id: deskCtxItem
                         required property var modelData
+                        required property int index
+                        readonly property bool lit:
+                            deskHover.hovered
+                            || win.deskItemHi === deskCtxItem.index
                         width: deskMenuCol.width; height: 28
                         Accessible.role: Accessible.MenuItem
                         Accessible.name: deskCtxItem.modelData.label + " "
@@ -1006,16 +1295,18 @@ Window {
                         Accessible.onPressAction: deskRow.activate()
                         Rectangle { id: deskRowBg; anchors.fill: parent
                             radius: Theme.radiusMenuItem
-                            color: deskHover.hovered
+                            color: deskCtxItem.lit
                                    ? Theme.accent : "transparent" }
-                        HoverHandler { id: deskHover }
+                        HoverHandler { id: deskHover
+                            onHoveredChanged: if (hovered)
+                                win.deskItemHi = deskCtxItem.index }
                         GlassUI.GlassIcon { anchors.left: parent.left
                             anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             name: deskCtxItem.modelData.glyph; width: 16; height: 16
                             haloColor: deskHover.hovered
                                        ? "transparent" : win.deskMenuHalo
-                            color: deskHover.hovered ? "white" : Theme.text }
+                            color: deskCtxItem.lit ? "white" : Theme.text }
                         Text { textFormat: Text.PlainText; anchors.left: parent.left
                                anchors.leftMargin: 32
                                anchors.verticalCenter: parent.verticalCenter
@@ -1030,12 +1321,20 @@ Window {
                         MouseArea { id: deskRow; anchors.fill: parent
                             function activate() {
                                 var p = win.deskMenuPath
+                                var n = win.deskMenuName
                                 win.deskMenuPath = ""
+                                win.deskItemHi = -1
                                 if (p === "" || ShellState.locked) return
-                                if (deskCtxItem.modelData.action === "open")
-                                    Apps.openPath(p)
-                                else if (Apps.moveToTrash(p))
-                                    win.selectedDesktopItem = "" }
+                                if (deskCtxItem.modelData.action === "open") {
+                                    if (!Apps.openPath(p)) {
+                                        win.deskStatus =
+                                            qsTr("Could not open ") + n
+                                        deskStatusTimer.restart() }
+                                } else if (deskCtxItem.modelData.action
+                                           === "info") {
+                                    win.deskStatus = n
+                                    deskStatusTimer.restart()
+                                } else win.deskTrashPath(p) }
                             onClicked: activate() } } } } }
     // ---- Empty-desktop context menu (round 2 B A2) ----
     // Frosted menu at the cursor, glyph every row, accent
@@ -1194,8 +1493,7 @@ Window {
         transformOrigin: win.deskMenuX > x + width / 2
                          ? Item.TopRight : Item.TopLeft
         Behavior on opacity { NumberAnimation {
-            duration: win.deskCtxOpen
-                      ? Theme.popInMs : Theme.popOutMs
+            duration: Theme.reduceMotion ? 0 : Theme.popInMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             NumberAnimation { duration: win.deskCtxOpen
@@ -1220,8 +1518,7 @@ Window {
         transformOrigin: x > deskCtx.x ? Item.TopLeft
                                        : Item.TopRight
         Behavior on opacity { NumberAnimation {
-            duration: win.deskCtxOpen && win.deskSubMenu !== ""
-                      ? Theme.popInMs : Theme.popOutMs
+            duration: Theme.reduceMotion ? 0 : Theme.popInMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             NumberAnimation {
@@ -1231,9 +1528,14 @@ Window {
         backdropSurface: "wallpaper"; backdropAnchor: "full"
         width: 228; height: deskSubCol.implicitHeight + 12
         radius: Theme.radiusMenu; color: Theme.glass
-        x: deskCtx.x + deskCtx.width - 4 + width <= win.width - 6
-           ? deskCtx.x + deskCtx.width - 4
-           : Math.max(6, deskCtx.x - width + 4)
+        x: win.deskRtl
+           ? (deskCtx.x - width + 4 >= 6
+              ? deskCtx.x - width + 4
+              : deskCtx.x + deskCtx.width - 4)
+           : (deskCtx.x + deskCtx.width - 4 + width
+                  <= win.width - 6
+              ? deskCtx.x + deskCtx.width - 4
+              : Math.max(6, deskCtx.x - width + 4))
         y: Math.max(34, Math.min(
             deskCtx.y + (win.deskSubMenu === "sort" ? 158 : 214),
             win.height - height - 14))
@@ -1248,7 +1550,31 @@ Window {
     // Return/Space activates, letters type-ahead.
     Shortcut { sequence: "Escape"
                enabled: win.deskCtxOpen || win.deskMenuPath !== ""
-               onActivated: win.closeDesktopMenus() }
+                        || win.viewOptionsOpen || win.zoomed
+               onActivated: {
+                   if (win.deskPopup !== "") win.deskPopup = ""
+                   else if (win.viewOptionsOpen)
+                       win.viewOptionsOpen = false
+                   else if (win.deskCtxOpen
+                            || win.deskMenuPath !== "")
+                       win.closeDesktopMenus()
+                   else if (win.zoomed) win.setZoom(false, 0, 0) } }
+    Shortcut { sequence: "Down"
+               enabled: win.deskMenuPath !== ""
+               onActivated: win.deskItemHi =
+                   (win.deskItemHi + 1) % 3 }
+    Shortcut { sequence: "Up"
+               enabled: win.deskMenuPath !== ""
+               onActivated: win.deskItemHi =
+                   (win.deskItemHi + 2) % 3 }
+    Shortcut { sequence: "Return"
+               enabled: win.deskMenuPath !== ""
+                        && win.deskItemHi >= 0
+               onActivated: win.deskItemActivateHi() }
+    Shortcut { sequence: "Space"
+               enabled: win.deskMenuPath !== ""
+                        && win.deskItemHi >= 0
+               onActivated: win.deskItemActivateHi() }
     Shortcut { sequence: "Down"; enabled: win.deskCtxOpen
                onActivated: win.deskMove(1) }
     Shortcut { sequence: "Up"; enabled: win.deskCtxOpen
@@ -1598,23 +1924,31 @@ Window {
                     deskSlider.step(d > 0 ? stepSize : -stepSize)
                     wheel.accepted = true } } } }
     GlassPanel { id: viewOpts; z: 45
-        visible: win.viewOptionsOpen || opacity > 0.01
-        enabled: win.viewOptionsOpen
+        LayoutMirroring.enabled: win.deskRtl
+        LayoutMirroring.childrenInherit: true
+        visible: (win.viewOptionsOpen && !ShellState.locked)
+                 || opacity > 0.01
+        enabled: win.viewOptionsOpen && !ShellState.locked
         opacity: win.viewOptionsOpen ? 1 : 0
         scale: win.viewOptionsOpen ? 1 : 0.96
         transformOrigin: Item.TopRight
         Behavior on opacity { NumberAnimation {
-            duration: win.viewOptionsOpen
-                      ? Theme.panelInMs : Theme.panelOutMs
+            duration: Theme.reduceMotion ? 0 : Theme.panelInMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             NumberAnimation { duration: win.viewOptionsOpen
                               ? Theme.panelInMs : Theme.panelOutMs
                 easing.type: Easing.OutQuint } }
         backdropSurface: "wallpaper"; backdropAnchor: "full"
-        width: 252; height: 356
+        width: Math.min(252, win.width - 12)
+        height: Math.min(356, win.height - 88)
         radius: 12; color: Theme.glassStrong
-        x: Math.max(6, win.width - width - 24); y: 44
+        x: win.deskRtl ? 24
+                       : Math.max(6, win.width - width - 24)
+        y: 44
+        Flickable { anchors.fill: parent; clip: true
+            contentWidth: width
+            contentHeight: viewOptsCol.implicitHeight + 28
         Column { id: viewOptsCol
                  anchors.left: parent.left; anchors.right: parent.right
                  anchors.top: parent.top; anchors.margins: 14
@@ -1663,8 +1997,8 @@ Window {
                         haloColor: win.deskMenuHalo }
                     MouseArea { id: stackArea; anchors.fill: parent
                         function activate() {
-                            win.deskStacks = !win.deskStacks
-                            win.saveDeskPref("stacks", win.deskStacks) }
+                            win.deskPopup = win.deskPopup === "stack"
+                                ? "" : "stack" }
                         onClicked: activate() } } }
             Row { width: parent.width; spacing: 8
                 Text { textFormat: Text.PlainText; text: "Sort By"; width: 76; color: Theme.text
@@ -1695,10 +2029,8 @@ Window {
                         haloColor: win.deskMenuHalo }
                     MouseArea { id: sortArea; anchors.fill: parent
                         function activate() {
-                            var opts = ["None", "Name", "Kind",
-                                        "Date Modified", "Size"]
-                            var i = opts.indexOf(win.deskSort)
-                            win.setDeskSort(opts[(i + 1) % opts.length]) }
+                            win.deskPopup = win.deskPopup === "sort"
+                                ? "" : "sort" }
                         onClicked: activate() } } }
             DeskSlider { label: "Icon size"; unit: "pixels"
                 value: win.deskIconSize; minValue: 32; maxValue: 72
@@ -1829,8 +2161,122 @@ Window {
                             win.deskShowPreview = !win.deskShowPreview
                             win.saveDeskPref("show-preview",
                                              win.deskShowPreview) } } } } }
-        } }
+        } } }
+    // Real Stack By / Sort By popups (was cycle-on-click
+    // with a chevron promising a menu that never opened).
+    readonly property var deskPopupOptions: win.deskPopup === "stack"
+        ? ["None", "Kind"]
+        : ["None", "Name", "Kind", "Date Modified",
+           "Date Added", "Size"]
+    GlassPanel { z: 46
+        visible: win.viewOptionsOpen && win.deskPopup !== ""
+                 && !ShellState.locked
+        backdropSurface: "wallpaper"; backdropAnchor: "full"
+        width: 180
+        height: win.deskPopupOptions.length * 28 + 12
+        radius: Theme.radiusMenu; color: Theme.glass
+        x: win.deskRtl ? viewOpts.x + 84
+                       : Math.max(6, viewOpts.x + viewOpts.width
+                                     - width - 14)
+        y: viewOpts.y + (win.deskPopup === "stack" ? 66 : 102)
+        Column { anchors.fill: parent; anchors.margins: 6
+            Repeater { model: win.deskPopupOptions
+                Item { id: popupRow
+                    required property string modelData
+                    width: parent.width; height: 28
+                    readonly property bool current:
+                        win.deskPopup === "stack"
+                        ? (win.deskStacks
+                           === (popupRow.modelData === "Kind"))
+                        : win.deskSort === popupRow.modelData
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: popupRow.modelData
+                    Accessible.checked: popupRow.current
+                    Accessible.onPressAction: popupArea.activate()
+                    Rectangle { anchors.fill: parent
+                        radius: Theme.radiusMenuItem
+                        color: popupHover.hovered
+                            ? Theme.accent : "transparent" }
+                    HoverHandler { id: popupHover }
+                    Text { anchors.left: parent.left
+                        anchors.leftMargin: 28
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: popupRow.modelData
+                        color: popupHover.hovered
+                            ? "white" : Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    GlassUI.GlassIcon {
+                        visible: popupRow.current
+                        anchors.left: parent.left
+                        anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "check"; width: 13; height: 13
+                        color: popupHover.hovered
+                            ? "white" : Theme.accent }
+                    MouseArea { id: popupArea
+                        anchors.fill: parent
+                        function activate() {
+                            if (win.deskPopup === "stack") {
+                                win.deskStacks =
+                                    popupRow.modelData === "Kind"
+                                win.deskStacksExpanded = ""
+                                win.saveDeskPref("stacks",
+                                                 win.deskStacks)
+                            } else win.setDeskSort(
+                                         popupRow.modelData)
+                            win.deskPopup = "" }
+                        onClicked: activate() } } } } }
 
+    Rectangle { z: 47; radius: 10; height: 28
+        visible: win.deskStatus !== "" && !ShellState.locked
+        width: Math.min(win.width - 24,
+                        statusText.implicitWidth + 24)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 96
+        color: Qt.rgba(0, 0, 0, 0.72)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: win.deskStatus
+        Text { id: statusText; anchors.centerIn: parent
+            width: parent.width - 16; elide: Text.ElideMiddle
+            horizontalAlignment: Text.AlignHCenter
+            text: win.deskStatus; color: "white"
+            font.family: Theme.font; font.pixelSize: 12 } }
+    Rectangle { z: 47; radius: 10; height: 28
+        visible: win.deskOverflowCount > 0
+                 && win.showDesktopItems && !ShellState.locked
+        width: overflowText.implicitWidth + 24
+        x: win.deskRtl ? 14 : win.width - width - 14
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 56
+        color: Qt.rgba(0, 0, 0, 0.72)
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Show all desktop items in Files")
+        Accessible.onPressAction: Apps.openPath(win.desktopDir)
+        Text { id: overflowText; anchors.centerIn: parent
+            text: "+" + win.deskOverflowCount + qsTr(" more")
+            color: "white"; font.family: Theme.font
+            font.pixelSize: 12; font.weight: Font.DemiBold }
+        MouseArea { anchors.fill: parent
+            onClicked: Apps.openPath(win.desktopDir) } }
+    Rectangle { z: 47; radius: 10; height: 28
+        visible: art.status === Image.Error && win.source !== ""
+                 && !ShellState.locked
+        width: Math.min(win.width - 24,
+                        artErrorText.implicitWidth + 24)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top; anchors.topMargin: 44
+        color: Qt.rgba(0, 0, 0, 0.72)
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Picture unavailable. Open Wallpaper settings")
+        Accessible.onPressAction:
+            Apps.launchExec("glass-settings --pane=Wallpaper")
+        Text { id: artErrorText; anchors.centerIn: parent
+            text: qsTr("Picture unavailable — showing fallback")
+            color: "white"; font.family: Theme.font
+            font.pixelSize: 12 }
+        MouseArea { anchors.fill: parent
+            onClicked: Apps.launchExec(
+                "glass-settings --pane=Wallpaper") } }
 
     // Drag-to-edge tile preview (prototype): accent rect +
     // label pill, shown while dragging a window to an edge,

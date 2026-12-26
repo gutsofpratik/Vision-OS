@@ -77,9 +77,12 @@ public:
     Q_INVOKABLE double evaluate(const QString& expr); // compat: radians, records
     Q_INVOKABLE QString format(double value) const;   // grouped, trimmed, sci when huge/tiny
     Q_INVOKABLE void memoryClear();
-    Q_INVOKABLE void memoryStore(double v);
-    Q_INVOKABLE void memoryAdd(double v);
-    Q_INVOKABLE void memorySubtract(double v);
+    // Memory ops return false (previous memory kept, error set)
+    // for a non-finite input or a result that overflows: memory
+    // must never become inf/NaN (batch904).
+    Q_INVOKABLE bool memoryStore(double v);
+    Q_INVOKABLE bool memoryAdd(double v);
+    Q_INVOKABLE bool memorySubtract(double v);
     Q_INVOKABLE void clearTape();
     Q_INVOKABLE void removeTape(int index);
     Q_INVOKABLE QStringList categories() const;
@@ -128,6 +131,7 @@ private:
     // graph line apply to it exactly as they do to answers).
     QVariantMap processNotes(const QString& text, bool degrees,
                              double xmin, double xmax, bool wantGraph);
+    bool applyMemory(double next);
     void pushTape(const QString& expr, const QString& result, const QString& kind);
     void save() const;
     QString m_error;

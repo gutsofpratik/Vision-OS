@@ -90,6 +90,10 @@ QString regionLabel(Source source, double accuracyM,
 QString sourceLabel(Source source, bool stale);
 
 QString locatingNote();
+// Settings Privacy > Location Services master switch is off
+// (security batch910): no system fix and no approximate lookup
+// may run at all until the user turns it back on.
+QString locationMasterOffNote();
 QString approximateNote();   // IP fix applied, plain disclosure
 QString permissionNote();    // denied, but approximate fix applied
 // Final failure (system + approximate both failed). hasCached:

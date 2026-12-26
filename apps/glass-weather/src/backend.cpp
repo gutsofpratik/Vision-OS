@@ -4,6 +4,7 @@
 #include "derived.h"
 #include "location.h"
 #include "maptiles.h"
+#include "glasswallpaper.h"
 #include "placeorder.h"
 #include "summary.h"
 #include <algorithm>
@@ -26,6 +27,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QSaveFile>
+#include <QSettings>
 #include <QNetworkRequest>
 #include <QStandardPaths>
 #include <QUrl>
@@ -2077,8 +2079,36 @@ void WeatherBackend::startIpFallback(weatherlocation::Failure failure,
     });
 }
 
+namespace {
+// Security batch910: Settings Privacy > Location Services master
+// switch. Settings enforces OFF only against the flatpak
+// permission ledger; native Weather never read the switch, so a
+// Current Location tap still took a GeoClue2 fix and, on failure,
+// disclosed the connection to the ipwho.is/ipapi.co approximate
+// lookup. Mirror Settings' privacyMasterOn() exactly: shared
+// store first, legacy Settings-local copy second, default on.
+bool locationServicesMasterOn() {
+    const QString key = QStringLiteral("customize/privacy-cap-allow-apps-to-request-app-location-services");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
+} // namespace
+
 void WeatherBackend::useCurrentLocation() {
     if (m_locating) return;
+    if (!locationServicesMasterOn()) {
+        // Master OFF: no system fix, no approximate lookup, no
+        // network disclosure -- refuse before any of it starts.
+        m_locationNote = weatherlocation::locationMasterOffNote();
+        emit changed();
+        return;
+    }
     const int generation = ++m_locationGeneration;
     // Cached last location, shown instantly: selecting it now means
     // the tap always lands somewhere real while the fresh fix is

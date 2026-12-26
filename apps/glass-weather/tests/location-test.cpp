@@ -199,6 +199,7 @@ int main(int argc, char** argv) {
     // --- notes: plain language, actionable, jargon-free -----------
     const QStringList notes = {
         locatingNote(), approximateNote(), permissionNote(),
+        locationMasterOffNote(),
         failureNote(Failure::PermissionDenied, false),
         failureNote(Failure::PermissionDenied, true),
         failureNote(Failure::Unavailable, false),
@@ -228,6 +229,11 @@ int main(int argc, char** argv) {
           "approximate note offers city search");
     check(permissionNote().contains(QStringLiteral("permission")),
           "permission note names permission plainly");
+    check(locationMasterOffNote().contains(
+              QStringLiteral("Location Services is off")),
+          "master-off note names the switch plainly");
+    check(locationMasterOffNote().contains(QStringLiteral("Settings")),
+          "master-off note says where to turn it back on");
     check(failureNote(Failure::PermissionDenied, false)
               .contains(QStringLiteral("permission")),
           "denied failure names permission");

@@ -53,6 +53,12 @@ Item {
     // round2 2:22/round1 7:52; glyph = text fallback; rows with
     // neither get a blank glyph column. why =
     // why-disabled explanation)
+    // batch905 (security): row label/glyph/tail come from
+    // callers -- e.g. Files Open With submenu label is the
+    // .desktop Name= verbatim (openwith.cpp -> openWithApps).
+    // Every Text sink in this file is PlainText so AutoText
+    // never parses an <img src=...> label and fetches a
+    // loopback/LAN URL merely because a menu opens.
     property var model: []
     property int currentIndex: -1
     readonly property color panelColor: Theme.menuGlass
@@ -664,6 +670,7 @@ Item {
                                ? Theme.appAccentInk : Theme.text
                     }
                     Text { // glyph column (text fallback, muted)
+                        textFormat: Text.PlainText
                         visible: !row._sep && row._icon.length === 0
                                  && row._glyph.length > 0
                         x: root._labelX - 28; width: 24
@@ -679,6 +686,7 @@ Item {
                                ? Theme.appAccentInk : Theme.text
                     }
                     Text {
+                        textFormat: Text.PlainText
                         visible: !row._sep
                         x: root._labelX
                         anchors.verticalCenter: parent.verticalCenter
@@ -696,6 +704,7 @@ Item {
                                : (row._danger ? Theme.danger : Theme.text)
                     }
                     Text { id: tailText // shortcut / why-disabled
+                        textFormat: Text.PlainText
                         visible: row.hasTail
                         anchors.right: parent.right; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
@@ -909,6 +918,7 @@ Item {
                                ? Theme.appAccentInk : Theme.text
                     }
                     Text { // glyph column (text fallback, muted)
+                        textFormat: Text.PlainText
                         visible: !subRow._sep && subRow._icon.length === 0
                                  && subRow._glyph.length > 0
                         x: root._subLabelX - 28; width: 24
@@ -923,6 +933,7 @@ Item {
                                ? Theme.appAccentInk : Theme.text
                     }
                     Text {
+                        textFormat: Text.PlainText
                         visible: !subRow._sep
                         x: root._subLabelX
                         anchors.verticalCenter: parent.verticalCenter
@@ -940,6 +951,7 @@ Item {
                                : (subRow._danger ? Theme.danger : Theme.text)
                     }
                     Text { id: subTailText // shortcut / why-disabled
+                        textFormat: Text.PlainText
                         visible: subRow.hasTail
                         anchors.right: parent.right; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter

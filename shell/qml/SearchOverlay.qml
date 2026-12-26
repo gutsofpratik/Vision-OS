@@ -33,7 +33,9 @@ Window {
     // fade/scale (closeTimer hides it); visible:open alone
     // cut dismissal in one frame wherever the binding held.
     visible: open || closing; color: "transparent"
-    flags: Qt.FramelessWindowHint; width: 512
+    // batch897 F3: clamp to narrow displays.
+    flags: Qt.FramelessWindowHint
+    width: Math.min(512, Screen.width - 16)
     // Resting state (video f-0055): floating capsule + 4 circular
     // chips, group ~500 wide top-centre, no panel, no results.
     // Typing / a mode grows the frosted panel downward from the
@@ -143,13 +145,13 @@ Window {
     // (6px gap before); panel stays anchored exactly as
     // before, resting height untouched.
     height: Math.min(Screen.height - 16,
-                win.introOpen ? 592
+                (win.introOpen ? 592
                 : win.appsGrid ? 592
                 : win.expanded
                 ? 248 + Math.min(340, Math.max(46,
                     win.results.length * 46 - 2
                     + win.sectionCount * 24))
-                : 244)
+                : 244) + win.statusH)
     // Liquid split morph 0..1 (video 08:33, ~0.4 s): one long
     // capsule necks, pinches off a gooey blob, chips separate.
     property real morph: 0
@@ -195,6 +197,9 @@ Window {
         easing.type: Easing.OutQuint }
     property string term: ""
     property string status: ""
+    readonly property int statusH: win.status !== "" ? 18 : 0
+    property string termRaw: ""
+    property string _lastRebuildQuery: "\u0000"
     // Settings > Search > Results From (shared customize/*, live
     // via watcher): a category switched off contributes no rows,
     // in mixed results and in its prefix mode alike. Sources:
@@ -407,7 +412,7 @@ Window {
         win._historyRaw = raw
         try {
             var arr = JSON.parse(raw)
-            win._historyCache = Array.isArray(arr) ? arr : []
+            win._historyCache = Array.isArray(arr) ? arr.filter(function(h) { return typeof h === "string" }) : []
         } catch (e) { win._historyCache = [] }
         return win._historyCache
     }
@@ -531,13 +536,23 @@ Window {
     readonly property var settingsPanesLower:
         win.settingsPanes.map(function(s) {
             return s.pane.toLowerCase() })
+    // batch897 F8: one-letter queries match word prefixes only,
+    // not any substring inside keys/labels (no "a" flood).
+    function keyMatch(hay, t) {
+        if (t === "") return true
+        if (t.length >= 2) return hay.indexOf(t) >= 0
+        var words = hay.split(/[^a-z0-9]+/)
+        for (var i = 0; i < words.length; ++i)
+            if (words[i].indexOf(t) === 0) return true
+        return false
+    }
     function settingsResults(t, limit) {
         if (!win.showSettings) return []
         var out = [], alias = win.aliases[t]
         for (var i = 0; i < win.settingsPanes.length && out.length < limit; ++i) {
             var s = win.settingsPanes[i]
-            if (t === "" || win.settingsPanesLower[i].indexOf(t) >= 0
-                    || s.keys.indexOf(t) >= 0
+            if (t === "" || win.keyMatch(win.settingsPanesLower[i], t)
+                    || win.keyMatch(s.keys, t)
                     || alias === win.settingsPanesLower[i])
                 out.push({ kind: "settings", label: s.pane, pane: s.pane, icon: "",
                            detail: "Settings" })
@@ -590,7 +605,7 @@ Window {
             var a = list[i]
             if (controlsOnly && ["wifi", "bluetooth", "mute", "vol-up", "vol-down",
                                  "bright-up", "bright-down"].indexOf(a.action) < 0) continue
-            if (t === "" || a.labelLower.indexOf(t) >= 0 || a.keys.indexOf(t) >= 0)
+            if (t === "" || win.keyMatch(a.labelLower, t) || win.keyMatch(a.keys, t))
                 out.push({ kind: "action", label: a.label, detail: "Action", icon: "", action: a.action })
         }
         return out
@@ -614,7 +629,7 @@ Window {
             var ch = s.charAt(i)
             if (ch === " " || ch === "\t") { ++i; continue }
             if (/[0-9.]/.test(ch)) {
-                m = /^[0-9]*\.?[0-9]+/.exec(s.substring(i))
+                m = /^[0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?/.exec(s.substring(i))
                 if (!m) return { ok: false }
                 tokens.push({ t: "num", v: parseFloat(m[0]) }); i += m[0].length; continue
             }
@@ -697,9 +712,14 @@ Window {
                 ++pos
                 if (tk.v === "pi") return Math.PI
                 if (tk.v === "e") return Math.E
+                // batch897 F7: macOS trig is degrees.
+                var deg = Math.PI / 180
                 var fns = { sqrt: Math.sqrt, abs: Math.abs, round: Math.round,
-                            floor: Math.floor, ceil: Math.ceil, sin: Math.sin,
-                            cos: Math.cos, tan: Math.tan, log: Math.log10,
+                            floor: Math.floor, ceil: Math.ceil,
+                            sin: function(x) { return Math.sin(x * deg) },
+                            cos: function(x) { return Math.cos(x * deg) },
+                            tan: function(x) { return Math.tan(x * deg) },
+                            log: Math.log10,
                             ln: Math.log, exp: Math.exp }
                 if (!fns[tk.v]) throw "name"
                 if (!peek() || peek().t !== "lp") throw "call"
@@ -719,9 +739,20 @@ Window {
             return { ok: false }
         }
     }
+    function groupNumber(str) {
+        var neg = str.charAt(0) === "-"
+        var body = neg ? str.substring(1) : str
+        var dot = body.indexOf(".")
+        var intPart = dot >= 0 ? body.substring(0, dot) : body
+        var rest = dot >= 0 ? body.substring(dot) : ""
+        if (/^[0-9]+$/.test(intPart))
+            intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+        return (neg ? "-" : "") + intPart + rest
+    }
     function formatNumber(v) {
-        if (Math.abs(v - Math.round(v)) < 1e-10) return String(Math.round(v))
-        return String(parseFloat(v.toPrecision(12)))
+        if (Math.abs(v - Math.round(v)) < 1e-10)
+            return win.groupNumber(String(Math.round(v)))
+        return win.groupNumber(String(parseFloat(v.toPrecision(12))))
     }
     function calcRow(expr) {
         if (!win.showCalc) return null
@@ -767,7 +798,7 @@ Window {
         var out = new Array()
         for (var i = 0; i < all.length && out.length < limit; ++i) {
             if (t === "emoji" || t === "symbol"
-                    || all[i][1].indexOf(t) >= 0)
+                    || win.keyMatch(all[i][1], t))
                 out.push({ kind: "emoji",
                            label: all[i][0] + "  " + all[i][1],
                            detail: "Enter copies it", icon: "",
@@ -781,6 +812,18 @@ Window {
     }
     function rebuild() {
         var q = field.text.trim(), t = q.toLowerCase()
+        // batch897 F6: preserve selection only when the query is
+        // unchanged (toggle action / async scan / prefs rebuild);
+        // typing a new query still selects the top hit.
+        var prev = list.currentIndex >= 0
+            && list.currentIndex < win.results.length
+            ? win.results[list.currentIndex] : null
+        var prevKey = prev && field.text === win._lastRebuildQuery
+            ? [prev.kind, prev.label, prev.action || "",
+               prev.path || "", prev.index === undefined ? "" : prev.index,
+               prev.value || ""].join("|") : ""
+        win._lastRebuildQuery = field.text
+        win.termRaw = q
         win.mode = ""; win.term = t
         var out = []
         if (win.introOpen) {
@@ -793,6 +836,7 @@ Window {
             // by the text after the slash; Enter/click enters.
             win.mode = "filter"
             win.term = q.substring(1).trim().toLowerCase()
+            win.termRaw = q.substring(1).trim()
             for (var li = 0; li < win.locations.length; ++li) {
                 var loc = win.locations[li]
                 if (win.term === ""
@@ -817,6 +861,7 @@ Window {
                 out = win.clipboardResults(t, 12)
         } else if (q.indexOf(">") === 0) {
             win.mode = "actions"; win.term = q.substring(1).trim().toLowerCase()
+            win.termRaw = q.substring(1).trim()
             out = win.actionResults(win.term, 12, false)
         } else if (q.indexOf("=") === 0) {
             win.mode = "calc"; win.term = q.substring(1).trim()
@@ -831,8 +876,9 @@ Window {
         } else if (/^[afc]:/i.test(q)) {
             var prefix = q.charAt(0).toLowerCase()
             win.term = q.substring(2).trim().toLowerCase()
-            if (prefix === "a") { win.mode = "apps"; out = win.appResults(win.term, 12) }
-            else if (prefix === "f") { win.mode = "files"; out = win.fileResults(win.term, 12) }
+            win.termRaw = q.substring(2).trim()
+            if (prefix === "a") { win.mode = "apps"; out = win.term === "" ? [] : win.appResults(win.term, 12) }
+            else if (prefix === "f") { win.mode = "files"; out = win.term === "" ? win.downloadRows() : win.fileResults(win.term, 12) }
             else {
                 win.mode = "controls"
                 out = win.appendAll(win.settingsResults(win.term, 9),
@@ -841,6 +887,7 @@ Window {
         } else if (q.indexOf("clip:") === 0) {
             win.mode = "clipboard"
             win.term = q.substring(5).trim().toLowerCase()
+            win.termRaw = q.substring(5).trim()
             out = win.clipboardResults(win.term, 12)
         } else if (t === "emoji" || t === "symbol") {
             out = win.emojiResults(t, 12)
@@ -883,7 +930,20 @@ Window {
         win.sectionCount = sections
         win.rebuilding = true
         win.results = out
-        list.currentIndex = out.length > 0 && field.text.trim() !== "" ? 0 : -1
+        var sel = out.length > 0 && field.text.trim() !== "" ? 0 : -1
+        if (prevKey !== "")
+            for (var pi = 0; pi < out.length; ++pi) {
+                var o = out[pi]
+                if ([o.kind, o.label, o.action || "", o.path || "",
+                     o.index === undefined ? "" : o.index,
+                     o.value || ""].join("|") === prevKey
+                    // Toggle labels flip (Wi-Fi On/Off): same action
+                    // still counts as the same row.
+                    || (prev.action && o.action === prev.action
+                        && o.kind === prev.kind)) { sel = pi; break }
+            }
+        list.currentIndex = sel
+        if (sel >= 0) list.positionViewAtIndex(sel, ListView.Contain)
         win.rebuilding = false
     }
     function kindLabel(kind) {
@@ -986,7 +1046,7 @@ Window {
                     || win.mode === "files" || win.mode === "actions"
                     || win.mode === "clipboard"
                     || win.mode === "controls" || win.mode === "calc")
-                field.text = win.mode === "filter" ? "" : win.term
+                field.text = win.mode === "filter" ? "" : win.termRaw
             win.rebuild()
         }
         field.forceActiveFocus()
@@ -1003,6 +1063,12 @@ Window {
         var ok = entry ? Apps.launch(entry.index) : Apps.launchExec("glass-settings")
         if (ok) ShellState.closeOverlays()
         else win.status = "Settings isn't available"
+        return ok
+    }
+    // batch897 F9: history only after a successful activation;
+    // calc/emoji/clipboard copies never pollute Recent.
+    function recordOnSuccess() {
+        win.recordHistory(win.mode === "" ? field.text : win.termRaw)
     }
     function doAction(id) {
         if (id === "lock") ShellState.requestLock()
@@ -1011,11 +1077,11 @@ Window {
             ShellState.closeOverlays(); ShellState.showPanel("controlcentre"); System.refresh()
         } else if (id === "accessibility") {
             ShellState.closeOverlays(); ShellState.showPanel("accessibility")
-        } else if (id === "settings") win.launchSettings()
+        } else if (id === "settings") return win.launchSettings()
         else if (id === "files" || id === "terminal") {
             var entry = win.hasApp(id === "files" ? "glass-files" : "glass-terminal")
-            if (entry && Apps.launch(entry.index)) ShellState.closeOverlays()
-            else win.status = "That app isn't available"
+            if (entry && Apps.launch(entry.index)) { ShellState.closeOverlays(); return true }
+            else { win.status = "That app isn't available"; return false }
         } else if (id === "wifi") {
             win.status = System.setWifi(!System.wifiOn) ? "" : "Wi-Fi couldn't change"
             win.rebuild()
@@ -1039,25 +1105,30 @@ Window {
             Apps.reload(); win.appEntries = Apps.entries(); win.rebuild()
             win.status = ""
         }
+        return win.status === ""
     }
     function activate(r) {
         if (!r || r.kind === "none") return
         if (r.kind === "location") { win.setMode(r.mode); return }
-        if (r.kind === "history") { field.text = r.label; return }
+        if (r.kind === "history") {
+            win.recordHistory(r.label) // refresh recency
+            field.text = r.label; return }
         if (r.kind === "clipboard") {
             win.status = System.copyText(r.value)
                 ? "Copied from clipboard history" : "Copy failed"
             return
         }
-        win.recordHistory(win.mode === "" ? field.text : win.term)
         if (r.kind === "web") {
-            if (Apps.openWebSearch(r.query)) ShellState.closeOverlays()
+            if (Apps.openWebSearch(r.query)) {
+                win.recordOnSuccess(); ShellState.closeOverlays() }
             else win.status = "Couldn't open the browser"
         } else if (r.kind === "app" || r.kind === "related") {
-            if (Apps.launch(r.index)) ShellState.closeOverlays()
+            if (Apps.launch(r.index)) {
+                win.recordOnSuccess(); ShellState.closeOverlays() }
             else win.status = "Could not launch " + r.label
         } else if (r.kind === "file") {
-            if (Apps.openPath(r.path)) ShellState.closeOverlays()
+            if (Apps.openPath(r.path)) {
+                win.recordOnSuccess(); ShellState.closeOverlays() }
             else win.status = "Could not open " + r.label
         } else if (r.kind === "calendar"
                    || r.kind === "contact"
@@ -1069,15 +1140,16 @@ Window {
                     : (r.app || "glass-mail")
             var entry = win.hasApp(bin)
             if ((entry && Apps.launch(entry.index))
-                    || Apps.launchExec(bin))
-                ShellState.closeOverlays()
+                    || Apps.launchExec(bin)) {
+                win.recordOnSuccess(); ShellState.closeOverlays() }
             else win.status = "That app isn't available"
-        } else if (r.kind === "settings") win.launchSettings()
-        else if (r.kind === "action") win.doAction(r.action)
-        else if (r.kind === "calc" || r.kind === "emoji")
+        } else if (r.kind === "settings") {
+            if (win.launchSettings()) win.recordOnSuccess()
+        } else if (r.kind === "action") {
+            if (win.doAction(r.action)) win.recordOnSuccess()
+        } else if (r.kind === "calc" || r.kind === "emoji")
             win.status = System.copyText(r.value) ? "Copied " + r.value : "Copy failed"
     }
-
     // No backing plate at rest: capsule + chips float on the
     // wallpaper; only the expanded results get a glass card.
     // Click-away (mac grammar): a click on the panel surface
@@ -1088,9 +1160,14 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
+                acceptedButtons: Qt.LeftButton
                 enabled: win.open
                 onClicked: ShellState.closeOverlays() }
     GlassPanel { id: panel; objectName: "searchPanel"
+        // batch897 F10: mirror fully in RTL locales.
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         enabled: win.open
         color: "transparent"
         borderColor: "transparent"; shadow: false; material: false
@@ -1109,7 +1186,7 @@ Window {
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
-        anchors.topMargin: 180 // group floats in the upper third (video)
+        anchors.topMargin: Math.max(8, Math.min(180, Screen.height - win.height - 8)) // upper third, clamped short displays (batch897 F3)
         // Batch106: the expanded panel popped in/out in one
         // frame (visible: expanded) while the field width
         // and window height sprang -- the video morph
@@ -1130,14 +1207,16 @@ Window {
             height: morphRow.height
                 + (win.introOpen ? introCard.height
                                  : resultsCard.height)
+                + win.statusH
             radius: 22; color: "transparent"
             border.color: Theme.hairline; border.width: 1
             GlassBackdrop { anchors.fill: parent
                 visible: !Theme.reduceTransparency
                 surface: "search"; anchorKind: "top-centre"
                 radius: 22 }
+            // batch897 F2: RT hides only the backdrop effect;
+            // the solid veil (Theme._solid) must stay.
             Rectangle { anchors.fill: parent; radius: 22
-                visible: !Theme.reduceTransparency
                 color: win.searchVeil }
             // Video expanded panel: field sits in the panel
             // top, hairline under it, results below (f-0050).
@@ -1217,7 +1296,8 @@ Window {
             TextFieldLike { id: field; height: 48; radius: 24
                 fill: win.searchVeil; bare: win.expanded
                 width: win.expanded ? morphRow.width
-                       : 292 + 204 * (1 - win.morph)
+                       : Math.min(292 + 204 * (1 - win.morph),
+                           Math.max(140, morphRow.width - 204 * win.morph))
                 Behavior on width { enabled: !win.motionOff
                         && (win.expanded || win.collapsing)
                     SpringAnimation { spring: Theme.springPanel
@@ -1259,9 +1339,9 @@ Window {
                         var entries = win.gridEntries()
                         if (win.gridIndex >= 0
                                 && win.gridIndex < entries.length) {
-                            win.recordHistory(entries[win.gridIndex].name)
-                            if (Apps.launch(entries[win.gridIndex].index))
-                                ShellState.closeOverlays()
+                            if (Apps.launch(entries[win.gridIndex].index)) {
+                                win.recordHistory(entries[win.gridIndex].name)
+                                ShellState.closeOverlays() }
                             else win.status = "Could not launch "
                                 + entries[win.gridIndex].name }
                         return }
@@ -1306,6 +1386,14 @@ Window {
                 }
                 // ~7 rows visible in the capped list: page by that.
                 onPageNavigate: dir => {
+                    if (win.appsGrid) {
+                        var gn2 = win.gridEntries().length
+                        if (gn2 > 0) {
+                            win.gridIndex = Math.max(0, Math.min(
+                                gn2 - 1, win.gridIndex + dir * 18))
+                            appGrid.positionViewAtIndex(
+                                win.gridIndex, GridView.Contain) }
+                        return }
                     if (win.results.length === 0) return
                     list.currentIndex = Math.max(0, Math.min(
                         win.results.length - 1,
@@ -1313,7 +1401,28 @@ Window {
                     list.positionViewAtIndex(list.currentIndex,
                                             ListView.Contain)
                 }
+                onHomeEndNavigate: dir => {
+                    if (win.appsGrid) {
+                        var gn3 = win.gridEntries().length
+                        if (gn3 > 0) {
+                            win.gridIndex = dir < 0 ? 0 : gn3 - 1
+                            appGrid.positionViewAtIndex(
+                                win.gridIndex, GridView.Contain) }
+                        return }
+                    if (win.results.length > 0) {
+                        list.currentIndex = dir < 0 ? 0
+                            : win.results.length - 1
+                        list.positionViewAtIndex(
+                            list.currentIndex, ListView.Contain) } }
+                homeEndEnabled: win.expanded
                 onTabNavigate: dir => {
+                    if (win.appsGrid) {
+                        var gn4 = win.gridEntries().length
+                        if (gn4 > 0) {
+                            win.gridIndex = (win.gridIndex + dir + gn4) % gn4
+                            appGrid.positionViewAtIndex(
+                                win.gridIndex, GridView.Contain) }
+                        return }
                     // One Tab cycle under Keyboard navigation:
                     // results, then the prefix chips, then back
                     // to the field (the chips' endpoint handlers
@@ -1358,10 +1467,17 @@ Window {
                         list.currentIndex = index
                         win.activate(win.results[index]) } }
                 onEscapePressed: {
-                    // Esc leaves "/" filter first; otherwise
-                    // closes (onboarding stays unseen).
+                    // batch897 F8: Esc unwinds one level first
+                    // (filter / explicit / prefix mode), then closes.
                     if (win.mode === "filter") {
                         field.text = ""; field.forceActiveFocus() }
+                    else if (!win.introOpen && (win.explicitMode !== ""
+                            || win.mode !== "")) {
+                        win.explicitMode = ""; win.appCategory = ""
+                        var keep = win.termRaw
+                        if (field.text === keep) win.rebuild()
+                        else field.text = keep
+                        field.forceActiveFocus() }
                     else ShellState.closeTopmost() } }
             // Location chips: tap enters that location (header
             // glyph+name, no literal prefix text); tapping the
@@ -1391,7 +1507,8 @@ Window {
                         win.mode === chip.modelData.mode
                     width: 44; height: 44; radius: 22
                     x: (340 + chip.index * 12) * (1 - chip.local)
-                       + (298 + chip.index * 50) * chip.local
+                       + (Math.min(298, morphRow.width - 198)
+                          + chip.index * 50) * chip.local
                     anchors.verticalCenter: parent.verticalCenter
                     scale: (0.55 + 0.45 * chip.local)
                            * (chipArea.pressed ? Theme.pressScale : 1)
@@ -1494,7 +1611,6 @@ Window {
                         surface: "search"; anchorKind: "top-centre"
                         radius: 22 }
                     Rectangle { anchors.fill: parent; radius: 22
-                        visible: !Theme.reduceTransparency
                         color: chipHover.hovered ? Theme.cardHover
                                                   : win.searchVeil }
                     GlassUI.GlassIcon { anchors.centerIn: parent
@@ -1515,6 +1631,7 @@ Window {
                                  && !chip.dwellDone }
                     HoverHandler { id: chipHover }
                     MouseArea { id: chipArea; anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
                         hoverEnabled: true
                         onEntered: chip.dwellStart(mouseX, mouseY)
                         onExited: chip.dwellCancel()
@@ -1532,7 +1649,7 @@ Window {
             Item { id: introCard; width: parent.width
                    visible: height > 1; clip: true
                    enabled: win.introOpen
-                   height: win.introOpen ? 356 : 0
+                   height: win.introOpen ? Math.min(356, Math.max(180, Screen.height - 220)) : 0
                    Behavior on height { enabled: !win.motionOff
                        SpringAnimation { spring: Theme.springPanel
                        damping: Theme.springDamping; epsilon: 0.25 } }
@@ -1556,8 +1673,39 @@ Window {
                             Grid { columns: 2; columnSpacing: 28
                                    rowSpacing: 5
                                 Repeater { model: win.locations
-                                    Item { required property var modelData
+                                    Item { id: introLoc
+                                        required property var modelData
                                         width: 150; height: 20
+                                        // batch897 F5
+                                        activeFocusOnTab: Theme.keyboardNavigation
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: modelData.name
+                                        Accessible.description: modelData.desc
+                                        Accessible.onPressAction: win.setMode(modelData.mode)
+                                        Keys.onSpacePressed: win.setMode(modelData.mode)
+                                        Keys.onReturnPressed: win.setMode(modelData.mode)
+                                        Keys.onEnterPressed: win.setMode(modelData.mode)
+                                        Rectangle { anchors.fill: parent; radius: 6
+                                            color: introLocHover.hovered ? Theme.cardHover : "transparent"
+                                            border.color: Theme.focusRing; border.width: introLoc.activeFocus ? 1 : 0 }
+                                        HoverHandler { id: introLocHover }
+                    property real dwellProgress: 0
+                    property bool dwellDone: false
+                    property real dwellX: 0; property real dwellY: 0
+                    NumberAnimation { id: introLocDwellAnim
+                        target: introLoc; property: "dwellProgress"
+                        from: 0; to: 1; duration: Theme.dwellMs
+                        onFinished: { introLoc.dwellDone = true
+                            if (Theme.dwellControl && win.open) win.setMode(introLoc.modelData.mode) } }
+                    function dwellStart(x, y) { introLoc.dwellX = x; introLoc.dwellY = y
+                        if (Theme.dwellControl && !introLoc.dwellDone) introLocDwellAnim.restart() }
+                    function dwellCancel() { introLocDwellAnim.stop()
+                        introLoc.dwellProgress = 0; introLoc.dwellDone = false }
+                    Rectangle { height: 2; radius: 1; color: Theme.accent
+                        anchors.left: parent.left; anchors.leftMargin: 6
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                        visible: introLoc.dwellProgress > 0 && !introLoc.dwellDone }
                                       Row { spacing: 6; height: 20
                                         Rectangle {
                                             width: kbd.implicitWidth + 12
@@ -1582,6 +1730,13 @@ Window {
                                             font.weight: win.searchMutedWeight }
                                       }
                                       MouseArea { anchors.fill: parent
+                                            acceptedButtons: Qt.LeftButton
+                                            hoverEnabled: true
+                                            onEntered: introLoc.dwellStart(mouseX, mouseY)
+                                            onExited: introLoc.dwellCancel()
+                                            onPositionChanged: mouse => {
+                                                if (Math.abs(mouse.x-introLoc.dwellX)>8 || Math.abs(mouse.y-introLoc.dwellY)>8)
+                                                    introLoc.dwellStart(mouse.x, mouse.y) }
                                             onClicked: win.setMode(
                                                 modelData.mode) } } } } } }
                     Row { spacing: 14; width: parent.width
@@ -1685,7 +1840,7 @@ Window {
                    enabled: win.expanded
                    clip: true
                    height: win.introOpen ? 0
-                       : win.appsGrid ? 356
+                       : win.appsGrid ? Math.min(356, Math.max(180, Screen.height - 220))
                        : win.expanded
                        ? Math.min(356, Math.max(62,
                              win.results.length * 46 + 16
@@ -1701,25 +1856,59 @@ Window {
                 // grouped list below. Chips toggle the filter.
                 Item { id: appsPane; anchors.fill: parent
                     visible: win.appsGrid
+                    Flickable { id: catFlick; height: 26
+                        width: parent.width; clip: true
+                        contentWidth: catRow.width; contentHeight: 26
+                        boundsBehavior: Flickable.StopAtBounds
+                        flickableDirection: Flickable.HorizontalFlick
                     Row { id: catRow; spacing: 6; height: 26
                         Repeater { model: win.categoryNames
-                            Rectangle { required property var modelData
+                            Rectangle { id: catChip
+                                required property var modelData
                                 readonly property bool active:
                                     win.appCategory === modelData
                                 width: catText.implicitWidth + 18
                                 height: 26; radius: 13
-                                color: active ? Theme.cardHover
-                                              : Theme.card
-                                border.color: active ? Theme.accent
-                                                     : Theme.hairline
+                                scale: catArea.pressed ? Theme.pressScale : 1
+                                color: active || catHover.hovered
+                                    ? Theme.cardHover : Theme.card
+                                border.color: activeFocus ? Theme.focusRing
+                                    : active ? Theme.accent : Theme.hairline
                                 border.width: 1
+                                function toggle() {
+                                    win.appCategory = active ? "" : modelData
+                                    win.gridIndex = 0 }
+                                // batch897 F4/F5
+                                activeFocusOnTab: Theme.keyboardNavigation
+                                onActiveFocusChanged: if (activeFocus)
+                                    catFlick.contentX = Math.max(0, Math.min(
+                                        catFlick.contentWidth - catFlick.width,
+                                        x - 8))
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.name: modelData
                                 Accessible.checked: active
-                                Accessible.onPressAction: {
-                                    win.appCategory = active ? ""
-                                        : modelData
-                                    win.gridIndex = 0 }
+                                Accessible.onPressAction: toggle()
+                                Keys.onSpacePressed: toggle()
+                                Keys.onReturnPressed: toggle()
+                                Keys.onEnterPressed: toggle()
+                                HoverHandler { id: catHover }
+                    property real dwellProgress: 0
+                    property bool dwellDone: false
+                    property real dwellX: 0; property real dwellY: 0
+                    NumberAnimation { id: catChipDwellAnim
+                        target: catChip; property: "dwellProgress"
+                        from: 0; to: 1; duration: Theme.dwellMs
+                        onFinished: { catChip.dwellDone = true
+                            if (Theme.dwellControl && win.open) catChip.toggle() } }
+                    function dwellStart(x, y) { catChip.dwellX = x; catChip.dwellY = y
+                        if (Theme.dwellControl && !catChip.dwellDone) catChipDwellAnim.restart() }
+                    function dwellCancel() { catChipDwellAnim.stop()
+                        catChip.dwellProgress = 0; catChip.dwellDone = false }
+                    Rectangle { height: 2; radius: 1; color: Theme.accent
+                        anchors.left: parent.left; anchors.leftMargin: 6
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                        visible: catChip.dwellProgress > 0 && !catChip.dwellDone }
                                 Text { textFormat: Text.PlainText; id: catText
                                     anchors.centerIn: parent
                                     text: modelData
@@ -1727,16 +1916,21 @@ Window {
                                     font.family: Theme.font
                                     font.pixelSize: 11
                                     font.bold: active }
-                                MouseArea { anchors.fill: parent
-                                    onClicked: {
-                                        win.appCategory = active
-                                            ? "" : modelData
-                                        win.gridIndex = 0
+                                MouseArea { id: catArea; anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton
+                                    hoverEnabled: true
+                                    onEntered: catChip.dwellStart(mouseX, mouseY)
+                                    onExited: catChip.dwellCancel()
+                                    onPositionChanged: mouse => {
+                                        if (Math.abs(mouse.x-catChip.dwellX)>8 || Math.abs(mouse.y-catChip.dwellY)>8)
+                                            catChip.dwellStart(mouse.x, mouse.y) }
+                                    onClicked: { catChip.toggle()
                                         field.forceActiveFocus() } } } } }
+                    }
                     GridView { id: appGrid
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.top: catRow.bottom
+                        anchors.top: catFlick.bottom
                         anchors.topMargin: 8
                         anchors.bottom: parent.bottom
                         clip: true
@@ -1745,20 +1939,52 @@ Window {
                         model: win.appsGrid ? win.gridEntries() : []
                         currentIndex: win.gridIndex
                         boundsBehavior: Flickable.StopAtBounds
-                        delegate: Item { required property var modelData
+                        delegate: Item { id: gridItem
+                            required property var modelData
                             required property int index
                             width: appGrid.cellWidth; height: 92
+                            function launch() {
+                                win.gridIndex = index
+                                if (Apps.launch(modelData.index)) {
+                                    win.recordHistory(modelData.name)
+                                    ShellState.closeOverlays() }
+                                else win.status = "Could not launch "
+                                    + modelData.name }
+                            // batch897 F5
+                            activeFocusOnTab: Theme.keyboardNavigation
+                            onActiveFocusChanged: if (activeFocus)
+                                win.gridIndex = index
+                            Keys.onSpacePressed: launch()
+                            Keys.onReturnPressed: launch()
+                            Keys.onEnterPressed: launch()
                             Accessible.role: Accessible.ListItem
                             Accessible.name: modelData.name
-                            Accessible.onPressAction: {
-                                win.gridIndex = index
-                                win.recordHistory(modelData.name)
-                                if (Apps.launch(modelData.index))
-                                    ShellState.closeOverlays() }
+                            Accessible.description: index === win.gridIndex
+                                ? "Selected" : ""
+                            Accessible.onPressAction: launch()
+                    property real dwellProgress: 0
+                    property bool dwellDone: false
+                    property real dwellX: 0; property real dwellY: 0
+                    NumberAnimation { id: gridItemDwellAnim
+                        target: gridItem; property: "dwellProgress"
+                        from: 0; to: 1; duration: Theme.dwellMs
+                        onFinished: { gridItem.dwellDone = true
+                            if (Theme.dwellControl && win.open) gridItem.launch() } }
+                    function dwellStart(x, y) { gridItem.dwellX = x; gridItem.dwellY = y
+                        if (Theme.dwellControl && !gridItem.dwellDone) gridItemDwellAnim.restart() }
+                    function dwellCancel() { gridItemDwellAnim.stop()
+                        gridItem.dwellProgress = 0; gridItem.dwellDone = false }
+                    Rectangle { height: 2; radius: 1; color: Theme.accent
+                        anchors.left: parent.left; anchors.leftMargin: 6
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                        visible: gridItem.dwellProgress > 0 && !gridItem.dwellDone }
                             Rectangle { anchors.fill: parent
                                 anchors.margins: 3; radius: 14
                                 color: index === win.gridIndex
-                                    ? Theme.cardHover : "transparent" }
+                                    ? Theme.cardHover : "transparent"
+                                border.color: Theme.focusRing
+                                border.width: gridItem.activeFocus ? 1 : 0 }
                             Column { anchors.centerIn: parent
                                 spacing: 5; width: parent.width - 8
                                 Image { id: gridIcon
@@ -1787,16 +2013,15 @@ Window {
                                     font.family: Theme.font
                                     font.pixelSize: 11 } }
                             MouseArea { anchors.fill: parent
+                                acceptedButtons: Qt.LeftButton
                                 hoverEnabled: true
-                                onPositionChanged: win.gridIndex = index
-                                onClicked: {
+                                onEntered: gridItem.dwellStart(mouseX, mouseY)
+                                onExited: gridItem.dwellCancel()
+                                onPositionChanged: mouse => {
                                     win.gridIndex = index
-                                    win.recordHistory(modelData.name)
-                                    if (Apps.launch(modelData.index))
-                                        ShellState.closeOverlays()
-                                    else win.status =
-                                        "Could not launch "
-                                        + modelData.name } } } }
+                                    if (Math.abs(mouse.x-gridItem.dwellX)>8 || Math.abs(mouse.y-gridItem.dwellY)>8)
+                                        gridItem.dwellStart(mouse.x, mouse.y) }
+                                onClicked: gridItem.launch() } } }
                     Text { textFormat: Text.PlainText; anchors.centerIn: parent
                         visible: win.appsGrid
                             && win.gridEntries().length === 0
@@ -2030,6 +2255,7 @@ Window {
                             visible: row.dwellProgress > 0
                                      && !row.dwellDone }
                         MouseArea { anchors.fill: parent; hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                             // Arm coords only: a row scrolling under
                             // a stationary cursor fires onEntered
                             // with no pointer motion, and must not

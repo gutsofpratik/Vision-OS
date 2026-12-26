@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include <QDateTime>
 #include <QProcess>
 #include <QDir>
@@ -132,6 +133,26 @@ bool openUrlTrustedHandler(const QUrl& url) {
     proc.setArguments({url.toString(QUrl::FullyEncoded)});
     proc.setProcessEnvironment(scrubbedEnvironment());
     return proc.startDetached();
+}
+// Security batch925: Settings Privacy > Screen & System Audio
+// Recording master switch. Settings enforces OFF only against
+// the flatpak permission ledger (screencast table); native
+// Screenshot never read the switch, so a Capture tap still
+// spawned spectacle and read the screen pixels directly,
+// bypassing the portal. Mirror Settings' privacyMasterOn()
+// exactly: shared store first, legacy Settings-local copy
+// second, default on. Annotating an existing image reads no
+// screen pixels and stays available while OFF.
+bool screenMasterOn() {
+    const QString key = QStringLiteral("customize/privacy-cap-allow-apps-to-request-app-screen-system-audio-recording");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
 }
 } // namespace
 
@@ -515,6 +536,12 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     m_copyAfter = copyAfter;
     if (m_busy) {
         setStatus(QStringLiteral("A capture is already in progress — cancel it first."), true);
+        emit changed(); return;
+    }
+    if (!screenMasterOn()) {
+        // Master OFF: no spectacle spawn, no folder/file created,
+        // no screen pixels read. QML sees !busy and re-shows.
+        setStatus(QStringLiteral("Screen recording is off in Settings, so Screenshot can't capture the screen. Turn it on in Settings, under Privacy, then try again. Nothing was captured."), true);
         emit changed(); return;
     }
     QString exe = trustedSpectacle();

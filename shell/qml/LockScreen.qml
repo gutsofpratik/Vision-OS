@@ -31,13 +31,20 @@ import GlassUI as GlassUI
 // is no click-to-unlock fallback. Escape never unlocks.
 Window {
     id: win
-    objectName: "lock"; color: "#0d0d0f" // neutral: material holds no colour
+    objectName: "lock"; color: win.saverStyle === "Clock" && win.light ? "#f2f2f4" : "#0d0d0f" // batch887 F2 Clock follows Light
     visible: ShellState.locked || opacity > 0.01
     opacity: ShellState.locked ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: win.reduceMotion ? 0 : 450; easing.type: Easing.OutQuint } }
     flags: Qt.FramelessWindowHint
-    property string error: ""
-    property int attempts: 0
+    // batch887 F1: one login state mirrored across outputs
+    // (mac grammar) -- shared via ShellState singleton, not
+    // per-output copies that desync typing/error/confirm.
+    readonly property bool isPrimary: !win.screen
+        || Qt.application.screens.length === 0
+        || win.screen === Qt.application.screens[0]
+    readonly property bool authBusy: System.authenticating
+        || System.sessionActionPending
+    property double retryAt: 0
     property bool revealed: true // pill always visible (round 2 C P0-1)
     property bool light: ShellPrefs.appearanceLight()
     property string wpSource: ""
@@ -94,7 +101,7 @@ Window {
             "lock-screen-show-the-sleep-restart-and-shut-down-buttons",
             true)
         win.showPowerButtons = pw === true || pw === "true"
-        if (!win.showPowerButtons) win.confirmAction = ""
+        if (!win.showPowerButtons) ShellState.lockConfirmAction = ""
         win.loginWindowStyle = String(win.lockPref(
             "users-display-login-window-as", "List of users"))
         win.saverStyle = String(win.lockPref(
@@ -118,16 +125,18 @@ Window {
                       win.light = ShellPrefs.appearanceLight()
                       win.refreshWallpaper()
                       win.refreshLockPrefs() } }
-    Component.onCompleted: { win.refreshWallpaper()
+    Component.onCompleted: {
+        // batch887 F10 RTL mirror (contentItem, not Window).
+        win.contentItem.LayoutMirroring.enabled =
+            Qt.application.layoutDirection === Qt.RightToLeft
+        win.contentItem.LayoutMirroring.childrenInherit = true
+        win.refreshWallpaper()
         win.refreshLockPrefs()
         System.setCapsLockPolling(ShellState.locked) }
     // Mirrors Theme (shared a11y/* applied in Main.qml); the lock's own
     // accessibility toggles write the shared keys back below.
     property bool reduceMotion: Theme.reduceMotion
     property bool reduceTransparency: Theme.reduceTransparency
-    property string confirmAction: ""
-    property bool moreOpen: false
-    property bool a11yOpen: false
     // QA only (batch70): qa/lock-auth seeds a typed password
     // so the submit chevron + Caps Lock pill render in the
     // proof harness (GLASS_QA_LOCK_AUTH, runner stub also
@@ -204,6 +213,9 @@ Window {
     // Reduce Transparency / Increase Contrast go solid ink.
     readonly property color clockInk: {
         if (reduceTransparency || Theme.increaseContrast) return win.ink
+        // batch887 F2: Light+Clear over a pale band washed the
+        // white clock out; light glass ink is dark, same alpha.
+        if (win.light) return Qt.rgba(0.11, 0.11, 0.12, 0.55)
         var b = Theme.tintWithWallpaper && Theme.tintColour.a > 0
                 ? Theme.tintColour : Qt.rgba(1, 1, 1, 1)
         // Lift 0.82 toward white: at most a whisper of tint,
@@ -301,11 +313,22 @@ Window {
     property var topNotifs: []
     property var notifBuffer: []
     function refreshNotifs() {
+        // batch887 F7: body-only cards rendered blank (bodies
+        // hidden for privacy), duplicates stacked ungrouped.
         var items = Notifications.lockItems
         win.notifBuffer = []
-        for (var i = 0; i < items.length && win.notifBuffer.length < 3; ++i)
-            if (items[i].summary || items[i].body)
-                win.notifBuffer.push(items[i])
+        for (var i = 0; i < items.length; ++i) {
+            if (!items[i].summary) continue
+            var found = null
+            for (var j = 0; j < win.notifBuffer.length; ++j)
+                if (win.notifBuffer[j].app === items[i].app
+                        && win.notifBuffer[j].summary === items[i].summary)
+                    found = win.notifBuffer[j]
+            if (found) found.count += 1
+            else if (win.notifBuffer.length < 3)
+                win.notifBuffer.push({ app: items[i].app,
+                    summary: items[i].summary, count: 1 })
+        }
         win.topNotifs = win.notifBuffer
     }
     Connections { target: Notifications
@@ -316,12 +339,35 @@ Window {
                   function onLockedChanged() {
                       System.setCapsLockPolling(ShellState.locked) } }
     function focusAuth() {
-        if (win.nameAndPassword && System.authAvailable)
-            userNameInput.forceActiveFocus()
+        if (!ShellState.locked) return // batch887 F9 fade ghost
+        if (!System.authAvailable) { moreStop.forceActiveFocus(); return }
+        if (win.nameAndPassword) userNameInput.forceActiveFocus()
         else password.forceActiveFocus()
+    }
+    // batch887 F10: caps inference shared by name + password.
+    function noteCaps(event) {
+        if (event.key === Qt.Key_CapsLock) {
+            if (System.capsLockKnown
+                    && System.capsLockSource === "inferred from typing")
+                System.noteCapsLockInference(!System.capsLock)
+            System.refreshCapsLock()
+        } else if (event.text.length === 1) {
+            var ch = event.text
+            var upper = ch.toUpperCase(), lower = ch.toLowerCase()
+            if (upper !== lower) {
+                var shifted = (event.modifiers & Qt.ShiftModifier) !== 0
+                System.noteCapsLockInference((ch === upper) !== shifted)
+            }
+        }
     }
     function submit() {
         if (System.authenticating) return
+        // batch887 F5: progressive local delay after failures.
+        if (Date.now() < win.retryAt) {
+            ShellState.lockError = "Try again in "
+                + Math.ceil((win.retryAt - Date.now()) / 1000) + "s"
+            return
+        }
         // Passwordless account (live session): empty Enter is
         // the unlock and PAM (nullok) decides -- refusing it
         // here made locking the live session a one-way trap.
@@ -340,8 +386,9 @@ Window {
                 // or the password was wrong, and do not spend a
                 // PAM attempt on an account this lock cannot
                 // unlock.
-                win.attempts += 1
-                win.error = "Incorrect name or password"
+                // batch887 F5: name typo spends no PAM attempt
+                // and must not arm hint/caps on its own.
+                ShellState.lockError = "Incorrect name or password"
                 password.text = ""
                 if (!win.reduceMotion) shake.restart()
                 userNameInput.selectAll()
@@ -349,7 +396,7 @@ Window {
                 return
             }
         }
-        win.error = ""
+        ShellState.lockError = ""
         System.authenticate(password.text)
         password.text = ""
     }
@@ -523,7 +570,7 @@ Window {
             // decoded frames forever invisibly. No sourceSize
             // cap -- read-only on Qt 6.4 AnimatedImage
             // (Wallpaper.qml note); assigning fails type load.
-            playing: Theme.autoPlayAnimated && win.visible
+            playing: Theme.autoPlayAnimated && win.visible && !win.reduceMotion // batch887 F10
             source: win.wpSource
             visible: status === Image.Ready
                      && win.saverStyle !== "Glass Drift"
@@ -567,9 +614,13 @@ Window {
         level: System.battery; visible: System.battery >= 0
         Accessible.role: Accessible.StaticText
         Accessible.name: System.battery >= 0
-            ? "Battery " + System.battery + "%" : "" }
+            ? "Battery " + System.battery + "%" : ""
+        activeFocusOnTab: ShellState.locked && System.battery >= 0 }
     MouseArea { anchors.fill: parent
-        onClicked: win.focusAuth() }
+        enabled: ShellState.locked // batch887 F9 fade ghost
+        acceptedButtons: Qt.AllButtons // batch887 F6
+        onClicked: win.focusAuth()
+        onWheel: win.focusAuth() }
     // ---- Clock: date over huge glyph-glass time, top-centre.
     Column { id: clockCol; anchors.top: parent.top
         anchors.topMargin: Math.max(28, Math.min(96, win.height * 0.075))
@@ -590,14 +641,14 @@ Window {
                visible: win.showSaverClock
                width: Math.min(520, win.width - 32)
                height: date.implicitHeight + 4
-            Text { text: date.text; x: 1; y: 2; width: parent.width
+            Text { textFormat: Text.PlainText; text: date.text; x: 1; y: 2; width: parent.width
                    Accessible.ignored: true // shadow copy
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: Qt.rgba(0,0,0,0.18)
                    font.family: Theme.font; font.pixelSize: Math.round(21 * win.u)
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
-            Text { id: date; width: parent.width
+            Text { textFormat: Text.PlainText; id: date; width: parent.width
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
@@ -611,7 +662,7 @@ Window {
                width: Math.min(640, win.width - 32)
                height: time.implicitHeight
             // Refraction ghost: displaced tinted copy under translucent fill.
-            Text { text: time.text; x: 3; y: 3; width: parent.width
+            Text { textFormat: Text.PlainText; text: time.text; x: 3; y: 3; width: parent.width
                    Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
@@ -624,7 +675,7 @@ Window {
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
                    font.letterSpacing: -clockCol.clockSize * 0.04 }
-            Text { text: time.text; x: -2; y: -2; width: parent.width
+            Text { textFormat: Text.PlainText; text: time.text; x: -2; y: -2; width: parent.width
                    Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
@@ -633,7 +684,7 @@ Window {
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
                    font.letterSpacing: -clockCol.clockSize * 0.04 }
-            Text { id: time; width: parent.width
+            Text { textFormat: Text.PlainText; id: time; width: parent.width
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
@@ -644,7 +695,7 @@ Window {
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
                    font.letterSpacing: -clockCol.clockSize * 0.04 } }
-        Text { visible: win.showLockMessage
+        Text { textFormat: Text.PlainText; visible: win.showLockMessage
                Accessible.role: Accessible.StaticText
                Accessible.name: text
                anchors.horizontalCenter: parent.horizontalCenter
@@ -659,7 +710,7 @@ Window {
         function tick() { var n = new Date()
             date.text = Qt.formatDateTime(n, "ddd d MMM") // Sat 19 Dec
             time.text = Qt.formatDateTime(n,
-                win.clock24 ? "HH:mm" : "h:mm") }
+                win.clock24 ? "HH:mm" : "h:mm AP") }
         Component.onCompleted: { tick(); clockIn.restart() }
         // Minute-aligned: the lock clock shows HH:mm, so wake on
         // the boundary instead of polling every 10 s all night.
@@ -706,10 +757,12 @@ Window {
                     color: Qt.rgba(0.88, 0.88, 0.90, 1) } }
             MouseArea { anchors.fill: parent
                 onClicked: win.focusAuth() } }
-        Text { visible: win.showNamePhoto !== "Hidden"
+        Text { textFormat: Text.PlainText; visible: win.showNamePhoto !== "Hidden"
                         && !win.nameAndPassword
                Accessible.role: Accessible.StaticText
                Accessible.name: text
+               width: Math.min(implicitWidth, win.width - 32)
+               elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
                text: win.displayName; color: "white"
                style: Text.Outline
                styleColor: Qt.rgba(0,0,0,0.35)
@@ -720,7 +773,8 @@ Window {
         Rectangle { visible: System.authAvailable
                              && win.nameAndPassword
             height: visible ? Math.round(36 * win.u) : 0
-            width: Math.round(230 * win.u); radius: height / 2; color: win.pillGlass
+            width: Math.min(Math.round(230 * win.u), win.width - 32); radius: height / 2; color: win.pillGlass
+            LockGlassSheen {} // batch887 F2 glass, not flat
             border.color: userNameInput.activeFocus
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
@@ -736,8 +790,10 @@ Window {
                 color: win.pillInk; clip: true
                 font.family: Theme.font; font.pixelSize: Math.round(13.5 * win.u)
                 enabled: !System.authenticating
+                maximumLength: 256
+                Keys.onPressed: event => win.noteCaps(event)
                 onAccepted: password.forceActiveFocus() }
-            Text { anchors.left: parent.left; anchors.leftMargin: 18
+            Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 18
                    anchors.verticalCenter: parent.verticalCenter
                    Accessible.ignored: true // placeholder
                    visible: userNameInput.text === ""
@@ -751,7 +807,8 @@ Window {
         // non-empty. No lock glyph, no eye, no hint line.
         Rectangle { visible: System.authAvailable
             height: visible ? Math.round(36 * win.u) : 0
-            width: Math.round(230 * win.u); radius: height / 2; color: win.pillGlass
+            width: Math.min(Math.round(230 * win.u), win.width - 32); radius: height / 2; color: win.pillGlass
+            LockGlassSheen {} // batch887 F2 glass, not flat
             border.color: password.activeFocus
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
@@ -761,9 +818,11 @@ Window {
             TextInput { id: password; anchors.fill: parent
                 Accessible.role: Accessible.EditableText
                 Accessible.name: "Password"
-                Accessible.description: System.authenticating
+                Accessible.description: ShellState.lockError !== "" ? ShellState.lockError
+                    : System.authenticating
                     ? "Verifying" : "Enter password, then Return"
-                anchors.leftMargin: 18; anchors.rightMargin: 18
+                anchors.leftMargin: 18; anchors.rightMargin: password.text !== "" ? 38 : 18 // batch887 F10 dots clear chevron
+                maximumLength: 256
                 horizontalAlignment: TextInput.AlignHCenter
                 verticalAlignment: TextInput.AlignVCenter
                 echoMode: TextInput.Password; color: win.pillInk
@@ -771,27 +830,8 @@ Window {
                 font.family: Theme.font; font.pixelSize: Math.round(13.5 * win.u)
                 enabled: !System.authenticating
                 onAccepted: win.submit()
-                // Caps Lock inference fallback (only used when no
-                // keyboard LED is readable -- System decides).
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_CapsLock) {
-                        if (System.capsLockKnown
-                                && System.capsLockSource
-                                   === "inferred from typing")
-                            System.noteCapsLockInference(!System.capsLock)
-                        System.refreshCapsLock()
-                    } else if (event.text.length === 1) {
-                        var ch = event.text
-                        var upper = ch.toUpperCase(), lower = ch.toLowerCase()
-                        if (upper !== lower) {
-                            var shifted = (event.modifiers
-                                           & Qt.ShiftModifier) !== 0
-                            System.noteCapsLockInference(
-                                (ch === upper) !== shifted)
-                        }
-                    }
-                } }
-            Text { anchors.centerIn: parent
+                Keys.onPressed: event => win.noteCaps(event) }
+            Text { textFormat: Text.PlainText; anchors.centerIn: parent
                    visible: password.text === ""
                    Accessible.ignored: true // placeholder
                    text: System.authenticating ? "Verifying\u2026"
@@ -805,6 +845,9 @@ Window {
                 border.color: Qt.rgba(1,1,1,0.55); border.width: 1
                 Accessible.role: Accessible.Button
                 Accessible.name: "Log in"
+                activeFocusOnTab: ShellState.locked && password.text !== ""
+                Keys.onSpacePressed: win.submit()
+                Keys.onReturnPressed: win.submit()
                 Accessible.onPressAction: win.submit()
                 scale: submitArea.pressed ? Theme.pressScaleIcon : 1
                 Behavior on scale { enabled: !win.reduceMotion
@@ -826,11 +869,11 @@ Window {
         // Raised white 0.65 Light + floatWeight. Pill glass,
         // border, warning ink untouched; no scrim/slab.
         Rectangle { visible: opacity > 0.01
-               opacity: System.authAvailable && win.error !== "" ? 1 : 0
+               opacity: ShellState.lockError !== "" ? 1 : 0 // batch887 F4
                Behavior on opacity { NumberAnimation {
                    duration: win.reduceMotion ? 0 : 200
                    easing.type: Easing.OutQuint } }
-               width: errText.implicitWidth + 28
+               width: Math.min(errText.implicitWidth + 28, win.width - 32)
                height: opacity > 0.01 ? 28 : 0
                Behavior on height { enabled: !win.reduceMotion
                    SpringAnimation { spring: Theme.springPanel
@@ -838,7 +881,7 @@ Window {
                radius: Theme.radiusCard
                color: win.panelGlass; border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
                anchors.horizontalCenter: parent.horizontalCenter
-               Text { id: errText; anchors.centerIn: parent; text: win.error
+               Text { textFormat: Text.PlainText; id: errText; anchors.centerIn: parent; text: win.error
                       Accessible.role: Accessible.StaticText
                       Accessible.name: text
                       color: win.light ? Theme.warningOnLight : Theme.warning
@@ -857,7 +900,7 @@ Window {
                Behavior on opacity { NumberAnimation {
                    duration: win.reduceMotion ? 0 : 200
                    easing.type: Easing.OutQuint } }
-               width: Math.min(sessionText.implicitWidth + 28, 520)
+               width: Math.min(sessionText.implicitWidth + 28, 520, win.width - 32)
                height: opacity > 0.01
                        ? sessionText.implicitHeight + 14 : 0
                Behavior on height { enabled: !win.reduceMotion
@@ -867,8 +910,8 @@ Window {
                color: win.panelGlass
                border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
                anchors.horizontalCenter: parent.horizontalCenter
-               Text { id: sessionText; anchors.centerIn: parent
-                      width: Math.min(implicitWidth, 492)
+               Text { textFormat: Text.PlainText; id: sessionText; anchors.centerIn: parent
+                      width: Math.min(implicitWidth, 492, win.width - 60)
                       wrapMode: Text.Wrap
                       horizontalAlignment: Text.AlignHCenter
                       text: System.sessionActionMessage
@@ -881,7 +924,7 @@ Window {
                       color: win.light ? Theme.warningOnLight : Theme.warning
                       style: win.floatStyle; styleColor: win.floatHalo
                       font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: win.floatWeight } }
-        Text { visible: win.showHints && win.attempts > 0
+        Text { textFormat: Text.PlainText; visible: win.showHints && win.attempts > 0
                Accessible.role: Accessible.StaticText
                Accessible.name: text
                         && System.passwordHint !== ""
@@ -906,7 +949,7 @@ Window {
                 color: win.panelGlass; border.width: 1
                 border.color: Qt.rgba(1, 0.62, 0.04, 0.55)
                 opacity: (System.capsLockKnown && System.capsLock)
-                         || (!System.capsLockKnown && win.attempts >= 2)
+                         || (!System.capsLockKnown && ShellState.lockAttempts >= 2)
                          ? 1 : 0
                 Behavior on opacity { NumberAnimation {
                     duration: win.reduceMotion ? 0 : 200
@@ -917,7 +960,7 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                         color: win.light ? Theme.warningOnLight : Theme.warning
                         anchors.verticalCenter: parent.verticalCenter
                         visible: System.capsLockKnown && System.capsLock }
-                    Text { anchors.verticalCenter: parent.verticalCenter
+                    Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                         Accessible.role: Accessible.StaticText
                         Accessible.name: text
                         text: System.capsLockKnown && System.capsLock
@@ -930,9 +973,11 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                         style: win.floatStyle; styleColor: win.floatHalo
                         font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: win.floatWeight } } } }
-        Text { visible: !System.authAvailable
+        Text { textFormat: Text.PlainText; visible: !System.authAvailable
                Accessible.role: Accessible.StaticText
                Accessible.name: text
+               width: Math.min(implicitWidth, win.width - 32)
+               wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                text: "Password check isn't available in this build, so this screen cannot be unlocked here"
                color: win.floatInk; font.family: Theme.font; font.pixelSize: Theme.callout
                style: win.floatStyle; styleColor: win.floatHalo
@@ -947,6 +992,9 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                                        win.focusAuth() }
                    } }
     // Notifications bottom-left, bodies hidden while locked.
+    // batch886: app/summary (and every Text here) PlainText --
+    // stripMarkup un-escapes &lt;img&gt; to a literal tag and
+    // appName is verbatim; AutoText would fetch it pre-auth.
     Column { anchors.left: parent.left; anchors.leftMargin: 20
              anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
         Repeater { model: win.topNotifs
@@ -961,11 +1009,13 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                         from: 0; to: 1; duration: win.reduceMotion ? 0 : 420
                         easing.type: Easing.OutQuint }
                     running: true }
-                width: 330; height: 58; radius: Theme.cardRadius
+                width: Math.min(330, win.width - 40); height: 58; radius: Theme.cardRadius
                 Accessible.role: Accessible.StaticText
-                Accessible.name: notifItem.modelData.app + ": "
-                    + notifItem.modelData.summary
+                Accessible.name: "Notification from " + notifItem.modelData.app // batch887 F7 no summary leak to AT pre-auth
                 color: win.panelGlass; border.color: win.glassEdge; border.width: 1
+                LockGlassSheen {}
+                MouseArea { anchors.fill: parent; enabled: ShellState.locked
+                            onClicked: win.focusAuth() }
                 Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
 width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
@@ -973,11 +1023,11 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                         width: 17; height: 17; color: "white" } }
                 Column { anchors.left: parent.left; anchors.leftMargin: 58
                          anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                    Text { text: notifItem.modelData.app; color: win.inkSoft
+                    Text { textFormat: Text.PlainText; text: notifItem.modelData.app; color: win.inkSoft
                            Accessible.ignored: true
                            width: 256; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
-                    Text { text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
                            Accessible.ignored: true
                            width: 256; font.family: Theme.font; font.pixelSize: Theme.fontSize } } } } }
     // Power/accessibility pills, summoned only by keyboard
@@ -986,7 +1036,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
     // discs on camera in 2:04 of lock footage).
     Column { anchors.right: parent.right; anchors.rightMargin: 20
              anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
-        Repeater { model: win.moreOpen ? (win.showPowerButtons
+        Repeater { model: ShellState.lockMoreOpen ? (win.showPowerButtons
                     ? ["Sleep", "Restart", "Shut Down", "Accessibility"]
                     : ["Accessibility"]) : []
             Rectangle { id: moreItem; required property string modelData
@@ -1000,7 +1050,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                         from: 0; to: 1; duration: win.reduceMotion ? 0 : 340
                         easing.type: Easing.OutQuint }
                     running: true }
-                width: win.confirmAction === moreItem.modelData ? 208 : 144
+                width: ShellState.lockConfirmAction === moreItem.modelData ? 208 : 144
                 Behavior on width { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.1 } }
@@ -1046,7 +1096,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 Keys.onSpacePressed: moreItem.activate()
                 Keys.onReturnPressed: moreItem.activate()
                 Keys.onEnterPressed: moreItem.activate() // keypad
-                Text { anchors.centerIn: parent; color: win.ink
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent; color: win.ink
                        text: win.confirmAction === moreItem.modelData
                              ? "Confirm " + moreItem.modelData + "?" : moreItem.modelData
                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -1072,7 +1122,9 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 anchors.right: parent.right
                 property bool on: a11yItem.modelData === "Reduce Motion"
                     ? win.reduceMotion : win.reduceTransparency
-                activeFocusOnTab: true
+                activeFocusOnTab: ShellState.locked
+                Keys.onDownPressed: nextItemInFocusChain().forceActiveFocus()
+                Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: a11yItem.modelData
                 Accessible.checked: a11yItem.on
@@ -1080,11 +1132,11 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 Keys.onSpacePressed: a11yItem.activate()
                 Keys.onReturnPressed: a11yItem.activate()
                 Keys.onEnterPressed: a11yItem.activate() // keypad
-                Text { anchors.left: parent.left; anchors.leftMargin: 15
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 15
                        anchors.verticalCenter: parent.verticalCenter
                        text: a11yItem.modelData; color: win.ink
                        font.family: Theme.font; font.pixelSize: Theme.callout }
-                Text { anchors.right: parent.right; anchors.rightMargin: 15
+                Text { textFormat: Text.PlainText; anchors.right: parent.right; anchors.rightMargin: 15
                        anchors.verticalCenter: parent.verticalCenter
                        text: a11yItem.on ? "On" : "Off"
                        color: a11yItem.on ? Theme.accent : win.inkSoft
@@ -1113,29 +1165,34 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
         // disc, no label at rest -- corner stays empty.
         Item { id: moreStop; width: 28; height: 28
             anchors.right: parent.right
-            activeFocusOnTab: true
+            activeFocusOnTab: ShellState.locked
             Accessible.role: Accessible.Button
             Accessible.name: "Power and accessibility options"
+            Accessible.description: ShellState.lockMoreOpen ? "Expanded" : "Collapsed"
             Accessible.onPressAction: moreStop.activate()
             function activate() {
-                win.moreOpen = !win.moreOpen
-                if (!win.moreOpen) {
-                    win.a11yOpen = false; win.confirmAction = "" } }
+                ShellState.lockMoreOpen = !ShellState.lockMoreOpen
+                if (!ShellState.lockMoreOpen) {
+                    ShellState.lockA11yOpen = false; ShellState.lockConfirmAction = "" } }
             Keys.onSpacePressed: moreStop.activate()
             Keys.onReturnPressed: moreStop.activate()
             Keys.onEnterPressed: moreStop.activate()
             Rectangle { anchors.fill: parent; radius: 14
-                color: "transparent"
-                border.color: Theme.focusRing; border.width: 1
-                visible: moreStop.activeFocus } }
+                color: win.panelGlass
+                border.color: Theme.focusRing; border.width: 2
+                visible: moreStop.activeFocus
+                Text { anchors.right: parent.left; anchors.rightMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: "Power and accessibility"; color: win.ink
+                       font.family: Theme.font; font.pixelSize: Theme.callout } } }
     }
-    Shortcut { sequence: "Ctrl+Alt+P"; enabled: win.visible
-        onActivated: { win.moreOpen = !win.moreOpen
-            if (!win.moreOpen) {
-                win.a11yOpen = false; win.confirmAction = "" } } }
-    Shortcut { sequence: "Ctrl+Alt+A"; enabled: win.visible
-        onActivated: { win.moreOpen = true
-            win.a11yOpen = !win.a11yOpen } }
+    Shortcut { sequence: "Ctrl+Alt+P"; enabled: win.visible && ShellState.locked && win.isPrimary && !win.authBusy
+        onActivated: { ShellState.lockMoreOpen = !ShellState.lockMoreOpen
+            if (!ShellState.lockMoreOpen) {
+                ShellState.lockA11yOpen = false; ShellState.lockConfirmAction = "" } } }
+    Shortcut { sequence: "Ctrl+Alt+A"; enabled: win.visible && ShellState.locked && win.isPrimary
+        onActivated: { ShellState.lockMoreOpen = true
+            ShellState.lockA11yOpen = !ShellState.lockA11yOpen } }
     // Lock-ready proof (security P2-2): this output's surface
     // has actually swapped a frame to the compositor. Report
     // per output; System upgrades the marker (guard unmaps)
@@ -1148,17 +1205,18 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
     onVisibleChanged: if (visible) {
         System.refreshCapsLock()
         heroIn.restart(); clockIn.restart(); authIn.restart()
-        win.error = win.qaLockError ? "Incorrect password" : ""
-        win.moreOpen = false; win.a11yOpen = false; win.confirmAction = ""
+        ShellState.lockError = win.qaLockError ? "Incorrect password" : ""
+        if (win.isPrimary) { ShellState.lockMoreOpen = false; ShellState.lockA11yOpen = false
+            ShellState.lockConfirmAction = ""; ShellState.lockAttempts = 0; win.retryAt = 0 } // batch887 F5
         win.refreshNotifs()
         win.light = ShellPrefs.appearanceLight()
         win.refreshWallpaper()
         win.refreshLockPrefs()
         if (ShellPrefs.getString("qa/lock-more", "") === "1") {
-            win.moreOpen = true; win.a11yOpen = true }
+            ShellState.lockMoreOpen = true; ShellState.lockA11yOpen = true }
         password.text = win.qaLockAuth ? "password" : ""
         password.echoMode = TextInput.Password
         userNameInput.text = ""
-        win.focusAuth()
+        if (win.isPrimary) win.focusAuth() // batch887 F1
     }
 }

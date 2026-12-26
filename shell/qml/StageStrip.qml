@@ -208,6 +208,11 @@ Window {
     property bool stageRecent: true
     property bool stageItems: false
     property bool stageWidgets: false
+    // batch900 (security): recent-app name is the .desktop
+    // Name= verbatim (appsmodel scan -> Apps.dock); every Text
+    // sink in this file is PlainText so AutoText never parses
+    // an <img src=...> name and fetches a loopback/LAN URL
+    // merely because the strip is shown on the desktop.
     readonly property var stageRecents: {
         // Stage off (the default): don't walk the Dock list
         // on every dock change for a strip not on screen.
@@ -615,7 +620,7 @@ Window {
         Column { id: stageCol
             width: stageFlick.width
             spacing: 10
-            Text { width: parent.width; text: qsTr("Stage")
+            Text { textFormat: Text.PlainText; width: parent.width; text: qsTr("Stage")
                    textFormat: Text.PlainText
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
@@ -625,7 +630,7 @@ Window {
                    font.family: Theme.font
                    font.pixelSize: Theme.caption; font.bold: true
                    horizontalAlignment: Text.AlignHCenter }
-            Text { width: parent.width
+            Text { textFormat: Text.PlainText; width: parent.width
                    visible: !win.stageRecent && !win.stageItems
                             && !win.stageWidgets
                    text: qsTr("Nothing shown — turn on recent apps, items or widgets in Settings.")
@@ -642,7 +647,7 @@ Window {
                    horizontalAlignment: Text.AlignHCenter }
             Column { width: parent.width; spacing: 8
                 visible: win.stageRecent
-                Text { width: parent.width
+                Text { textFormat: Text.PlainText; width: parent.width
                        visible: win.stageRecents.length === 0
                        text: qsTr("No recent apps yet")
                        textFormat: Text.PlainText
@@ -675,7 +680,7 @@ Window {
                                     color: Theme.off
                                     visible: stageIcon.status
                                              !== Image.Ready
-                                    Text { anchors.centerIn: parent
+                                    Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                         textFormat: Text.PlainText
                                         // F10: codePointAt, not
                                         // charAt (surrogate pairs).
@@ -706,7 +711,7 @@ Window {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 color: Theme.chromeInk
                                 visible: stageApp.modelData.running === true }
-                            Text { width: parent.width
+                            Text { textFormat: Text.PlainText; width: parent.width
                                    Accessible.ignored: true
                                    textFormat: Text.PlainText
                                    text: stageApp.modelData.name
@@ -791,7 +796,7 @@ Window {
                                 color: Theme.chromeInk
                                 visible: stageItem.modelData === "Trash"
                                          && !Apps.trashEmpty }
-                            Text { width: parent.width
+                            Text { textFormat: Text.PlainText; width: parent.width
                                    Accessible.ignored: true
                                    textFormat: Text.PlainText
                                    text: stageItem.modelData
@@ -875,7 +880,7 @@ Window {
                 visible: win.stageWidgets
                 Column { id: stageWidgetCol
                     anchors.fill: parent; spacing: 2
-                    Text { width: parent.width
+                    Text { textFormat: Text.PlainText; width: parent.width
                            Accessible.ignored: true
                            textFormat: Text.PlainText
                            text: win.stageClock
@@ -890,7 +895,7 @@ Window {
                     // no Battery supply found/readable, never a
                     // fabricated mains/plugged-in claim (WidgetsPanel
                     // parity).
-                    Text { width: parent.width
+                    Text { textFormat: Text.PlainText; width: parent.width
                            Accessible.ignored: true
                            textFormat: Text.PlainText
                            text: System.battery >= 0

@@ -33,6 +33,25 @@ GlassWindow {
     // (Shortcut otherwise wins over the focused item's Keys).
     function focusIsBare() { return win.roleOf(win.activeFocusItem)
                                     === Accessible.NoRole }
+    // F10 (batch912): mirror chrome in RTL locales like macOS.
+    LayoutMirroring.enabled: Qt.application.layoutDirection
+                             === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
+    // F3/F5: AT announcement sink (AlertMessage, countdown pattern).
+    property string announceText: ""
+    function announce(msg) { win.announceText = msg }
+    // F2: closing a surface must not strand focus inside it.
+    function closePanel() {
+        win.panelOpen = false
+        gearBtn.forceActiveFocus()
+    }
+    function closeViewer() {
+        win.viewing = null
+        if (Camera.recentPhotos.length > 0)
+            lastThumb.forceActiveFocus()
+        else if (win.device) shutter.forceActiveFocus()
+        else gearBtn.forceActiveFocus()
+    }
     // Tabbing through the settings panel used to walk focus below
     // the Flickable fold, clipped and invisible; reveal it.
     onActiveFocusItemChanged: {
@@ -76,6 +95,13 @@ GlassWindow {
     property bool showGrid: false
     property bool panelOpen: false
     property var viewing: null         // recent photo map or null
+    property var menuItem: null        // recent card for context menu
+    function openRecentMenu(item, anchor) {
+        win.menuItem = item
+        var pt = anchor.mapToItem(null, anchor.width / 2,
+                                  anchor.height / 2)
+        recentMenu.openAt(pt.x, pt.y)
+    }
     // Viewer volume 0..1 + mute live in the backend and
     // persist across launches (level slider + Up/Down keys;
     // mute is separate, so unmuting returns to the chosen
@@ -195,14 +221,24 @@ GlassWindow {
         return Math.max(20 + itemWidth / 2 - win.width / 2,
             Math.min(0, win.width - 332 - (win.width / 2 + itemWidth / 2)))
     }
-    function stepViewing(dir) {
+    readonly property int viewingIndex: {
+        if (!win.viewing) return -1
         var list = Camera.recentPhotos
-        if (!win.viewing || list.length === 0) return
-        var at = -1
         for (var i = 0; i < list.length; i++)
-            if (list[i].path === win.viewing.path) at = i
-        if (at >= 0)
-            win.viewing = list[(at + dir + list.length) % list.length]
+            if (list[i].path === win.viewing.path) return i
+        return -1
+    }
+    function stepViewing(dir) {
+        // F8: clamp at the ends (no silent wrap); chevrons
+        // disable there and the position is announced.
+        var list = Camera.recentPhotos
+        var at = win.viewingIndex
+        if (at < 0) return
+        var next = Math.max(0, Math.min(list.length - 1, at + dir))
+        if (next === at) return
+        win.viewing = list[next]
+        win.announce(qsTr("%1 of %2").arg(next + 1)
+                                     .arg(list.length))
     }
 
     readonly property var device: {
@@ -330,14 +366,19 @@ GlassWindow {
         property var options: []
         property string label: ""
         property string value: ""
+        property string toolTip: ""
+        HoverHandler { id: dsegHover }
+        GlassTooltip { text: dseg.toolTip
+                       shown: dsegHover.hovered }
         Accessible.role: Accessible.Grouping
         Accessible.name: label
         signal changed(string value)
         width: dsegRow.implicitWidth + 8; height: 32; radius: 16
         implicitWidth: width; implicitHeight: 32
         opacity: dseg.enabled ? 1 : 0.4
-        color: Qt.rgba(1, 1, 1, 0.12)
-        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
+        color: Theme.dark ? Qt.rgba(1, 1, 1, 0.12)
+                          : Qt.rgba(0, 0, 0, 0.06)
+        border.color: Theme.hairline; border.width: 1
         Row { id: dsegRow; anchors.centerIn: parent; spacing: 2
             Repeater { model: dseg.options
                 delegate: Rectangle { required property var modelData
@@ -379,11 +420,14 @@ GlassWindow {
                font.pixelSize: Theme.subhead }
     }
 
+    Text { width: 1; height: 1; opacity: 0
+           Accessible.role: Accessible.AlertMessage
+           Accessible.name: win.announceText }
     // ---- full-bleed stage --------------------------------------------
     Rectangle {
         id: stage
         anchors.fill: parent; clip: true
-        color: "#0b0b0f"
+        color: Theme.dark ? "#0b0b0f" : "#e9e9ee"
         // Live preview: QCamera -> CaptureSession -> this sink. The
         // mirror toggle flips the preview to match the saved photo.
         MM.VideoOutput {
@@ -530,6 +574,8 @@ GlassWindow {
                        color: Theme.text
                        font.family: Theme.font
                        font.pixelSize: Theme.callout
+                       Accessible.role: Accessible.AlertMessage
+                       Accessible.name: capText.text
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { id: burstCancel; visible: Camera.burstActive
                        text: qsTr("Cancel")
@@ -581,6 +627,10 @@ GlassWindow {
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
+                       Accessible.role: Accessible.AlertMessage
+                       Accessible.name: Camera.recordingPaused
+                           ? qsTr("Recording paused")
+                           : qsTr("Recording")
                        anchors.verticalCenter: parent.verticalCenter }
                 Text {
                     textFormat: Text.PlainText
@@ -632,6 +682,8 @@ GlassWindow {
                wrapMode: Text.Wrap
                text: Camera.status; color: Qt.rgba(1, 1, 1, 0.82)
                font.family: Theme.font; font.pixelSize: Theme.callout
+               Accessible.role: Accessible.AlertMessage
+               Accessible.name: Camera.status
                lineHeight: 1.35 } }
     }
 
@@ -671,11 +723,13 @@ GlassWindow {
                              win.pickDefaultDevice() } }
             GlassIconButton { icon: "folder"; label: qsTr("Open Pictures")
                 onClicked: Camera.openPictures() }
-            GlassIconButton { icon: "gear"; label: qsTr("Camera settings")
+            GlassIconButton { id: gearBtn; icon: "gear"
+                label: qsTr("Camera settings")
                 selected: win.panelOpen
                 Accessible.checkable: true
                 Accessible.checked: win.panelOpen
-                onClicked: win.panelOpen = !win.panelOpen } }
+                onClicked: win.panelOpen ? win.closePanel()
+                                         : (win.panelOpen = true) } }
     }
 
     // Honest truncation note when Pictures outgrows the
@@ -689,7 +743,7 @@ GlassWindow {
            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
            text: Camera.recentPhotosNote; color: Qt.rgba(1, 1, 1, 0.82)
            font.family: Theme.font; font.pixelSize: Theme.footnote
-           Accessible.role: Accessible.Alert
+           Accessible.role: Accessible.AlertMessage
            Accessible.name: Camera.recentPhotosNote; z: 5 }
 
     // ---- recent filmstrip, floating over the stage --------------------
@@ -786,10 +840,19 @@ GlassWindow {
                         GlassIcon { anchors.centerIn: parent
                            name: "play"; width: 11; height: 11
                            color: "white" } }
+                    Keys.onMenuPressed: win.openRecentMenu(
+                        recentCard.modelData, recentCard)
                     MouseArea { id: recentArea; anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: { recentCard.forceActiveFocus()
-                                     win.viewing = recentCard.modelData } }
+                        acceptedButtons: Qt.LeftButton
+                                         | Qt.RightButton
+                        onClicked: function(mouse) {
+                            recentCard.forceActiveFocus()
+                            if (mouse.button === Qt.RightButton)
+                                win.openRecentMenu(
+                                    recentCard.modelData, recentCard)
+                            else
+                                win.viewing = recentCard.modelData } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("View %1")
                         .arg(recentCard.modelData.name
@@ -800,13 +863,7 @@ GlassWindow {
                         win.viewing = recentCard.modelData } } } }
 
     // ---- floating control capsule -------------------------------------
-    Rectangle { // soft shadow under the floating capsule
-        visible: !!win.device
-        anchors.horizontalCenter: controlCapsule.horizontalCenter
-        y: controlCapsule.y + 5
-        width: controlCapsule.width; height: controlCapsule.height
-        radius: controlCapsule.radius; color: Theme.shadowSoft; z: 9 }
-    Rectangle {
+    GlassCapsule {
         id: controlCapsule
         visible: !!win.device
         anchors.horizontalCenter: parent.horizontalCenter
@@ -965,6 +1022,10 @@ GlassWindow {
                             Behavior on width { NumberAnimation {
                                 duration: Theme.reduceMotion
                                           ? 0 : Theme.fadeMs } } }
+                HoverHandler { id: shutterHover }
+                GlassTooltip { text: shutter.Accessible.name
+                                       + qsTr(" (Space)")
+                               shown: shutterHover.hovered }
                 MouseArea { id: shutterArea; anchors.fill: parent
                             enabled: win.shutterLive || win.countdown > 0
                                      || Camera.burstActive
@@ -1002,7 +1063,7 @@ GlassWindow {
                                     .arg(Camera.recordingDurationText)
                               : Camera.recordingDurationText)
                            : qsTr("Burst ×%1").arg(win.burstCount)
-                       color: "white"
+                       color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
@@ -1022,7 +1083,7 @@ GlassWindow {
     // rendered). A floating dark-glass pill over the stage, like
     // the capture toolbar in the reference, with the selected
     // mode always readable. Settings keeps its own segmented.
-    Rectangle { visible: !!win.device
+    GlassCapsule { visible: !!win.device
                 anchors.top: parent.top
                 anchors.topMargin: Theme.toolbarHeight + 12
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1093,7 +1154,7 @@ GlassWindow {
                                  anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "x"
                                           label: qsTr("Close settings")
-                                          onClicked: win.panelOpen = false } } }
+                                          onClicked: win.closePanel() } } }
                 Column { width: parent.width; spacing: 4
                     Text { text: qsTr("Devices"); color: Theme.muted
                            font.family: Theme.font
@@ -1185,7 +1246,7 @@ GlassWindow {
                                 function() { return win.mode })
                         } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror applies to photos only, and an effect can be exported onto a recording from the viewer. Press V to switch mode, P to pause or resume a recording.")
+                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror applies to photos only, and an effect can be exported onto a recording from the viewer. Press V to switch mode, P to pause or resume a recording. Shortcuts: G grid, T timer, B burst, Shift+B burst interval, E effect, V mode, I settings, Space shutter.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                     Column { width: parent.width; spacing: 6
@@ -1447,7 +1508,7 @@ GlassWindow {
                     Text {
                         textFormat: Text.PlainText
                         width: parent.width; elide: Text.ElideRight
-                           text: !win.viewing ? ""
+                           text: (!win.viewing ? ""
                                : win.viewing.kind === "video"
                                  ? qsTr("Video · %1 KB · %2")
                                        .arg(win.viewing.sizeKb)
@@ -1456,7 +1517,12 @@ GlassWindow {
                                        .arg(win.viewing.width)
                                        .arg(win.viewing.height)
                                        .arg(win.viewing.sizeKb)
-                                       .arg(win.viewing.modified)
+                                       .arg(win.viewing.modified))
+                               + (win.viewingIndex >= 0
+                                  ? qsTr(" · %1 of %2")
+                                        .arg(win.viewingIndex + 1)
+                                        .arg(Camera.recentPhotos.length)
+                                  : "")
                            color: Qt.rgba(1, 1, 1, 0.65)
                            font.family: Theme.font
                            font.pixelSize: Theme.callout } }
@@ -1464,10 +1530,18 @@ GlassWindow {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     GlassIconButton { icon: "chevron-left"
-                                      label: qsTr("Previous photo")
+                        label: win.viewingVideo
+                               ? qsTr("Previous video")
+                               : qsTr("Previous photo")
+                        enabled: win.viewingIndex > 0
                         onClicked: win.stepViewing(-1) }
                     GlassIconButton { icon: "chevron-right"
-                                      label: qsTr("Next photo")
+                        label: win.viewingVideo
+                               ? qsTr("Next video")
+                               : qsTr("Next photo")
+                        enabled: win.viewingIndex >= 0
+                            && win.viewingIndex
+                               < Camera.recentPhotos.length - 1
                         onClicked: win.stepViewing(1) }
                     GlassIconButton { icon: "trash"
                                       label: qsTr("Move to Trash")
@@ -1478,7 +1552,7 @@ GlassWindow {
                                           : qsTr("Open in viewer")
                         onClicked: if (win.viewing) Camera.openPhoto(win.viewing.path) }
                     GlassIconButton { icon: "x"; label: qsTr("Close")
-                        onClicked: win.viewing = null } } }
+                        onClicked: win.closeViewer() } } }
             Item { width: parent.width
                    height: parent.height - 54
                            - (win.viewingVideo ? 160 : 0)
@@ -1586,6 +1660,8 @@ GlassWindow {
                                ? win.viewerError : qsTr("Loading\u2026")
                            color: "white"; font.family: Theme.font
                            font.pixelSize: Theme.fontSize
+                           Accessible.role: Accessible.AlertMessage
+                           Accessible.name: text
                            lineHeight: 1.35 }
                     GlassButton { anchors.horizontalCenter:
                                       parent.horizontalCenter
@@ -1595,8 +1671,8 @@ GlassWindow {
                                       Camera.openPhoto(win.viewing.path) } } }
             // Playback controls (videos only): transport, seek,
             // elapsed/remaining, mute, loop, rate.
-            Row { width: parent.width; spacing: 8
-                  height: win.viewingVideo ? 44 : 0
+            Flow { width: parent.width; spacing: 8
+                  height: win.viewingVideo ? implicitHeight : 0
                   visible: win.viewingVideo
                 GlassIconButton { id: playBtn;
                                   toolTipAbove: true; icon: viewerPlayer.playbackState
@@ -1695,8 +1771,8 @@ GlassWindow {
             // Trim/export (videos only): set in/out at the
             // playhead, pick lossless-keyframe or accurate
             // re-encode, export a new file beside the original.
-            Row { width: parent.width; spacing: 8
-                  height: win.viewingVideo ? 44 : 0
+            Flow { width: parent.width; spacing: 8
+                  height: win.viewingVideo ? implicitHeight : 0
                   visible: win.viewingVideo
                 Text { text: qsTr("Trim")
                        color: "white"; font.family: Theme.font
@@ -1774,8 +1850,8 @@ GlassWindow {
             // Effect export (videos only): the stills effects
             // baked into a new copy of the whole video. Always
             // a re-encode; the original stays untouched.
-            Row { width: parent.width; spacing: 8
-                  height: win.viewingVideo ? 44 : 0
+            Flow { width: parent.width; spacing: 8
+                  height: win.viewingVideo ? implicitHeight : 0
                   visible: win.viewingVideo
                 Text { text: qsTr("Effect")
                        color: "white"; font.family: Theme.font
@@ -1832,9 +1908,25 @@ GlassWindow {
                        color: Qt.rgba(1, 1, 1, 0.65)
                        font.family: Theme.font
                        font.pixelSize: Theme.callout } } }
-        MouseArea { anchors.fill: parent; z: -1
-                    onClicked: win.viewing = null }
+        // F4: no click-to-close -- image/chrome clicks never
+        // dismiss (macOS Photos/QuickTime); Close/Esc only.
     }
+    GlassContextMenu { id: recentMenu
+        model: [{ label: qsTr("View"), id: "view" },
+                { label: qsTr("Open in Default App"), id: "open" },
+                { separator: true },
+                { label: qsTr("Move to Trash"), id: "trash",
+                  danger: true }]
+        onTriggered: function(index, id) {
+            if (!win.menuItem) return
+            if (id === "view") win.viewing = win.menuItem
+            else if (id === "open")
+                Camera.openPhoto(win.menuItem.path)
+            else if (id === "trash") {
+                win.viewing = win.menuItem
+                trashDialog.open()
+            }
+        } }
     GlassDialog {
         id: trashDialog
         destructive: true
@@ -1846,7 +1938,7 @@ GlassWindow {
         confirmLabel: qsTr("Move to Trash")
         onConfirmed: if (win.viewing) {
             var p = win.viewing.path
-            win.viewing = null
+            win.closeViewer()
             Camera.moveToTrash(p)
         }
     }
@@ -1856,8 +1948,8 @@ GlassWindow {
                         || win.panelOpen || Camera.burstActive)
                onActivated: Camera.burstActive ? Camera.cancelBurst()
                             : win.countdown > 0 ? win.cancelCountdown()
-                            : win.viewing !== null ? (win.viewing = null)
-                            : (win.panelOpen = false) }
+                            : win.viewing !== null ? win.closeViewer()
+                            : win.closePanel() }
     Shortcut { sequence: "Space"
                enabled: win.viewing === null && !win.panelOpen
                         && win.focusIsBare()
@@ -1868,16 +1960,22 @@ GlassWindow {
                         && win.focusIsBare()
                onActivated: win.toggleViewerPlayback() }
     Shortcut { sequence: "K"; enabled: win.viewingVideo && !trashDialog.shown
+                   && win.focusIsBare()
                onActivated: win.toggleViewerPlayback() }
     Shortcut { sequence: "J"; enabled: win.viewingVideo && !trashDialog.shown
+                   && win.focusIsBare()
                onActivated: win.skipViewer(-10000) }
     Shortcut { sequence: "L"; enabled: win.viewingVideo && !trashDialog.shown
+                   && win.focusIsBare()
                onActivated: win.skipViewer(10000) }
     Shortcut { sequence: "I"; enabled: win.viewingVideo && !trashDialog.shown
+                   && win.focusIsBare()
                onActivated: win.setTrimStart() }
     Shortcut { sequence: "O"; enabled: win.viewingVideo && !trashDialog.shown
+                   && win.focusIsBare()
                onActivated: win.setTrimEnd() }
     Shortcut { sequence: "M"; enabled: win.viewingVideo && !trashDialog.shown
+                   && win.focusIsBare()
                onActivated: Camera.setViewerMuted(!Camera.viewerMuted) }
     // Arrow shortcuts must not steal keys from a focused seek /
     // volume slider (Left/Right there scrub, Up/Down set level);
@@ -1900,38 +1998,77 @@ GlassWindow {
                    && win.roleOf(win.activeFocusItem)
                       !== Accessible.Slider
                onActivated: win.stepViewing(1) }
-    Shortcut { sequence: "G"; enabled: win.viewing === null
-               onActivated: win.showGrid = !win.showGrid }
-    Shortcut { sequence: "T"; enabled: win.viewing === null
-               onActivated: win.timerSeconds =
+    // F3: bare cycles only with no panel/viewer, bare focus and
+    // a device present (capsule/mode pill hidden otherwise);
+    // every cycle announces its new value.
+    Shortcut { sequence: "G"
+               enabled: win.viewing === null && !win.panelOpen
+                        && !!win.device && win.focusIsBare()
+               onActivated: { win.showGrid = !win.showGrid
+                   win.announce(win.showGrid ? qsTr("Grid on")
+                                             : qsTr("Grid off")) } }
+    Shortcut { sequence: "T"
+               enabled: win.viewing === null && !win.panelOpen
+                        && !!win.device && win.focusIsBare()
+               onActivated: { win.timerSeconds =
                    win.timerSeconds === 0 ? 3
-                   : (win.timerSeconds === 3 ? 10 : 0) }
-    Shortcut { sequence: "B"; enabled: win.viewing === null
-               onActivated: win.burstCount =
+                   : (win.timerSeconds === 3 ? 10 : 0)
+                   win.announce(win.timerSeconds === 0
+                       ? qsTr("Timer off")
+                       : qsTr("Timer %1 seconds")
+                             .arg(win.timerSeconds)) } }
+    Shortcut { sequence: "B"
+               enabled: win.viewing === null && !win.panelOpen
+                        && !!win.device && win.focusIsBare()
+               onActivated: { win.burstCount =
                    win.burstCount === 1 ? 5
                    : (win.burstCount === 5 ? 10
-                      : (win.burstCount === 10 ? 20 : 1)) }
-    Shortcut { sequence: "Shift+B"; enabled: win.viewing === null
-               onActivated: win.burstIntervalMs =
+                      : (win.burstCount === 10 ? 20 : 1))
+                   win.announce(win.burstCount === 1
+                       ? qsTr("Burst off")
+                       : qsTr("Burst %1 photos")
+                             .arg(win.burstCount)) } }
+    Shortcut { sequence: "Shift+B"
+               enabled: win.viewing === null && !win.panelOpen
+                        && !!win.device && win.focusIsBare()
+               onActivated: { win.burstIntervalMs =
                    win.burstIntervalMs === 0 ? 500
                    : (win.burstIntervalMs === 500 ? 1000
                       : (win.burstIntervalMs === 1000 ? 2000
                          : (win.burstIntervalMs === 2000 ? 5000
                             : (win.burstIntervalMs === 5000
-                                   ? 10000 : 0)))) }
-    Shortcut { sequence: "E"; enabled: win.viewing === null
-               onActivated: win.effect =
+                                   ? 10000 : 0))))
+                   win.announce(qsTr("Burst interval %1")
+                       .arg(win.burstIntervalMs === 0
+                            ? qsTr("fastest")
+                            : qsTr("%1 seconds")
+                                  .arg(win.burstIntervalMs / 1000))) } }
+    Shortcut { sequence: "E"
+               enabled: win.viewing === null && !win.panelOpen
+                        && !!win.device && win.focusIsBare()
+               onActivated: { win.effect =
                    win.effect === "" ? "mono"
                    : (win.effect === "mono" ? "sepia"
-                      : (win.effect === "sepia" ? "vivid" : "")) }
-    Shortcut { sequence: "V"; enabled: win.viewing === null
-               onActivated: win.setMode(win.mode === "video"
-                                        ? "photo" : "video") }
+                      : (win.effect === "sepia" ? "vivid" : ""))
+                   win.announce(win.effect === ""
+                       ? qsTr("Effect none")
+                       : qsTr("Effect %1").arg(win.effect)) } }
+    Shortcut { sequence: "V"
+               enabled: win.viewing === null && !win.panelOpen
+                        && !!win.device && win.focusIsBare()
+               onActivated: { win.setMode(win.mode === "video"
+                                        ? "photo" : "video")
+                   win.announce(win.mode === "video"
+                                ? qsTr("Video mode")
+                                : qsTr("Photo mode")) } }
     Shortcut { sequence: "P"
                enabled: win.viewing === null && Camera.recording
+                        && win.focusIsBare()
                onActivated: Camera.togglePauseRecording() }
-    Shortcut { sequence: "I"; enabled: win.viewing === null
-               onActivated: win.panelOpen = !win.panelOpen }
+    Shortcut { sequence: "I"
+               enabled: win.viewing === null && win.focusIsBare()
+               onActivated: win.panelOpen ? win.closePanel()
+                                          : (win.panelOpen = true) }
     Shortcut { sequence: "Ctrl+R"
                onActivated: { Camera.refresh(); win.pickDefaultDevice() } }
 }

@@ -43,7 +43,7 @@ Window {
     visible: open; color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
-    width: win.view === "add" ? 640 : 339
+    width: Math.min(win.view === "add" ? 640 : 339, win.screen ? Math.max(280, win.screen.width - 24) : 640) // batch892 F9 clamp
     Behavior on width { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
@@ -51,11 +51,12 @@ Window {
     // panel, no dead slab): topMargin 40 + bottom margin 8 + column
     // margins 28. The hidden status line still counts in mainCol's
     // implicitHeight, so subtract it while empty.
-    height: win.view === "main" || win.view === "edit"
+    height: Math.min(win.view === "main" || win.view === "edit"
             ? 53 + mainCol.implicitHeight
               + (win.view === "edit" ? 140 : 0)
             : win.view === "add" ? 560
-            : 53 + detailCol.implicitHeight
+            : 53 + detailCol.implicitHeight,
+            win.screen ? Math.max(320, win.screen.height - 60) : 9999) // batch892 F9 clamp
     Behavior on height { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
@@ -167,6 +168,9 @@ Window {
         property: "detailCascade"; from: 0; to: 1
         duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
     onViewChanged: {
+        if (win.activeFocusItem && win.lastView === "main"
+                && win.view !== "main" && win.view !== "edit")
+            { var m = win.focusReturn; m[win.view] = win.activeFocusItem; win.focusReturn = m; win.originDetail = win.view }
         // Status belongs to the pane that raised it: a main-pane
         // note must not carry into a detail pane, nor a detail
         // error back to main (batch34 re-test PARTIAL). Clear
@@ -178,9 +182,15 @@ Window {
         if (win.view === "wifi") System.scanWifi()
         else if (win.view === "bluetooth") System.scanBluetooth()
         win.nightShiftOn = System.nightShiftEnabled()
+        win.announce(win.view === "main" ? "Control Centre"
+            : win.view === "add" ? "Add Controls"
+            : win.view === "edit" ? "Edit Controls"
+            : win.view.charAt(0).toUpperCase() + win.view.slice(1))
+        if (win.open) Qt.callLater(win.focusForView)
         if (win.open) {
         if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
-        else detailCascadeAnim.restart() } }
+        else detailCascadeAnim.restart() }
+        win.lastView = win.view }
     onOpenChanged: { win.nightShiftOn = System.nightShiftEnabled()
                       }
     // Menu-bar Wi-Fi icon lands here on the Wi-Fi detail
@@ -255,6 +265,95 @@ Window {
         { key: "screenshot", label: "Screenshot", icon: "screenshot", cat: "Utilities" } ]
     property string pickerCat: "All Controls"
     property string pickerQuery: ""
+
+    // batch892 (Testing batch888 F1-F10): focus lifecycle,
+    // spatial/type-ahead nav, plain-text external names,
+    // live announcements, RTL mirroring. jo hai wahi kro:
+    // no new controls/options, same macOS CC grammar.
+    readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
+    property string announceText: ""
+    property var focusReturn: ({})
+    property string lastView: "main"
+    property string originDetail: ""
+    property string typeBuffer: ""
+    function clean(v) { return String(v === undefined || v === null ? "" : v).replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "") }
+    function announce(msg) { if (msg !== "") win.announceText = win.clean(msg) }
+    onStatusChanged: win.announce(win.status)
+    readonly property bool anyShown: { for (var i = 0; i < win.catalogue.length; ++i) if (win.isShown(win.catalogue[i].key)) return true; return false }
+    readonly property var pickerResults: win.catalogue.filter(function(c) {
+        return (win.pickerCat === "All Controls" || c.cat === win.pickerCat)
+            && (win.pickerQuery === "" || c.label.toLowerCase().indexOf(win.pickerQuery) >= 0) })
+    function resetPicker() { win.pickerQuery = ""; win.pickerCat = "All Controls"; if (pickerSearch) pickerSearch.text = "" }
+    function focusItem(it) { if (it && it.visible && it.enabled !== false) { it.forceActiveFocus(); return true } return false }
+    function focusForView() {
+        if (!win.open || !Theme.keyboardNavigation) return
+        if (win.view === "add") { win.focusItem(pickerSearch); return }
+        if (win.view !== "main" && win.view !== "edit") { win.focusItem(backBtn); return }
+        var back = win.focusReturn[win.originDetail]
+        if (win.view === "main" && back && win.focusItem(back)) return
+        if (win.focusItem(wifiTile) || win.focusItem(btTile)
+                || win.focusItem(focusTile) || win.focusItem(editBtn)) return
+        win.focusItem(emptyMainAdd)
+    }
+    function goBack() { win.view = "main" } // focus restored in onViewChanged via focusReturn
+    function collectFocus(item, out) {
+        if (!item) return out
+        if (item.activeFocusOnTab && item.visible && item.enabled !== false && item.width > 0) out.push(item)
+        var ch = item.children || []
+        for (var i = 0; i < ch.length; ++i) win.collectFocus(ch[i], out)
+        return out
+    }
+    function moveFocusSpatial(dx, dy) {
+        var pane = win.view === "add" ? pickerPane
+            : (win.view === "main" || win.view === "edit") ? mainPane : detailPane
+        var items = win.collectFocus(pane, [])
+        var cur = win.activeFocusItem
+        if (!cur || items.indexOf(cur) < 0) { win.focusForView(); return true }
+        var cp = cur.mapToItem(viewport, cur.width / 2, cur.height / 2)
+        var best = null, bestScore = 1e18
+        for (var i = 0; i < items.length; ++i) {
+            var it = items[i]; if (it === cur) continue
+            var pp = it.mapToItem(viewport, it.width / 2, it.height / 2)
+            var vx = pp.x - cp.x, vy = pp.y - cp.y
+            if (dx !== 0 && vx * dx <= 4) continue
+            if (dy !== 0 && vy * dy <= 4) continue
+            var score = Math.abs(dx !== 0 ? vx : vy) + Math.abs(dx !== 0 ? vy : vx) * 3
+            if (score < bestScore) { bestScore = score; best = it }
+        }
+        if (best) best.forceActiveFocus()
+        return true
+    }
+    function typeAhead(ch) {
+        win.typeBuffer = (win.typeBuffer + ch.toLowerCase()).slice(-12)
+        var pane = win.view === "add" ? pickerPane
+            : (win.view === "main" || win.view === "edit") ? mainPane : detailPane
+        var items = win.collectFocus(pane, [])
+        for (var i = 0; i < items.length; ++i) {
+            var nm = ""
+            try { nm = items[i].Accessible.name || "" } catch (e) {}
+            if (String(nm).toLowerCase().indexOf(win.typeBuffer) === 0) {
+                items[i].forceActiveFocus(); return true }
+        }
+        win.typeBuffer = ch.toLowerCase(); return false
+    }
+    function duplicateSuffix(list, idx, key) {
+        var name = list[idx] ? list[idx][key] : "", count = 0, occ = 0
+        for (var i = 0; i < list.length; ++i) if (list[i][key] === name) { count++; if (i <= idx) occ++ }
+        return count > 1 ? " \u00b7 #" + occ + " of " + count : ""
+    }
+    function ensureDeviceVisible(row) {
+        if (!row || !deviceFlick) return
+        var y = row.mapToItem(deviceCol, 0, 0).y
+        if (y < deviceFlick.contentY) deviceFlick.contentY = y
+        else if (y + row.height > deviceFlick.contentY + deviceFlick.height)
+            deviceFlick.contentY = y + row.height - deviceFlick.height
+    }
+    function scrollDevices(frac) {
+        if (!deviceFlick) return
+        var maxY = Math.max(0, deviceFlick.contentHeight - deviceFlick.height)
+        deviceFlick.contentY = frac < 0 ? 0 : frac > 1 ? maxY
+            : Math.max(0, Math.min(maxY, deviceFlick.contentY + frac * deviceFlick.height))
+    }
     function pref(key, fallback) {
         return ShellPrefs.getString("cc/" + key, fallback ? "1" : "0") === "1"
     }
@@ -1020,7 +1119,7 @@ Window {
         Accessible.checked: tile.on && tile.available
         Accessible.disabled: !tile.live
         Accessible.focusable: tile.live
-        Accessible.name: tile.label
+        Accessible.name: win.clean(tile.label)
             + (tile.subtitle !== "" ? ", " + tile.subtitle : "")
         Accessible.description: tile.expandable
             ? "Click to turn " + (tile.on ? "off" : "on")
@@ -1330,8 +1429,15 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: Accessible.Button
-        Accessible.name: drow.label
-            + (drow.subtitle !== "" ? ". " + drow.subtitle : "")
+        Accessible.name: win.clean(drow.label)
+            + (drow.subtitle !== "" ? ". " + win.clean(drow.subtitle) : "")
+        Accessible.description: win.clean(drow.label) // batch892 F6 full name
+        onActiveFocusChanged: if (activeFocus) win.ensureDeviceVisible(drow)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_PageDown) { win.scrollDevices(0.9); event.accepted = true }
+            else if (event.key === Qt.Key_PageUp) { win.scrollDevices(-0.9); event.accepted = true }
+            else if (event.key === Qt.Key_Home) { win.scrollDevices(-2); event.accepted = true }
+            else if (event.key === Qt.Key_End) { win.scrollDevices(2); event.accepted = true } }
         Accessible.onPressAction: drow.clicked()
         activeFocusOnTab: Theme.keyboardNavigation
         Keys.onSpacePressed: drow.clicked()
@@ -1382,6 +1488,15 @@ Window {
             anchors.right: parent.right; anchors.rightMargin: 15
             anchors.verticalCenter: parent.verticalCenter
             haloColor: win.ccHalo; color: win.ccMuted }
+        HoverHandler { id: drowHover }
+        Rectangle { id: fullNameTip; z: 9 // batch892 F6 long-name route
+            visible: (drowHover.hovered || drow.activeFocus) && drow.label.length > 28
+            anchors.left: parent.left; anchors.leftMargin: 12
+            anchors.bottom: parent.top; anchors.bottomMargin: 4
+            width: Math.min(parent.width - 24, tipText.implicitWidth + 16); height: 26; radius: 8
+            color: Theme.glassStrong; border.color: win.ccBorder; border.width: 1
+            Text { textFormat: Text.PlainText; id: tipText; anchors.centerIn: parent; text: win.clean(drow.label)
+                color: win.ccInk; font.family: Theme.font; font.pixelSize: 13 } }
         MouseArea { id: drowArea; anchors.fill: parent
             hoverEnabled: true
             onClicked: drow.clicked() }
@@ -1398,7 +1513,7 @@ Window {
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
                 onClicked: ShellState.closePanel("controlcentre") }
-    GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
+    GlassPanel { id: panel; Accessible.role: Accessible.Pane; Accessible.name: "Control Centre" // batch892 F8 color: "transparent"; borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
@@ -1417,6 +1532,17 @@ Window {
         anchors.topMargin: 45; anchors.bottomMargin: 8
 
         Item { id: viewport; anchors.fill: parent; clip: true
+            LayoutMirroring.enabled: win.rtl; LayoutMirroring.childrenInherit: true // batch892 F10
+            Text { textFormat: Text.PlainText; id: liveRegion; visible: false; text: win.announceText // batch892 F8 live region
+                Accessible.role: Accessible.AlertMessage; Accessible.name: win.announceText }
+            Keys.onPressed: event => { // batch892 F2 spatial + type-ahead (focused control handles first)
+                if (event.key === Qt.Key_Down) event.accepted = win.moveFocusSpatial(0, 1)
+                else if (event.key === Qt.Key_Up) event.accepted = win.moveFocusSpatial(0, -1)
+                else if (event.key === Qt.Key_Left && win.view !== "main") event.accepted = win.moveFocusSpatial(win.rtl ? 1 : -1, 0)
+                else if (event.key === Qt.Key_Right && win.view !== "main") event.accepted = win.moveFocusSpatial(win.rtl ? -1 : 1, 0)
+                else if (event.text && event.text.length === 1 && /[a-zA-Z0-9]/.test(event.text)
+                         && !(win.activeFocusItem && win.activeFocusItem.objectName === "pickerSearch"))
+                    event.accepted = win.typeAhead(event.text) }
             // Main pane slides left out; detail slides in from the right.
             Item { id: mainPane; width: viewport.width; height: viewport.height
                 // Batch105: visible toggled with the view, so the
@@ -1450,7 +1576,9 @@ Window {
                 // hit ring to -12) render whole inside the
                 // clipped viewport instead of losing their
                 // corner; main view geometry untouched.
-                Column { id: mainCol; anchors.fill: parent; spacing: 12
+                Flickable { id: mainFlick; anchors.fill: parent; clip: true // batch892 F9 short-display scroll
+                    contentHeight: mainCol.implicitHeight; boundsBehavior: Flickable.StopAtBounds
+                Column { id: mainCol; width: mainFlick.width; spacing: 12
                     anchors.leftMargin: win.view === "edit" ? 6 : 0
                     anchors.topMargin: win.view === "edit" ? 6 : 0
                     // Rows 1-2: Wi-Fi + Bluetooth pills left (the
@@ -1471,7 +1599,7 @@ Window {
                             // unavailable label, but inert
                             // (batch757 F5); list reads
                             // "No networks found".
-                            Capsule { width: parent.width
+                            Capsule { id: wifiTile; width: parent.width
                                 visible: win.isShown("wifi")
                                 editKey: "wifi"
                                 label: "Wi-Fi"; icon: "wifi"
@@ -1490,7 +1618,7 @@ Window {
                                     System.setWifi(!System.wifiOn) ? ""
                                     : "Wi-Fi couldn't change"
                                 onExpanded: win.view = "wifi" }
-                            Capsule { width: parent.width
+                            Capsule { id: btTile; width: parent.width
                                 visible: win.isShown("bluetooth")
                                 editKey: "bluetooth"
                                 label: "Bluetooth"; icon: "bluetooth"
@@ -1529,14 +1657,14 @@ Window {
                             border.width: nowPlaying.activeFocus ? 1 : 1
                             Accessible.role: Accessible.Button
                             Accessible.name: Mpris.available
-                                ? "Now Playing. " + (Mpris.title !== ""
+                                ? "Now Playing. " + win.clean(Mpris.title !== ""
                                       ? Mpris.title : "Unknown title")
                                   + (Mpris.artist !== ""
-                                      ? " by " + Mpris.artist : "")
+                                      ? " by " + win.clean(Mpris.artist) : "")
                                   + ". " + Mpris.playbackStatus + "."
                                 : "Now Playing. Nothing playing. Open Music."
-                            Accessible.onPressAction: nowPlaying.activate()
-                            activeFocusOnTab: Theme.keyboardNavigation
+                            Accessible.ignored: true // batch892 card: transport is the one Tab/AT stop (F2)
+                            activeFocusOnTab: false
                             Keys.onSpacePressed: nowPlaying.activate()
                             Keys.onReturnPressed: nowPlaying.activate()
                             Keys.onEnterPressed: nowPlaying.activate()
@@ -1623,7 +1751,7 @@ Window {
                                                 ? Mpris.canNext
                                                 : Mpris.canPlayPause
                                             width: 28; height: 28
-                                            opacity: transport.usable ? 1 : 0.55
+                                            opacity: 1 // batch892 transport glyph-dim only (F7), tile never greys
                                             Behavior on opacity {
                                                 NumberAnimation {
                                                     duration: Theme.fadeMs } }
@@ -1695,7 +1823,7 @@ Window {
                                                 width: transport.modelData === "play"
                                                        ? 23 : 21
                                                 height: width
-                                                tint: win.ccInk
+                                                tint: transport.usable ? win.ccInk : win.ccMuted
                                                 haloColor: win.ccHalo }
                                             MouseArea { id: transportArea
                                                 anchors.fill: parent
@@ -1706,9 +1834,7 @@ Window {
                                 }
                             }
                             MouseArea { id: npArea; anchors.fill: parent; z: -1
-                                onClicked: if (!Mpris.available) {
-                                    ShellState.closeOverlays()
-                                    Apps.launchExec("glass-music") } }
+                                onClicked: nowPlaying.activate() } // batch892 F7 same verb mouse/key/AT
                         }
                         }
                     }
@@ -1758,7 +1884,7 @@ Window {
                             onClicked: {
                                 ShellState.closeOverlays()
                                 Apps.launchExec("glass-screenshot") } }
-                        Capsule { width: parent.width
+                        Capsule { id: focusTile; width: parent.width
                                 - (win.isShown("stage") ? 70 : 0)
                                 - (win.isShown("dark") ? 70 : 0)
                                 - (win.isShown("screenshot") ? 70 : 0)
@@ -1798,10 +1924,25 @@ Window {
                         // began a few px high (over the label row,
                         // missing the slider) released as a click
                         // and opened Display instead of dragging.
-                        MouseArea { anchors.top: parent.top
+                        Item { id: displayHeader; anchors.top: parent.top // batch892 F3 real button
                             anchors.left: parent.left
                             anchors.right: parent.right; height: 30
                             enabled: !win.editing
+                            activeFocusOnTab: Theme.keyboardNavigation && !win.editing
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Display details"
+                            Accessible.onPressAction: win.view = "display"
+                            Keys.onSpacePressed: win.view = "display"
+                            Keys.onReturnPressed: win.view = "display"
+                            Keys.onEnterPressed: win.view = "display"
+                            Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 12
+                                color: "transparent"; visible: displayHeader.activeFocus
+                                border.color: Theme.focusRing; border.width: Theme.focusBorderWidth }
+                            GlassUI.GlassIcon { name: win.rtl ? "chevron-left" : "chevron-right"
+                                width: 13; height: 13; anchors.right: parent.right
+                                anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                                haloColor: win.ccHalo; color: win.ccMuted }
+                            MouseArea { anchors.fill: parent
                             property real pressX: 0
                             property real pressY: 0
                             property bool dragged: false
@@ -1812,8 +1953,8 @@ Window {
                                         || Math.abs(e.y - pressY) > 6)
                                     dragged = true }
                             onClicked: if (!dragged)
-                                           win.view = "display" }
-                        Text { anchors.left: parent.left; anchors.leftMargin: 16
+                                           win.view = "display" } }
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 16
                             style: win.ccTextStyle; styleColor: win.ccHalo
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: win.ccInk
@@ -1864,10 +2005,25 @@ Window {
                             hostRadius: soundCard.radius }
                         CcGlass { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "sound"; editName: "Sound" }
-                        MouseArea { anchors.top: parent.top
+                        Item { id: soundHeader; anchors.top: parent.top // batch892 F3 real button
                             anchors.left: parent.left
                             anchors.right: parent.right; height: 30
                             enabled: !win.editing
+                            activeFocusOnTab: Theme.keyboardNavigation && !win.editing
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Sound details"
+                            Accessible.onPressAction: win.view = "sound"
+                            Keys.onSpacePressed: win.view = "sound"
+                            Keys.onReturnPressed: win.view = "sound"
+                            Keys.onEnterPressed: win.view = "sound"
+                            Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 12
+                                color: "transparent"; visible: soundHeader.activeFocus
+                                border.color: Theme.focusRing; border.width: Theme.focusBorderWidth }
+                            GlassUI.GlassIcon { name: win.rtl ? "chevron-left" : "chevron-right"
+                                width: 13; height: 13; anchors.right: parent.right
+                                anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                                haloColor: win.ccHalo; color: win.ccMuted }
+                            MouseArea { anchors.fill: parent
                             property real pressX: 0
                             property real pressY: 0
                             property bool dragged: false
@@ -1878,8 +2034,8 @@ Window {
                                         || Math.abs(e.y - pressY) > 6)
                                     dragged = true }
                             onClicked: if (!dragged)
-                                           win.view = "sound" }
-                        Text { anchors.left: parent.left; anchors.leftMargin: 16
+                                           win.view = "sound" } }
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 16
                             style: win.ccTextStyle; styleColor: win.ccHalo
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Sound"; color: win.ccInk
@@ -1936,7 +2092,7 @@ Window {
                            opacity: win.stages[5]
                            anchors.horizontalCenter: parent.horizontalCenter
                            horizontalAlignment: Text.AlignHCenter
-                           width: parent.width; elide: Text.ElideRight
+                           width: parent.width; wrapMode: Text.Wrap // batch892 status
                            font.family: Theme.font; font.pixelSize: Theme.subhead }
                     // Edit mode (video 01:59): same grid in place,
                     // minus badges (on each control), 8 empty slot
@@ -1971,12 +2127,8 @@ Window {
                                 // Empty slots are Add targets, not
                                 // dead blank circles (batch3 t28):
                                 // + glyph, click opens the picker.
-                                Accessible.role: Accessible.Button
-                                Accessible.name: "Add a control"
-                                Accessible.onPressAction: win.view = "add"
-                                activeFocusOnTab: Theme.keyboardNavigation
-                                Keys.onSpacePressed: win.view = "add"
-                                Keys.onReturnPressed: win.view = "add"
+                                Accessible.ignored: true // batch892 slot mouse-only, Add Controls is sole stop (F2)
+                                activeFocusOnTab: false // batch892 slot
                                 CcGlass { anchors.fill: parent
                                           radius: 39; opacity: 0.55 }
                                 Column { anchors.centerIn: parent
@@ -1987,7 +2139,7 @@ Window {
                                         name: "plus"; width: 18; height: 18
                                         color: win.ccInk
                                         haloColor: win.ccHalo }
-                                    Text { anchors.horizontalCenter:
+                                    Text { textFormat: Text.PlainText; anchors.horizontalCenter:
                                                parent.horizontalCenter
                                            style: win.ccTextStyle; styleColor: win.ccHalo
                                            text: "Add"; color: win.ccMuted
@@ -1997,6 +2149,20 @@ Window {
                                 HoverHandler { id: slotHover }
                                 MouseArea { anchors.fill: parent
                                     onClicked: win.view = "add" } } } }
+                    Rectangle { id: emptyMainAdd; visible: !win.anyShown && win.view === "main" // batch892 F9
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 180; height: 36; radius: 18; color: win.ccGlass
+                        border.color: emptyMainAdd.activeFocus ? Theme.focusRing : win.ccBorder; border.width: 1
+                        Accessible.role: Accessible.Button; Accessible.name: "Add a control"
+                        Accessible.onPressAction: win.view = "add"
+                        activeFocusOnTab: Theme.keyboardNavigation && visible
+                        Keys.onSpacePressed: win.view = "add"
+                        Keys.onReturnPressed: win.view = "add"
+                        Keys.onEnterPressed: win.view = "add"
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "Add a control"; color: win.ccInk
+                            style: win.ccTextStyle; styleColor: win.ccHalo
+                            font.family: Theme.font; font.pixelSize: 14; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: win.view = "add" } }
                     Row { anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 8
                         opacity: win.stages[5]
@@ -2064,7 +2230,7 @@ Window {
                                 hostRadius: editBtn.radius }
                             CcGlass { anchors.fill: parent; radius: 15
                                 veil: editBtn.color }
-                            Text { id: editText; anchors.centerIn: parent
+                            Text { textFormat: Text.PlainText; id: editText; anchors.centerIn: parent
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
@@ -2078,8 +2244,9 @@ Window {
                                     win.view === "edit" ? "main" : "edit" } }
                     }
                 }
-            }
-
+                }
+                GlassScrollBar { target: mainFlick; anchors.right: parent.right
+                    anchors.top: parent.top; anchors.bottom: parent.bottom } }
             // Batch802 F6: brief pointer shield over the
             // reflowed grid after a badge removal, so a
             // double-tap's second hit cannot remove whatever
@@ -2114,7 +2281,7 @@ Window {
                     Row { spacing: 10
                         opacity: win.detailStages[0]
                         transform: Translate { x: (1 - win.detailStages[0]) * 10 }
-                        Rectangle { width: 30; height: 30; radius: 15
+                        Rectangle { id: backBtn; width: 30; height: 30; radius: 15
                             color: backHover.hovered ? win.ccGlassHover : win.ccGlass
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
@@ -2125,14 +2292,14 @@ Window {
                                 damping: Theme.springDamping; epsilon: 0.002 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Back to Control Centre"
-                            Accessible.onPressAction: win.view = "main"
+                            Accessible.onPressAction: win.goBack()
                             activeFocusOnTab: Theme.keyboardNavigation
                             border.color: activeFocus ? Theme.focusRing
                                                       : win.ccBorder
                             border.width: activeFocus ? 1 : 1
-                            Keys.onSpacePressed: win.view = "main"
-                            Keys.onReturnPressed: win.view = "main"
-                            Keys.onEnterPressed: win.view = "main"
+                            Keys.onSpacePressed: win.goBack()
+                            Keys.onReturnPressed: win.goBack()
+                            Keys.onEnterPressed: win.goBack()
                             CcPieceShadow { hostHeight: parent.height
                                 hostRadius: parent.radius }
                             CcGlass { anchors.fill: parent; radius: 15 }
@@ -2142,14 +2309,14 @@ Window {
                             // the mint/lavender band beside the
                             // haloed detail title; ccHalo.
                             GlassUI.GlassIcon { anchors.centerIn: parent
-                                name: "chevron-left"; width: 16; height: 16
+                                name: win.rtl ? "chevron-right" : "chevron-left"; width: 16; height: 16
                                 haloColor: win.ccHalo
                                 color: win.ccInk }
                             HoverHandler { id: backHover }
                             MouseArea { id: backArea; anchors.fill: parent
                                 anchors.margins: -4
-                                onClicked: win.view = "main" } }
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                                onClicked: win.goBack() } }
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                             style: win.ccTextStyle; styleColor: win.ccHalo
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
@@ -2221,7 +2388,7 @@ Window {
                     // bluetoothDevices, scan on entry. Empty
                     // states are honest ("No networks found"),
                     // never an unavailable label.
-                    Text { width: parent.width
+                    Text { textFormat: Text.PlainText; width: parent.width
                         visible: win.view === "wifi"
                                  || win.view === "bluetooth"
                         opacity: win.detailStages[2]
@@ -2233,7 +2400,7 @@ Window {
                         text: win.view === "wifi"
                               ? "Available networks"
                               : "Available devices" }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                         visible: (win.view === "wifi"
                                   && (!System.wifiOn
                                       || System.wifiNetworks.length === 0))
@@ -2258,7 +2425,7 @@ Window {
                               : System.bluetoothScanning
                                 ? "Looking for devices…"
                                 : "No devices found." }
-                    Flickable { width: parent.width; clip: true
+                    Flickable { id: deviceFlick; width: parent.width; clip: true
                         visible: (win.view === "wifi" && System.wifiOn
                                   && System.wifiNetworks.length > 0)
                                  || (win.view === "bluetooth"
@@ -2276,6 +2443,7 @@ Window {
                                        : System.bluetoothDevices
                                 DeviceRow { width: deviceCol.width
                                     required property var modelData
+                                    required property int index
                                     icon: win.view === "wifi"
                                           ? "wifi" : "bluetooth"
                                     label: win.view === "wifi"
@@ -2288,7 +2456,7 @@ Window {
                                         : modelData.connected
                                     secured: win.view === "wifi"
                                              && modelData.secured
-                                    subtitle: win.view === "wifi"
+                                    subtitle: (win.view === "wifi"
                                         ? (modelData.active
                                            ? "Connected"
                                            : modelData.secured
@@ -2304,7 +2472,10 @@ Window {
                                           ? "Connected"
                                           : modelData.paired
                                             ? "Paired"
-                                            : modelData.address
+                                            : modelData.address)
+                                        + win.duplicateSuffix(
+                                            win.view === "wifi" ? System.wifiNetworks : System.bluetoothDevices,
+                                            index, win.view === "wifi" ? "ssid" : "address") // batch892 F6
                                     onClicked: {
                                         if (win.view === "wifi") {
                                             if (modelData.active)
@@ -2333,6 +2504,8 @@ Window {
                                                 modelData.address)
                                             ? "Connecting…"
                                             : "Couldn't connect" } } } } }
+                    GlassScrollBar { target: deviceFlick; anchors.right: parent.right // batch892 F6
+                        height: deviceFlick.height; visible: deviceFlick.visible }
                     Rectangle { width: parent.width; height: 68
                         visible: win.view === "display" || win.view === "sound"
                         opacity: win.detailStages[2]
@@ -2342,7 +2515,7 @@ Window {
                         CcPieceShadow { hostHeight: parent.height
                             hostRadius: parent.radius }
                         CcGlass { anchors.fill: parent; radius: 21 }
-                        Text { anchors.left: parent.left; anchors.leftMargin: 16
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 16
                             style: win.ccTextStyle; styleColor: win.ccHalo
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: win.view === "display" ? "Brightness" : "Volume"
@@ -2432,13 +2605,13 @@ Window {
                                     Theme.light = !Theme.light
                                     ShellPrefs.setAppearanceLight(
                                         Theme.light) } }
-                            Text { text: "Dark Mode"
+                            Text { textFormat: Text.PlainText; text: "Dark Mode"
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                 font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            Text { text: Theme.light ? "Off" : "On"
+                            Text { textFormat: Text.PlainText; text: Theme.light ? "Off" : "On"
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                 font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
@@ -2460,13 +2633,13 @@ Window {
                                         win.status = "Night Shift couldn't change"
                                     win.nightShiftOn
                                         = System.nightShiftEnabled() } }
-                            Text { text: "Night Shift"
+                            Text { textFormat: Text.PlainText; text: "Night Shift"
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                 font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    color: win.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            Text { text: win.nightShiftOn ? "On" : "Off"
+                            Text { textFormat: Text.PlainText; text: win.nightShiftOn ? "On" : "Off"
                                 style: win.ccTextStyle; styleColor: win.ccHalo
                                 font.weight: win.ccMutedWeight
                                    anchors.horizontalCenter: parent.horizontalCenter
@@ -2475,7 +2648,7 @@ Window {
                     }
                     // Focus detail: state row only, no invented
                     // durations the backend cannot honour.
-                    Text { visible: win.view === "focus"
+                    Text { textFormat: Text.PlainText; visible: win.view === "focus"
                         style: win.ccTextStyle; styleColor: win.ccHalo
                         font.weight: win.ccMutedWeight
                            width: parent.width
@@ -2572,7 +2745,7 @@ Window {
                     GlassEdge { anchors.fill: parent; radius: 24 }
                     Column { anchors.fill: parent; anchors.margins: 16
                              spacing: 12
-                        TextFieldLike { id: pickerSearch
+                        TextFieldLike { id: pickerSearch; objectName: "pickerSearch"
                             width: 240; height: 36
                             placeholder: "Search Controls"
                             onTextChanged: win.pickerQuery =
@@ -2594,7 +2767,10 @@ Window {
                                                : catHover.hovered
                                                  ? Theme.cardHover
                                                  : "transparent"
-                                        Accessible.role: Accessible.Button
+                                        border.color: catRow.activeFocus ? Theme.focusRing : "transparent"
+                                        border.width: Theme.focusBorderWidth
+                                        Accessible.role: Accessible.CheckBox
+                                        Accessible.checked: win.pickerCat === catRow.modelData
                                         Accessible.name: catRow.modelData
                                         Accessible.onPressAction:
                                             win.pickerCat = catRow.modelData
@@ -2604,7 +2780,9 @@ Window {
                                             win.pickerCat = catRow.modelData
                                         Keys.onReturnPressed:
                                             win.pickerCat = catRow.modelData
-                                        Text { anchors.left: parent.left
+                                        Keys.onEnterPressed:
+                                            win.pickerCat = catRow.modelData
+                                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                                anchors.leftMargin: 10
                                                anchors.verticalCenter:
                                                    parent.verticalCenter
@@ -2625,25 +2803,18 @@ Window {
                                 contentHeight: pickerGrid.implicitHeight
                                 Grid { id: pickerGrid; columns: 3
                                        spacing: 10
-                                    Repeater { model: win.catalogue.filter(
-                                            function(c) {
-                                                return (win.pickerCat
-                                                    === "All Controls"
-                                                    || c.cat
-                                                       === win.pickerCat)
-                                                    && (win.pickerQuery === ""
-                                                        || c.label.toLowerCase()
-                                                           .indexOf(win.pickerQuery) >= 0) })
+                                    Repeater { model: win.pickerResults
                                         Rectangle { id: tilePick
                                             required property var modelData
                                             width: 118; height: 84
                                             radius: 20; color: Theme.card
-                                            border.color: Theme.hairline
-                                            border.width: 1
+                                            border.color: tilePick.activeFocus ? Theme.focusRing : Theme.hairline
+                                            border.width: tilePick.activeFocus ? Theme.focusBorderWidth : 1
                                             readonly property bool present:
                                                 win.isShown(tilePick.modelData.key)
                                             opacity: present ? 0.62 : 1
-                                            Accessible.role: Accessible.Button
+                                            Accessible.role: Accessible.CheckBox
+                                            Accessible.checked: tilePick.present
                                             Accessible.name:
                                                 (present ? "Remove "
                                                          : "Add ")
@@ -2659,6 +2830,10 @@ Window {
                                                     tilePick.modelData.key,
                                                     !tilePick.present)
                                             Keys.onReturnPressed:
+                                                win.setShown(
+                                                    tilePick.modelData.key,
+                                                    !tilePick.present)
+                                            Keys.onEnterPressed:
                                                 win.setShown(
                                                     tilePick.modelData.key,
                                                     !tilePick.present)
@@ -2691,7 +2866,7 @@ Window {
                                                     width: 28; height: 28
                                                     haloColor: win.ccHalo
                                                     tint: Theme.text }
-                                                Text {
+                                                Text { textFormat: Text.PlainText;
                                                     anchors.horizontalCenter:
                                                         parent.horizontalCenter
                                                     text: tilePick.modelData.label
@@ -2729,8 +2904,16 @@ Window {
                                                     tilePick.modelData.key,
                                                     !tilePick.present) } } } } }
                         }
+                        Column { visible: win.pickerResults.length === 0; spacing: 8 // batch892 F5 empty state
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            Text { textFormat: Text.PlainText; text: "No controls match \u201c" + win.clean(win.pickerQuery) + "\u201d."
+                                color: win.ccMuted; style: win.ccTextStyle; styleColor: win.ccHalo
+                                font.family: Theme.font; font.pixelSize: Theme.callout
+                                anchors.horizontalCenter: parent.horizontalCenter }
+                            PillButton { label: "Clear search"; anchors.horizontalCenter: parent.horizontalCenter
+                                onClicked: win.resetPicker() } }
                         Row { width: parent.width
-                            Text { width: parent.width - donePick.width
+                            Text { textFormat: Text.PlainText; width: parent.width - donePick.width
                                    anchors.verticalCenter:
                                        parent.verticalCenter
                                    text: "Click a control to add or remove it."
@@ -2783,6 +2966,7 @@ Window {
         // behind until the panel itself was clicked.
         win.requestActivate()
             win.status = ""; win.loadPrefs()
+            Qt.callLater(win.focusForView) // batch892 F1
             // Probes after first paint (Lane F Dec 22):
             // System.refresh() spawns nmcli/bluetoothctl/wpctl;
             // firing them on the visible frame made them compete

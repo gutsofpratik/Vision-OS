@@ -21,6 +21,10 @@ Rectangle {
     // PageUp/PageDown jump a page of results (list surfaces);
     // grid surfaces simply don't connect it.
     signal pageNavigate(int dir)
+    // batch897: opt-in Home/End selection jump (Search expanded);
+    // default off keeps text-cursor Home/End everywhere else.
+    signal homeEndNavigate(int dir)
+    property bool homeEndEnabled: false
     // Grid surfaces (Launcher): all four arrows move the selection.
     // Left/Right then no longer move the text cursor (Home/End still
     // do) -- Launchpad grammar, and only when gridArrows is set, so
@@ -380,6 +384,12 @@ Rectangle {
         return true
     }
     TextInput { id: input; clip: true; color: Theme.text
+        Keys.onHomePressed: event => {
+            if (root.homeEndEnabled) {
+                root.homeEndNavigate(-1); event.accepted = true } }
+        Keys.onEndPressed: event => {
+            if (root.homeEndEnabled) {
+                root.homeEndNavigate(1); event.accepted = true } }
         selectionColor: Theme.selection
         selectedTextColor: Theme.text
         Accessible.role: Accessible.EditableText
