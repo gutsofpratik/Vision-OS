@@ -58,7 +58,7 @@ class RemindersBackend : public QObject {
     Q_PROPERTY(QVariantList smartLists READ smartLists NOTIFY changed)
 public:
     explicit RemindersBackend(QObject* parent = nullptr);
-    QVariantList items() const { return m_items; }
+    QVariantList items() const;
     QVariantList lists() const;
     int todayCount() const { return counts().value(QStringLiteral("today")).toInt(); }
     int scheduledCount() const { return counts().value(QStringLiteral("scheduled")).toInt(); }
@@ -216,6 +216,12 @@ public:
 signals:
     void changed();
 private:
+    // Settings > Privacy > Reminders master switch (batch945):
+    // Reminders has no portal table, so the app reads the shared
+    // store itself. ensureLoaded() is the gated lazy load: while
+    // the master is OFF nothing is read, and re-enabling reloads
+    // before any persist() can overwrite the stores.
+    bool ensureLoaded() const;
     QVariantMap counts() const;
     QVariantMap cleanSmartList(const QVariantMap& in, QString* error,
                                bool lenient) const;
@@ -225,8 +231,10 @@ private:
     void persist();
     bool validDue(const QString& due);
     QString firstListId() const;
-    QVariantList m_items;
-    QVariantList m_lists;
-    QVariantList m_smartLists;
-    QString m_error;
+    mutable QVariantList m_items;
+    mutable QVariantList m_lists;
+    mutable QVariantList m_smartLists;
+    mutable QString m_error;
+    mutable bool m_loaded = false;
+    mutable bool m_dirtyPending = false; // load-time normalisation to persist
 };

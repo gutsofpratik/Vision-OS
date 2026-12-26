@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <cmath>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -22,10 +23,20 @@
 
 namespace {
 QString formatBytes(qint64 bytes) {
-    const char* units[] = {"B", "KB", "MB", "GB", "TB", "PB"};
+    // Backend batch964: the unit was chosen before rounding, so
+    // a size just under a boundary printed in the smaller unit
+    // as "1000.0 KB" / "1000.0 MB" / "1000.0 GB" (999,999 B,
+    // 999.96 MB, ~1 TB) instead of promoting to "1.0 MB" etc.
+    // Promote when the one-decimal rounding reaches 1000.0;
+    // EB tops the list so the PB boundary promotes too.
+    const char* units[] = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
     double v = double(bytes);
     int u = 0;
-    while (v >= 1000.0 && u < 5) { v /= 1000.0; ++u; }
+    while (v >= 1000.0 && u < 6) { v /= 1000.0; ++u; }
+    if (u > 0 && u < 6 && std::round(v * 10.0) >= 10000.0) {
+        v /= 1000.0;
+        ++u;
+    }
     return QString::number(v, 'f', u == 0 ? 0 : 1) + QLatin1Char(' ')
         + QString::fromLatin1(units[u]);
 }

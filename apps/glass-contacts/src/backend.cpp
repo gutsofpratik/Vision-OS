@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include <algorithm>
 
 #include <QDir>
@@ -8,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -165,10 +167,47 @@ QString contactSearchKey(const QString& in) {
     }
     return out;
 }
+// Security batch935: Settings Privacy > Contacts master switch.
+// Contacts has no portal table, so Settings enforces OFF against
+// nothing (saved choice only); native Contacts never read the
+// switch, so opening it still loaded contacts.json, search
+// exposed every name/email/phone, and save/remove rewrote the
+// store. Mirror Settings' privacyMasterOn() exactly: shared
+// store first, legacy Settings-local copy second, default on.
+bool contactsMasterOn() {
+    const QString key = QStringLiteral("customize/privacy-cap-allow-apps-to-request-app-contacts");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
+const QString kContactsOffNote = QStringLiteral(
+    "Contacts is off in Settings, so Contacts can't read your "
+    "address book. Turn it on in Settings, under Privacy, then "
+    "try again. Nothing was read or changed.");
 } // namespace
 
-ContactsBackend::ContactsBackend(QObject* parent) : QObject(parent) {
+bool ContactsBackend::ensureLoaded() const {
+    if (m_loaded) return true;
+    if (!contactsMasterOn()) { m_error = kContactsOffNote; return false; }
     m_contacts = loadList(QStringLiteral("contacts.json"));
+    m_loaded = true;
+    if (m_error == kContactsOffNote) m_error.clear();
+    return true;
+}
+QVariantList ContactsBackend::contacts() const {
+    if (!contactsMasterOn() || !ensureLoaded()) return {};
+    return m_contacts;
+}
+ContactsBackend::ContactsBackend(QObject* parent) : QObject(parent) {
+    // Master OFF: do not even read contacts.json.
+    if (!contactsMasterOn()) { m_error = kContactsOffNote; return; }
+    m_contacts = loadList(QStringLiteral("contacts.json"));
+    m_loaded = true;
 }
 void ContactsBackend::persist() {
     sortContacts(m_contacts);
@@ -177,6 +216,7 @@ void ContactsBackend::persist() {
     emit changed();
 }
 QVariantList ContactsBackend::search(const QString& query) const {
+    if (!contactsMasterOn() || !ensureLoaded()) return {};
     if (query.trimmed().isEmpty()) return m_contacts;
     QVariantList out; QString q = query.trimmed();
     for (const QVariant& v : m_contacts) { QVariantMap m = v.toMap();
@@ -189,6 +229,10 @@ QVariantList ContactsBackend::search(const QString& query) const {
 QString ContactsBackend::saveContact(const QString& id, const QString& name,
     const QString& email, const QString& phone, const QString& org,
     const QString& notes) {
+    if (!contactsMasterOn()) {
+        m_error = kContactsOffNote; emit changed(); return QString();
+    }
+    ensureLoaded();
     if (name.trimmed().isEmpty()) {
         m_error = QStringLiteral("A contact needs at least a name."); emit changed();
         return QString();
@@ -226,6 +270,10 @@ void ContactsBackend::clearError() {
     m_error.clear(); emit changed();
 }
 void ContactsBackend::removeContact(const QString& id) {
+    if (!contactsMasterOn()) {
+        m_error = kContactsOffNote; emit changed(); return;
+    }
+    ensureLoaded();
     // Empty/unknown id removes nothing; do not rewrite the store
     // (batch358: it used to persist -- and could delete a
     // blank-id row the user never selected).

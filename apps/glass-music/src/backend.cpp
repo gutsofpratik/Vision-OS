@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include "albumgroup.h"
 #include "playbackrate.h"
 #include "playlisttracks.h"
@@ -37,6 +38,31 @@
 #include <QStandardPaths>
 #include <QSaveFile>
 namespace {
+// Security batch950: Settings Privacy > Media & Music master
+// switch. Media & Music has no portal table, so Settings
+// enforces OFF against nothing (saved choice only); native
+// Music never read the switch, so opening it still scanned
+// ~/Music, loaded favourites/playlists, and local playback,
+// tag edits and playlist writes still ran. Mirror Settings'
+// privacyMasterOn() exactly: shared store first, legacy
+// Settings-local copy second, default on. Curated radio is
+// not the user's media library and stays available.
+bool mediaMusicMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-media-music");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
+const QString kMediaMusicOffNote = QStringLiteral(
+    "Media & Music is off in Settings, so Music can't access "
+    "your library. Turn it on in Settings, under Privacy, "
+    "then try again. Nothing was scanned or changed.");
 QString dataFile(const QString& name) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dir);
@@ -249,6 +275,27 @@ bool MusicBackend::ensurePlayer() {
     });
     return true;
 }
+bool MusicBackend::masterOn() const { return mediaMusicMasterOn(); }
+bool MusicBackend::refuseIfMasterOff() {
+    if (mediaMusicMasterOn()) return false;
+    m_error = kMediaMusicOffNote;
+    emit changed();
+    return true;
+}
+void MusicBackend::ensureStoresLoaded() {
+    // Started (or ran) with the master OFF: favourites/playlists
+    // were never loaded, so a later write must load them first
+    // or it would persist the empty state over the real stores.
+    if (m_storesLoaded || !mediaMusicMasterOn()) return;
+    m_storesLoaded = true; // before load: no re-entry
+    for (const QVariant& v : loadList(QStringLiteral("favourites.json"))) {
+        QString p = v.toMap().value(QStringLiteral("path")).toString();
+        if (!p.isEmpty() && !m_favourites.contains(p)) m_favourites << p;
+    }
+    m_playlists = loadPlaylists();
+    if (m_error == kMediaMusicOffNote) m_error.clear();
+    emit changed();
+}
 MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     QSettings settings;
     m_volume = qBound(0.0, settings.value(QStringLiteral("music/volume"),
@@ -259,11 +306,16 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     // Publish MPRIS last: adaptors read backend state, and a missing
     // session bus simply leaves mprisAvailable false.
     m_mpris = new MprisPublisher(this);
-    for (const QVariant& v : loadList(QStringLiteral("favourites.json"))) {
-        QString p = v.toMap().value(QStringLiteral("path")).toString();
-        if (!p.isEmpty() && !m_favourites.contains(p)) m_favourites << p;
+    if (mediaMusicMasterOn()) {
+        m_storesLoaded = true;
+        for (const QVariant& v : loadList(QStringLiteral("favourites.json"))) {
+            QString p = v.toMap().value(QStringLiteral("path")).toString();
+            if (!p.isEmpty() && !m_favourites.contains(p)) m_favourites << p;
+        }
+        m_playlists = loadPlaylists();
+    } else {
+        m_error = kMediaMusicOffNote;
     }
-    m_playlists = loadPlaylists();
     m_captionsPreferred =
         GlassA11y::readBool(GlassA11y::preferCaptionsKey(), false);
     watchCaptionsPref();
@@ -298,8 +350,10 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
         if (isRadio() && m_radioState == QStringLiteral("connecting"))
             failRadio(QStringLiteral("The station did not answer."));
     });
-    refreshLibraryWatch();
-    rescan();
+    if (mediaMusicMasterOn()) {
+        refreshLibraryWatch();
+        rescan();
+    }
 }
 QString MusicBackend::musicDir() const {
     return QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
@@ -312,6 +366,15 @@ MusicBackend::~MusicBackend() {
     if (m_scanCancel) m_scanCancel->store(true);
 }
 void MusicBackend::rescan() {
+    if (refuseIfMasterOff()) {
+        m_tracks.clear();
+        m_scanPending = false;
+        if (m_scanCancel) m_scanCancel->store(true);
+        refreshLibraryWatch();
+        emit scanChanged();
+        return;
+    }
+    ensureStoresLoaded();
     if (m_scanning) {
         // Newest request wins: stop the running scan and restart
         // once it has wound down (finishScan honours the flag).
@@ -327,6 +390,7 @@ void MusicBackend::cancelScan() {
     if (m_scanCancel) m_scanCancel->store(true);
 }
 void MusicBackend::startScan() {
+    if (!mediaMusicMasterOn()) return;
     const quint64 generation = ++m_scanGeneration;
     auto cancel = std::make_shared<std::atomic<bool>>(false);
     m_scanCancel = cancel;
@@ -375,6 +439,19 @@ void MusicBackend::startScan() {
 void MusicBackend::finishScan(quint64 generation,
                               LibraryScan::Result result) {
     if (generation != m_scanGeneration) return; // superseded worker
+    if (!mediaMusicMasterOn()) {
+        // Master turned OFF mid-scan: drop the result, show nothing.
+        m_scanning = false;
+        m_scanCancel.reset();
+        m_scanPending = false;
+        m_rescanAfterScan = false;
+        m_tracks.clear();
+        m_error = kMediaMusicOffNote;
+        emit changed();
+        emit scanChanged();
+        refreshLibraryWatch();
+        return;
+    }
     m_scanning = false;
     m_scanCancel.reset();
     // The cache is adopted either way: a completed scan returns it
@@ -420,6 +497,18 @@ void MusicBackend::finishScan(quint64 generation,
 }
 void MusicBackend::refreshLibraryWatch() {
     if (!m_libraryWatcher) return;
+    if (!mediaMusicMasterOn()) {
+        if (!m_libraryWatcher->directories().isEmpty())
+            m_libraryWatcher->removePaths(m_libraryWatcher->directories());
+        if (!m_libraryWatcher->files().isEmpty())
+            m_libraryWatcher->removePaths(m_libraryWatcher->files());
+        if (m_watchingLibrary || m_watchTruncated) {
+            m_watchingLibrary = false;
+            m_watchTruncated = false;
+            emit scanChanged();
+        }
+        return;
+    }
     const QString root = musicDir();
     QStringList subdirs;
     const bool rootExists = QDir(root).exists();
@@ -522,6 +611,7 @@ QString MusicBackend::albumGroupKey(const QString& album,
     return AlbumGroup::key(album, albumArtist);
 }
 QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) const {
+    if (!mediaMusicMasterOn()) return {};
     // Batch889: match word by word, not the whole query as one
     // substring of a single field -- "beatles abbey" (artist +
     // album) and "come beatles" (title + artist) found nothing
@@ -553,6 +643,8 @@ QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) con
     return out;
 }
 void MusicBackend::toggleFavourite(const QString& path) {
+    if (refuseIfMasterOff()) return;
+    ensureStoresLoaded();
     if (m_favourites.contains(path)) m_favourites.removeAll(path);
     else m_favourites << path;
     QVariantList rows; for (const QString& p : m_favourites)
@@ -575,15 +667,20 @@ void MusicBackend::toggleFavourite(const QString& path) {
     emit changed();
 }
 bool MusicBackend::openExternally(const QString& path) {
+    if (refuseIfMasterOff()) return false;
     return openUrlTrustedHandler(QUrl::fromLocalFile(path));
 }
 
 bool MusicBackend::revealInFolder(const QString& path) {
+    if (refuseIfMasterOff()) return false;
     return openUrlTrustedHandler(
         QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 
 QVariantMap MusicBackend::tagEditInfo(const QString& path) const {
+    if (!mediaMusicMasterOn())
+        return {{QStringLiteral("supported"), false},
+                {QStringLiteral("reason"), kMediaMusicOffNote}};
     const TagEditor::Info info = TagEditor::inspect(path);
     return {
         {QStringLiteral("supported"), info.supported},
@@ -610,6 +707,11 @@ QVariantMap MusicBackend::tagEditInfo(const QString& path) const {
 
 QVariantMap MusicBackend::batchTagInfo(
         const QStringList& paths) const {
+    if (!mediaMusicMasterOn())
+        return {{QStringLiteral("total"), 0},
+                {QStringLiteral("supported"), 0},
+                {QStringLiteral("unsupported"), 0},
+                {QStringLiteral("protectedCount"), 0}};
     const QStringList protectedPaths =
         m_currentPath.isEmpty() ? QStringList()
                                 : QStringList{m_currentPath};
@@ -645,6 +747,13 @@ QVariantMap MusicBackend::batchTagInfo(
 }
 QVariantMap MusicBackend::saveBatchTags(
         const QStringList& paths, const QVariantMap& patchMap) {
+    if (refuseIfMasterOff())
+        return {{QStringLiteral("summary"), kMediaMusicOffNote},
+                {QStringLiteral("updated"), 0},
+                {QStringLiteral("unchanged"), 0},
+                {QStringLiteral("refused"), 0},
+                {QStringLiteral("skipped"), 0},
+                {QStringLiteral("entries"), QVariantList()}};
     BatchTags::Patch patch;
     // A key present in the map is a field to apply ("" clears
     // it); an absent key keeps each file's own value.
@@ -726,6 +835,7 @@ QString MusicBackend::saveTags(const QString& path,
                                const QString& date,
                                const QString& track,
                                qint64 size, qint64 mtimeMs) {
+    if (!mediaMusicMasterOn()) return kMediaMusicOffNote;
     if (!m_currentPath.isEmpty() && path == m_currentPath)
         return QStringLiteral(
             "That track is loaded in the player. Stop playback, "
@@ -751,11 +861,15 @@ QString MusicBackend::saveTags(const QString& path,
     return QString();
 }
 bool MusicBackend::savePlaylists() {
+    if (!mediaMusicMasterOn()) { m_error = kMediaMusicOffNote; return false; }
+    ensureStoresLoaded();
     bool ok = saveList(QStringLiteral("playlists.json"), m_playlists);
     m_error = ok ? QString() : QStringLiteral("Could not save playlists.");
     return ok;
 }
 bool MusicBackend::createPlaylist(const QString& name) {
+    if (refuseIfMasterOff()) return false;
+    ensureStoresLoaded();
     QString clean = name.trimmed();
     if (clean.isEmpty()) { m_error = QStringLiteral("Playlist name cannot be empty."); emit changed(); return false; }
     for (const QVariant& v : m_playlists)
@@ -771,6 +885,8 @@ bool MusicBackend::createPlaylist(const QString& name) {
     return ok;
 }
 bool MusicBackend::deletePlaylist(const QString& name) {
+    if (refuseIfMasterOff()) return false;
+    ensureStoresLoaded();
     for (int i = 0; i < m_playlists.size(); i++)
         if (m_playlists[i].toMap().value(QStringLiteral("name")).toString() == name) {
             m_playlists.removeAt(i);
@@ -781,6 +897,8 @@ bool MusicBackend::deletePlaylist(const QString& name) {
     return false;
 }
 bool MusicBackend::renamePlaylist(const QString& oldName, const QString& newName) {
+    if (refuseIfMasterOff()) return false;
+    ensureStoresLoaded();
     QString clean = newName.trimmed();
     if (clean.isEmpty()) {
         m_error = QStringLiteral("Playlist name cannot be empty.");
@@ -805,6 +923,8 @@ bool MusicBackend::renamePlaylist(const QString& oldName, const QString& newName
     return false;
 }
 bool MusicBackend::addToPlaylist(const QString& name, const QString& path) {
+    if (refuseIfMasterOff()) return false;
+    ensureStoresLoaded();
     for (int i = 0; i < m_playlists.size(); i++) {
         QVariantMap pl = m_playlists[i].toMap();
         if (pl.value(QStringLiteral("name")).toString() != name) continue;
@@ -823,6 +943,8 @@ bool MusicBackend::addToPlaylist(const QString& name, const QString& path) {
     return false;
 }
 bool MusicBackend::removeFromPlaylist(const QString& name, const QString& path) {
+    if (refuseIfMasterOff()) return false;
+    ensureStoresLoaded();
     for (int i = 0; i < m_playlists.size(); i++) {
         QVariantMap pl = m_playlists[i].toMap();
         if (pl.value(QStringLiteral("name")).toString() != name) continue;
@@ -837,6 +959,7 @@ bool MusicBackend::removeFromPlaylist(const QString& name, const QString& path) 
     return false;
 }
 QVariantList MusicBackend::playlistTracks(const QString& name) const {
+    if (!mediaMusicMasterOn()) return {};
     // Linear path->rows index (playlisttracks.h); the old
     // paths x tracks nested scan froze the GUI thread opening
     // a large playlist in a capped 5,000-track library.
@@ -921,6 +1044,10 @@ void MusicBackend::publishMpris() {
 void MusicBackend::playTrack(const QString& path,
                              const QStringList& contextPaths) {
     if (path.isEmpty()) return;
+    if (!mediaMusicMasterOn()) {
+        setPlaybackError(kMediaMusicOffNote);
+        return;
+    }
     if (!contextPaths.isEmpty()) m_context = contextPaths;
     // Playing a queued track consumes its queue entry.
     int qi = m_queue.indexOf(path);
@@ -1194,6 +1321,7 @@ void MusicBackend::setRepeatOne(bool repeatOne) {
 }
 void MusicBackend::enqueue(const QString& path) {
     if (path.isEmpty()) return;
+    if (refuseIfMasterOff()) return;
     m_queue << path;
     emit queueChanged();
     publishMpris();
@@ -1353,6 +1481,16 @@ void MusicBackend::toggleRadio(const QString& stationId) {
 // src/lyrics.* (Qt has no lyrics metadata key). Loaded on track change and re-read when
 // the lyrics panel opens; a track with none stays honestly empty.
 void MusicBackend::loadLyrics(const QString& path) {
+    if (!mediaMusicMasterOn()
+            && !RadioStations::isRadioPath(path)) {
+        m_lyricsLines.clear();
+        m_lyricsTimes.clear();
+        m_lyricsSynced = false;
+        m_lyricsSource.clear();
+        m_lyricsSourceName.clear();
+        emit lyricsChanged();
+        return;
+    }
     QString source, sourceName;
     const Lyrics::Document doc =
         Lyrics::loadForTrack(path, &source, &sourceName);

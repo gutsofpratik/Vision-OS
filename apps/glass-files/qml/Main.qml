@@ -8,7 +8,8 @@ import GlassFiles
 // archives browsed as read-only folders (double-click walks in),
 // Quick Look, rename/new-folder sheets. Dual pane (toolbar toggle /
 // Ctrl+backslash): a second FilePane with its own FilesPane model, path and
-// selection; Tab/F6 or a click switches the keyboard pane, and the
+// selection; F6 or a click switches the keyboard pane (batch962:
+// Tab is focus traversal again, Testing batch958 F1), and the
 // toolbar/sidebar/path bar/inspector always act on that pane.
 // Drag-and-drop: DragHandler sources in every view, DropAreas on
 // pane backgrounds, folders, sidebar rows and breadcrumbs; internal
@@ -24,6 +25,11 @@ import GlassFiles
 // once. macOS-first, no ribbon.
 GlassWindow {
     id: win
+    // batch962 F10 RTL: mirror the whole surface (sidebar, toolbar,
+    // tabs, breadcrumbs, columns) in RTL locales.
+    LayoutMirroring.enabled:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
@@ -230,15 +236,21 @@ GlassWindow {
     // Bare-key shortcuts (Space/Return/Delete/arrows…) are live only
     // when no control holds keyboard focus and no sheet, dialog or
     // Quick Look is up; otherwise the key belongs to that surface.
+    // batch962 F2: one sheet/dialog gate + text-editing gate for
+    // every Ctrl shortcut (they used to fire inside Rename/Search).
+    readonly property bool sheetOpen:
+        quickLook.visible || newFolderSheet.visible
+        || renameSheet.visible || goToSheet.visible
+        || batchSheet.visible || compressSheet.visible
+        || archiveSheet.visible || checksumSheet.visible
+        || openWithSheet.visible || savedSearchSheet.visible
+        || emptyTrashAlert.shown || deleteSavedAlert.shown
+    readonly property bool textEditing: searchField.inputFocus
+        || win.roleOf(win.activeFocusItem) === Accessible.EditableText
+    readonly property bool ctrlKeysLive:
+        !win.textEditing && !win.sheetOpen
     readonly property bool bareKeysLive:
-        !searchField.inputFocus && !quickLook.visible
-        && !newFolderSheet.visible && !renameSheet.visible
-        && !goToSheet.visible && !batchSheet.visible
-        && !compressSheet.visible && !archiveSheet.visible
-        && !checksumSheet.visible
-        && !openWithSheet.visible && !savedSearchSheet.visible
-        && !emptyTrashAlert.shown && !deleteSavedAlert.shown
-        && win.focusIsBare()
+        !win.textEditing && !win.sheetOpen && win.focusIsBare()
     // Batch742 F1: a modal sheet/alert (or any EditableText
     // focus) owns Ctrl+A/C/X/V/Z/... -- window Shortcuts win
     // over the focused item, so ungated they acted on the
@@ -324,7 +336,7 @@ GlassWindow {
     // selection change; the suffix set mirrors the backend's
     // extractPath/archiveListing gate (.zip, .tgz, .tar.*).
     function singleArchivePath() {
-        if (selectedRows.length !== 1) return ""
+        if (selectedPaths().length !== 1) return ""
         const p = String(selectedPaths()[0] || "")
         return /\.(zip|tgz|tar(\..+)?)$/i.test(p) ? p : ""
     }
@@ -417,6 +429,39 @@ GlassWindow {
         win.switchTab((win.activeTab + step + win.tabs.length)
                       % win.tabs.length)
     }
+    // batch962 F5/F6 tab grammar: middle-click folder/sidebar row,
+    // Close Others / Close Tabs to Right, drag reorder.
+    function openInNewTab(path) {
+        if (!path) return
+        win.newTab(); win.activeModel.navigate(path)
+    }
+    function closeOtherTabs(index) {
+        win.switchTab(index)
+        win.tabs = [win.tabSnapshot()]; win.activeTab = 0
+    }
+    function closeTabsToRight(index) {
+        if (index >= win.tabs.length - 1) return
+        win.saveActiveTab()
+        win.tabs = win.tabs.slice(0, index + 1)
+        if (win.activeTab > index) {
+            win.activeTab = index
+            win.restoreTab(win.tabs[index]) }
+    }
+    function moveTab(from, to) {
+        if (from === to || from < 0 || to < 0
+                || from >= win.tabs.length
+                || to >= win.tabs.length) return
+        win.saveActiveTab()
+        const copy = win.tabs.slice()
+        const item = copy.splice(from, 1)[0]
+        copy.splice(to, 0, item)
+        win.tabs = copy
+        if (win.activeTab === from) win.activeTab = to
+        else if (from < win.activeTab && to >= win.activeTab)
+            win.activeTab = win.activeTab - 1
+        else if (from > win.activeTab && to <= win.activeTab)
+            win.activeTab = win.activeTab + 1
+    }
     // One spring-loader for the window (see SpringLoader.qml):
     // folder rows/cells, sidebar rows and breadcrumbs arm it.
     SpringLoader { id: springLoader }
@@ -477,12 +522,23 @@ GlassWindow {
         }
         return ok ? action : ""
     }
+    // batch962 F9: banners stack, are dismissible, long errors
+    // persist until dismissed; AT role on the panels below.
+    function showError(message) {
+        win.errorText = message
+        if (String(message).length < 120) errorTimer.restart()
+        else errorTimer.stop()
+    }
+    function showNotice(message) {
+        win.noticeText = message; noticeTimer.restart() }
+    function dismissError() { win.errorText = ""; errorTimer.stop() }
+    function dismissNotice() { win.noticeText = ""; noticeTimer.stop() }
     Connections { target: Files as QtObject
-        function onError(message) { win.errorText = message; errorTimer.restart() }
-        function onNotice(message) { win.noticeText = message; noticeTimer.restart() } }
+        function onError(message) { win.showError(message) }
+        function onNotice(message) { win.showNotice(message) } }
     Connections { target: pane2Model as QtObject
-        function onError(message) { win.errorText = message; errorTimer.restart() }
-        function onNotice(message) { win.noticeText = message; noticeTimer.restart() } }
+        function onError(message) { win.showError(message) }
+        function onNotice(message) { win.showNotice(message) } }
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
     // Resident reopen deep link (Dock Trash/Downloads while
@@ -530,14 +586,11 @@ GlassWindow {
         readonly property bool inputFocus: pillInput.activeFocus
         property string placeholder: qsTr("Search")
         implicitWidth: 200; implicitHeight: 32; radius: 16
-        color: Theme.dark ? Theme.capsule : Qt.rgba(1, 1, 1, 0.92)
+        // batch962 F10 Clear truly clear: glass capsule token in
+        // both modes, no opaque white slab, no own shadow.
+        color: Theme.capsule
         border.color: pillInput.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: 1
-        // Soft shadow like the toolbar capsules (video f-0232
-        // search pill floats; it had none and read flat).
-        Rectangle { anchors.fill: parent; anchors.topMargin: 2
-            anchors.bottomMargin: -2; radius: 16; z: -1
-            color: Theme.toolbarShadow; opacity: 0.5 }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             name: "search"; width: 14; height: 14; color: Theme.muted }
@@ -550,7 +603,7 @@ GlassWindow {
             selectionColor: Theme.selection
             selectedTextColor: Theme.text
             Accessible.role: Accessible.EditableText
-            Accessible.name: qsTr("Search") }
+            Accessible.name: pill.placeholder }
         function focusInput() { pillInput.forceActiveFocus() }
         Text { visible: pillInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 30
@@ -601,6 +654,7 @@ GlassWindow {
                                               easing.type: Easing.OutCubic } }
         model: win.activeModel; dropHandler: win.performDrop
         springLoader: springLoader
+        onOpenInNewTab: path => win.openInNewTab(path)
         onEditSavedSearch: name => savedSearchSheet.openEdit(name)
         onDeleteSavedSearch: name => {
             win.pendingDeleteSaved = name
@@ -701,12 +755,17 @@ GlassWindow {
                     enabled: win.hasSelection
                     onClicked: { sharePop.refresh(); sharePop.openAt(shareBtn) } }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")
-                    selected: win.inspectorOn && win.hasSelection
+                    selected: win.inspectorOn // batch962 F7 state must not lie
                     onClicked: win.inspectorOn = !win.inspectorOn }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                  bgMenu.openAt(p.x, p.y + 6) } } }
             SearchPill { id: searchField
+                // batch962 F8 scope named in the pill.
+                placeholder: win.activeModel.searchRecursive
+                    ? qsTr("Search %1 and subfolders")
+                          .arg(win.folderTitle())
+                    : qsTr("Search %1").arg(win.folderTitle())
                 width: win.width < 900 && text.length === 0
                        && !inputFocus ? 32
                      : win.width < 1100 ? 170 : 230
@@ -714,9 +773,10 @@ GlassWindow {
                     duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 onTextChanged: win.activeModel.filter = text } }
     }
-    // Tab bar: only with 2+ tabs (macOS Finder), centred labels,
-    // active tab on the selection capsule, close x on hover,
-    // + at the trailing end.
+    // Tab bar: only with 2+ tabs (macOS Finder). batch962 F6:
+    // tabs shrink then scroll (the + stays reachable), close x on
+    // active/hover, middle-click closes, right-click menu, drag
+    // reorder, Tab-focusable cells.
     Item { id: tabBar
         anchors.top: toolbar.bottom
         anchors.left: sidebar.right; anchors.leftMargin: 8
@@ -724,21 +784,49 @@ GlassWindow {
         height: win.tabs.length > 1 ? 30 : 0
         visible: height > 0
         clip: true
-        Row { anchors.fill: parent; spacing: 4
+        readonly property real tabWidth: Math.max(64, Math.min(210,
+            (tabBar.width - 44) / Math.max(1, win.tabs.length) - 4))
+        Flickable { id: tabFlick
+            anchors.left: parent.left; anchors.right: plusBtn.left
+            anchors.rightMargin: 4
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            clip: true
+            contentWidth: tabRow.implicitWidth
+            contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            function revealActive() {
+                const x = win.activeTab * (tabBar.tabWidth + 4)
+                if (x < contentX) contentX = x
+                else if (x + tabBar.tabWidth > contentX + width)
+                    contentX = Math.max(0,
+                        x + tabBar.tabWidth - width) }
+            Connections { target: win
+                function onActiveTabChanged() {
+                    Qt.callLater(tabFlick.revealActive) } }
+        Row { id: tabRow; spacing: 4
             Repeater { model: win.tabs
                 delegate: Rectangle { id: tabCell
                     required property var modelData
                     required property int index
                     readonly property bool isActive:
                         tabCell.index === win.activeTab
-                    width: Math.max(110, Math.min(210,
-                        (tabBar.width - 44) / win.tabs.length - 4))
+                    width: tabBar.tabWidth
                     height: 26; y: 2; radius: 8
+                    z: tabDrag.active ? 2 : 0
+                    transform: Translate {
+                        x: tabDrag.active ? tabDrag.translation.x : 0 }
                     color: tabCell.isActive ? Theme.selection
                          : tabHover.hovered ? Theme.capsuleHover
                                             : Theme.capsule
+                    border.width: tabCell.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     Behavior on color {
                         ColorAnimation { duration: Theme.hoverMs } }
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: win.switchTab(tabCell.index)
+                    Keys.onReturnPressed: win.switchTab(tabCell.index)
+                    Keys.onEnterPressed: win.switchTab(tabCell.index)
+                    Keys.onDeletePressed: win.closeTab(tabCell.index)
                     Text { anchors.centerIn: parent
                         width: parent.width - 44
                         horizontalAlignment: Text.AlignHCenter
@@ -753,15 +841,38 @@ GlassWindow {
                     Text { anchors.left: parent.left
                         anchors.leftMargin: 7
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: tabHover.hovered
+                        visible: tabHover.hovered || tabCell.isActive
                         text: "\u00d7"; color: Theme.muted
                         font.family: Theme.font; font.pixelSize: 13
                         MouseArea { anchors.fill: parent
-                            anchors.margins: -5
+                            anchors.margins: -5; z: 3
                             onClicked: win.closeTab(tabCell.index) } }
                     HoverHandler { id: tabHover }
                     MouseArea { anchors.fill: parent; z: -1
-                        onClicked: win.switchTab(tabCell.index) }
+                        acceptedButtons: Qt.LeftButton
+                            | Qt.RightButton | Qt.MiddleButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.MiddleButton)
+                                win.closeTab(tabCell.index)
+                            else if (mouse.button === Qt.RightButton) {
+                                tabMenu.pendingIndex = tabCell.index
+                                const p = tabCell.mapToItem(
+                                    null, mouse.x, mouse.y)
+                                tabMenu.openAt(p.x, p.y)
+                            } else win.switchTab(tabCell.index) } }
+                    DragHandler { id: tabDrag; target: null
+                        acceptedButtons: Qt.LeftButton
+                        dragThreshold: 14
+                        xAxis.enabled: true; yAxis.enabled: false
+                        onActiveChanged: {
+                            if (active) return
+                            const slots = Math.round(
+                                translation.x / (tabBar.tabWidth + 4))
+                            if (slots !== 0)
+                                win.moveTab(tabCell.index,
+                                    Math.max(0, Math.min(
+                                        win.tabs.length - 1,
+                                        tabCell.index + slots))) } }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: tabCell.isActive
                         ? win.folderTitle()
@@ -769,24 +880,33 @@ GlassWindow {
                            ? tabCell.modelData.title : "")
                     Accessible.selected: tabCell.isActive
                     Accessible.onPressAction:
-                        win.switchTab(tabCell.index) } }
-            Rectangle { width: 26; height: 26; y: 2; radius: 8
-                color: plusHover.hovered ? Theme.capsuleHover
-                                         : Theme.capsule
-                Text { anchors.centerIn: parent; text: "+"
-                    color: Theme.muted; font.family: Theme.font
-                    font.pixelSize: 15 }
-                HoverHandler { id: plusHover }
-                MouseArea { anchors.fill: parent
-                    onClicked: win.newTab() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("New Tab")
-                Accessible.onPressAction: win.newTab() } } }
+                        win.switchTab(tabCell.index) } } } }
+        Rectangle { id: plusBtn
+            anchors.right: parent.right
+            width: 26; height: 26; y: 2; radius: 8
+            color: plusHover.hovered ? Theme.capsuleHover
+                                     : Theme.capsule
+            border.width: plusBtn.activeFocus ? 1 : 0
+            border.color: Theme.focusRing
+            activeFocusOnTab: true
+            Keys.onSpacePressed: win.newTab()
+            Keys.onReturnPressed: win.newTab()
+            Keys.onEnterPressed: win.newTab()
+            Text { anchors.centerIn: parent; text: "+"
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: 15 }
+            HoverHandler { id: plusHover }
+            MouseArea { anchors.fill: parent
+                onClicked: win.newTab() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("New Tab")
+            Accessible.onPressAction: win.newTab() }
+    }
     Item { id: content
         anchors.top: tabBar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: pathBar.visible ? 6 : 0
         anchors.left: sidebar.right; anchors.leftMargin: 2
-        anchors.right: info.visible ? info.left : parent.right
+        anchors.right: info.visible && win.width >= 1120 ? info.left : parent.right
         anchors.rightMargin: 8
         FilePane { id: pane1
             anchors.top: parent.top; anchors.bottom: parent.bottom
@@ -800,7 +920,8 @@ GlassWindow {
             onActivated: win.activatePane(0)
             onContextRequested: (row, x, y) => win.openFileMenu(x, y)
             onBackgroundContext: (x, y) => win.openBgMenu(x, y)
-            onNewFolderRequested: newFolderSheet.open() }
+            onNewFolderRequested: newFolderSheet.open()
+            onMiddleRequested: (path, isDir) => { if (isDir) win.openInNewTab(path) } }
         // Draggable hairline divider (dual mode); ratio clamped so
         // neither pane collapses below a usable list width.
         Item { id: divider; visible: win.dualPane; width: 9
@@ -851,13 +972,20 @@ GlassWindow {
             onActivated: win.activatePane(1)
             onContextRequested: (row, x, y) => win.openFileMenu(x, y)
             onBackgroundContext: (x, y) => win.openBgMenu(x, y)
-            onNewFolderRequested: newFolderSheet.open() } }
+            onNewFolderRequested: newFolderSheet.open()
+            onMiddleRequested: (path, isDir) => { if (isDir) win.openInNewTab(path) } } }
     GetInfo { id: info
-        visible: win.inspectorOn && win.width >= 1120 && win.activeModel.viewMode !== "columns"
+        // batch962 F7: overlay at narrow widths (was silently
+        // vanished), Columns included (F4).
+        visible: win.inspectorOn
+        z: win.width >= 1120 ? 0 : 30
         anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: 6
         anchors.right: parent.right; anchors.rightMargin: 8
-        width: 264; row: win.selected; model: win.activeModel
+        width: Math.min(264, win.width - 32)
+        row: win.selected; model: win.activeModel
+        selectionCount: win.activePaneItem.selectedCount
+        selectionPaths: win.selectedPaths()
         opacity: visible ? 1 : 0
         transform: Translate { x: info.visible ? 0 : 16
             Behavior on x { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } } }
@@ -870,7 +998,7 @@ GlassWindow {
     // gradient washed the last rows at rest.
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
-        visible: win.pathBarOn && win.height >= 500
+        visible: win.pathBarOn // batch962 F7 no silent vanish
         height: visible ? 32 : 0
         anchors.bottomMargin: visible ? 8 : 0
         anchors.left: sidebar.right; anchors.leftMargin: 8
@@ -928,7 +1056,7 @@ GlassWindow {
                     GlassIcon { anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         visible: crumb.index < win.activeModel.pathParts().length - 2
-                        name: "chevron-right"; width: 10; height: 10
+                        name: LayoutMirroring.enabled ? "chevron-left" : "chevron-right"; width: 10; height: 10
                         color: Theme.muted }
                     Rectangle { anchors.fill: parent
                         radius: Theme.radiusChip
@@ -1056,8 +1184,7 @@ GlassWindow {
                     id, "files", sharePaths, "", "",
                     sharePaths.length > 0
                         ? String(sharePaths[0]).split("/").pop() : "")
-                win.noticeText = r.message
-                noticeTimer.restart()
+                win.showNotice(r.message)
             } } }
     // Group menu, video shape (f-0254): plain labels, check on
     // the current group, Sort By as a submenu. Hidden-files /
@@ -1105,7 +1232,7 @@ GlassWindow {
             "copy": { label: qsTr("Copy"), shortcut: "Ctrl+C" },
             "cut": { label: qsTr("Cut"), shortcut: "Ctrl+X" },
             "rename": { label: qsTr("Rename…"),
-                        shortcut: "Return" },
+                        shortcut: "F2" },
             "info": { label: qsTr("Get Info"),
                       shortcut: "Ctrl+I" },
             "browsearchive": { label: qsTr("Browse Archive…") },
@@ -1172,8 +1299,8 @@ GlassWindow {
                         shortcut: "Ctrl+T" },
             "sort": { label: qsTr("Sort By"), submenu: sortSub },
             "inspector": { label: win.inspectorOn
-                               ? qsTr("Hide View Options")
-                               : qsTr("Show View Options"),
+                               ? qsTr("Hide Inspector")
+                               : qsTr("Show Inspector"),
                            icon: "info", checked: win.inspectorOn },
             "newfolder": { label: qsTr("New Folder…"),
                            shortcut: "Ctrl+Shift+N" },
@@ -1227,6 +1354,20 @@ GlassWindow {
     }
     GlassContextMenu { id: fileMenu
         onTriggered: (index, id) => win.fileAction(id) }
+GlassContextMenu { id: tabMenu
+    property int pendingIndex: 0
+    model: [
+        { label: qsTr("Close Tab"), id: "close" },
+        { label: qsTr("Close Other Tabs"), id: "others" },
+        { label: qsTr("Close Tabs to the Right"),
+          id: "right" } ]
+    onTriggered: (index, id) => {
+        if (id === "close")
+            win.closeTab(tabMenu.pendingIndex)
+        else if (id === "others")
+            win.closeOtherTabs(tabMenu.pendingIndex)
+        else if (id === "right")
+            win.closeTabsToRight(tabMenu.pendingIndex) } }
     GlassContextMenu { id: bgMenu
         onTriggered: (index, id) => {
             if (id === "newfolder") newFolderSheet.open()
@@ -1555,9 +1696,12 @@ GlassWindow {
         sheetWidth: 460
         sheetHeight: 284 + (archiveField.showInvalid ? 18 : 0)
         onVisibleChanged: if (visible) {
-            if (win.selectedRows.length === 1) {
-                const m = win.activeModel.infoMap(win.selected)
-                const nm = String(m.name || qsTr("Archive"))
+            if (win.selectedPaths().length === 1) {
+                const m = win.selected >= 0
+                    ? win.activeModel.infoMap(win.selected) : ({})
+                const nm = String(m.name
+                    || win.selectedPaths()[0].split("/").pop()
+                    || qsTr("Archive"))
                 const dot = nm.lastIndexOf(".")
                 archiveField.text = (!m.isDir && dot > 0)
                     ? nm.substring(0, dot) : nm
@@ -1567,9 +1711,9 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.callout; lineHeight: 1.35
-                text: (win.selectedRows.length === 1
+                text: (win.selectedPaths().length === 1
                        ? qsTr("1 item") : qsTr("%1 items")
-                         .arg(win.selectedRows.length))
+                         .arg(win.selectedPaths().length))
                     + (win.activeModel.selectionSummary(win.selectedRows).length > 0
                        ? " · " + win.activeModel.selectionSummary(win.selectedRows)
                        : "")
@@ -2057,9 +2201,12 @@ GlassWindow {
                                           .toLowerCase().includes(q))
         }
         function openForSelection() {
-            if (win.selected < 0) return
+            if (win.selectedPaths().length === 0) return
             paths = win.selectedPaths()
-            const m = win.activeModel.infoMap(win.selected)
+            const m = win.selected >= 0
+                ? win.activeModel.infoMap(win.selected)
+                : ({ name: String(paths[0]).split("/").pop(),
+                     kind: "", mime: "" })
             fileName = paths.length === 1 ? String(m.name || "")
                        : qsTr("%1 items").arg(paths.length)
             kindLine = String(m.kind || "")
@@ -2068,6 +2215,8 @@ GlassWindow {
                 if (win.activeModel.infoMap(win.selectedRows[i]).mime
                         !== m.mime)
                     sameKind = false
+            if (win.selected < 0 && paths.length > 1)
+                sameKind = false // Columns: kind unknown per path
             recommended = win.activeModel.openWithApps(paths[0])
             allApps = []
             showAll = false; always = false; filterText = ""

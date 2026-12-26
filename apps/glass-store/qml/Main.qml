@@ -20,6 +20,11 @@ GlassWindow {
     width: 1120; height: 720; visible: true; title: qsTr("Store")
     minimumWidth: 900; minimumHeight: 600
     color: "transparent"
+    // batch967 F10: mirror the whole surface in RTL locales;
+    // children inherit so sidebar/rows/thumb flip together.
+    LayoutMirroring.enabled:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     // Danger as small text/glyph: Theme.dangerText (>=5:1 both
     // bodies; the old local copy kept raw Theme.danger in dark).
     property bool sidebarOpen: true
@@ -30,6 +35,14 @@ GlassWindow {
     property var compat: null
     property string leftoverText: ""
     property string pendingUninstall: ""
+    property var pendingConfirmApp: null // batch967 F2
+    property string pendingConfirmKind: "" // remove|source|reinstall
+    property string searchReturnPage: "discover" // batch967 F5
+    property string searchReturnCategory: ""
+    property bool browseRestored: false
+    property int visibleResultLimit: 60 // batch967 F9 cap+page
+    property string typeAheadBuffer: "" // batch967 F6
+    property double typeAheadAt: 0
     property var pendingInstall: null // app awaiting install confirm
     property bool installing: false
     property bool discoverSeeded: false
@@ -95,7 +108,8 @@ GlassWindow {
         // (batch5: seeded search returns nothing without a
         // remote/pacman, catalogue is local and real).
         let rows = (win.page === "discover"
-                      && Store.results.length === 0
+                      && (Store.results.length === 0
+                          || win.browseRestored)
                       ? Store.discoverRows : Store.results).slice()
         if (!win.searching)
             rows = rows.filter(r => !r.installed)
@@ -119,8 +133,21 @@ GlassWindow {
         Store.refresh()
     }
     function laneColor(lane) {
-        return lane === "Linux" ? "#2f9e6e" : lane === "Windows" ? "#2f7fd0"
-             : lane === "Android" ? "#7ac74f" : lane === "macOS" ? "#9a9aa5" : "#e5484d"
+        // Theme tokens only (batch967 F10): Clear/Tinted/contrast
+        // flips move the badge tint with the rest of the surface;
+        // the lane name text, not the tint, carries the meaning.
+        return lane === "Linux" ? Theme.accentText
+             : lane === "Windows" ? Theme.accent
+             : lane === "Android" ? Theme.accentText
+             : lane === "macOS" ? Theme.muted : Theme.dangerText
+    }
+    function levelColor(level) {
+        return level === "broad" ? Theme.dangerFill
+             : level === "caution" ? Theme.accent : Theme.accentText
+    }
+    function levelLabel(level) {
+        return level === "broad" ? qsTr("broad access")
+             : level === "caution" ? qsTr("worth a look") : qsTr("ok")
     }
     // Source is never invented: no default remote, no default
     // Flatpak. A row whose source is unknown (local metadata
@@ -211,9 +238,129 @@ GlassWindow {
                     + "guessing a source.")
     }
     function openCategory(id, name) {
-        win.searching = false
+        win.searching = false; win.browseRestored = false
+        query.text = ""
         win.page = id; win.currentCategory = name; win.detailApp = null
         Store.browseCategory(name)
+    }
+    // batch967 F5: trim + ignore empty, never search while busy
+    // (chips already disable then), remember the browse state Esc
+    // returns to, and keep the capsule in sync with the results.
+    function submitSearch() {
+        const term = query.text.trim()
+        if (term.length === 0 || Store.busy) return
+        if (!win.searching) {
+            win.searchReturnPage = win.browsePage ? win.page : "discover"
+            win.searchReturnCategory = win.currentCategory
+        }
+        query.text = term
+        win.page = "discover"; win.currentCategory = ""
+        win.detailApp = null; win.searching = true
+        win.browseRestored = false
+        Store.search(term)
+    }
+    function clearSearch(restore) {
+        query.text = ""
+        if (!win.searching) return
+        win.searching = false; win.detailApp = null
+        if (restore && win.searchReturnCategory.length > 0) {
+            win.page = win.searchReturnPage
+            win.currentCategory = win.searchReturnCategory
+            Store.browseCategory(win.searchReturnCategory)
+        } else {
+            win.page = "discover"; win.currentCategory = ""
+            win.browseRestored = true
+            Store.refresh()
+        }
+    }
+    function syncNav(pageId) {
+        // Sidebar/category navigation ends any search view, so the
+        // capsule never shows a term whose results are off screen.
+        if (pageId !== "discover" || !win.searching) {
+            query.text = ""; win.searching = false
+        }
+        win.browseRestored = false
+    }
+    // batch967 F2: destructive verbs confirm first, naming the
+    // app/source and the data deletion; Cancel is the default.
+    function askRemoveApp(app) {
+        if (!app) return
+        win.pendingConfirmApp = app
+        win.pendingUninstall = app.appId || ""
+        win.pendingConfirmKind = "remove"
+        confirmAlert.open()
+    }
+    function askRemoveSource(name, url) {
+        win.pendingConfirmApp = { name: name, url: url }
+        win.pendingUninstall = name
+        win.pendingConfirmKind = "source"
+        confirmAlert.open()
+    }
+    function askReinstall(app) {
+        if (!app) return
+        win.pendingConfirmApp = app
+        win.pendingUninstall = app.appId || ""
+        win.pendingConfirmKind = "reinstall"
+        confirmAlert.open()
+    }
+    function copyText(text) {
+        clipHelper.text = text
+        clipHelper.selectAll(); clipHelper.copy()
+        clipHelper.text = ""
+    }
+    // batch967 F7: row menu with existing verbs only.
+    function openAppMenu(app, kind, x, y) {
+        if (!app) return
+        appMenu.app = app; appMenu.kind = kind
+        const items = []
+        if (kind === "source") {
+            items.push({ label: qsTr("Copy Name"), id: "copy" })
+            items.push({ separator: true })
+            items.push({ label: qsTr("Remove Source…"), id: "remove",
+                         danger: true, enabled: !Store.busy })
+        } else {
+            items.push({ label: qsTr("Open Details"), id: "detail" })
+            if (app.installed && win.sourceOf(app) === "Flatpak")
+                items.push({ label: qsTr("Open"), id: "open",
+                             enabled: !Store.busy })
+            if (!app.installed)
+                items.push({ label: qsTr("Install…"), id: "install",
+                             enabled: !Store.busy
+                                 && win.installable(app) })
+            else if (win.updateFor(app))
+                items.push({ label: qsTr("Update"), id: "update",
+                             enabled: !Store.busy })
+            items.push({ label: qsTr("Permissions"), id: "permissions" })
+            items.push({ label: qsTr("Copy Name"), id: "copy" })
+            if (app.installed) {
+                items.push({ separator: true })
+                items.push({ label: qsTr("Remove…"), id: "remove",
+                             danger: true, enabled: !Store.busy })
+            }
+        }
+        appMenu.model = items
+        appMenu.openAt(x, y)
+    }
+    function focusResult(index) {
+        const n = win.displayResults.length
+        if (n === 0) return
+        const i = Math.max(0, Math.min(n - 1, index))
+        if (i >= win.visibleResultLimit)
+            win.visibleResultLimit = i + 1
+        const item = resultsRepeater.itemAt(i)
+        if (item) item.forceActiveFocus()
+    }
+    function typeAhead(text) {
+        const now = Date.now()
+        win.typeAheadBuffer = now - win.typeAheadAt > 900
+            ? text.toLowerCase()
+            : win.typeAheadBuffer + text.toLowerCase()
+        win.typeAheadAt = now
+        for (let i = 0; i < win.displayResults.length; ++i)
+            if (String(win.displayResults[i].name || "")
+                    .toLowerCase().startsWith(win.typeAheadBuffer)) {
+                win.focusResult(i); return
+            }
     }
     // Clicking an app loads its own detail page (App Store
     // grammar, Pratik Dec 20) -- not an inline row expansion.
@@ -571,7 +718,9 @@ GlassWindow {
         MouseArea { id: pillArea; anchors.fill: parent; hoverEnabled: true
                     enabled: parent.enabled
                     onClicked: { parent.forceActiveFocus(); parent.clicked() } }
-        Accessible.role: Accessible.Button; Accessible.name: label
+        Accessible.role: Accessible.Button
+        Accessible.name: appName.length > 0
+            ? label + " " + appName : label
         Accessible.focusable: enabled
         Accessible.onPressAction: if (enabled) clicked()
     }
@@ -624,8 +773,7 @@ GlassWindow {
             Item { width: 1; height: 8 }
             // Search capsule
             Rectangle { width: parent.width; height: Theme.searchHeight; radius: Theme.radiusCapsule
-                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.09)
-                                  : Qt.rgba(0, 0, 0, 0.055)
+                color: Theme.capsule // batch967 F10 token
                 border.width: query.activeFocus ? 1 : 1
                 border.color: query.activeFocus ? Theme.focusRing : Theme.hairline
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -665,11 +813,11 @@ GlassWindow {
                             border.width: activeFocus ? 1 : 0
                             border.color: Theme.focusRing
                             activeFocusOnTab: visible
-                            Keys.onSpacePressed: { query.text = ""
+                            Keys.onSpacePressed: { win.clearSearch(true)
                                                    query.forceActiveFocus() }
-                            Keys.onReturnPressed: { query.text = ""
+                            Keys.onReturnPressed: { win.clearSearch(true)
                                                     query.forceActiveFocus() }
-                            Keys.onEnterPressed: { query.text = ""
+                            Keys.onEnterPressed: { win.clearSearch(true)
                                                    query.forceActiveFocus() }
                             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                             scale: clearArea.pressed && !Theme.reduceMotion
@@ -681,12 +829,12 @@ GlassWindow {
                                 width: 11; height: 11; color: Theme.muted }
                     MouseArea { id: clearArea; anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: { query.text = ""
+                                onClicked: { win.clearSearch(true)
                                              query.forceActiveFocus() } }
                     Accessible.role: Accessible.Button
                     Accessible.focusable: true
                     Accessible.name: qsTr("Clear search")
-                    Accessible.onPressAction: query.text = "" } }
+                    Accessible.onPressAction: win.clearSearch(true) } }
             Item { width: 1; height: 10 }
             Repeater { model: [
                     { id: "discover", label: qsTr("Discover"), icon: "star" },
@@ -710,8 +858,7 @@ GlassWindow {
                             win.openCategory(sideItem.modelData.id,
                                              sideItem.modelData.cat)
                         else {
-                            if (sideItem.modelData.id === "discover")
-                                win.searching = false
+                            win.syncNav(sideItem.modelData.id)
                             win.page = sideItem.modelData.id
                             if (sideItem.modelData.id === "updates")
                                 Store.checkUpdates()
@@ -725,7 +872,8 @@ GlassWindow {
             Repeater { model: [
                     { id: "installed", label: qsTr("Installed"), icon: "check" },
                     { id: "system", label: qsTr("System Update"), icon: "gear" },
-                    { id: "sources", label: qsTr("Sources"), icon: "globe" } ]
+                    { id: "sources", label: qsTr("Sources"), icon: "globe" },
+                    { id: "compat", label: qsTr("Compatibility"), icon: "devices" } ]
                 delegate: SidebarItem { id: quietItem; required property var modelData
                     height: 32
                     label: quietItem.modelData.label
@@ -735,6 +883,7 @@ GlassWindow {
                            && Store.systemUpdates.length > 0
                            ? String(Store.systemUpdates.length) : ""
                     onClicked: {
+                        win.syncNav(quietItem.modelData.id)
                         win.page = quietItem.modelData.id
                         if (quietItem.modelData.id === "installed") Store.refresh()
                         if (quietItem.modelData.id === "sources") Store.refreshRemotes()
@@ -848,6 +997,21 @@ GlassWindow {
                                   onClicked: Store.clearCache() } } } }
 
         Flickable { id: scroller; clip: true
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Pane
+            Accessible.name: win.pageTitle
+            Keys.onPageDownPressed:
+                contentY = Math.min(contentHeight - height,
+                                    contentY + height * 0.9)
+            Keys.onPageUpPressed:
+                contentY = Math.max(0, contentY - height * 0.9)
+            Keys.onHomePressed: contentY = 0
+            Keys.onEndPressed:
+                contentY = Math.max(0, contentHeight - height)
+            Keys.onDownPressed:
+                contentY = Math.min(contentHeight - height,
+                                    contentY + 48)
+            Keys.onUpPressed: contentY = Math.max(0, contentY - 48)
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: header.bottom; anchors.topMargin: 14
             anchors.bottom: parent.bottom
@@ -875,6 +1039,10 @@ GlassWindow {
                 opacity: 1
                 transform: Translate { id: pageShift; x: 0 }
                 Connections { target: win; function onPageChanged() {
+                    // batch967 F6/F9: new page starts at the top
+                    // with the first capped page of rows.
+                    scroller.contentY = 0
+                    win.visibleResultLimit = 60
                     pageFade.restart()
                     if (win.page === "system") Store.checkSystemUpdates()
                     if (win.page === "updates"
@@ -942,8 +1110,11 @@ GlassWindow {
                     }
                     Item { width: 1; height: 6 }
                     Flow { width: parent.width; spacing: 16
-                    Repeater { model: win.displayResults
+                    Repeater { id: resultsRepeater
+                        model: win.displayResults.slice(
+                            0, win.visibleResultLimit)
                         delegate: Item { id: row; required property var modelData
+                            required property int index
                             // Two columns: three elided even short
                             // app names beside the Get pill.
                             width: Math.max(240, (pageCol.width - 16) / 2)
@@ -961,9 +1132,48 @@ GlassWindow {
                             Keys.onSpacePressed: win.openDetail(row.modelData)
                             Keys.onReturnPressed: win.openDetail(row.modelData)
                             Keys.onEnterPressed: win.openDetail(row.modelData)
+                            // batch967 F6: arrow-grid (2 columns,
+                            // RTL-aware), Home/End/Page, type-ahead,
+                            // Menu key opens the row menu (F7).
+                            Keys.onRightPressed:
+                                win.focusResult(row.index
+                                    + (LayoutMirroring.enabled ? -1 : 1))
+                            Keys.onLeftPressed:
+                                win.focusResult(row.index
+                                    + (LayoutMirroring.enabled ? 1 : -1))
+                            Keys.onDownPressed:
+                                win.focusResult(row.index + 2)
+                            Keys.onUpPressed:
+                                win.focusResult(row.index - 2)
+                            Keys.onHomePressed: win.focusResult(0)
+                            Keys.onEndPressed: win.focusResult(
+                                win.displayResults.length - 1)
+                            Keys.onPageDownPressed:
+                                win.focusResult(row.index + 10)
+                            Keys.onPageUpPressed:
+                                win.focusResult(row.index - 10)
+                            Keys.onMenuPressed:
+                                win.openAppMenu(row.modelData, "app",
+                                    row.mapToItem(null, 0, row.height).x,
+                                    row.mapToItem(null, 0, row.height).y)
+                            Keys.onPressed: event => {
+                                if (event.text.length === 1
+                                        && event.text > " "
+                                        && !(event.modifiers
+                                             & Qt.ControlModifier)) {
+                                    win.typeAhead(event.text)
+                                    event.accepted = true
+                                } }
                             Accessible.role: Accessible.Button
                             Accessible.name: row.modelData.name
-                            Accessible.description: qsTr("Press to open details.")
+                                + (row.modelData.developer
+                                   ? ", " + row.modelData.developer : "")
+                                + ", " + win.sourceLabel(row.modelData)
+                                + (row.modelData.installed
+                                   ? qsTr(", installed") : "")
+                            Accessible.description:
+                                row.modelData.description
+                                || qsTr("Press to open details.")
                             Accessible.focusable: true
                             Accessible.onPressAction: win.openDetail(row.modelData)
                             AppTile { x: 8; y: 14; name: row.modelData.name
@@ -997,6 +1207,7 @@ GlassWindow {
                                        font.pixelSize: Theme.callout } }
                             GetPill { anchors.right: parent.right
                                       anchors.rightMargin: 8; y: 14
+                                      appName: row.modelData.name
                                       label: row.modelData.installed
                                              ? (win.updateFor(row.modelData)
                                                 ? qsTr("Update")
@@ -1019,10 +1230,37 @@ GlassWindow {
                             // Whole row is the click target (Get
                             // pill sits above and keeps its own
                             // click): opens the detail page.
+                            GlassTooltip {
+                                text: row.modelData.name
+                                    + (row.modelData.description
+                                       ? " — " + row.modelData.description
+                                       : "")
+                                shown: rowArea.containsMouse }
                             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                                         hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton
+                                            | Qt.RightButton
+                                            | Qt.MiddleButton
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: win.openDetail(row.modelData) } } } }
+                                        onClicked: mouse => {
+                                            row.forceActiveFocus()
+                                            if (mouse.button
+                                                    === Qt.RightButton) {
+                                                const p = row.mapToItem(
+                                                    null, mouse.x, mouse.y)
+                                                win.openAppMenu(
+                                                    row.modelData, "app",
+                                                    p.x, p.y)
+                                            } else
+                                                win.openDetail(row.modelData)
+                                        } } } } }
+                    GlassButton {
+                        visible: win.displayResults.length
+                                 > win.visibleResultLimit
+                        label: qsTr("Show More (%1 of %2)")
+                            .arg(win.visibleResultLimit)
+                            .arg(win.displayResults.length)
+                        onClicked: win.visibleResultLimit += 60 }
                     Item { width: parent.width
                            height: emptyResults.visible ? emptyResults.implicitHeight : 0
                         EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
@@ -1208,9 +1446,24 @@ GlassWindow {
                 // ---------- Installed ----------
                 Column { visible: win.page === "installed"
                          width: parent.width; spacing: 6
-                    Repeater { model: Store.installed
+                    Repeater { model: Store.installed.slice(
+                            0, win.visibleResultLimit)
                         delegate: Item { id: instRow; required property var modelData
                             width: pageCol.width; height: 68
+                            activeFocusOnTab: true
+                            Rectangle { anchors.fill: parent
+                                color: "transparent"
+                                border.width: parent.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
+                                radius: Theme.radiusMedia }
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: instRow.modelData.name + ", " + win.sourceLabel(instRow.modelData)
+                            Accessible.description: instRow.modelData.developer || instRow.modelData.description || ""
+                            Accessible.focusable: true
+                            Keys.onSpacePressed: win.openDetail(instRow.modelData)
+                            Keys.onReturnPressed: win.openDetail(instRow.modelData)
+                            Keys.onEnterPressed: win.openDetail(instRow.modelData)
+                            Keys.onMenuPressed: win.openAppMenu(instRow.modelData, "app", instRow.mapToItem(null, 0, instRow.height).x, instRow.mapToItem(null, 0, instRow.height).y)
                             AppTile { x: 8; anchors.verticalCenter: parent.verticalCenter
                                       name: instRow.modelData.name
                                       iconSource: instRow.modelData.iconSource || "" }
@@ -1234,25 +1487,53 @@ GlassWindow {
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
                                 GetPill { enabled: !Store.busy
+                                    appName: instRow.modelData.name
                                     label: qsTr("Open")
                                     visible: win.sourceOf(instRow.modelData) === "Flatpak"
                                     onClicked: Store.launchApp(instRow.modelData.appId) }
                                 GetPill { enabled: !Store.busy
+                                    appName: instRow.modelData.name
                                     label: qsTr("Update")
                                     visible: !!win.updateFor(instRow.modelData)
                                     onClicked: win.doUpdate(instRow.modelData) }
+                                GlassButton { label: qsTr("Permissions")
+                                    onClicked: win.showPermissionsFor(instRow.modelData, true) }
                                 GetPill { enabled: !Store.busy
                                           && win.installable(instRow.modelData)
+                                    appName: instRow.modelData.name
                                     label: qsTr("Reinstall")
-                                    onClicked: Store.reinstallApp(
-                                        win.sourceOf(instRow.modelData),
-                                        win.remoteOf(instRow.modelData),
-                                        instRow.modelData.appId) } }
+                                    onClicked: win.askReinstall(
+                                        instRow.modelData) } }
+                            GlassTooltip {
+                                text: instRow.modelData.name
+                                    + (instRow.modelData.description
+                                       ? " — " + instRow.modelData.description : "")
+                                shown: instArea.containsMouse }
+                            MouseArea { id: instArea; anchors.fill: parent
+                                z: -1; hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton
+                                    | Qt.RightButton | Qt.MiddleButton
+                                onClicked: mouse => {
+                                    instRow.forceActiveFocus()
+                                    if (mouse.button === Qt.RightButton) {
+                                        const p = instRow.mapToItem(
+                                            null, mouse.x, mouse.y)
+                                        win.openAppMenu(instRow.modelData,
+                                                        "app", p.x, p.y)
+                                    } else win.openDetail(instRow.modelData)
+                                } }
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left
                                         anchors.leftMargin: 64
                                         anchors.right: parent.right; height: 1
                                         color: Theme.separator } } }
+                    GlassButton {
+                        visible: Store.installed.length
+                                 > win.visibleResultLimit
+                        label: qsTr("Show More (%1 of %2)")
+                            .arg(win.visibleResultLimit)
+                            .arg(Store.installed.length)
+                        onClicked: win.visibleResultLimit += 60 }
                     Item { width: parent.width
                            height: emptyInstalled.visible ? emptyInstalled.implicitHeight : 0
                         EmptyState { id: emptyInstalled; anchors.horizontalCenter: parent.horizontalCenter
@@ -1301,13 +1582,14 @@ GlassWindow {
                                        font.pixelSize: Theme.callout } }
                             GetPill { anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
+                                appName: famRow.modelData.name
                                 enabled: !Store.busy
                                 label: famRow.modelData.kind === "app"
                                        ? qsTr("Find") : qsTr("Add source")
                                 onClicked: {
                                     if (famRow.modelData.kind === "app") {
-                                        win.page = "discover"
-                                        Store.search(famRow.modelData.appId)
+                                        query.text = famRow.modelData.appId
+                                        win.submitSearch()
                                     } else {
                                         Store.addRemote(famRow.modelData.name,
                                                         famRow.modelData.url)
@@ -1457,6 +1739,7 @@ GlassWindow {
                                     LaneBadge { lane: "Linux"
                                                 anchors.verticalCenter: parent.verticalCenter }
                                     GetPill { enabled: !Store.busy
+                                        appName: updRow.modelData.name
                                         label: win.sourceOf(updRow.modelData) === "Flatpak"
                                                ? qsTr("Update") : qsTr("System Update")
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1465,11 +1748,31 @@ GlassWindow {
                                                 Store.updateApp("Flatpak", updRow.modelData.appId)
                                             else { win.page = "system"; Store.checkSystemUpdates() }
                                         } } }
+                                MouseArea { anchors.fill: parent; z: -1
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton
+                                        | Qt.RightButton | Qt.MiddleButton
+                                    onClicked: mouse => {
+                                        updRow.forceActiveFocus()
+                                        if (mouse.button === Qt.RightButton) {
+                                            const p = updRow.mapToItem(
+                                                null, mouse.x, mouse.y)
+                                            win.openAppMenu(updRow.modelData,
+                                                            "app", p.x, p.y)
+                                        } else win.openDetail(updRow.modelData)
+                                    } }
                                 Rectangle { anchors.bottom: parent.bottom
                                             anchors.left: parent.left
                                             anchors.leftMargin: 64
                                             anchors.right: parent.right; height: 1
                                             color: Theme.separator } } }
+                        GlassButton {
+                            visible: Store.updates.length
+                                     > win.visibleResultLimit
+                            label: qsTr("Show More (%1 of %2)")
+                                .arg(win.visibleResultLimit)
+                                .arg(Store.updates.length)
+                            onClicked: win.visibleResultLimit += 60 }
                         Item { width: parent.width
                                height: emptyUpdates.visible ? emptyUpdates.implicitHeight : 0
                         EmptyState { id: emptyUpdates; anchors.horizontalCenter: parent.horizontalCenter
@@ -1628,7 +1931,23 @@ GlassWindow {
                                               anchors.right: parent.right
                                               anchors.rightMargin: 14
                                               anchors.verticalCenter: parent.verticalCenter
-                                              onClicked: Store.removeRemote(srcRow.modelData.name) }
+                                              onClicked: win.askRemoveSource(
+                                                  srcRow.modelData.name,
+                                                  srcRow.modelData.url) }
+                                GlassTooltip { text: srcRow.modelData.url
+                                    shown: srcArea.containsMouse }
+                                MouseArea { id: srcArea
+                                    anchors.fill: parent; z: -1
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.RightButton
+                                        | Qt.MiddleButton
+                                    onClicked: mouse => {
+                                        srcRow.forceActiveFocus()
+                                        const p = srcRow.mapToItem(
+                                            null, mouse.x, mouse.y)
+                                        win.openAppMenu(srcRow.modelData,
+                                                        "source", p.x, p.y)
+                                    } }
                                 Rectangle { visible: srcRow.index < Store.remotes.length - 1
                                             anchors.bottom: parent.bottom
                                             anchors.left: parent.left; anchors.leftMargin: 14
@@ -1833,7 +2152,8 @@ GlassWindow {
 
     Rectangle { id: storeThumb; parent: scroller.parent; z: 5
         width: 6; radius: 3
-        x: scroller.x + scroller.width - width - 3
+        x: LayoutMirroring.enabled ? 3
+           : scroller.x + scroller.width - width - 3
         visible: scroller.contentHeight > scroller.height + 1
         opacity: scroller.moving || storeThumbArea.containsMouse
                  || storeThumbArea.pressed ? 0.85 : 0.45
@@ -1859,7 +2179,25 @@ GlassWindow {
     // ---- Install confirm sheet ----
     GlassSheet { id: installSheet; title: qsTr("Install")
         sheetWidth: 480
-        sheetHeight: installCol.implicitHeight + 92
+        sheetHeight: Math.min(640, installCol.implicitHeight + 150)
+        Column { spacing: 12; width: parent.width; height: parent.height
+        Flickable { id: installFlick; clip: true; width: parent.width
+                    height: Math.max(120, parent.height
+                        - installActions.implicitHeight - 12)
+                    contentWidth: width
+                    contentHeight: installCol.implicitHeight
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Pane
+                    Accessible.name: qsTr("Install details")
+                    Keys.onDownPressed: contentY =
+                        Math.min(contentHeight - height, contentY + 48)
+                    Keys.onUpPressed: contentY =
+                        Math.max(0, contentY - 48)
+                    Keys.onPageDownPressed: contentY =
+                        Math.min(contentHeight - height,
+                                 contentY + height * 0.9)
+                    Keys.onPageUpPressed: contentY =
+                        Math.max(0, contentY - height * 0.9)
         Column { id: installCol; spacing: 16; width: parent.width
             Row { width: parent.width; spacing: 16
                 AppTile { width: 56; height: 56; radius: Theme.radiusCard
@@ -2126,4 +2464,66 @@ GlassWindow {
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: permissionsSheet.close() } } } }
 
+
+    // batch967 F2: Cancel is the primary (default-focused,
+    // Return-safe) button; the destructive verb is secondary.
+    GlassAlert { id: confirmAlert; destructive: true
+        title: win.pendingConfirmKind === "source"
+            ? qsTr("Remove this source?")
+            : win.pendingConfirmKind === "reinstall"
+            ? qsTr("Reinstall %1?").arg(
+                  (win.pendingConfirmApp || {}).name || "")
+            : qsTr("Remove %1?").arg(
+                  (win.pendingConfirmApp || {}).name || "")
+        message: win.pendingConfirmKind === "source"
+            ? qsTr("Removing %1 (%2) stops new installs and updates "
+                   + "from it. Apps already installed from it stay "
+                   + "installed.")
+                  .arg((win.pendingConfirmApp || {}).name || "")
+                  .arg((win.pendingConfirmApp || {}).url || "")
+            : win.pendingConfirmKind === "reinstall"
+            ? qsTr("Reinstalling %1 from %2 replaces the installed "
+                   + "copy. This cannot be undone.")
+                  .arg((win.pendingConfirmApp || {}).name || "")
+                  .arg(win.sourceLabel(win.pendingConfirmApp))
+            : qsTr("Removing %1 from %2 also deletes its app data, "
+                   + "after a leftover check. This cannot be undone.")
+                  .arg((win.pendingConfirmApp || {}).name || "")
+                  .arg(win.sourceLabel(win.pendingConfirmApp))
+        buttons: [
+            { label: qsTr("Cancel"), role: "primary", id: "cancel" },
+            { label: win.pendingConfirmKind === "reinstall"
+                         ? qsTr("Reinstall") : qsTr("Remove"),
+              role: "destructive", id: "destructive" } ]
+        onButtonClicked: id => {
+            const app = win.pendingConfirmApp
+            const kind = win.pendingConfirmKind
+            win.pendingConfirmApp = null
+            win.pendingConfirmKind = ""
+            win.pendingUninstall = ""
+            if (id !== "destructive" || !app) return
+            if (kind === "source") Store.removeRemote(app.name)
+            else if (kind === "reinstall")
+                Store.reinstallApp(win.sourceOf(app),
+                                   win.remoteOf(app), app.appId)
+            else Store.removeApp(win.sourceOf(app), app.appId)
+        } }
+    GlassContextMenu { id: appMenu
+        property var app: null
+        property string kind: "app"
+        onTriggered: (index, id) => {
+            const app = appMenu.app
+            if (!app) return
+            if (id === "detail") win.openDetail(app)
+            else if (id === "open") Store.launchApp(app.appId)
+            else if (id === "install") win.askInstall(app)
+            else if (id === "update") win.doUpdate(app)
+            else if (id === "permissions")
+                win.showPermissionsFor(app, !!app.installed)
+            else if (id === "copy") win.copyText(app.name || "")
+            else if (id === "remove" && appMenu.kind === "source")
+                win.askRemoveSource(app.name, app.url || "")
+            else if (id === "remove") win.askRemoveApp(app)
+        } }
+    TextEdit { id: clipHelper; visible: false; width: 1; height: 1 }
 }

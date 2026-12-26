@@ -109,6 +109,7 @@ class StoreBackend : public QObject {
     Q_PROPERTY(bool downloadsPausedForMetered READ downloadsPausedForMetered NOTIFY changed)
     Q_PROPERTY(QString meteredText READ meteredText NOTIFY changed)
     Q_PROPERTY(bool offloadUnusedEnabled READ offloadUnusedEnabled NOTIFY changed)
+    Q_PROPERTY(bool appManagementMasterOn READ masterOn NOTIFY changed)
     Q_PROPERTY(QString offloadStatus READ offloadStatus NOTIFY changed)
 public:
     explicit StoreBackend(QObject* parent = nullptr);
@@ -169,6 +170,7 @@ public:
             m_allowMetered, m_meteredState); }
     QString meteredText() const;
     bool offloadUnusedEnabled() const { return m_offloadPref; }
+    bool masterOn() const;
     QString offloadStatus() const { return m_offloadStatus; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshFamilyShared();
@@ -234,6 +236,8 @@ public:
     Q_INVOKABLE void clearCache();
 signals: void changed();
 private:
+    bool refuseIfMasterOff();
+    bool m_appMgmtMaster = true;
     void run(const QStringList& args, const QString& what,
              const QString& exe = QString(), const QStringList& env = {});
     QString m_exe, m_pacman, m_aur, m_status, m_output, m_parseOutput, m_job, m_jobExe;

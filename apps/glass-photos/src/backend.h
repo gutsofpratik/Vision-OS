@@ -188,6 +188,11 @@ public:
                                    int contrast, int saturation);
     // Create ~/Pictures/<name> as a new album. Returns its path or "".
     Q_INVOKABLE QString createAlbum(const QString& name);
+    // Rename a ~/Pictures/<album> folder; returns new path or "".
+    Q_INVOKABLE QString renameAlbum(const QString& albumPath,
+                                    const QString& name);
+    // Move a ~/Pictures/<album> folder to system trash.
+    Q_INVOKABLE bool deleteAlbum(const QString& albumPath);
     // Move to the system trash. True only when the file really moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
     // Open the containing folder in the default file manager.

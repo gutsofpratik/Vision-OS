@@ -185,22 +185,85 @@ QString nativeFor(const QString& code) {
     return QString();
 }
 
+// Backend batch959 (testing339 P2, never taken): search was
+// toLower-only and whole-query-only, so typing a native name
+// without its accents found nothing ("espanol" vs Español,
+// "francais" vs Français -- the English names do not contain
+// them either), "simplified chinese" missed "Chinese
+// (Simplified)", and code fragments "cn"/"tw" found neither
+// Chinese variant. Fold both sides the way the other app
+// searches do: case-fold, decompose (NFD) and drop combining
+// marks after Latin letters only (a Hindi/Thai mark is part
+// of the word, never stripped), expand the Latin letters
+// that have no decomposition, and require every whitespace
+// token of the query to appear across code+name+native.
+QString languageSearchKey(const QString& in) {
+    const QString decomposed =
+        in.toCaseFolded().normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (latinBase) continue;
+            out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        default: out += c; break;
+        }
+    }
+    return out;
+}
+
 QVariantList search(const QString& query) {
-    const QString q = query.trimmed().toLower();
+    const QString q = languageSearchKey(query.simplified());
+    const QStringList tokens =
+        q.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     struct Scored { int rank; int order; const Language* lang; };
     QVector<Scored> hits;
     int order = 0;
     for (const Language& l : catalog()) {
         ++order;
-        if (q.isEmpty()) { hits.push_back({3, order, &l}); continue; }
-        const QString code = l.code.toLower();
-        const QString name = l.name.toLower();
-        const QString native = l.native.toLower();
+        if (tokens.isEmpty()) {
+            // A query of only combining marks folds to nothing:
+            // it matches nothing, never the whole catalog.
+            if (query.trimmed().isEmpty())
+                hits.push_back({3, order, &l});
+            continue;
+        }
+        const QString code = languageSearchKey(l.code);
+        const QString name = languageSearchKey(l.name);
+        const QString native = languageSearchKey(l.native);
+        const QString haystack = code + QLatin1Char(' ') + name
+            + QLatin1Char(' ') + native;
+        bool allTokens = true;
+        for (const QString& token : tokens)
+            if (!haystack.contains(token)) { allTokens = false; break; }
         int rank = -1;
         if (code == q || name == q || native == q) rank = 0;
         else if (name.startsWith(q) || native.startsWith(q)
                  || code.startsWith(q)) rank = 1;
-        else if (name.contains(q) || native.contains(q)) rank = 2;
+        else if (allTokens) rank = 2;
         if (rank >= 0) hits.push_back({rank, order, &l});
     }
     std::sort(hits.begin(), hits.end(),

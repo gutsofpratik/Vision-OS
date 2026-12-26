@@ -24,6 +24,10 @@ Item {
     // the root does not move.
     property var springLoader: null
     signal paneActivated()
+    // batch962 F4: Columns had no context/background/middle grammar.
+    signal contextRequested(int row, real x, real y)
+    signal backgroundContext(real x, real y)
+    signal middleRequested(string path, bool isDir)
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     readonly property bool mirrored:
@@ -45,6 +49,52 @@ Item {
                 root.select(pc.col, pc.entry, 0, pc.index) } } }
     // A folder DropArea sits inside the pane/column DropAreas;
     // while it is hovered the outer areas must stand down or the
+    // batch962 F5: extend/page/type-ahead inside the active column.
+    function extendSelection(dir) {
+        const list = entries(columns[activeColumn], refreshTick)
+        if (list.length === 0) return
+        let at = anchorIndex >= 0 ? anchorIndex : 0
+        // current end = farthest selected index from anchor
+        let cur = at
+        for (let i = 0; i < list.length; ++i)
+            if (multiPaths.indexOf(list[i].path) >= 0
+                    && Math.abs(i - at) >= Math.abs(cur - at)) cur = i
+        const next = Math.max(0, Math.min(list.length - 1, cur + dir))
+        select(activeColumn, list[next], Qt.ShiftModifier, next)
+        revealSelection(activeColumn, next)
+    }
+    function jumpSelection(kind) {
+        const list = entries(columns[activeColumn], refreshTick)
+        if (list.length === 0) return
+        let at = 0
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].path === selections[activeColumn]) at = i
+        const next = kind === "home" ? 0
+            : kind === "end" ? list.length - 1
+            : kind === "pageup" ? Math.max(0, at - 10)
+            : Math.min(list.length - 1, at + 10)
+        select(activeColumn, list[next], 0, next)
+        revealSelection(activeColumn, next)
+    }
+    property string typeBuffer: ""
+    property double typeAt: 0
+    function typeAhead(ch) {
+        const now = Date.now()
+        typeBuffer = now - typeAt > 800 ? ch : typeBuffer + ch
+        typeAt = now
+        const list = entries(columns[activeColumn], refreshTick)
+        let start = 0
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].path === selections[activeColumn]) start = i + 1
+        for (let k = 0; k < list.length; ++k) {
+            const i = (start + k) % list.length
+            const n = String(list[i].displayName || list[i].name || "")
+            if (n.toLowerCase().indexOf(typeBuffer.toLowerCase()) === 0) {
+                select(activeColumn, list[i], 0, i)
+                revealSelection(activeColumn, i); return true }
+        }
+        return false
+    }
     // drop fires twice (folder + pane folder) and the pane label
     // names the wrong destination.
     property int folderDropHover: 0
@@ -433,6 +483,11 @@ Item {
                                                entryRow.modelData.path) >= 0))
                                    ? (root.paneActive
                                       ? (area.pressed || area.containsMouse
+                    MouseArea { anchors.fill: parent; z: -1
+                        acceptedButtons: Qt.RightButton
+                        onClicked: mouse => {
+                            const p = mapToItem(null, mouse.x, mouse.y)
+                            root.backgroundContext(p.x, p.y) } }
                                          ? Qt.rgba(Theme.accent.r,
                                                    Theme.accent.g,
                                                    Theme.accent.b, 0.38)

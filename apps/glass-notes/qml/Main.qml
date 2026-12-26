@@ -19,9 +19,13 @@ GlassWindow {
     minimumWidth: 880; minimumHeight: 540
     // Notes is yellow end-to-end (mac grammar), not system blue:
     // sidebar icon/label, chips, caret and selection all follow.
-    readonly property color notesAccent: Theme.dark ? "#ffd60a" : "#8a5a00"
-    readonly property color notesSelection: Theme.dark
-        ? Qt.rgba(1, 0.84, 0.04, 0.32) : Qt.rgba(1, 0.84, 0.04, 0.45)
+    readonly property color notesAccent: Theme.increaseContrast
+        ? (Theme.dark ? "#ffe45e" : "#6b4500")
+        : (Theme.dark ? "#ffd60a" : "#8a5a00") // batch942 F10: IC step, Clear/Tinted via Theme tokens below
+    // Clear (low glassAlpha) over wallpaper needs a stronger
+    // selection wash than Tinted/solid; derive, never hardcode.
+    readonly property color notesSelection: Qt.rgba(1, 0.84, 0.04,
+        Theme.solidGlass ? 0.45 : Theme.glassAlpha < 0.4 ? 0.55 : 0.38)
     visible: true; title: qsTr("Notes")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -160,6 +164,7 @@ GlassWindow {
                 && !win.selectedShut()) {
             saveTimer.stop()
             Notes.updateNote(win.selectedId, noteTitle.text, noteBody.text) } }
+    function cancelPendingSave() { saveTimer.stop() }
     function reportResult(r, okMsg) {
         if (r.ok) win.showToast(r.warning ? r.warning : okMsg)
         else win.showToast(r.error || qsTr("That did not work."))
@@ -208,6 +213,7 @@ GlassWindow {
         var r = Notes.relockNote(win.selectedId)
         if (r.ok) { // body must not linger in the editor
             win.loading = true; noteBody.text = ""; win.loading = false
+            win.menuOpen = ""
             win.showToast(qsTr("Note locked")) }
         else win.showToast(r.error) }
     function startExport(format) {
@@ -221,7 +227,14 @@ GlassWindow {
             Notes.suggestedExportUrl(win.selectedId, format)
         exportDialog.open() }
 
+    property string _listCacheKey: ""
+    property var _listCache: []
     function listFor(token) {
+        // batch942 F7: cache per rev/query/folder/sort; bindings
+        // re-called this per card (O(n^2) deep-copy+sort).
+        var key = win.query + "\u0001" + win.folder + "\u0001"
+                  + win.sortMode + "\u0001" + String(token)
+        if (key === win._listCacheKey) return win._listCache
         var list = Notes.search(win.query, win.folder)
         var arr = JSON.parse(JSON.stringify(list))
         if (win.sortMode === "title")
@@ -231,8 +244,34 @@ GlassWindow {
             arr.sort(function(a, b) {
                 return (b.created || "").localeCompare(a.created || "") })
         list = arr
+        win._listCacheKey = key; win._listCache = list
         return list
     }
+    function cardSummary(n) { // batch942 F8
+        var bits = [n.title && n.title.length > 0 ? n.title : qsTr("Untitled")]
+        if (n.pinned) bits.push(qsTr("Pinned"))
+        if (n.locked === true) bits.push(n.sessionUnlocked
+            ? qsTr("Locked, unlocked") : qsTr("Locked"))
+        if (n.folder) bits.push(n.folder)
+        if (n.updated) bits.push(win.dateLabel(n.updated))
+        if (n.tags && n.tags.length > 0)
+            bits.push(n.tags.map(function(t) { return "#" + t }).join(" "))
+        if (n.preview && n.locked !== true) bits.push(n.preview)
+        return bits.join(", ") }
+    function moveSelection(delta) { // batch942 F4
+        var list = win.listFor(win.rev)
+        if (list.length === 0) return
+        var i = 0
+        for (var k = 0; k < list.length; ++k)
+            if (list[k].id === win.selectedId) { i = k; break }
+        i = Math.max(0, Math.min(list.length - 1, i + delta))
+        win.openNote(list[i]); win.listFocused = true }
+    function deleteSelected() { // batch942 F4, existing actions only
+        if (win.selectedId.length === 0) return
+        win.cancelPendingSave()
+        if (win.folder === "Recently Deleted") purgeDialog.open()
+        else { Notes.removeNote(win.selectedId)
+               win.selectAfterRemoval() } }
     // Tag views ride in `folder` as "tag:<name>" (backend grammar).
     function tagName() {
         return win.folder.indexOf("tag:") === 0 ? win.folder.slice(4) : ""
@@ -256,7 +295,10 @@ GlassWindow {
         var sf = win.smartEntry(win.rev)
         if (sf) return sf.name
         if (win.smartId().length > 0) return qsTr("Smart Folder")
-        return qsTr(win.folder)
+        if (win.folder === "All Notes" || win.folder === "Pinned"
+                || win.folder === "Recently Deleted"
+                || win.folder === "Notes") return qsTr(win.folder)
+        return win.folder
     }
     // sf: an entry from Notes.smartFolders, or null for a new one
     // (prefillQuery seeds the rule from the current search text).
@@ -315,6 +357,8 @@ GlassWindow {
                    .replace(/\n/g, "<br>")
     }
     function openNote(n) {
+        if (win.selectedId.length > 0 && win.selectedId !== n.id)
+            win.flushSave() // batch942 F1: never lose last 500ms edit
         win.loading = true
         win.selectedId = n.id
         noteTitle.text = n.title || ""
@@ -415,11 +459,8 @@ GlassWindow {
         if (sameDay) return time
         if (d.toDateString() === yesterday.toDateString())
             return qsTr("Yesterday")
-        var months = ["Jan","Feb","Mar","Apr","May","Jun",
-                      "Jul","Aug","Sep","Oct","Nov","Dec"]
-        return d.getDate() + " " + months[d.getMonth()]
-             + (d.getFullYear() === now.getFullYear()
-                ? "" : " " + d.getFullYear())
+        return d.toLocaleDateString(Qt.locale(),
+            d.getFullYear() === now.getFullYear() ? "d MMM" : "d MMM yyyy")
     }
     function wordCount() {
         var plain = Notes.plainText(noteBody.text).trim()
@@ -441,13 +482,14 @@ GlassWindow {
                 .arg(d.getMinutes() < 10 ? "0" + d.getMinutes() : d.getMinutes())
         } }
     function selectAfterRemoval() {
+        win.cancelPendingSave()
         var list = win.listFor(win.rev)
         if (list.length > 0) win.openNote(list[0])
         else { win.loading = true; win.selectedId = ""
                noteTitle.text = ""; noteBody.text = ""; win.loading = false }
     }
     function format(kind) {
-        if (win.selectedId.length === 0) return
+        if (win.selectedId.length === 0 || win.selectedShut()) return
         Notes.formatSelection(noteBody.textDocument,
                               noteBody.selectionStart,
                               noteBody.selectionEnd, kind)
@@ -479,8 +521,10 @@ GlassWindow {
                onActivated: win.format("underline") }
     Shortcut { sequence: "Escape"
                enabled: win.query.length > 0 || win.menuOpen.length > 0
-               onActivated: { win.query = ""; searchField.text = ""
-                              win.menuOpen = ""; win.searchOpen = false } }
+                        || win.searchOpen || win.colorTag.length > 0
+                        || win.renamingFolder.length > 0
+                        || win.renamingTag.length > 0
+               onActivated: win.escapeLayer() }
     Shortcut { sequence: "Ctrl+Shift+F"
                enabled: win.menuOpen.length === 0
                onActivated: win.viewMode = win.viewMode === "gallery"
@@ -523,6 +567,8 @@ GlassWindow {
                     font.pixelSize: Theme.fontSize
                     onActiveFocusChanged: if (activeFocus)
                         win.revealFocus(field)
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: field.placeholder
                     onAccepted: field.accepted() }
         Rectangle { id: eyeBtn; visible: field.secret
                     anchors.right: parent.right; anchors.rightMargin: 4
@@ -695,7 +741,9 @@ GlassWindow {
                font.pixelSize: Theme.subhead }
         MouseArea { id: srArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: sr.clicked() }
-        Accessible.role: Accessible.ListItem; Accessible.name: sr.label
+        Accessible.role: Accessible.ListItem
+        Accessible.selected: sr.selected
+        Accessible.name: sr.badge.length > 0 ? sr.label + ", " + sr.badge : sr.label
         Accessible.focusable: true
         Accessible.onPressAction: sr.clicked()
     }
@@ -838,6 +886,8 @@ GlassWindow {
             var idx = tagChips._pendingIndex
             tagChips._pendingIndex = -1
             var cs = tagChips._liveChips()
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Add tag")
             if (cs.length > 0)
                 cs[Math.min(idx, cs.length - 1)].forceActiveFocus()
             else
@@ -1391,6 +1441,8 @@ GlassWindow {
         Keys.onSpacePressed: if (mrow.enabledRow) mrow.picked()
         Keys.onReturnPressed: if (mrow.enabledRow) mrow.picked()
         Keys.onEnterPressed: if (mrow.enabledRow) mrow.picked()
+        Keys.onDownPressed: win.menuStep(mrow, 1)
+        Keys.onUpPressed: win.menuStep(mrow, -1)
         border.width: mrow.activeFocus ? 1 : 0
         border.color: Theme.focusRing
         color: !mrow.enabledRow ? "transparent"
@@ -1419,6 +1471,7 @@ GlassWindow {
         MouseArea { id: mrowArea; anchors.fill: parent; hoverEnabled: true
                     enabled: mrow.enabledRow
                     onClicked: mrow.picked() }
+        GlassTooltip { text: mrow.label; shown: mrowArea.containsMouse }
         Accessible.role: mrow.checkable ? Accessible.RadioButton
                                         : Accessible.Button
         Accessible.focusable: true
@@ -1460,6 +1513,12 @@ GlassWindow {
                     : pop.shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation {
+        onVisibleChanged: if (visible) {
+            for (var i = 0; i < popCol.children.length; ++i) {
+                var c = popCol.children[i]
+                if (c.visible && c.activeFocusOnTab) {
+                    c.forceActiveFocus(); break } } }
+        Keys.onEscapePressed: win.closeMenu(true)
             duration: Theme.reduceMotion ? 0
                     : pop.shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
@@ -1562,7 +1621,7 @@ GlassWindow {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 124
         Behavior on anchors.leftMargin { NumberAnimation {
-            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            duration: Theme.reduceMotion ? 0 : Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 60
         Keys.onPressed: event => win.typeToCreate(event)
         TrafficLights { visible: !win.sidebarOpen
@@ -1642,9 +1701,15 @@ GlassWindow {
                     onClicked: win.toggleMenu("note", noteAnchor) } }
             Field { id: searchField; icon: "search"; placeholder: qsTr("Search")
                     width: win.searchOpen ? 170 : 0; visible: width > 4; clip: true
-                    Behavior on width { NumberAnimation { duration: Theme.springMs
+                    Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                           easing.type: Easing.OutCubic } }
-                    onTextChanged: win.query = text }
+                    onTextChanged: win.query = text
+                    GlassIconButton { visible: win.query.length > 0
+                        icon: "x"; label: qsTr("Clear search")
+                        implicitWidth: 22; implicitHeight: 22
+                        anchors.right: parent.right; anchors.rightMargin: 3
+                        anchors.verticalCenter: parent.verticalCenter
+                        onClicked: win.clearSearch() } }
             GlassGroup { pad: 3; visible: !win.searchOpen
                 GlassIconButton { icon: "search"; label: qsTr("Search")
                     implicitWidth: 30; implicitHeight: 28
@@ -1857,7 +1922,7 @@ GlassWindow {
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout } }
     FileDialog { id: attachDialog; title: qsTr("Attach file")
-        onAccepted: Notes.addAttachment(win.selectedId, selectedFile) }
+        onAccepted: if (!win.selectedShut()) Notes.addAttachment(win.selectedId, selectedFile) }
     MenuPop { menuId: "note"; menuName: qsTr("Note options")
         MenuRow { label: win.selectedNote(win.rev).pinned ? qsTr("Unpin Note")
                                                           : qsTr("Pin Note")
@@ -1911,6 +1976,8 @@ GlassWindow {
     // ---- body ---------------------------------------------------------
     Row {
         anchors.fill: parent
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         // Ancestor of sidebar/list/editor: unaccepted printable
         // keys bubble here (text fields accept theirs first).
         Keys.onPressed: event => win.typeToCreate(event)
@@ -1919,11 +1986,11 @@ GlassWindow {
         Item { id: sidebarItem
             width: win.sidebarOpen ? Theme.sidebarWidth : 0
             height: parent.height; clip: true
-            Behavior on width { NumberAnimation { duration: Theme.sidebarAnimMs
+            Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.sidebarAnimMs
                                                   easing.type: Easing.OutCubic } }
             GlassSidebar { anchors.fill: parent; scrollEdge: true
                 opacity: win.sidebarOpen ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.sidebarAnimMs } }
+                Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.sidebarAnimMs } }
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
                             boundsBehavior: Flickable.DragAndOvershootBounds
@@ -1993,7 +2060,7 @@ GlassWindow {
                                             anchors.leftMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16
-                                            color: Theme.dark ? "#e8b93e" : "#b8860b" }
+                                            color: win.notesAccent }
                                         Text { textFormat: Text.PlainText; anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
@@ -2045,12 +2112,29 @@ GlassWindow {
                                                color: Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.subhead }
+                                        DropArea { anchors.fill: parent
+                                            onDropped: drop => {
+                                                if (drop.source && drop.source.noteId)
+                                                    Notes.setFolder(drop.source.noteId, fRow.modelData) } }
                                         MouseArea { id: fArea
                                                     anchors.fill: parent; z: -1
                                                     hoverEnabled: true
-                                                    onClicked: win.folder = fRow.modelData }
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                    onClicked: mouse => {
+                                                        if (mouse.button === Qt.RightButton
+                                                                && fRow.modelData !== "Notes") {
+                                                            win.renamingFolder = fRow.modelData
+                                                            folderField.text = fRow.modelData
+                                                            win.focusFolderField() }
+                                                        else win.folder = fRow.modelData }
+                                                    onDoubleClicked: {
+                                                        if (fRow.modelData !== "Notes") {
+                                                            win.renamingFolder = fRow.modelData
+                                                            folderField.text = fRow.modelData
+                                                            win.focusFolderField() } } }
                                         Accessible.role: Accessible.ListItem
                                         Accessible.focusable: true
+                                        Accessible.selected: win.folder === fRow.modelData
                                         Accessible.name: fRow.modelData
                                         Accessible.onPressAction:
                                             win.folder = fRow.modelData } } } }
@@ -2141,10 +2225,16 @@ GlassWindow {
                                         MouseArea { id: smartArea
                                                     anchors.fill: parent; z: -1
                                                     hoverEnabled: true
-                                                    onClicked: win.folder = "smart:" + smartRow.modelData.id }
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                    onClicked: mouse => {
+                                                        if (mouse.button === Qt.RightButton)
+                                                            win.openSmartEditor(smartRow.modelData, "")
+                                                        else win.folder = "smart:" + smartRow.modelData.id }
+                                                    onDoubleClicked: win.openSmartEditor(smartRow.modelData, "") }
                                         Accessible.role: Accessible.ListItem
                                         Accessible.focusable: true
-                                        Accessible.name: smartRow.modelData.name
+                                        Accessible.selected: win.folder === "smart:" + smartRow.modelData.id
+                                        Accessible.name: smartRow.modelData.name + ", " + smartRow.modelData.count
                                         Accessible.onPressAction: win.folder
                                             = "smart:" + smartRow.modelData.id } } }
                             MenuRow { label: qsTr("New Smart Folder…")
@@ -2447,6 +2537,8 @@ GlassWindow {
                                             folderField.text = "" } } } } }
                         Text { textFormat: Text.PlainText; visible: Notes.error.length > 0
                                text: Notes.error; color: Theme.dangerText
+                               Accessible.role: Accessible.AlertMessage
+                               Accessible.name: Notes.error
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                width: parent.width; wrapMode: Text.Wrap }
@@ -2556,9 +2648,22 @@ GlassWindow {
                                 onActiveFocusChanged: if (activeFocus) {
                                     win.listFocused = true
                                     win.revealFocus(card) }
+                                property string noteId: card.modelData.id
+                                Drag.active: cardArea.drag.active
+                                Drag.hotSpot.x: width / 2
+                                Drag.hotSpot.y: height / 2
                                 Keys.onSpacePressed: win.openNote(card.modelData)
-                                Keys.onReturnPressed: win.openNote(card.modelData)
-                                Keys.onEnterPressed: win.openNote(card.modelData)
+                                Keys.onReturnPressed: { win.openNote(card.modelData)
+                                    if (!win.selectedShut()) noteBody.forceActiveFocus() }
+                                Keys.onEnterPressed: { win.openNote(card.modelData)
+                                    if (!win.selectedShut()) noteBody.forceActiveFocus() }
+                                Keys.onDownPressed: win.moveSelection(1)
+                                Keys.onUpPressed: win.moveSelection(-1)
+                                Keys.onHomePressed: win.moveSelection(-1000000)
+                                Keys.onEndPressed: win.moveSelection(1000000)
+                                Keys.onPageDownPressed: win.moveSelection(10)
+                                Keys.onPageUpPressed: win.moveSelection(-10)
+                                Keys.onDeletePressed: win.deleteSelected()
                                 readonly property bool isSel:
                                     win.selectedId === card.modelData.id
                                 readonly property bool isHot:
@@ -2566,12 +2671,16 @@ GlassWindow {
                                 color: cardArea.pressed
                                        ? Theme.sidebarSelectionHover
                                        : card.isHot
-                                       ? (Theme.dark ? Qt.rgba(1, 0.84, 0.04, 0.26) : "#f3e2a0")
+                                       ? win.notesSelection
                                        : card.isSel ? Theme.sidebarSelection
                                        : (cardArea.containsMouse ? Theme.hover
                                           : "transparent")
+                                GlassTooltip { text: card.modelData.title
+                                    shown: cardArea.containsMouse }
                                 Accessible.role: Accessible.ListItem
                                 Accessible.focusable: true
+                                Accessible.selected: card.isSel
+                                Accessible.description: win.cardSummary(card.modelData)
                                 Accessible.name: card.modelData.title.length > 0
                                     ? card.modelData.title : qsTr("Untitled")
                                 Accessible.onPressAction:
@@ -2659,8 +2768,22 @@ GlassWindow {
                                     height: 1; color: Theme.separator }
                                 MouseArea { id: cardArea; anchors.fill: parent
                                             hoverEnabled: true
-                                            onClicked: { win.listFocused = true
-                                                 win.openNote(card.modelData) } } }
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                            drag.target: card
+                                            drag.axis: Drag.XAndYAxis
+                                            onClicked: mouse => {
+                                                win.listFocused = true
+                                                win.openNote(card.modelData)
+                                                if (mouse.button === Qt.RightButton)
+                                                    win.menuOpen = "note"
+                                                else if (mouse.button === Qt.MiddleButton
+                                                         && !win.selectedShut())
+                                                    noteBody.forceActiveFocus() }
+                                            onDoubleClicked: {
+                                                win.openNote(card.modelData)
+                                                if (!win.selectedShut())
+                                                    noteBody.forceActiveFocus() }
+                                            onReleased: card.Drag.drop() } }
                             } }
                     } }
             }
@@ -2678,9 +2801,14 @@ GlassWindow {
             // Same empty-state grammar as the list column and
             // the other apps (icon disc + title + detail), not a
             // lone muted line floating in the editor pane.
-            MouseArea { anchors.fill: parent
+            MouseArea { id: emptyArea; anchors.fill: parent
                 visible: win.selectedId.length === 0
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
                 onClicked: win.newNote() }
+            GlassTooltip { text: qsTr("New Note")
+                shown: emptyArea.containsMouse
+                       && win.selectedId.length === 0 }
             EmptyState { anchors.centerIn: parent
                 width: Math.min(340, editorPane.width - 40)
                 visible: win.selectedId.length === 0
@@ -2733,6 +2861,8 @@ GlassWindow {
                              width: Math.min(680, editScroll.width - 8)
                              anchors.horizontalCenter: parent.horizontalCenter
                         TextInput { id: noteTitle; width: parent.width
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Note title")
                             onActiveFocusChanged: if (activeFocus) win.listFocused = false
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.largeTitle
@@ -2753,8 +2883,12 @@ GlassWindow {
                         Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
-                               text: qsTr("Edited %1").arg(win.dateLabel(win.selectedNote(win.rev).updated)) }
-                        TagChips { visible: false; width: parent.width }
+                               Accessible.role: Accessible.AlertMessage
+                               Accessible.name: win.saveStatus
+                               text: qsTr("Edited %1").arg(win.dateLabel(win.selectedNote(win.rev).updated))
+                                     + (win.saveStatus.length > 0
+                                        ? "  ·  " + win.saveStatus : "") }
+                        TagChips { width: parent.width }
                         Rectangle { width: parent.width; height: 1
                                     color: Theme.separator }
                         Flow { width: parent.width; spacing: 6
@@ -2797,7 +2931,11 @@ GlassWindow {
                                            elide: Text.ElideRight }
                                     MouseArea { id: chipArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: chip.open() }
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: mouse => {
+                                            if (mouse.button === Qt.RightButton)
+                                                chipX.remove()
+                                            else chip.open() } }
                                     GlassIcon { id: chipX
                                            anchors.right: parent.right
                                            anchors.rightMargin: 10
@@ -2826,6 +2964,8 @@ GlassWindow {
                         Item { width: parent.width
                                height: Math.max(noteBody.implicitHeight, 320)
                             TextEdit { id: noteBody; anchors.fill: parent
+                                Accessible.role: Accessible.EditableText
+                                Accessible.name: qsTr("Note body")
                                 onActiveFocusChanged: if (activeFocus) win.listFocused = false
                                 color: Theme.text; font.family: Theme.font
                                 font.pixelSize: 14
@@ -3112,7 +3252,7 @@ GlassWindow {
         opacity: win.toast.length > 0 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
         Behavior on anchors.bottomMargin {
-            NumberAnimation { duration: Theme.springMs
+            NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                               easing.type: Easing.OutCubic } }
         Text { textFormat: Text.PlainText; id: toastText; anchors.centerIn: parent
                width: parent.width - 36; horizontalAlignment: Text.AlignHCenter

@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include "autolibrary.h"
 #include "audiodescription.h"
 #include "duplicates.h"
@@ -127,6 +128,28 @@ QProcessEnvironment scrubbedEnvironment() {
         "/sbin:/bin"));
     return env;
 }
+// Security batch930: Settings Privacy > Photos master switch.
+// Photos has no portal table, so Settings enforces OFF against
+// nothing (saved choice only); native Photos never read the
+// switch, so opening it still recursively scanned Pictures +
+// Desktop + Downloads and import still copied into ~/Pictures.
+// Mirror Settings' privacyMasterOn() exactly: shared store
+// first, legacy Settings-local copy second, default on.
+bool photosMasterOn() {
+    const QString key = QStringLiteral("customize/privacy-cap-allow-apps-to-request-app-photos");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
+const QString kPhotosOffNote = QStringLiteral(
+    "Photos is off in Settings, so Photos can't scan your "
+    "library. Turn it on in Settings, under Privacy, then "
+    "try again. Nothing was scanned or imported.");
 } // namespace
 
 PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
@@ -264,6 +287,13 @@ void PhotosBackend::rebuildItems() {
     }
 }
 void PhotosBackend::refresh() {
+    if (!photosMasterOn()) {
+        // Master OFF: no library scan, no albums/items shown.
+        m_all.clear(); m_photos.clear(); m_albums.clear();
+        m_status = kPhotosOffNote;
+        rebuildPlaces(); rebuildPeople(); rebuildItems();
+        emit changed(); return;
+    }
     // Auto-library: Pictures + Desktop + Downloads, recursive.
     // A photo saved/downloaded anywhere user-facing appears in
     // All Photos without manual import; the watcher re-runs this
@@ -413,6 +443,10 @@ void PhotosBackend::rebuildPlaces() {
 }
 void PhotosBackend::setAlbum(const QString& albumPath) {
     m_album = albumPath;
+    if (!photosMasterOn()) {
+        // Favourites would otherwise bypass the gated refresh.
+        m_photos.clear(); rebuildItems(); emit changed(); return;
+    }
     if (albumPath.isEmpty()) m_photos = m_all;
     else if (albumPath == QStringLiteral("favourites")) {
         m_photos.clear();
@@ -630,6 +664,56 @@ QString PhotosBackend::createAlbum(const QString& name) {
     emit changed();
     return path;
 }
+static bool isAlbumFolder(const QString& pictures, const QString& path) {
+    // batch952: only a real direct child folder of ~/Pictures is
+    // an album -- never Pictures itself, a symlink, or elsewhere.
+    QFileInfo info(path);
+    return info.isDir() && !info.isSymLink()
+        && QFileInfo(path).absolutePath() == pictures
+        && !info.fileName().startsWith(QLatin1Char('.'));
+}
+QString PhotosBackend::renameAlbum(const QString& albumPath,
+                                   const QString& name) {
+    QString clean = name.trimmed();
+    clean.replace(QLatin1Char('/'), QLatin1Char('-'));
+    if (!isAlbumFolder(picturesDir(), albumPath) || clean.isEmpty()
+            || clean.startsWith(QLatin1Char('.'))) {
+        m_status = QStringLiteral("that album cannot be renamed to that name.");
+        emit changed(); return QString();
+    }
+    const QString dest = picturesDir() + QLatin1Char('/') + clean;
+    if (dest == albumPath) return dest;
+    if (QFileInfo::exists(dest)) {
+        m_status = QStringLiteral("an album or file named \u201c%1\u201d already exists in ~/Pictures.").arg(clean);
+        emit changed(); return QString();
+    }
+    if (!QDir().rename(albumPath, dest)) {
+        m_status = QStringLiteral("could not rename album to %1.").arg(clean);
+        emit changed(); return QString();
+    }
+    refresh();
+    m_status = QStringLiteral("renamed album to \u201c%1\u201d.").arg(clean);
+    emit changed();
+    return dest;
+}
+bool PhotosBackend::deleteAlbum(const QString& albumPath) {
+    if (!isAlbumFolder(picturesDir(), albumPath)) {
+        m_status = QStringLiteral("that folder is not an album Photos can delete.");
+        emit changed(); return false;
+    }
+    QString trashed;
+    if (!QFile::moveToTrash(albumPath, &trashed)) {
+        m_status = QStringLiteral("could not move album %1 to the trash \u2014 nothing was deleted.")
+            .arg(QFileInfo(albumPath).fileName());
+        emit changed(); return false;
+    }
+    if (m_album == albumPath) m_album.clear();
+    refresh();
+    m_status = QStringLiteral("moved album %1 to the trash.")
+        .arg(QFileInfo(albumPath).fileName());
+    emit changed();
+    return true;
+}
 bool PhotosBackend::moveToTrash(const QString& path) {
     recordDeleted(path, true);
     QString trashed;
@@ -662,6 +746,10 @@ static QString uniqueDest(const QString& dir, const QString& fileName) {
     return dest;
 }
 int PhotosBackend::importFiles(const QStringList& urls) {
+    if (!photosMasterOn()) {
+        m_status = kPhotosOffNote;
+        emit changed(); return 0;
+    }
     QString root = picturesDir();
     if (!QDir().mkpath(root)) {
         m_status = QStringLiteral("could not create %1 — nothing imported.").arg(root);

@@ -31,6 +31,10 @@ Item {
     property int iconSize: 52
     property int contentMargin: 6
     property int contentSpacing: 4
+    // batch962 F8: above the cap headers silently vanished.
+    readonly property bool groupingCapped:
+        view.model.groupBy !== "none"
+        && view.model.count > groupedCellCap
     property int imageFillMode: Image.PreserveAspectFit
     property int sourceWidth: 192
     property int sourceHeight: 112
@@ -100,6 +104,15 @@ Item {
         }
         return null
     }
+    Text { visible: root.groupingCapped; z: 5
+        anchors.top: parent.top; anchors.topMargin: 6
+        anchors.horizontalCenter: parent.horizontalCenter
+        text: qsTr("Grouped by %1 — headers are hidden above %2 items")
+              .arg(root.view.model.groupBy).arg(root.groupedCellCap)
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.subhead
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text }
     Flickable {
         id: flick
         anchors.fill: parent; anchors.margins: 20; clip: true

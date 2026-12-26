@@ -14,7 +14,7 @@ class ContactsBackend : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
 public:
     explicit ContactsBackend(QObject* parent = nullptr);
-    QVariantList contacts() const { return m_contacts; }
+    QVariantList contacts() const;
     QString error() const { return m_error; }
     Q_INVOKABLE QVariantList search(const QString& query) const;
     Q_INVOKABLE QString saveContact(const QString& id, const QString& name,
@@ -25,5 +25,10 @@ public:
 signals: void changed();
 private:
     void persist();
-    QVariantList m_contacts; QString m_error;
+    bool ensureLoaded() const;
+    // mutable: a master-OFF launch loads nothing; the first
+    // read/write after the master returns ON reloads the store
+    // (batch935) instead of persisting an empty list over it.
+    mutable QVariantList m_contacts; mutable QString m_error;
+    mutable bool m_loaded = false;
 };

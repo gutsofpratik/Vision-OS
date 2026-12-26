@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <algorithm>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QUrl>
@@ -31,6 +32,26 @@ bool saveList(const QString& name, const QVariantList& list) {
     return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// Backend batch954: the Drafts list is newest-first (a new
+// draft is prepended and each card shows its "updated" time),
+// but editing an existing draft updated its timestamp in
+// place -- the just-edited draft stayed under drafts it is
+// now newer than -- and a stored list in any other order
+// loaded as-is. Keep the list ordered by updated, newest
+// first; an undated/unparseable row sorts last, stable.
+void sortDraftsNewestFirst(QVariantList& drafts) {
+    std::stable_sort(drafts.begin(), drafts.end(),
+        [](const QVariant& a, const QVariant& b) {
+            const QDateTime ta = QDateTime::fromString(
+                a.toMap().value(QStringLiteral("updated")).toString(),
+                Qt::ISODate);
+            const QDateTime tb = QDateTime::fromString(
+                b.toMap().value(QStringLiteral("updated")).toString(),
+                Qt::ISODate);
+            if (ta.isValid() != tb.isValid()) return ta.isValid();
+            return ta > tb;
+        });
+}
 // Security batch411: a mailto: argument is untrusted input --
 // any app or web page invoking the scheme handler chooses its
 // recipient/subject/body, and the intake below persists it as
@@ -129,6 +150,7 @@ bool cleanComposeBody(const QString& in, QString& out) {
 
 MailBackend::MailBackend(QObject* parent) : QObject(parent) {
     m_drafts = loadList(QStringLiteral("drafts.json"));
+    sortDraftsNewestFirst(m_drafts);
     QVariantList acc = loadList(QStringLiteral("account.json"));
     if (!acc.isEmpty()) m_account = acc.first().toMap();
     // Share-sheet / x-scheme-handler/mailto intake: a mailto:
@@ -244,11 +266,13 @@ QString MailBackend::saveDraft(const QString& id, const QString& to,
         {QStringLiteral("updated"),
          QDateTime::currentDateTime().toString(Qt::ISODate)}};
     const QVariantList before = m_drafts;
-    bool found = false;
-    for (QVariant& v : m_drafts)
-        if (v.toMap().value(QStringLiteral("id")).toString() == useId) {
-            v = row; found = true; break; }
-    if (!found) m_drafts.prepend(row);
+    // batch954: an edit makes this the newest draft, so it
+    // moves to the top instead of keeping its old slot.
+    for (int i = 0; i < m_drafts.size(); ++i)
+        if (m_drafts[i].toMap().value(QStringLiteral("id")).toString()
+                == useId) {
+            m_drafts.removeAt(i); break; }
+    m_drafts.prepend(row);
     if (!persist()) { // F2: never fake a save that did not land
         m_drafts = before;
         emit changed();

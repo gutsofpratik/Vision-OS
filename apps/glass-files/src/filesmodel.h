@@ -124,6 +124,10 @@ public:
     // batch762: one batched sort change, reorders in place
     // (selection/scroll survive via entriesWillReorder pair).
     Q_INVOKABLE void applySort(const QString& key, bool ascending);
+    // batch962: Columns selection is paths (nested items have no
+    // row in the root listing), so rename/duplicate need path forms.
+    Q_INVOKABLE bool renamePath(const QString& path, const QString& newName);
+    Q_INVOKABLE bool duplicatePath(const QString& path);
     Q_INVOKABLE void openIndex(int row);   // folder -> navigate, file -> default app
     Q_INVOKABLE void openPath(const QString& path);
     Q_INVOKABLE void goUp();

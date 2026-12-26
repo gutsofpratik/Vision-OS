@@ -21,6 +21,7 @@ GlassSidebar {
     // the sidebar only names which search was right-clicked.
     property alias flick: sideFlick
     signal editSavedSearch(string name)
+    signal openInNewTab(string path) // batch962 middle-click
     signal deleteSavedSearch(string name)
     function dropPaths(event) {
         if (event.formats.indexOf("application/x-vision-files") >= 0) {
@@ -62,6 +63,12 @@ GlassSidebar {
         signal clicked()
         readonly property bool isDropRow: true
         // An empty label (e.g. a standardPath-derived name gone
+        // batch962 F1: main rows were mouse/AT-only; Tab+Space/
+        // Return+ring like volume/tag/saved rows.
+        activeFocusOnTab: true
+        Keys.onSpacePressed: dropRow.clicked()
+        Keys.onReturnPressed: dropRow.clicked()
+        Keys.onEnterPressed: dropRow.clicked()
         // blank) is inert: never tabbable, fireable or spoken
         // (batch349 F3).
         readonly property bool _valid:
@@ -427,14 +434,14 @@ GlassSidebar {
                         name: "disk"; width: Theme.sidebarGlyph
                         height: Theme.sidebarGlyph
                         color: root.model.path === volItem.modelData.mount
-                               ? Theme.accent : Theme.muted }
+                               ? Theme.accentText : Theme.muted }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: freeText.left; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: volItem.humanName
                         color: root.model.path === volItem.modelData.mount
-                               ? Theme.accent : Theme.text; font.family: Theme.font
+                               ? Theme.accentText : Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.weight: root.model.path
                                      === volItem.modelData.mount
@@ -463,7 +470,7 @@ GlassSidebar {
                             root.model.ejectVolume(volItem.modelData.device)
                         Keys.onEnterPressed:
                             root.model.ejectVolume(volItem.modelData.device)
-                        color: ejectBtn.activeFocus ? Theme.accent
+                        color: ejectBtn.activeFocus ? Theme.accentText
                              : ejectArea.containsMouse
                                ? Theme.text : Theme.muted
                         MouseArea { id: ejectArea; anchors.fill: parent
@@ -582,7 +589,7 @@ GlassSidebar {
                         elide: Text.ElideRight
                         text: tagItem.modelData
                         color: root.model.tagFilter === tagItem.modelData
-                               ? Theme.accent : Theme.text
+                               ? Theme.accentText : Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         font.weight: root.model.tagFilter === tagItem.modelData
                                      ? Font.DemiBold : Font.Medium }
@@ -663,7 +670,7 @@ GlassSidebar {
                     Keys.onReturnPressed:
                         root.model.showSavedSearch(savedItem.modelData.name)
                     border.color: savedItem.activeFocus
-                                  ? Theme.accent : "transparent"
+                                  ? Theme.focusRing : "transparent"
                     border.width: savedItem.activeFocus ? 2 : 0
                     color: savedItem.isActive
                            ? (savedArea.containsMouse || savedArea.pressed
@@ -679,14 +686,14 @@ GlassSidebar {
                         anchors.verticalCenter: parent.verticalCenter
                         name: "search"; width: Theme.sidebarGlyph
                         height: Theme.sidebarGlyph
-                        color: savedItem.isActive ? Theme.accent
+                        color: savedItem.isActive ? Theme.accentText
                                                   : Theme.muted }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: savedItem.modelData.name
-                        color: savedItem.isActive ? Theme.accent
+                        color: savedItem.isActive ? Theme.accentText
                                                   : Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize

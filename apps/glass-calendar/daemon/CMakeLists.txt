@@ -15,7 +15,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core DBus Qml Network)
 
 add_executable(glass-calendard main.cpp
     ../src/backend.cpp ../src/caldav.cpp ../src/icalendar.cpp)
-target_include_directories(glass-calendard PRIVATE ../src)
+target_include_directories(glass-calendard PRIVATE ../src ../../common)
 target_link_libraries(glass-calendard PRIVATE
     Qt6::Core Qt6::DBus Qt6::Qml Qt6::Network)
 

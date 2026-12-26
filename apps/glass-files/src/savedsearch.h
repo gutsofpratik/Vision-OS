@@ -14,8 +14,9 @@
 // it can be harness-tested without a window; FilesModel owns the
 // QSettings storage, the directory walk and the xattr tag reads.
 //
-// Honest limits, by design: name matching is a case-insensitive
-// substring (no content search — there is no Spotlight index), kind
+// Honest limits, by design: name matching is folded tokens
+// (batch939: diacritic/case-folded, every whitespace token must
+// appear; no content search — there is no Spotlight index), kind
 // is by filename extension (the same table the Kind column uses),
 // a minimum size excludes folders (their recursive size is not
 // computed), and symlinked folders are listed but not descended
@@ -55,6 +56,15 @@ bool sanitize(Criteria* c, QString* error = nullptr);
 // modified in the future (clock skew) counts as recent.
 bool matches(const QFileInfo& fi, const Criteria& c,
              const QDateTime& now, const QStringList& tags);
+
+// Batch939: does a file name match a search/filter query? Both
+// sides are case/diacritic-folded and every whitespace token of
+// the query must appear in the name, in any order ("cafe" finds
+// "Café budget.pdf", "2026 report" finds "Report 2026.pdf").
+// An empty query matches everything; a query that folds to
+// nothing (only combining marks) matches nothing. FilesModel's
+// live filter uses this too, so filter and saved search agree.
+bool nameMatchesQuery(const QString& name, const QString& query);
 
 // One-line human summary for the path bar / sheet, e.g.
 // "Images · modified in the last 7 days · at least 10 MB · in

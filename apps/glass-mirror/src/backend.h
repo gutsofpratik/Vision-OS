@@ -40,6 +40,8 @@ class MirrorBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString thisDeviceName READ thisDeviceName
                NOTIFY changed)
+    Q_PROPERTY(bool localNetworkMasterOn READ masterOn
+               NOTIFY changed)
 public:
     explicit MirrorBackend(QObject* parent = nullptr);
     QVariantList devices() const { return m_devices; }
@@ -49,6 +51,7 @@ public:
     QString error() const { return m_error; }
     bool mirrorToolAvailable() const { return m_mirrorTool; }
     QString thisDeviceName() const { return m_thisDevice; }
+    bool masterOn() const;
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void pair(const QString& id);
@@ -67,6 +70,7 @@ public:
 signals:
     void changed();
 private:
+    bool refuseIfMasterOff();
     void runCli(const QStringList& args,
                 const std::function<void(bool, const QString&,
                                          const QString&)>& done);

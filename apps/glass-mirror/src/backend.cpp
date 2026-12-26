@@ -20,6 +20,39 @@
 
 namespace {
 
+// Security batch960: Settings Privacy > Local Network master
+// switch. Local Network has no portal table, so Settings
+// enforces OFF against nothing (saved choice only); native
+// Mirroring never read the switch, so opening it still ran
+// LAN discovery (--list-available), and pair/ping/ring/
+// send-file/send-text/plugin-enable/battery all still talked
+// to phones on the local network. Mirror Settings'
+// privacyMasterOn() exactly (shared store first, legacy
+// Settings-local copy second, default on). Unpairing and
+// turning a plugin OFF revoke trust and stay available;
+// USB scrcpy mirroring is wired, not local network.
+bool sharedPrefBool(const QString& rowKey, bool fallback) {
+    const QVariant v = QSettings(QStringLiteral("GlassOS"),
+                                 QStringLiteral("glass-ui"))
+        .value(QStringLiteral("customize/") + rowKey);
+    if (v.isValid()) return v.toBool();
+    return QSettings(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-settings"))
+        .value(QStringLiteral("glass-settings-team1/") + rowKey,
+               fallback).toBool();
+}
+bool localNetworkMasterOn() {
+    return sharedPrefBool(
+        QStringLiteral(
+            "privacy-cap-allow-apps-to-request-app-local-network"),
+        true);
+}
+const QString kLocalNetworkOffNote = QStringLiteral(
+    "Local Network is off in Settings, so Mirroring can't "
+    "look for or talk to phones on your network. Turn it on "
+    "in Settings, under Privacy, then try again. Nothing "
+    "was sent.");
+
 // Trusted system dirs only (same rule as Settings/shell): a
 // ~/.local/bin shadow must never impersonate kdeconnect-cli and
 // fake a paired phone. Fixture hooks (security batch331) are
@@ -238,7 +271,19 @@ void MirrorBackend::runCli(
     timeout->start(8000);
 }
 
+bool MirrorBackend::masterOn() const {
+    return localNetworkMasterOn();
+}
+bool MirrorBackend::refuseIfMasterOff() {
+    if (localNetworkMasterOn()) return false;
+    m_scanning = false;
+    m_devices.clear();
+    setError(kLocalNetworkOffNote);
+    return true;
+}
+
 void MirrorBackend::refresh() {
+    if (refuseIfMasterOff()) return;
     if (m_scanning) return;
     m_scanning = true;
     emit changed();
@@ -276,6 +321,12 @@ void MirrorBackend::refresh() {
 void MirrorBackend::finishRefresh(const QString& pairedOut,
                                   const QString& availableOut,
                                   bool ok) {
+    // Master flipped OFF while discovery was in flight:
+    // drop the results instead of showing/using them.
+    if (!localNetworkMasterOn()) {
+        refuseIfMasterOff();
+        return;
+    }
     m_scanning = false;
     m_daemonAvailable = ok;
     QMap<QString, QVariantMap> byId;
@@ -360,6 +411,7 @@ void MirrorBackend::finishRefresh(const QString& pairedOut,
 // Battery from the daemon's battery plugin over D-Bus. Any
 // failure leaves battery at -1 (unknown) — never invented.
 void MirrorBackend::fetchBattery(const QString& id) {
+    if (!localNetworkMasterOn()) return;
     if (deviceConfig(id).isEmpty()) return;
     // The daemon's bus name is org.kde.kdeconnect (daemon is
     // the interface at /modules/kdeconnect, not a service),
@@ -413,6 +465,7 @@ void MirrorBackend::fetchBattery(const QString& id) {
 }
 
 void MirrorBackend::pair(const QString& id) {
+    if (refuseIfMasterOff()) return;
     if (deviceConfig(id).isEmpty()) return;
     setStatus(tr("Pairing… accept the request on your phone."));
     runCli({QStringLiteral("--pair"),
@@ -442,11 +495,15 @@ void MirrorBackend::unpair(const QString& id) {
                else setError(err.isEmpty()
                        ? tr("Could not unpair the phone.")
                        : err);
-               refresh();
+               // Unpair works while the master is off; a
+               // refresh then would only clobber this status
+               // with the off note.
+               if (localNetworkMasterOn()) refresh();
            });
 }
 
 void MirrorBackend::ping(const QString& id) {
+    if (refuseIfMasterOff()) return;
     if (deviceConfig(id).isEmpty()) return;
     runCli({QStringLiteral("-d"), id,
             QStringLiteral("--ping-msg"),
@@ -462,6 +519,7 @@ void MirrorBackend::ping(const QString& id) {
 }
 
 void MirrorBackend::ring(const QString& id) {
+    if (refuseIfMasterOff()) return;
     if (deviceConfig(id).isEmpty()) return;
     runCli({QStringLiteral("-d"), id,
             QStringLiteral("--ring")},
@@ -479,6 +537,7 @@ void MirrorBackend::ring(const QString& id) {
 
 void MirrorBackend::sendFile(const QString& id,
                              const QString& path) {
+    if (refuseIfMasterOff()) return;
     if (deviceConfig(id).isEmpty()) return;
     QString local = path;
     if (local.startsWith(QLatin1String("file://")))
@@ -503,6 +562,7 @@ void MirrorBackend::sendFile(const QString& id,
 
 void MirrorBackend::sendText(const QString& id,
                              const QString& text) {
+    if (refuseIfMasterOff()) return;
     if (deviceConfig(id).isEmpty() || text.trimmed().isEmpty())
         return;
     runCli({QStringLiteral("-d"), id,
@@ -519,6 +579,9 @@ void MirrorBackend::sendText(const QString& id,
 
 void MirrorBackend::setPlugin(const QString& id,
                               const QString& plugin, bool on) {
+    // Enabling a plugin opens a LAN channel; disabling
+    // one revokes it and must work while the master is off.
+    if (on && refuseIfMasterOff()) return;
     const QString key = pluginKey(plugin);
     const QString path = deviceConfig(id);
     if (key.isEmpty() || path.isEmpty()) return;
@@ -561,7 +624,7 @@ void MirrorBackend::setPlugin(const QString& id,
     setStatus(on ? tr("Turned on. The same plugin must also "
                       "be on in KDE Connect on the phone.")
                  : tr("Turned off for this phone."));
-    refresh();
+    if (localNetworkMasterOn()) refresh();
 }
 
 void MirrorBackend::startMirror(const QString& id) {

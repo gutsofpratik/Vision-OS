@@ -1136,8 +1136,7 @@ void FilesModel::reload() {
                         if (hidden) continue;
                     }
                     if (!m_filter.isEmpty()
-                        && !name.contains(m_filter,
-                                          Qt::CaseInsensitive))
+                        && !SavedSearch::nameMatchesQuery(name, m_filter))
                         continue;
                     const QString synthetic =
                         m_archivePath + QLatin1Char('/') + e.path;
@@ -1204,8 +1203,9 @@ void FilesModel::reload() {
                 if (hidden) continue;
             }
             if (!m_filter.isEmpty() &&
-                !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
-                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive))
+                !SavedSearch::nameMatchesQuery(
+                    fi.fileName() + QLatin1Char(' ')
+                        + displayNameFor(fi), m_filter))
                 continue;
             const QStringList tags = criteria.tag.isEmpty()
                 ? QStringList() : readTags(fi.absoluteFilePath());
@@ -1221,8 +1221,9 @@ void FilesModel::reload() {
         for (const QString& pth : s.value(QStringLiteral("recentPaths")).toStringList()) {
             QFileInfo fi(pth);
             if (!fi.exists()) continue;
-            if (!m_filter.isEmpty() && !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
-                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
+            if (!m_filter.isEmpty() && !SavedSearch::nameMatchesQuery(
+                fi.fileName() + QLatin1Char(' ')
+                    + displayNameFor(fi), m_filter)) continue;
             m_entries.append(fi);
         }
     } else if (!m_tagFilter.isEmpty()
@@ -1239,8 +1240,9 @@ void FilesModel::reload() {
                                       : !readTags(p).contains(m_tagFilter))
                 continue;
             if (!m_filter.isEmpty() &&
-                !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
-                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
+                !SavedSearch::nameMatchesQuery(
+                    fi.fileName() + QLatin1Char(' ')
+                        + displayNameFor(fi), m_filter)) continue;
             m_entries.append(fi);
         }
         std::sort(m_entries.begin(), m_entries.end(),
@@ -1268,8 +1270,9 @@ void FilesModel::reload() {
                 }
                 it.next(); const QFileInfo fi = it.fileInfo();
                 if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
-                if (fi.fileName().contains(m_filter, Qt::CaseInsensitive)
-                    || displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive))
+                if (SavedSearch::nameMatchesQuery(
+                    fi.fileName() + QLatin1Char(' ')
+                        + displayNameFor(fi), m_filter))
                     m_entries.append(fi);
             }
         } else {
@@ -1279,8 +1282,9 @@ void FilesModel::reload() {
             for (const QFileInfo& fi : all) {
                 if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
                 if (!m_filter.isEmpty() &&
-                    !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
-                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
+                    !SavedSearch::nameMatchesQuery(
+                        fi.fileName() + QLatin1Char(' ')
+                            + displayNameFor(fi), m_filter)) continue;
                 m_entries.append(fi);
             }
         }
@@ -2306,7 +2310,7 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
                 && name.startsWith(QLatin1Char('.')))
                 continue;
             if (!m_filter.isEmpty()
-                && !name.contains(m_filter, Qt::CaseInsensitive))
+                && !SavedSearch::nameMatchesQuery(name, m_filter))
                 continue;
             matched.append(e);
         }
@@ -2397,8 +2401,9 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
     for (const QFileInfo& fi : all) {
         if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
         if (!m_filter.isEmpty() &&
-            !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
-                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
+            !SavedSearch::nameMatchesQuery(
+                fi.fileName() + QLatin1Char(' ')
+                    + displayNameFor(fi), m_filter)) continue;
         QVariantMap m;
         m[QStringLiteral("name")] = fi.fileName();
         m[QStringLiteral("path")] = fi.absoluteFilePath();

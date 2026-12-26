@@ -21,6 +21,8 @@ Rectangle {
     required property var tags
     required property string iconUrl
     required property string displayName
+    property string size: ""
+    property string added: ""
     property int thumbHeight: 56
     property int iconSize: 52
     property int contentMargin: 6
@@ -129,12 +131,15 @@ Rectangle {
                 tags: cell.tags } } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                         | Qt.MiddleButton
         onPressed: mouse => {
             if (mouse.button === Qt.LeftButton)
                 cell.view.pressRow(cell.row, mouse.modifiers)
             else cell.view.paneActivated() }
         onClicked: mouse => {
-            if (mouse.button === Qt.RightButton) {
+            if (mouse.button === Qt.MiddleButton)
+                cell.view.middleRequested(cell.row)
+            else if (mouse.button === Qt.RightButton) {
                 if (cell.view.selectedRows.indexOf(cell.row) < 0)
                     cell.view.clickRow(cell.row, 0)
                 const p = cell.mapToItem(null, mouse.x, mouse.y)

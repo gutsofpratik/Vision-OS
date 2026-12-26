@@ -83,7 +83,7 @@ Snapshot snapshot(const QVariantMap& stopwatch,
         const bool running =
             timer.value(QStringLiteral("running")).toBool()
             && !finished;
-        const qint64 endAt = qint64(num(timer, "endAtMs"));
+        qint64 endAt = qint64(num(timer, "endAtMs"));
         qint64 remaining = qint64(num(timer, "remainingMs"));
         bool isFinished = finished;
         if (running && endAt > 0) {
@@ -92,8 +92,24 @@ Snapshot snapshot(const QVariantMap& stopwatch,
                 remaining = 0;
                 isFinished = true;
             }
+            if (remaining > qint64(total) * 1000) {
+                // batch949: clock moved backwards (the daemon
+                // feeds this the raw stored map while Clock is
+                // closed). Clamping the text but publishing
+                // the far-future end kept the menu bar stuck
+                // at the total for the whole shift and finished
+                // that late; re-anchor the end like TimerState
+                // sanitize does in the app.
+                remaining = qint64(total) * 1000;
+                endAt = nowMs + remaining;
+            }
+        } else if (running && remaining > 0) {
+            // Missing end while running: re-anchor from the
+            // stored remaining so the published anchor is the
+            // real end, not 0 (batch949, as TimerState does).
             if (remaining > qint64(total) * 1000)
                 remaining = qint64(total) * 1000;
+            endAt = nowMs + remaining;
         }
         if (remaining < 0) remaining = 0;
         if (remaining > qint64(total) * 1000)
@@ -128,7 +144,7 @@ Snapshot snapshot(const QVariantMap& stopwatch,
     // paused with elapsed time / laps to show.
     const bool swRunning =
         stopwatch.value(QStringLiteral("running")).toBool();
-    const qint64 anchor = qint64(num(stopwatch, "anchorMs"));
+    qint64 anchor = qint64(num(stopwatch, "anchorMs"));
     qint64 elapsed = qint64(num(stopwatch, "elapsedMs"));
     bool running = swRunning;
     if (running && anchor > 0 && nowMs >= anchor)
@@ -137,6 +153,16 @@ Snapshot snapshot(const QVariantMap& stopwatch,
     if (elapsed >= kMaxStopwatchMs) {
         elapsed = kMaxStopwatchMs;
         running = false; // frozen at the cap, as in the app
+    }
+    if (running && !(anchor > 0 && nowMs >= anchor)) {
+        // batch949: missing/future anchor (clock moved
+        // backwards while Clock was closed; the daemon feeds
+        // this the raw stored map). Publishing the future
+        // anchor ticked from the stored elapsed, then jumped
+        // back to 0:00 when wall time reached it. Re-anchor
+        // at the stored elapsed, as StopwatchState sanitize
+        // does in the app.
+        anchor = nowMs - elapsed;
     }
     // Laps (newest first, {lap,total} ms): stored data is
     // never trusted — the same consistency rules as

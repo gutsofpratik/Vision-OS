@@ -10,6 +10,7 @@ Item {
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     signal newFolderRequested()
+    signal middleRequested(int row) // batch962
 
     // Dual pane: this view renders whichever pane model it is given
     // (the Files singleton for pane one, a FilesPane for pane two).
@@ -394,12 +395,15 @@ Item {
                 font.family: Theme.font; font.pixelSize: Theme.callout }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                 | Qt.MiddleButton
                 onPressed: mouse => {
                     if (mouse.button === Qt.LeftButton)
                         root.pressRow(row.index, mouse.modifiers)
                     else root.paneActivated() }
                 onClicked: mouse => {
-                    if (mouse.button === Qt.RightButton) {
+                    if (mouse.button === Qt.MiddleButton)
+                        root.middleRequested(row.index)
+                    else if (mouse.button === Qt.RightButton) {
                         if (root.selectedRows.indexOf(row.index) < 0) root.clickRow(row.index, 0)
                         const p = area.mapToItem(null, mouse.x, mouse.y)
                         root.contextRequested(row.index, p.x, p.y)

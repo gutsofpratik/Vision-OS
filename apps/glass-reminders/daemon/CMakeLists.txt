@@ -11,10 +11,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core DBus)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui DBus)
 
 add_executable(glass-remindd main.cpp)
-target_link_libraries(glass-remindd PRIVATE Qt6::Core Qt6::DBus)
+target_include_directories(glass-remindd PRIVATE ../../../common)
+target_link_libraries(glass-remindd PRIVATE Qt6::Core Qt6::Gui Qt6::DBus)
 
 install(TARGETS glass-remindd RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 # The preset enables the unit in every user session by default

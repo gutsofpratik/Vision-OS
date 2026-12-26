@@ -1772,30 +1772,82 @@ QVariantMap NotesBackend::smartFolderById(const QString& id) const {
             return v.toMap();
     return {};
 }
+// Backend batch929: search matched the whole query as one
+// substring of one field, case-insensitively only -- "cafe" never
+// found "Café", "budget report" (title + body) found nothing.
+// Fold case + Latin diacritics (combining marks after Latin bases
+// only, so Hindi/Thai marks survive) and require every query word
+// to match some visible field, in any order.
+static QString noteSearchKey(const QString& in) {
+    const QString decomposed =
+        in.toCaseFolded().normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (!latinBase) out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        default: out += c; break;
+        }
+    }
+    return out;
+}
 bool NotesBackend::matchesQuery(const QVariantMap& stored,
                                 const QString& q) const {
-    if (q.isEmpty()) return true;
+    const QStringList tokens = noteSearchKey(q).split(
+        QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (tokens.isEmpty()) return q.trimmed().isEmpty();
     // Match against the effective (visible) content only: a locked
     // note that is not session-unlocked matches on title/tags alone
     // -- its body and attachment names are ciphertext, not searchable.
     const QVariantMap eff = enriched(stored);
-    if (eff.value(QStringLiteral("title")).toString()
-            .contains(q, Qt::CaseInsensitive)
-        || plainText(eff.value(QStringLiteral("body")).toString())
-               .contains(q, Qt::CaseInsensitive))
-        return true;
+    QStringList fields{
+        noteSearchKey(eff.value(QStringLiteral("title")).toString()),
+        noteSearchKey(plainText(
+            eff.value(QStringLiteral("body")).toString()))};
     for (const QVariant& av :
          eff.value(QStringLiteral("attachments")).toList())
-        if (av.toMap().value(QStringLiteral("name")).toString()
-                .contains(q, Qt::CaseInsensitive))
-            return true;
-    // "#work" and "work" both find the #work tag.
-    const QString qTag = q.startsWith(QLatin1Char('#'))
-        ? q.mid(1).trimmed() : q;
-    if (qTag.isEmpty()) return false;
-    for (const QString& t : noteTags(stored))
-        if (t.contains(qTag, Qt::CaseInsensitive)) return true;
-    return false;
+        fields << noteSearchKey(
+            av.toMap().value(QStringLiteral("name")).toString());
+    QStringList tags;
+    for (const QString& t : noteTags(stored)) tags << noteSearchKey(t);
+    for (const QString& token : tokens) {
+        bool hit = false;
+        for (const QString& f : fields)
+            if (f.contains(token)) { hit = true; break; }
+        if (!hit) {
+            // "#work" and "work" both find the #work tag.
+            const QString qTag = token.startsWith(QLatin1Char('#'))
+                ? token.mid(1) : token;
+            if (!qTag.isEmpty())
+                for (const QString& t : tags)
+                    if (t.contains(qTag)) { hit = true; break; }
+        }
+        if (!hit) return false;
+    }
+    return true;
 }
 bool NotesBackend::matchesSmartFolder(const QVariantMap& sf,
                                       const QVariantMap& stored) const {

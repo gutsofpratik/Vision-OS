@@ -25,6 +25,8 @@ import GlassPhotos
 // re-hashes each extra, so a copy edited since the scan is kept.
 GlassWindow {
     id: win
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     sidebarPaneWidth: sidebar.width
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
@@ -224,6 +226,39 @@ GlassWindow {
     property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
     property bool slideshow: false
+    property real mapWheelAccum: 0
+    property string pendingPhoto: ""
+    property string pendingEditOp: ""
+    property bool pendingCloseViewer: false
+    property string albumSheetMode: "create" // create | rename
+    property string renameAlbumPath: ""
+    property string deleteAlbumPath: ""
+    property string deleteAlbumName: ""
+    readonly property bool adjDirty: win.adjBright !== 0
+        || win.adjContrast !== 0 || win.adjSaturation !== 0
+    readonly property bool modalOpen: trashDialog.shown
+        || removePersonDialog.shown || mergePersonDialog.shown
+        || discardAdjDialog.shown || deleteAlbumDialog.shown
+        || locationSheet.shown || newAlbumSheet.shown
+        || personSheet.shown || mergePersonSheet.shown
+        || sharePop.shown || tileMenu.shown || personMenu.shown
+        || albumMenu.shown || win.mapPopup !== null
+    function clearMerge() { win.mergeKeeper = ""; win.mergeExtras = [] }
+    function askTrash(paths, path) {
+        // batch952 F1: a cancelled Duplicates merge must never
+        // hijack the next ordinary trash.
+        win.clearMerge()
+        win.trashPaths = paths; win.trashPath = path
+        if (path) win.meta = Photos.metadata(path)
+        trashDialog.open()
+    }
+    function formatSizeKb(kb) {
+        var loc = Qt.locale()
+        if (kb < 1024) return qsTr("%1 KB").arg(loc.toString(kb, "f", 0))
+        if (kb < 1024 * 1024)
+            return qsTr("%1 MB").arg(loc.toString(kb / 1024, "f", 1))
+        return qsTr("%1 GB").arg(loc.toString(kb / 1048576, "f", 2))
+    }
     readonly property var visibleCache: win.visibleItems()
     readonly property bool hasAlbums: {
         var a = Photos.albums
@@ -278,8 +313,9 @@ GlassWindow {
                       property: "contentX"; duration: Theme.springMs
                       easing.type: Easing.OutCubic }
     Timer { interval: 3000; repeat: true
-            running: win.slideshow && win.current.length > 0
-            onTriggered: win.step(1) }
+            running: win.slideshow && !win.modalOpen
+                     && win.current.length > 0
+            onTriggered: win.slideshowStep() }
     readonly property bool gridSection: !win.honestSection
         && win.section !== "collections"
         && win.section !== "duplicates"
@@ -292,6 +328,7 @@ GlassWindow {
         // list; opening a place/person does not go through here.
         win.placeKey = ""; win.placeLabel = ""
         win.personId = ""; win.personName = ""
+        win.query = ""; searchPill.text = ""
         win.section = sec; win.current = ""
         win.selectedPaths = []; win.anchorPath = ""; win.selected = ""
         if (album !== undefined) Photos.setAlbum(album)
@@ -397,12 +434,21 @@ GlassWindow {
         var q = win.query.trim().toLowerCase()
         var items = Photos.items
         for (var i = 0; i < items.length; i++) {
-            if (q.length > 0
-                    && items[i].name.toLowerCase().indexOf(q) < 0) {
-                // Search also matches tagged people ("Mom" finds
-                // her photos whatever the filenames are).
+            if (q.length > 0) {
+                // Name, tagged people, album/folder, format and
+                // capture/modified date (yyyy-MM-dd) all match:
+                // "Pune", "2024" and a camera-folder name find
+                // photos whatever the filenames are.
+                var when = new Date((items[i].capturedEpoch
+                                     || items[i].modifiedEpoch) * 1000)
+                var hay = items[i].name + " " + (items[i].folder || "")
+                    + " " + (items[i].format || "") + " "
+                    + (items[i].modified || "") + " "
+                    + when.getFullYear() + "-"
+                    + ("0" + (when.getMonth() + 1)).slice(-2) + "-"
+                    + ("0" + when.getDate()).slice(-2)
+                var hit = hay.toLowerCase().indexOf(q) >= 0
                 var tagged = items[i].people || []
-                var hit = false
                 for (var t = 0; t < tagged.length; t++)
                     if (tagged[t].toLowerCase().indexOf(q) >= 0)
                         hit = true
@@ -421,7 +467,8 @@ GlassWindow {
             out.sort(function(a, b) { return b.sizeKb - a.sizeKb })
         else
             out.sort(function(a, b) {
-                return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1 })
+                return a.name.localeCompare(b.name, undefined,
+                    { numeric: true, sensitivity: "base" }) })
         return out
     }
     function visiblePaths() {
@@ -493,9 +540,7 @@ GlassWindow {
     }
     function trashSelection() {
         if (win.selectedPaths.length === 0) return
-        win.trashPaths = win.selectedPaths.slice()
-        win.trashPath = win.selected
-        trashDialog.open()
+        win.askTrash(win.selectedPaths.slice(), win.selected)
     }
     // Justified packing: fill each row until the natural height would
     // drop to the target, then scale the whole row to fit exactly.
@@ -531,28 +576,18 @@ GlassWindow {
     }
     function groupLabel(epoch) {
         var d = new Date(epoch * 1000)
-        if (win.browseMode === "years") return String(d.getFullYear())
+        var loc = Qt.locale()
+        if (win.browseMode === "years")
+            return d.toLocaleDateString(loc, "yyyy")
         if (win.browseMode === "days") {
             var today = new Date(); today.setHours(0, 0, 0, 0)
             var day = new Date(d); day.setHours(0, 0, 0, 0)
             var diff = Math.round((today - day) / 86400000)
             if (diff === 0) return qsTr("Today")
             if (diff === 1) return qsTr("Yesterday")
-            var days = [qsTr("Sunday"), qsTr("Monday"), qsTr("Tuesday"),
-                        qsTr("Wednesday"), qsTr("Thursday"), qsTr("Friday"),
-                        qsTr("Saturday")]
-            var mons = [qsTr("January"), qsTr("February"), qsTr("March"),
-                        qsTr("April"), qsTr("May"), qsTr("June"), qsTr("July"),
-                        qsTr("August"), qsTr("September"), qsTr("October"),
-                        qsTr("November"), qsTr("December")]
-            return days[d.getDay()] + ", " + mons[d.getMonth()] + " "
-                   + d.getDate() + ", " + d.getFullYear()
+            return d.toLocaleDateString(loc, loc.dateFormat(Locale.LongFormat))
         }
-        var months = [qsTr("January"), qsTr("February"), qsTr("March"),
-                      qsTr("April"), qsTr("May"), qsTr("June"), qsTr("July"),
-                      qsTr("August"), qsTr("September"), qsTr("October"),
-                      qsTr("November"), qsTr("December")]
-        return months[d.getMonth()] + " " + d.getFullYear()
+        return d.toLocaleDateString(loc, "MMMM yyyy")
     }
     function rebuildRows() {
         var items = win.visibleItems()
@@ -615,6 +650,24 @@ GlassWindow {
         }
     }
     function openPhoto(path) {
+        // batch952 F2: unapplied adjustments are never silently
+        // dropped by stepping/opening another photo.
+        if (win.adjDirty && win.current && path !== win.current) {
+            win.pendingPhoto = path; win.pendingEditOp = ""
+            win.pendingCloseViewer = false
+            discardAdjDialog.open(); return
+        }
+        win.openPhotoNow(path)
+    }
+    function closeViewer() {
+        if (win.adjDirty && win.current) {
+            win.pendingPhoto = ""; win.pendingEditOp = ""
+            win.pendingCloseViewer = true
+            discardAdjDialog.open(); return
+        }
+        win.slideshow = false; win.current = ""
+    }
+    function openPhotoNow(path) {
         win.current = path
         // Opening one of a multi-selection keeps the set for the
         // return to the grid; opening outside it starts fresh.
@@ -683,17 +736,64 @@ GlassWindow {
             }
         }
     }
+    function moveSelectionRow(dir, extend) {
+        // Row-aware Up/Down over the justified rows geometry.
+        var rows = win.rows, atRow = -1, atCol = 0
+        for (var r = 0; r < rows.length; r++)
+            for (var t = 0; t < rows[r].tiles.length; t++)
+                if (rows[r].tiles[t].item.path === win.selected) {
+                    atRow = r; atCol = t }
+        if (atRow < 0) { win.moveSelection(dir > 0 ? 1 : -1, extend); return }
+        var target = atRow + dir
+        while (target >= 0 && target < rows.length
+               && rows[target].tiles.length === 0)
+            target += dir > 0 ? 1 : -1
+        if (target < 0 || target >= rows.length) return
+        var col = Math.min(atCol, rows[target].tiles.length - 1)
+        var path = rows[target].tiles[col].item.path
+        if (extend && win.anchorPath)
+            win.applySelection(Photos.selectionRange(
+                win.visiblePaths(), win.anchorPath, path), path)
+        else { win.anchorPath = path; win.applySelection([path], path) }
+        var top = 6 + rows[target].y
+        var bottom = top + rows[target].height
+        if (gridFlick.visible && top < gridFlick.contentY)
+            gridFlick.contentY = Math.max(0, top - 8)
+        else if (gridFlick.visible
+                 && bottom > gridFlick.contentY + gridFlick.height)
+            gridFlick.contentY = Math.min(
+                Math.max(0, gridFlick.contentHeight - gridFlick.height),
+                bottom - gridFlick.height + 8)
+    }
     function step(dir) {
         var items = win.visibleItems()
         var at = -1
         for (var i = 0; i < items.length; i++)
             if (items[i].path === win.current) at = i
         if (at < 0 || items.length === 0) return
+        var keepZoom = win.zoomScale
         win.openPhoto(items[(at + dir + items.length) % items.length].path)
+        if (win.slideshow) win.zoomScale = keepZoom
+    }
+    function slideshowStep() {
+        // Stops at the last photo instead of looping forever.
+        var items = win.visibleItems(), at = -1
+        for (var i = 0; i < items.length; i++)
+            if (items[i].path === win.current) at = i
+        if (at < 0 || at >= items.length - 1) {
+            win.slideshow = false; return }
+        var keepZoom = win.zoomScale
+        win.openPhoto(items[at + 1].path)
+        win.zoomScale = keepZoom
     }
     function edit(op) {
+        if (win.adjDirty) {
+            win.pendingEditOp = op; win.pendingPhoto = ""
+            win.pendingCloseViewer = false
+            discardAdjDialog.open(); return
+        }
         var dest = Photos.editCopy(win.current, op)
-        if (dest) win.openPhoto(dest)
+        if (dest) win.openPhotoNow(dest)
     }
     Connections {
         target: Photos
@@ -767,6 +867,7 @@ GlassWindow {
         property bool danger: false
         property bool btnEnabled: true
         signal clicked()
+        signal contextRequested(real x, real y)
         objectName: "localFocus"
         width: 34; height: 28; radius: 14
         border.color: btn.activeFocus ? Theme.focusRing : "transparent"
@@ -886,7 +987,12 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                width: 18; height: 18; scale: 0.72; stroke: Theme.muted }
         MouseArea { id: sideArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: sideRow.clicked() }
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.RightButton) {
+                            var p = sideRow.mapToItem(win, mouse.x, mouse.y)
+                            sideRow.contextRequested(p.x, p.y)
+                        } else sideRow.clicked() } }
         Accessible.role: Accessible.ListItem; Accessible.name: sideRow.label
         Accessible.onPressAction: sideRow.clicked()
     }
@@ -917,6 +1023,7 @@ GlassWindow {
         Accessible.role: Accessible.StaticText
         Accessible.name: label.length > 0 && value.length > 0
                          ? label + ", " + value : label + value
+        function focusSearch() { pillInput.forceActiveFocus(); pillInput.selectAll() }
         Text { id: labelText
                x: infoRow._rtl ? Math.max(0, infoRow.width - 12 - width) : 12
                y: infoRow._narrow ? 7
@@ -1235,7 +1342,7 @@ GlassWindow {
             backLabel: qsTr("Back to grid")
             anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
-            onBack: win.current = "" }
+            onBack: win.closeViewer() }
         Text { textFormat: Text.PlainText; visible: !!win.current && win.meta.name !== undefined
             anchors.left: parent.left; anchors.leftMargin: 66
             anchors.verticalCenter: parent.verticalCenter
@@ -1260,7 +1367,7 @@ GlassWindow {
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             // Shrinks at minimum window width: segmented + search +
             // actions otherwise overflow the toolbar's left edge.
-            SearchPill { id: searchPill; visible: !win.current
+            SearchPill { id: searchPill
                 width: Math.min(200, Math.max(140, toolbar.width - 470))
                 anchors.verticalCenter: parent.verticalCenter
                 onTextChanged: win.query = text }
@@ -1430,7 +1537,8 @@ GlassWindow {
                             GlassIconButton { id: albumPlus; icon: "plus"
                                 label: qsTr("New Album")
                                 implicitWidth: 26; implicitHeight: 24
-                                onClicked: { albumNameField.text = ""
+                                onClicked: { win.albumSheetMode = "create"
+                                             albumNameField.text = ""
                                              newAlbumSheet.open()
                                              albumFieldFocus.restart() } } }
                     }
@@ -1449,6 +1557,10 @@ GlassWindow {
                             active: win.section === "album"
                                     && Photos.album === albumRow.modelData.path
                             onClicked: win.setSection("album", albumRow.modelData.path)
+                            onContextRequested: (x, y) => {
+                                albumMenu.albumPath = albumRow.modelData.path
+                                albumMenu.albumName = albumRow.modelData.name
+                                albumMenu.rebuild(); albumMenu.openAt(x, y) }
                         }
                     }
                 }
@@ -1730,19 +1842,20 @@ GlassWindow {
                                         anchors.verticalCenter: parent.verticalCenter } }
                         Row { width: parent.width; spacing: 12
                             Repeater { model: [
-                                { label: qsTr("Favourites"), icon: "heart", sec: "favourites", alb: "favourites", c1: "#8e8e93", c2: "#636366" },
-                                { label: qsTr("Recently Saved"), icon: "clock", sec: "recent", alb: "recents", c1: "#8e8e93", c2: "#636366" },
-                                { label: qsTr("Map"), icon: "map", sec: "map", alb: "", c1: "#8e8e93", c2: "#636366" },
-                                { label: qsTr("Videos"), icon: "video", sec: "videos", alb: "", c1: "#8e8e93", c2: "#636366" },
-                                { label: qsTr("Screenshots"), icon: "screenshot", sec: "screenshots", alb: "", c1: "#8e8e93", c2: "#636366" },
-                                { label: qsTr("People & Pets"), icon: "people", sec: "people", alb: "", c1: "#8e8e93", c2: "#636366" } ]
+                                { label: qsTr("Favourites"), icon: "heart", sec: "favourites", alb: "favourites" },
+                                { label: qsTr("Recently Saved"), icon: "clock", sec: "recent", alb: "recents" },
+                                { label: qsTr("Map"), icon: "map", sec: "map", alb: "" },
+                                { label: qsTr("Videos"), icon: "video", sec: "videos", alb: "" },
+                                { label: qsTr("Screenshots"), icon: "screenshot", sec: "screenshots", alb: "" },
+                                { label: qsTr("People & Pets"), icon: "people", sec: "people", alb: "" } ]
                                 delegate: Rectangle { id: pinTile
                                     required property var modelData
                                     width: (collCol.width - 60) / 6
                                     height: width * 0.82; radius: 12; clip: true
-                                    gradient: Gradient {
-                                        GradientStop { position: 0; color: pinTile.modelData.c1 }
-                                        GradientStop { position: 1; color: pinTile.modelData.c2 } }
+                                    color: Theme.capsule
+                                    border.width: pinTile.activeFocus ? 2 : 1
+                                    border.color: pinTile.activeFocus
+                                                  ? Theme.focusRing : Theme.hairline
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb)
                                     Keys.onReturnPressed: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb)
@@ -1751,7 +1864,7 @@ GlassWindow {
                                     Accessible.onPressAction: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb)
                                     Icon { anchors.centerIn: parent
                                            kind: pinTile.modelData.icon
-                                           width: 26; height: 26; stroke: "white" }
+                                           width: 26; height: 26; stroke: Theme.text }
                                     Text { textFormat: Text.PlainText; anchors.left: parent.left
                                            anchors.leftMargin: 10
                                            anchors.bottom: parent.bottom
@@ -1759,7 +1872,7 @@ GlassWindow {
                                            width: parent.width - 16
                                            elide: Text.ElideRight
                                            text: pinTile.modelData.label
-                                           color: "white"; font.family: Theme.font
+                                           color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
                                     MouseArea { anchors.fill: parent
@@ -1777,7 +1890,7 @@ GlassWindow {
                             Item { width: parent.width - 190; height: 1 }
                             GlassButton { label: qsTr("Create")
                                           anchors.verticalCenter: parent.verticalCenter
-                                          onClicked: newAlbumSheet.open() } }
+                                          onClicked: { win.albumSheetMode = "create"; albumNameField.text = ""; newAlbumSheet.open() } } }
                         Text { textFormat: Text.PlainText; visible: !win.hasAlbums; width: parent.width
                                wrapMode: Text.Wrap; color: Theme.muted
                                font.family: Theme.font
@@ -1853,7 +1966,15 @@ GlassWindow {
                                     MouseArea { id: collArea
                                         anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: collCover.open() } }
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: mouse => {
+                                            if (mouse.button === Qt.RightButton) {
+                                                var p = collCover.mapToItem(win, mouse.x, mouse.y)
+                                                albumMenu.albumPath = collCard.modelData.path
+                                                albumMenu.albumName = collCard.modelData.name
+                                                albumMenu.rebuild()
+                                                albumMenu.openAt(p.x, p.y)
+                                            } else collCover.open() } } }
                                 Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                     text: collCard.modelData.name; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -1933,7 +2054,7 @@ GlassWindow {
                              && !(win.section === "map"
                                   && win.placeKey.length === 0)
                     icon: "search"; title: qsTr("No matches")
-                    detail: qsTr("No photo name or tagged person in this album matches “%1”.").arg(win.query)
+                    detail: qsTr("No photo name, person, album, folder or date matches “%1”.").arg(win.query)
                 }
 
                 // Duplicates (Utilities): exact copies only, from
@@ -2104,10 +2225,7 @@ GlassWindow {
                     onWidthChanged: syncView()
                     onHeightChanged: syncView()
                     onVisibleChanged: if (visible) syncView()
-                    Rectangle { anchors.fill: parent
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: "#17384a" }
-                            GradientStop { position: 1; color: "#0d2233" } } }
+                    Rectangle { anchors.fill: parent; color: Theme.grouped }
                     // Tiles
                     Repeater { model: Photos.mapTiles
                         delegate: Image { id: tileImg
@@ -2121,6 +2239,7 @@ GlassWindow {
                     // closes the pin popup (or drops a pin when
                     // adding a location from the map).
                     MouseArea { id: mapPan; anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton
                         property real startX: 0; property real startY: 0
                         property real startLat: 0; property real startLon: 0
                         property bool dragged: false
@@ -2170,13 +2289,25 @@ GlassWindow {
                                             || win.selected) }
                             } else win.mapPopup = null }
                         onWheel: (wheel) => {
-                            if (wheel.angleDelta.y > 0)
-                                win.mapZoomLevel = Math.min(
-                                    18, win.mapZoomLevel + 1)
-                            else if (wheel.angleDelta.y < 0)
-                                win.mapZoomLevel = Math.max(
-                                    2, win.mapZoomLevel - 1)
-                            mapArea.syncView() } }
+                            // Accumulate trackpad deltas: one
+                            // level per full notch, anchored at
+                            // the cursor, never 2<->18 flooding.
+                            win.mapWheelAccum += wheel.angleDelta.y
+                            if (Math.abs(win.mapWheelAccum) < 120) return
+                            var dir = win.mapWheelAccum > 0 ? 1 : -1
+                            win.mapWheelAccum = 0
+                            var before = Photos.mapLatLonAt(wheel.x, wheel.y)
+                            var next = Math.max(2, Math.min(18,
+                                win.mapZoomLevel + dir))
+                            if (next === win.mapZoomLevel) return
+                            win.mapZoomLevel = next
+                            mapArea.syncView()
+                            var after = Photos.mapLatLonAt(wheel.x, wheel.y)
+                            if (before.latitude !== undefined
+                                    && after.latitude !== undefined) {
+                                win.mapLat += before.latitude - after.latitude
+                                win.mapLon += before.longitude - after.longitude
+                                mapArea.syncView() } } }
                     // Clustered pins
                     Repeater { model: Photos.mapPins
                         delegate: Item { id: pin
@@ -2213,7 +2344,7 @@ GlassWindow {
                                     easing.type: Easing.OutCubic } }
                                 Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                        text: pin.modelData.count
-                                       color: "white"; font.family: Theme.font
+                                       color: Theme.accentInk; font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        font.weight: Font.Bold } }
                             Text { textFormat: Text.PlainText; anchors.top: parent.top
@@ -2233,6 +2364,9 @@ GlassWindow {
                     // Pin popup: cover + count + View Photos
                     GlassPanel { id: mapPopupCard
                         visible: win.mapPopup !== null
+                        focus: visible
+                        Keys.onEscapePressed: win.mapPopup = null
+                        onVisibleChanged: if (visible) forceActiveFocus()
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 64
@@ -2299,9 +2433,9 @@ GlassWindow {
                         anchors.topMargin: 14
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: segRow.implicitWidth + 8; height: 36
-                        radius: 18; color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
+                        radius: 18; color: Theme.menuGlass
                         border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        border.color: Theme.hairline
                         Row { id: segRow; anchors.centerIn: parent; spacing: 2
                             Repeater { model: [
                                 { label: qsTr("Map"), value: "map" },
@@ -2312,8 +2446,18 @@ GlassWindow {
                                     height: 28; radius: 14
                                     color: (modelData.value === "map")
                                                === Photos.mapEnabled
-                                           ? Qt.rgba(1, 1, 1, 0.28)
+                                           ? Theme.capsuleHover
                                            : "transparent"
+                                    border.width: segCell.activeFocus ? 2 : 0
+                                    border.color: Theme.focusRing
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: segCell.act()
+                                    Keys.onReturnPressed: segCell.act()
+                                    Keys.onEnterPressed: segCell.act()
+                                    function act() {
+                                        Photos.setMapEnabled(
+                                            segCell.modelData.value === "map")
+                                        mapArea.syncView() }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: modelData.label
                                     Accessible.onPressAction:
@@ -2321,7 +2465,7 @@ GlassWindow {
                                             modelData.value === "map")
                                     Text { textFormat: Text.PlainText; id: segText; anchors.centerIn: parent
                                            text: segCell.modelData.label
-                                           color: "white"
+                                           color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
@@ -2344,9 +2488,10 @@ GlassWindow {
                                 required property var modelData
                                 required property int index
                                 width: 36; height: 36; radius: 18
-                                color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
-                                border.width: 1
-                                border.color: Qt.rgba(1, 1, 1, 0.22)
+                                color: Theme.menuGlass
+                                border.width: zoomBtn.activeFocus ? 2 : 1
+                                border.color: zoomBtn.activeFocus
+                                              ? Theme.focusRing : Theme.hairline
                                 activeFocusOnTab: true
                                 function act() {
                                     if (index === 0)
@@ -2364,7 +2509,7 @@ GlassWindow {
                                 Accessible.onPressAction: act()
                                 GlassIcon { anchors.centerIn: parent
                                     name: zoomBtn.modelData.icon
-                                    width: 16; height: 16; color: "white" }
+                                    width: 16; height: 16; color: Theme.text }
                                 MouseArea { anchors.fill: parent
                                     onClicked: zoomBtn.act() } } } }
                     // Status / attribution / retry
@@ -2374,9 +2519,9 @@ GlassWindow {
                         width: Math.min(parent.width - 90,
                                         mapNote.implicitWidth + 28)
                         height: 36; radius: 18
-                        color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
+                        color: Theme.menuGlass
                         border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        border.color: Theme.hairline
                         Text { textFormat: Text.PlainText; id: mapNote; anchors.centerIn: parent
                                width: parent.width - 24
                                elide: Text.ElideRight
@@ -2613,7 +2758,7 @@ GlassWindow {
                                         // Accessible-press only):
                                         // Space selects like a click,
                                         // Return/Enter opens.
-                                        activeFocusOnTab: true
+                                        activeFocusOnTab: tile.modelData.item.path === win.selected || (win.selected === "" && win.visibleCache.length > 0 && tile.modelData.item.path === win.visibleCache[0].path)
                                         Keys.onSpacePressed: {
                                             win.anchorPath =
                                                 tile.modelData.item.path
@@ -2653,7 +2798,7 @@ GlassWindow {
                                                 duration: Theme.fadeMs } }
                                             gradient: Gradient {
                                                 GradientStop { position: 0.55; color: "transparent" }
-                                                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.55) }
+                                                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.82) }
                                             }
                                         }
                                         // batch876: photo/album names are
@@ -2747,8 +2892,10 @@ GlassWindow {
                                             id: tileArea
                                             anchors.fill: parent
                                             hoverEnabled: true
-                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                                             onClicked: mouse => {
+                                                if (mouse.button === Qt.MiddleButton) {
+                                                    Photos.toggleFavourite(tile.modelData.item.path); return }
                                                 win.clickTile(
                                                     tile.modelData.item.path,
                                                     mouse)
@@ -2786,11 +2933,22 @@ GlassWindow {
                         anchors.leftMargin: 4; anchors.rightMargin: 4
                         anchors.topMargin: 4; anchors.bottomMargin: 96
                         radius: 14; clip: true
-                        color: Theme.dark ? "#0c0c10" : "#e4e4ea"
+                        color: Theme.capsule
                         TapHandler {
+                            acceptedButtons: Qt.LeftButton
                             onDoubleTapped: win.zoomScale =
                                 win.zoomScale > 0 ? 0 : 1
                         }
+                        TapHandler { id: stageMenuArea
+                            acceptedButtons: Qt.RightButton | Qt.MiddleButton
+                            onTapped: (eventPoint, button) => {
+                                if (button === Qt.MiddleButton) {
+                                    Photos.toggleFavourite(win.current); return }
+                                var p = stageImg.mapToItem(win,
+                                    eventPoint.position.x, eventPoint.position.y)
+                                tileMenu.path = win.current
+                                tileMenu.rebuild()
+                                tileMenu.openAt(p.x, p.y) } }
                         ParallelAnimation {
                             id: imgFade
                             NumberAnimation { target: stageImg; property: "opacity"
@@ -2819,6 +2977,24 @@ GlassWindow {
                                 height: win.zoomScale > 0 && win.meta.height
                                     ? win.meta.height * win.zoomScale
                                     : stage.height - 48
+                                // Live Edit preview (batch952 F2):
+                                // brightness white/black wash,
+                                // contrast grey wash, saturation
+                                // grey wash when desaturating --
+                                // sliders are never blind again.
+                                Rectangle { id: adjPreview
+                                    anchors.fill: parent
+                                    visible: win.adjDirty
+                                    color: win.adjBright >= 0 ? "white" : "black"
+                                    opacity: Math.abs(win.adjBright) * 0.45 }
+                                Rectangle { anchors.fill: parent
+                                    visible: win.adjDirty
+                                    color: win.adjContrast >= 0 ? "black" : "white"
+                                    opacity: Math.abs(win.adjContrast) * 0.18 }
+                                Rectangle { anchors.fill: parent
+                                    visible: win.adjDirty && win.adjSaturation < 0
+                                    color: "#808080"
+                                    opacity: Math.abs(win.adjSaturation) * 0.45 }
                             }
                         }
                         EmptyState { anchors.centerIn: parent
@@ -2889,7 +3065,7 @@ GlassWindow {
                                         required property var modelData
                                         width: 72; height: 64; radius: 8
                                         clip: true; color: Theme.capsule
-                                        activeFocusOnTab: true
+                                        activeFocusOnTab: thumb.modelData.path === win.current
                                         Keys.onSpacePressed:
                                             win.openPhoto(thumb.modelData.path)
                                         Keys.onReturnPressed:
@@ -2952,7 +3128,16 @@ GlassWindow {
                                         MouseArea {
                                             id: thumbArea
                                             anchors.fill: parent; hoverEnabled: true
-                                            onClicked: win.openPhoto(thumb.modelData.path)
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                            onClicked: mouse => {
+                                                if (mouse.button === Qt.MiddleButton) {
+                                                    Photos.toggleFavourite(thumb.modelData.path); return }
+                                                if (mouse.button === Qt.RightButton) {
+                                                    var p = thumb.mapToItem(win, mouse.x, mouse.y)
+                                                    tileMenu.path = thumb.modelData.path
+                                                    tileMenu.rebuild()
+                                                    tileMenu.openAt(p.x, p.y); return }
+                                                win.openPhoto(thumb.modelData.path) }
                                         }
                                     }
                                 }
@@ -3057,7 +3242,7 @@ GlassWindow {
                                               value: win.meta.format || "—" }
                                     InfoRow { label: qsTr("Size")
                                               value: win.meta.sizeKb !== undefined
-                                                  ? qsTr("%1 KB").arg(win.meta.sizeKb) : "—" }
+                                                  ? win.formatSizeKb(win.meta.sizeKb) : "—" }
                                     InfoRow { label: qsTr("Captured")
                                               visible: win.meta.capturedSource === "exif"
                                               value: win.meta.captured || "—" }
@@ -3305,7 +3490,7 @@ GlassWindow {
                                             Math.round(win.adjBright * 100),
                                             Math.round(win.adjContrast * 100),
                                             Math.round(win.adjSaturation * 100))
-                                        if (dest) win.openPhoto(dest)
+                                        if (dest) win.openPhotoNow(dest)
                                     }
                                 }
                                 GlassButton {
@@ -3352,9 +3537,7 @@ GlassWindow {
                                         color: Theme.separator }
                             GlassButton {
                                 label: qsTr("Move to Trash"); danger: true
-                                onClicked: { win.trashPaths = []
-                                             win.trashPath = win.current
-                                             trashDialog.open() }
+                                onClicked: win.askTrash([], win.current)
                             }
                             Text { textFormat: Text.PlainText;
                                 width: parent.width; wrapMode: Text.Wrap
@@ -3630,10 +3813,7 @@ GlassWindow {
                         && win.isSelectedPath(tileMenu.path)) {
                     win.trashSelection()
                 } else {
-                    win.trashPaths = []
-                    win.trashPath = tileMenu.path
-                    win.meta = Photos.metadata(tileMenu.path)
-                    trashDialog.open()
+                    win.askTrash([], tileMenu.path)
                 }
             }
         }
@@ -3705,7 +3885,7 @@ GlassWindow {
     }
     GlassSheet {
         id: newAlbumSheet
-        title: qsTr("New Album")
+        title: win.albumSheetMode === "rename" ? qsTr("Rename Album") : qsTr("New Album")
         sheetHeight: 240
         Column { width: parent.width; spacing: 12
             Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
@@ -3724,13 +3904,13 @@ GlassWindow {
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
                               onClicked: newAlbumSheet.close() }
-                GlassButton { id: createAlbumBtn; label: qsTr("Create")
+                GlassButton { id: createAlbumBtn; label: win.albumSheetMode === "rename" ? qsTr("Rename") : qsTr("Create")
                               primary: true
                               enabled: albumNameField.text.trim().length > 0
                                        && albumNameField.text.trim()
                                               .charAt(0) !== "." 
                               onClicked: {
-                                  var albumPath = Photos.createAlbum(albumNameField.text)
+                                  var albumPath = win.albumSheetMode === "rename" ? Photos.renameAlbum(win.renameAlbumPath, albumNameField.text) : Photos.createAlbum(albumNameField.text)
                                   if (albumPath) {
                                       albumNameField.text = ""
                                       newAlbumSheet.close()
@@ -3949,6 +4129,62 @@ GlassWindow {
         confirmLabel: qsTr("Remove Person")
         onConfirmed: Photos.removePerson(win.removePersonId)
     }
+    GlassContextMenu {
+        id: albumMenu
+        property string albumPath: ""
+        property string albumName: ""
+        function rebuild() {
+            albumMenu.model = [
+                { label: qsTr("Open"), id: "open", shortcut: "Return" },
+                { label: qsTr("Rename…"), id: "rename" },
+                { separator: true },
+                { label: qsTr("Delete Album…"), id: "delete", danger: true } ]
+        }
+        onTriggered: (index, id) => {
+            if (id === "open") win.setSection("album", albumMenu.albumPath)
+            else if (id === "rename") {
+                win.albumSheetMode = "rename"
+                win.renameAlbumPath = albumMenu.albumPath
+                albumNameField.text = albumMenu.albumName
+                newAlbumSheet.open(); albumFieldFocus.restart()
+            } else if (id === "delete") {
+                win.deleteAlbumPath = albumMenu.albumPath
+                win.deleteAlbumName = albumMenu.albumName
+                deleteAlbumDialog.open()
+            }
+        }
+    }
+    GlassDialog {
+        id: deleteAlbumDialog
+        destructive: true
+        title: qsTr("Delete Album?")
+        message: qsTr("“%1” and the photos in it will move to the system trash. You can restore them from there.").arg(win.deleteAlbumName)
+        confirmLabel: qsTr("Delete Album")
+        onConfirmed: {
+            if (Photos.deleteAlbum(win.deleteAlbumPath)
+                    && win.section === "album")
+                win.setSection("collections", "")
+        }
+    }
+    GlassDialog {
+        id: discardAdjDialog
+        destructive: true
+        title: qsTr("Discard Adjustments?")
+        message: qsTr("Brightness, contrast and saturation changes have not been applied. Discard them?")
+        confirmLabel: qsTr("Discard")
+        onCancelled: { win.pendingPhoto = ""; win.pendingEditOp = ""
+                       win.pendingCloseViewer = false }
+        onConfirmed: {
+            win.adjBright = 0; win.adjContrast = 0; win.adjSaturation = 0
+            var dest = win.pendingPhoto, op = win.pendingEditOp
+            var close = win.pendingCloseViewer
+            win.pendingPhoto = ""; win.pendingEditOp = ""
+            win.pendingCloseViewer = false
+            if (op) win.edit(op)
+            else if (dest) win.openPhotoNow(dest)
+            else if (close) win.closeViewer()
+        }
+    }
     GlassDialog {
         id: trashDialog
         destructive: true
@@ -3971,6 +4207,7 @@ GlassWindow {
                         + "You can restore it from there.")
                        .arg(win.meta.name || "")
         confirmLabel: qsTr("Move to Trash")
+        onCancelled: win.clearMerge()
         onConfirmed: {
             if (win.mergeKeeper) {
                 var keeper = win.mergeKeeper

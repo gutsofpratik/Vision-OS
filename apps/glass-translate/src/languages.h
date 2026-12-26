@@ -38,8 +38,11 @@ QString nativeFor(const QString& code);
 // Searchable dropdown data: [{code,name,native,offline}].
 // Empty query returns the whole catalog (the dropdown scrolls);
 // otherwise ranked exact-code/name, then name/native prefix,
-// then substring — case-insensitive, so "fran", "Français" and
-// "fr" all find French. No match returns empty, never a guess.
+// then every query token appearing across code+name+native —
+// case- and diacritic-insensitive (batch959), so "fran",
+// "francais", "Français" and "fr" all find French, and
+// "simplified chinese" finds Chinese (Simplified). No match
+// returns empty, never a guess.
 QVariantList search(const QString& query);
 
 // Online request URL for `text` (capped by the caller). Pure so

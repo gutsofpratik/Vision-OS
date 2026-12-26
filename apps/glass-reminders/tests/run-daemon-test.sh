@@ -18,9 +18,9 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$app/daemon/tests/fake-notifications.cpp" \
     -o "$work/fake-notifications.moc"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -Wall -Wextra -I"$work" \
+g++ -std=c++20 -fPIC -Wall -Wextra -I"$work" -I"$app/../../common" \
     "$app/daemon/main.cpp" \
-    $(pkg-config --cflags --libs Qt6Core Qt6DBus) \
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6DBus) \
     -o "$work/glass-remindd"
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$work" \

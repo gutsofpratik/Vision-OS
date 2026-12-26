@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include <QDateTime>
 #include <algorithm>
 
@@ -28,6 +29,29 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
+
+// Settings > Privacy > Reminders master switch (batch945).
+// Reminders has no portal table in Settings' kPrivacyCaps, so
+// the master switch is enforced against nothing there; the
+// native app must read it itself, mirroring Settings'
+// privacyMasterOn() exactly: shared store first, legacy
+// Settings-local copy second, default on.
+bool remindersMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-reminders");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings st(QStringLiteral("GlassOS"),
+                 QStringLiteral("glass-settings"));
+    return st.value(QStringLiteral("glass-settings-team1/")
+                        + key.mid(10),
+                    true)
+        .toBool();
+}
+const QString kRemindersOffNote = QStringLiteral(
+    "Reminders is off in Settings, so Reminders can't read your "
+    "reminders. Turn it on in Settings, under Privacy, then try "
+    "again. Nothing was read or changed.");
 // Lists/items/smart-lists never need more than this (batch401).
 constexpr qint64 kMaxRemindersStoreBytes = 8 * 1024 * 1024;
 // Bounded regular-file-only read of a Reminders store: a planted
@@ -623,7 +647,12 @@ QString quickDue(const QuickParse& qp) {
 }
 } // namespace
 
-RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
+bool RemindersBackend::ensureLoaded() const {
+    if (!remindersMasterOn()) { m_error = kRemindersOffNote; return false; }
+    if (m_loaded) return true;
+    // Flag first: persist() below refuses while !m_loaded, and
+    // re-entry must not reload over in-memory edits.
+    m_loaded = true;
     m_lists = loadList(QStringLiteral("reminder-lists.json"));
     m_items = loadList(QStringLiteral("reminders.json"));
     bool dirty = false;
@@ -771,7 +800,21 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
         }
         if (!dup) m_smartLists << sl;
     }
-    if (dirty) persist();
+    // ensureLoaded() is const (read paths): defer the load-time
+    // normalisation save to the ctor / first write, which persist
+    // anyway. Re-deriving it next load is harmless meanwhile.
+    if (dirty) m_dirtyPending = true;
+    if (m_error == kRemindersOffNote) m_error.clear();
+    return true;
+}
+RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
+    // Master OFF: do not even read the reminder stores.
+    if (!remindersMasterOn()) { m_error = kRemindersOffNote; return; }
+    if (ensureLoaded() && m_dirtyPending) persist();
+}
+QVariantList RemindersBackend::items() const {
+    if (!remindersMasterOn() || !ensureLoaded()) return {};
+    return m_items;
 }
 
 QString RemindersBackend::firstListId() const {
@@ -781,6 +824,10 @@ QString RemindersBackend::firstListId() const {
 }
 
 void RemindersBackend::persist() {
+    // Never write a store that was gated off / never loaded:
+    // that would overwrite reminders.json with an empty list.
+    if (!remindersMasterOn() || !m_loaded) return;
+    m_dirtyPending = false;
     // Stored order IS the manual order. Due/title/priority sorting
     // is a view concern (QML sortedRows); persist() must never
     // re-sort by due again or every edit would silently undo a
@@ -803,6 +850,7 @@ void RemindersBackend::persist() {
 }
 
 QVariantList RemindersBackend::lists() const {
+    if (!remindersMasterOn() || !ensureLoaded()) return {};
     QVariantList out;
     for (const QVariant& lv : m_lists) {
         QVariantMap row = lv.toMap();
@@ -821,6 +869,7 @@ QVariantList RemindersBackend::lists() const {
 }
 
 QVariantMap RemindersBackend::counts() const {
+    if (!remindersMasterOn() || !ensureLoaded()) return {};
     const QDateTime now = QDateTime::currentDateTime();
     const QString today = QDate::currentDate().toString(Qt::ISODate);
     int cToday = 0, cScheduled = 0, cFlagged = 0, cAll = 0, cDone = 0,
@@ -920,6 +969,7 @@ bool RemindersBackend::notificationDaemonRunning() const {
 QString RemindersBackend::addItem(const QString& title, const QString& due,
                                int priority, const QString& listId,
                                bool flagged, const QString& notes) {
+    if (!ensureLoaded()) { emit changed(); return QString(); }
     if (title.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the reminder a title first.");
         emit changed();
@@ -953,6 +1003,7 @@ void RemindersBackend::setItemExtras(const QString& id, const QString& repeat,
                                      const QString& early,
                                      const QString& location,
                                      const QString& tags, const QString& url) {
+    if (!ensureLoaded()) { emit changed(); return; }
     for (QVariant& v : m_items) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
@@ -974,6 +1025,7 @@ void RemindersBackend::updateItem(const QString& id, const QString& title,
                                   const QString& due, int priority,
                                   const QString& listId, bool flagged,
                                   const QString& notes) {
+    if (!ensureLoaded()) { emit changed(); return; }
     if (title.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the reminder a title first.");
         emit changed();
@@ -1002,6 +1054,7 @@ void RemindersBackend::updateItem(const QString& id, const QString& title,
 }
 
 void RemindersBackend::toggleDone(const QString& id) {
+    if (!ensureLoaded()) { emit changed(); return; }
     QVariantMap spawn;
     for (QVariant& v : m_items) {
         QVariantMap m = v.toMap();
@@ -1118,6 +1171,7 @@ void RemindersBackend::toggleDone(const QString& id) {
 bool RemindersBackend::reorderItem(const QString& id,
                                    const QString& targetId,
                                    bool placeAfter) {
+    if (!ensureLoaded()) { emit changed(); return false; }
     int from = -1, target = -1;
     for (int i = 0; i < m_items.size(); ++i) {
         const QString itemId =
@@ -1170,6 +1224,7 @@ bool RemindersBackend::reorderItem(const QString& id,
     return m_error.isEmpty();
 }
 void RemindersBackend::toggleFlag(const QString& id) {
+    if (!ensureLoaded()) { emit changed(); return; }
     for (QVariant& v : m_items) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
@@ -1182,6 +1237,7 @@ void RemindersBackend::toggleFlag(const QString& id) {
     persist();
 }
 void RemindersBackend::removeItem(const QString& id) {
+    if (!ensureLoaded()) { emit changed(); return; }
     for (int i = 0; i < m_items.size(); ++i)
         if (m_items[i].toMap().value(QStringLiteral("id")).toString() == id) {
             m_items.removeAt(i);
@@ -1190,6 +1246,7 @@ void RemindersBackend::removeItem(const QString& id) {
     persist();
 }
 void RemindersBackend::clearDone() {
+    if (!ensureLoaded()) { emit changed(); return; }
     QVariantList keep;
     for (const QVariant& v : m_items)
         if (!v.toMap().value(QStringLiteral("done")).toBool()) keep << v;
@@ -1225,6 +1282,7 @@ int subtaskIndex(const QVariantList& subs, const QString& subtaskId) {
 } // namespace
 
 QVariantList RemindersBackend::subtasks(const QString& parentId) const {
+    if (!remindersMasterOn() || !ensureLoaded()) return {};
     const QDateTime now = QDateTime::currentDateTime();
     const QString today = QDate::currentDate().toString(Qt::ISODate);
     for (const QVariant& v : m_items) {
@@ -1250,6 +1308,7 @@ QVariantList RemindersBackend::subtasks(const QString& parentId) const {
 }
 QString RemindersBackend::addSubtask(const QString& parentId,
                                      const QString& title) {
+    if (!ensureLoaded()) { emit changed(); return QString(); }
     if (title.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the subtask a title first.");
         emit changed();
@@ -1278,6 +1337,7 @@ QString RemindersBackend::addSubtask(const QString& parentId,
 }
 void RemindersBackend::toggleSubtask(const QString& parentId,
                                      const QString& subtaskId) {
+    if (!ensureLoaded()) { emit changed(); return; }
     editSubtasks(m_items, parentId, [&](QVariantList& subs) {
         const int i = subtaskIndex(subs, subtaskId);
         if (i < 0) return;
@@ -1294,6 +1354,7 @@ void RemindersBackend::toggleSubtask(const QString& parentId,
 void RemindersBackend::renameSubtask(const QString& parentId,
                                      const QString& subtaskId,
                                      const QString& title) {
+    if (!ensureLoaded()) { emit changed(); return; }
     if (title.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the subtask a title first.");
         emit changed();
@@ -1310,6 +1371,7 @@ void RemindersBackend::renameSubtask(const QString& parentId,
 }
 void RemindersBackend::removeSubtask(const QString& parentId,
                                      const QString& subtaskId) {
+    if (!ensureLoaded()) { emit changed(); return; }
     editSubtasks(m_items, parentId, [&](QVariantList& subs) {
         const int i = subtaskIndex(subs, subtaskId);
         if (i >= 0) subs.removeAt(i);
@@ -1318,6 +1380,7 @@ void RemindersBackend::removeSubtask(const QString& parentId,
 }
 void RemindersBackend::moveSubtask(const QString& parentId,
                                    const QString& subtaskId, int delta) {
+    if (!ensureLoaded()) { emit changed(); return; }
     editSubtasks(m_items, parentId, [&](QVariantList& subs) {
         const int i = subtaskIndex(subs, subtaskId);
         const int j = qBound(0, i + delta, int(subs.size()) - 1);
@@ -1329,6 +1392,7 @@ bool RemindersBackend::reorderSubtask(const QString& parentId,
                                       const QString& subtaskId,
                                       const QString& targetId,
                                       bool placeAfter) {
+    if (!ensureLoaded()) { emit changed(); return false; }
     QString problem;
     const bool found = editSubtasks(m_items, parentId,
         [&](QVariantList& subs) {
@@ -1369,6 +1433,7 @@ bool RemindersBackend::reorderSubtask(const QString& parentId,
 void RemindersBackend::setSubtaskDue(const QString& parentId,
                                      const QString& subtaskId,
                                      const QString& due) {
+    if (!ensureLoaded()) { emit changed(); return; }
     if (!validDue(due)) return;
     editSubtasks(m_items, parentId, [&](QVariantList& subs) {
         const int i = subtaskIndex(subs, subtaskId);
@@ -1381,6 +1446,7 @@ void RemindersBackend::setSubtaskDue(const QString& parentId,
 }
 void RemindersBackend::toggleSubtaskFlag(const QString& parentId,
                                          const QString& subtaskId) {
+    if (!ensureLoaded()) { emit changed(); return; }
     editSubtasks(m_items, parentId, [&](QVariantList& subs) {
         const int i = subtaskIndex(subs, subtaskId);
         if (i < 0) return;
@@ -1392,6 +1458,7 @@ void RemindersBackend::toggleSubtaskFlag(const QString& parentId,
     persist();
 }
 void RemindersBackend::clearCompletedSubtasks(const QString& parentId) {
+    if (!ensureLoaded()) { emit changed(); return; }
     editSubtasks(m_items, parentId, [](QVariantList& subs) {
         QVariantList keep;
         for (const QVariant& sv : subs)
@@ -1403,6 +1470,7 @@ void RemindersBackend::clearCompletedSubtasks(const QString& parentId) {
 }
 
 void RemindersBackend::addList(const QString& name, const QString& color) {
+    if (!ensureLoaded()) { emit changed(); return; }
     if (name.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the list a name first.");
         emit changed();
@@ -1416,6 +1484,7 @@ void RemindersBackend::addList(const QString& name, const QString& color) {
 }
 void RemindersBackend::editList(const QString& id, const QString& name,
                                 const QString& color) {
+    if (!ensureLoaded()) { emit changed(); return; }
     if (name.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the list a name first.");
         emit changed();
@@ -1433,6 +1502,7 @@ void RemindersBackend::editList(const QString& id, const QString& name,
     persist();
 }
 void RemindersBackend::removeList(const QString& id) {
+    if (!ensureLoaded()) { emit changed(); return; }
     if (m_lists.size() <= 1) {
         m_error = QStringLiteral("The last list cannot be deleted.");
         emit changed();
@@ -1605,6 +1675,7 @@ bool RemindersBackend::matchesSmartList(const QVariantMap& sl,
     return true;
 }
 QVariantList RemindersBackend::smartLists() const {
+    if (!remindersMasterOn() || !ensureLoaded()) return {};
     QVariantList out;
     for (const QVariant& v : m_smartLists) {
         QVariantMap sl = v.toMap();
@@ -1626,6 +1697,7 @@ static QVariantMap smartResult(bool ok, const QString& error,
 QVariantMap RemindersBackend::createSmartList(
         const QString& name, const QString& color,
         const QVariantMap& criteria) {
+    if (!ensureLoaded()) { emit changed(); return smartResult(false, m_error); }
     QVariantMap in = criteria;
     in[QStringLiteral("name")] = name;
     in[QStringLiteral("color")] = color;
@@ -1648,6 +1720,7 @@ QVariantMap RemindersBackend::createSmartList(
 QVariantMap RemindersBackend::updateSmartList(
         const QString& id, const QString& name, const QString& color,
         const QVariantMap& criteria) {
+    if (!ensureLoaded()) { emit changed(); return smartResult(false, m_error); }
     for (QVariant& v : m_smartLists) {
         if (v.toMap().value(QStringLiteral("id")).toString() != id) continue;
         QVariantMap in = criteria;
@@ -1673,6 +1746,7 @@ QVariantMap RemindersBackend::updateSmartList(
                        QStringLiteral("That smart list no longer exists."));
 }
 QVariantMap RemindersBackend::deleteSmartList(const QString& id) {
+    if (!ensureLoaded()) { emit changed(); return smartResult(false, m_error); }
     const int before = m_smartLists.size();
     m_smartLists.removeIf([&id](const QVariant& v) {
         return v.toMap().value(QStringLiteral("id")).toString() == id;
@@ -1685,6 +1759,7 @@ QVariantMap RemindersBackend::deleteSmartList(const QString& id) {
                              : smartResult(false, m_error);
 }
 QString RemindersBackend::describeSmartList(const QString& id) const {
+    if (!remindersMasterOn() || !ensureLoaded()) return QString();
     const QVariantMap sl = smartListById(id);
     if (sl.isEmpty()) return QString();
     QStringList parts;
@@ -1719,6 +1794,7 @@ QString RemindersBackend::describeSmartList(const QString& id) const {
 QVariantList RemindersBackend::filtered(const QString& mode,
                                         const QString& listId,
                                         const QString& query) const {
+    if (!remindersMasterOn() || !ensureLoaded()) return {};
     const QDateTime now = QDateTime::currentDateTime();
     const QString today = QDate::currentDate().toString(Qt::ISODate);
     const QString q = query.trimmed().toLower();
@@ -1864,6 +1940,7 @@ QString RemindersBackend::addQuickItem(const QString& text,
                                        const QString& defaultDue,
                                        const QString& defaultListId,
                                        bool defaultFlagged) {
+    if (!ensureLoaded()) { emit changed(); return QString(); }
     const QVariantMap p = parseQuickAdd(text);
     const QString title = p.value(QStringLiteral("title")).toString();
     if (title.isEmpty()) {

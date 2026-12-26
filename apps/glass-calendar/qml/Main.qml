@@ -17,9 +17,11 @@ GlassWindow {
     minimumWidth: 880; minimumHeight: 560
     visible: true; title: qsTr("Calendar")
     color: "transparent" // Liquid Glass body from GlassWindow
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     Component.onCompleted: {
         win.alertDaemonOn = Calendar.alertDaemonRunning()
-        Theme.dark = Prefs.dark; Theme.accent = "#ff453a" // Calendar red (frame)
+        Theme.dark = Prefs.dark // system Tinted accent kept (batch947 F8)
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -177,6 +179,73 @@ GlassWindow {
     property var rev: Calendar.events          // binding dependency token
     property var hiddenColors: ({})
     property string query: ""
+    // batch947: selection / dirty / search / menu state
+    property string selectedEventKey: ""
+    property var selectedEvent: null
+    property string editorSnapshot: ""
+    property var pendingAction: null
+    property bool bypassDirty: false
+    readonly property bool modalOpen: editor.visible || accountSheet.visible
+        || deleteDialog.visible || discardDialog.visible
+    readonly property var searchResults: win.query.trim().length > 0
+        ? Calendar.search(win.query) : []
+    property var eventMenuEv: null
+    property real eventMenuX: 0; property real eventMenuY: 0
+    property bool eventMenuOpen: false
+    function eventKey(ev) { return (ev.seriesId || ev.id || "") + "|" + (ev.occurrenceDate || ev.date || "") + "|" + (ev.title || "") }
+    function selectEvent(ev, date) { win.selectedEvent = ev; win.selectedEventKey = win.eventKey(ev); if (date) win.selectDate(date) }
+    function openEventMenu(ev, item, x, y) {
+        win.selectEvent(ev, ev.date); win.eventMenuEv = ev
+        var pt = item.mapToItem(win.contentItem, x, y)
+        win.eventMenuX = pt.x; win.eventMenuY = pt.y; win.eventMenuOpen = true }
+    function calendarName(key) {
+        for (var i = 0; i < win.calendars.length; i++)
+            if (win.calendars[i].key === key) return win.calendars[i].name
+        return qsTr("Calendar") }
+    function eventDescription(ev, date) {
+        var bits = [Calendar.dateLabel(date || ev.date, "dddd d MMMM"), win.timeRange(ev),
+                    win.calendarName(ev.color)]
+        if (ev.location) bits.push(ev.location)
+        if (ev.rrule) bits.push(Calendar.describeRecurrence(ev.rrule, ev.seriesDate || ev.date))
+        if (ev.alertMinutes !== undefined && ev.alertMinutes >= 0)
+            bits.push(Calendar.alertLabel(ev.alertMinutes))
+        if (win.isReminderEv(ev)) bits.push(qsTr("Reminder"))
+        return bits.join(", ") }
+    function pillTextColor(key) {
+        // Dark ink on light calendar fills, white on dark (F8)
+        return (key === "green" || key === "orange" || key === "teal")
+            ? "#1d1d1f" : "white" }
+    function editorState() {
+        return [insTitle.text, insLocation.text, insNotes.text, insEvNotes.text,
+                insInvitees.text, evTitle.text, evDate.text, evEndDate.text,
+                evStart.text, evEnd.text, evLocation.text, evNotes.text,
+                win.editorColor, win.editorAllDay, win.alertChoice,
+                win.travelChoice, win.remPriority, win.repeatChoice,
+                win.editingTzid].join("\u0001") }
+    function editorDirty() {
+        return (win.inspectorOpen || editor.visible)
+            && win.editorSnapshot.length > 0
+            && win.editorState() !== win.editorSnapshot }
+    function snapshotEditor() { win.editorSnapshot = win.editorState() }
+    function guardDirty(action) {
+        if (win.bypassDirty || !win.editorDirty()) return false
+        win.pendingAction = action; discardDialog.open(); return true }
+    function runPending() {
+        var a = win.pendingAction; win.pendingAction = null
+        win.bypassDirty = true; if (a) a(); win.bypassDirty = false }
+    function requestCloseEditor() {
+        if (win.guardDirty(function() {
+                win.inspectorOpen = false; editor.close(); win.snapshotEditor() })) return
+        win.inspectorOpen = false; editor.close() }
+    function focusSearchHit(dir) {
+        var kids = searchCol.children, hits = []
+        for (var i = 0; i < kids.length; i++)
+            if (kids[i].objectName === "searchHit") hits.push(kids[i])
+        if (!hits.length) return
+        var at = -1
+        for (var j = 0; j < hits.length; j++) if (hits[j].activeFocus) at = j
+        var n = dir === 0 ? 0 : Math.max(0, Math.min(hits.length - 1, at + dir))
+        hits[n].forceActiveFocus() }
     property string editingId: ""
     // Zone the edited event is in ("" = local, the default for new
     // events). The date/time fields are wall time IN this zone;
@@ -209,6 +278,7 @@ GlassWindow {
                 || z.id.toLowerCase().indexOf(q) >= 0 })
     }
     function openTzPicker(anchor) {
+        win.tzAnchor = anchor
         win.tzQuery = ""; tzSearch.text = ""
         tzPop.openAt(anchor)
         Qt.callLater(function() { tzSearch.forceFocus() })
@@ -285,6 +355,18 @@ GlassWindow {
         qsTr("W", "Wednesday"), qsTr("T", "Thursday"),
         qsTr("F", "Friday"), qsTr("S", "Saturday"),
         qsTr("S", "Sunday") ]
+    readonly property int firstDayOfWeek: Qt.locale().firstDayOfWeek
+    readonly property var rotatedWeekdayInitials: {
+        var out = []
+        for (var i = 0; i < 7; i++)
+            out.push(win.weekdayInitials[(win.firstDayOfWeek - 1 + i) % 7])
+        return out }
+    readonly property var rotatedWeekdayNames: {
+        var names = [qsTr("Mon"), qsTr("Tue"), qsTr("Wed"), qsTr("Thu"),
+                     qsTr("Fri"), qsTr("Sat"), qsTr("Sun")], out = []
+        for (var i = 0; i < 7; i++)
+            out.push(names[(win.firstDayOfWeek - 1 + i) % 7])
+        return out }
     readonly property var calendars: [
         { key: "blue",   name: qsTr("Calendar"), hex: "#0a84ff" },
         { key: "violet", name: qsTr("Work"),     hex: "#bf5af2" },
@@ -302,11 +384,7 @@ GlassWindow {
         if (!t || t.length < 5) return -1
         return parseInt(t.substring(0, 2)) * 60 + parseInt(t.substring(3, 5))
     }
-    function compactTime(t) {
-        if (!t) return ""
-        var h = parseInt(t.substring(0, 2)) % 12; if (h === 0) h = 12
-        return h + ":" + t.substring(3, 5)
-    }
+    function compactTime(t) { return win.fmt12(t) } // locale, AM/PM kept
     function timeRange(ev) {
         var base = !ev.time ? qsTr("All day")
                  : ev.endTime ? ev.time + " – " + ev.endTime : ev.time
@@ -333,18 +411,15 @@ GlassWindow {
         }
         return out
     }
-    function fmt12(t) { // "12:30" -> "12:30PM", "13:00" -> "1:00PM"
+    function fmt12(t) { // locale short time (12h AM/PM or 24h)
         if (!t || t.length < 5) return t || ""
-        var h = parseInt(t.substring(0, 2)), m = t.substring(3, 5)
-        var ap = h >= 12 ? "PM" : "AM"
-        var h12 = h % 12; if (h12 === 0) h12 = 12
-        return h12 + ":" + m + ap
+        return Qt.formatTime(new Date(2000, 0, 1,
+            parseInt(t.substring(0, 2)), parseInt(t.substring(3, 5))),
+            Qt.locale().timeFormat(Locale.ShortFormat))
     }
-    function hourLabel(h) { // timeline gutter: "1 PM" / "12 AM"
-        var ap = h >= 12 ? "PM" : "AM"
-        var h12 = h % 12; if (h12 === 0) h12 = 12
-        return h12 + " " + ap
-    }
+    function hourLabel(h) {
+        return Qt.formatTime(new Date(2000, 0, 1, h, 0),
+            Qt.locale().timeFormat(Locale.ShortFormat)) }
     function dayEvents(date, token) {
         return win.visibleEvents(Calendar.eventsOn(date))
     }
@@ -368,25 +443,27 @@ GlassWindow {
             if (kids[j].objectName === "eventFocus" && kids[j].visible) {
                 kids[j].forceActiveFocus(); return }
     }
+    function moveSelectedToMonth(y, m) {
+        // Anchor day clamped to target month (31 Mar -> 28 Feb)
+        var day = Math.min(parseInt(win.selected.substring(8, 10)),
+                           Calendar.daysInMonth(y, m))
+        win.year = y; win.month = m
+        win.selected = y + "-" + (m < 10 ? "0" : "") + m + "-"
+                     + (day < 10 ? "0" : "") + day }
     function shiftMonth(dir) {
         var m = win.month + dir, y = win.year
         while (m < 1) { m += 12; y-- }
         while (m > 12) { m -= 12; y++ }
-        win.month = m; win.year = y
+        win.moveSelectedToMonth(y, m)
     }
     function shiftPeriod(dir) {
-        if (win.viewMode === "year") { win.year += dir }
+        if (win.viewMode === "year") {
+            win.moveSelectedToMonth(win.year + dir, win.month) }
         else if (win.viewMode === "month") {
             var m = win.month + dir, y = win.year
             while (m < 1) { m += 12; y-- }
             while (m > 12) { m -= 12; y++ }
-            win.month = m; win.year = y
-            win.selected = Calendar.addDays(win.selected, dir * 28)
-            // keep the same day-of-month where possible
-            var day = Math.min(parseInt(win.selected.substring(8, 10)),
-                               Calendar.daysInMonth(y, m))
-            win.selected = y + "-" + (m < 10 ? "0" : "") + m + "-"
-                         + (day < 10 ? "0" : "") + day
+            win.moveSelectedToMonth(y, m)
         } else {
             win.selectDate(Calendar.addDays(win.selected,
                                             dir * (win.viewMode === "week" ? 7 : 1)))
@@ -397,43 +474,52 @@ GlassWindow {
             return Calendar.monthLabel(win.year, win.month)
         if (win.viewMode === "day")
             return Calendar.dateLabel(win.selected, "dddd, d MMMM yyyy")
-        var days = Calendar.weekDates(win.selected)
+        var days = Calendar.weekDates(win.selected, win.firstDayOfWeek)
         var a = days[0].date, b = days[6].date
         return Calendar.dateLabel(a, "d MMM") + " – "
              + Calendar.dateLabel(b, "d MMM yyyy")
     }
     function titleBold() {
-        if (win.viewMode === "month") return Calendar.monthLabel(win.year, win.month).split(" ")[0]
+        if (win.viewMode === "month") return Calendar.monthLabel(win.year, win.month)
         if (win.viewMode === "year") return "" + win.year
         if (win.viewMode === "day") return Calendar.dateLabel(win.selected, "d MMMM")
         return win.headerTitle()
     }
     function titleLight() {
-        return (win.viewMode === "month" || win.viewMode === "day") ? "" + win.year : ""
+        return win.viewMode === "day" ? "" + win.year : ""
     }
     // Timed blocks for week/day timelines with simple overlap lanes.
     function timedBlocks(dates, token) {
         var out = []
         for (var c = 0; c < dates.length; c++) {
-            var evs = win.dayEvents(dates[c], token)
-            var timed = []
+            var evs = win.dayEvents(dates[c], token), timed = []
             for (var i = 0; i < evs.length; i++)
-                // Multi-day events live in the all-day strip (macOS
-                // grammar), never as a timed block on each day.
                 if (evs[i].time && !evs[i].isMultiDay) timed.push(evs[i])
+            timed.sort(function(a, b) { return win.minutes(a.time) - win.minutes(b.time) })
+            var laneEnds = [], placed = []
             for (var j = 0; j < timed.length; j++) {
-                var s = win.minutes(timed[j].time)
-                var e = Math.max(s + 30, win.minutes(timed[j].endTime))
-                var lane = 0, lanes = 1
-                for (var k = 0; k < timed.length; k++) {
-                    if (k === j) continue
-                    var ks = win.minutes(timed[k].time)
-                    var ke = Math.max(ks + 30, win.minutes(timed[k].endTime))
-                    if (ks < e && s < ke) { lanes++; if (k < j) lane++ }
+                var st = win.minutes(timed[j].time)
+                var en = Math.max(st + 30, win.minutes(timed[j].endTime))
+                var lane = -1
+                for (var l = 0; l < laneEnds.length; l++)
+                    if (laneEnds[l] <= st) { lane = l; break }
+                if (lane < 0) { lane = laneEnds.length; laneEnds.push(en) }
+                else laneEnds[lane] = en
+                placed.push({ ev: timed[j], col: c, start: st, end: en, lane: lane })
+            }
+            // lanes = maxConcurrent in each overlap cluster, uncapped
+            for (var q = 0; q < placed.length; q++) {
+                var maxConcurrent = 1
+                for (var r = 0; r < placed.length; r++) {
+                    var n = 0
+                    for (var k = 0; k < placed.length; k++)
+                        if (placed[k].start <= placed[r].start
+                                && placed[r].start < placed[k].end) n++
+                    if (placed[r].start < placed[q].end
+                            && placed[q].start < placed[r].end)
+                        maxConcurrent = Math.max(maxConcurrent, n)
                 }
-                out.push({ ev: timed[j], col: c, start: s, end: e,
-                           lane: Math.min(lane, 2),
-                           lanes: Math.min(lanes, 3) })
+                placed[q].lanes = maxConcurrent; out.push(placed[q])
             }
         }
         return out
@@ -447,12 +533,12 @@ GlassWindow {
     }
     function timelineDates() {
         if (win.viewMode !== "week") return [win.selected]
-        var days = Calendar.weekDates(win.selected), out = []
+        var days = Calendar.weekDates(win.selected, win.firstDayOfWeek), out = []
         for (var i = 0; i < days.length; i++) out.push(days[i].date)
         return out
     }
     function timelineHeaders() {
-        var days = Calendar.weekDates(win.selected)
+        var days = Calendar.weekDates(win.selected, win.firstDayOfWeek)
         if (win.viewMode === "week") return days
         for (var i = 0; i < days.length; i++)
             if (days[i].date === win.selected) return [days[i]]
@@ -542,6 +628,7 @@ GlassWindow {
         evRepeatInterval.text = "" + win.repeatInterval
     }
     function openNew(date, time) {
+        if (win.guardDirty(function() { win.openNew(date, time) })) return
         win.alertChoice = "None"
         win.travelChoice = "None"; win.dateFieldsOpen = false
         win.remPriority = "None"
@@ -562,6 +649,7 @@ GlassWindow {
         win.remDateOn = true; win.remTimeOn = !!time
         if (win.viewMode === "day") { win.inspectorOpen = true; insTitle.forceActiveFocus() }
         else { editor.open(); evTitle.forceFocus() }
+        win.snapshotEditor()
     }
     function plusHour(t) {
         var m = Math.min(win.minutes(t) + 60, 23 * 60 + 59)
@@ -569,6 +657,8 @@ GlassWindow {
         return (h < 10 ? "0" : "") + h + ":" + (mm < 10 ? "0" : "") + mm
     }
     function openEdit(ev) {
+        if (win.guardDirty(function() { win.openEdit(ev) })) return
+        win.selectEvent(ev, ev.date)
         // Occurrence maps carry seriesId/occurrenceDate; overrides
         // edit themselves. A later occurrence defaults to editing
         // only that occurrence (scope picker can widen it).
@@ -621,6 +711,7 @@ GlassWindow {
         win.remDateOn = true; win.remTimeOn = !!ev.time
         if (win.viewMode === "day") { win.inspectorOpen = true; insTitle.forceActiveFocus() }
         else { editor.open(); evTitle.forceFocus() }
+        win.snapshotEditor()
     }
     property int fieldEditCount: 0
     property var _editField: null
@@ -709,7 +800,7 @@ GlassWindow {
                 : Calendar.convertWallTime(evDate.text, evStart.text,
                                            win.editingTzid, "")
             win.selectDate(local && local.ok ? local.date : evDate.text)
-            editor.close(); win.inspectorOpen = false }
+            editor.close(); win.inspectorOpen = false; win.snapshotEditor() }
     }
     function askDelete() {
         win.pendingDeleteId = win.editingId
@@ -720,37 +811,55 @@ GlassWindow {
         deleteDialog.open()
     }
 
-    function saveInspector() {
-        evTitle.text = insTitle.text; evLocation.text = insLocation.text
+    function inspectorNotes() {
         var meta = ""
         if (win.editorType === "reminder")
-            meta = "[Reminder] Priority: " + win.remPriority + "\n"
+            meta = "[Reminder] Priority: " + win.remPriority + "
+"
+            + insNotes.text
         else {
             var bits = ""
-            // Alert is a real backend field now, not a notes line.
             if (win.travelChoice !== "None") bits += "Travel: " + win.travelChoice + " · "
             if (insInvitees.text.trim().length > 0)
                 bits += "Invitees: " + insInvitees.text.trim() + " · "
-            if (bits.length > 0) meta = bits.substring(0, bits.length - 3) + "\n"
+            if (bits.length > 0) meta = bits.substring(0, bits.length - 3) + "
+"
+            meta += insEvNotes.text
         }
-        evNotes.text = meta + insNotes.text
+        return meta }
+    function duplicateInspector() {
+        // Exactly what Save would write; occurrence duplicates alone
+        var occurrence = win.editScope === "occurrence"
+        var id = Calendar.addEventEx(
+            insTitle.text, evDate.text,
+            win.editorAllDay ? "" : evStart.text,
+            win.editorAllDay ? "" : evEnd.text,
+            insLocation.text, win.inspectorNotes(),
+            win.editorColor, occurrence ? "" : win.buildRRule(),
+            occurrence ? [] : win.editorExdates,
+            evEndDate.text, win.alertMinutesFor(win.alertChoice),
+            win.editingTzid)
+        if (id.length > 0) { win.inspectorOpen = false; win.snapshotEditor() } }
+    function saveInspector() {
+        evTitle.text = insTitle.text; evLocation.text = insLocation.text
+        evNotes.text = win.inspectorNotes()
         win.saveEvent()
     }
-    Shortcut { sequence: "Ctrl+N"; onActivated: win.openNew(win.selected, "") }
-    Shortcut { sequence: "Ctrl+Shift+N"
+    Shortcut { sequence: "Ctrl+N"; enabled: !win.modalOpen; onActivated: win.openNew(win.selected, "") }
+    Shortcut { sequence: "Ctrl+Shift+N"; enabled: !win.modalOpen
                onActivated: { win.editorType = "reminder"
                               if (win.viewMode !== "day") win.viewMode = "day"
                               win.openNew(win.selected, "09:00") } }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { win.searchOpen = true; searchField.forceFocus() } }
-    Shortcut { sequence: "Ctrl+,"; onActivated: win.openAccount() }
-    Shortcut { sequence: "Ctrl+T"; onActivated: win.goToday() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.viewMode = "day" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.viewMode = "week" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.viewMode = "month" }
-    Shortcut { sequence: "Ctrl+4"; onActivated: win.viewMode = "year" }
-    Shortcut { sequence: "Ctrl+Left"; enabled: !editor.visible
+    Shortcut { sequence: "Ctrl+F"; enabled: !win.modalOpen; onActivated: { win.searchOpen = true; searchField.forceFocus() } }
+    Shortcut { sequence: "Ctrl+,"; enabled: !win.modalOpen; onActivated: win.openAccount() }
+    Shortcut { sequence: "Ctrl+T"; enabled: !win.modalOpen; onActivated: win.goToday() }
+    Shortcut { sequence: "Ctrl+1"; enabled: !win.modalOpen; onActivated: win.viewMode = "day" }
+    Shortcut { sequence: "Ctrl+2"; enabled: !win.modalOpen; onActivated: win.viewMode = "week" }
+    Shortcut { sequence: "Ctrl+3"; enabled: !win.modalOpen; onActivated: win.viewMode = "month" }
+    Shortcut { sequence: "Ctrl+4"; enabled: !win.modalOpen; onActivated: win.viewMode = "year" }
+    Shortcut { sequence: "Ctrl+Left"; enabled: !win.modalOpen
                onActivated: win.shiftPeriod(-1) }
-    Shortcut { sequence: "Ctrl+Right"; enabled: !editor.visible
+    Shortcut { sequence: "Ctrl+Right"; enabled: !win.modalOpen
                onActivated: win.shiftPeriod(1) }
     Shortcut { sequence: "Escape"; enabled: win.ctxOpen
                onActivated: win.ctxOpen = false }
@@ -1077,6 +1186,8 @@ GlassWindow {
     component SearchPill: Rectangle {
         id: searchPill
         property alias text: pillInput.text
+        signal accepted()
+        signal downPressed()
         function forceFocus() { pillInput.forceActiveFocus() }
         implicitWidth: 180; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
@@ -1096,6 +1207,8 @@ GlassWindow {
             font.pixelSize: Theme.fontSize
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search events")
+            onAccepted: searchPill.accepted()
+            Keys.onDownPressed: searchPill.downPressed()
             }
         Text { visible: pillInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 30
@@ -1179,7 +1292,7 @@ GlassWindow {
                     GlassTooltip { text: qsTr("Invitations")
                                    shown: swArea_invitations.containsMouse
                                    above: false }
-                    Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("Invitations")
+                    Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("Invitations, %1 new").arg(win.newInviteCount)
                     Accessible.checked: win.sidebarMode === "invitations"
                     Accessible.onToggleAction: win.sidebarMode =
                         win.sidebarMode === "invitations" ? "hidden" : "invitations"
@@ -1202,7 +1315,9 @@ GlassWindow {
                 visible: width > 4; clip: true
                 Behavior on width { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
-                onTextChanged: win.query = text }
+                onTextChanged: win.query = text
+                onAccepted: win.focusSearchHit(0)
+                onDownPressed: win.focusSearchHit(0) }
             GlassGroup { visible: !win.searchOpen
                 GlassIconButton { id: searchBtn; icon: "search"; label: qsTr("Search")
                     onClicked: { win.searchOpen = true; searchField.forceFocus() } } }
@@ -1240,33 +1355,34 @@ GlassWindow {
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
                     contentHeight: searchCol.implicitHeight
             Column { id: searchCol; width: parent.width; spacing: 2
-                SectionLabel { text: qsTr("Search results") }
-                Text { visible: Calendar.search(win.query).length === 0
+                SectionLabel { text: qsTr("Search results (%1)").arg(win.searchResults.length) }
+                Text { visible: win.searchResults.length === 0
                        text: qsTr("No events match “%1”.").arg(win.query)
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; wrapMode: Text.Wrap
                        width: parent.width }
-                Repeater { model: Calendar.search(win.query)
+                Repeater { model: win.searchResults.slice(0, 200)
                     Rectangle { id: hit; required property var modelData
                         width: searchCol.width; height: Theme.rowHeight; radius: Theme.radiusRow
                         color: hitArea.containsMouse ? Theme.hover : "transparent"
                         border.color: hit.activeFocus ? Theme.focusRing
                                                       : "transparent"
                         border.width: hit.activeFocus ? 1 : 0
-                        objectName: "localFocus"; activeFocusOnTab: true
+                        objectName: "searchHit"; activeFocusOnTab: false
                         function activate() {
                             win.selectDate(hit.modelData.date)
                             win.query = ""; searchField.text = ""
+                            win.searchOpen = false
                             win.openEdit(hit.modelData) }
                         Keys.onSpacePressed: hit.activate()
                         Keys.onReturnPressed: hit.activate()
                         Keys.onEnterPressed: hit.activate()
+                        Keys.onDownPressed: win.focusSearchHit(1)
+                        Keys.onUpPressed: win.focusSearchHit(-1)
+                        Keys.onHomePressed: win.focusSearchHit(0)
                         Accessible.role: Accessible.Button
                         Accessible.name: hit.modelData.title
-                        Accessible.description:
-                            Calendar.dateLabel(hit.modelData.date,
-                                               "ddd d MMM yyyy")
-                            + "  ·  " + win.timeRange(hit.modelData)
+                        Accessible.description: win.eventDescription(hit.modelData, hit.modelData.date)
                         Accessible.onPressAction: hit.activate()
                         Rectangle { width: 4; height: 28; radius: 2
                                     anchors.left: parent.left; anchors.leftMargin: 8
@@ -1293,6 +1409,7 @@ GlassWindow {
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                    width: parent.width } }
+                        GlassTooltip { text: hit.modelData.title; shown: hitArea.containsMouse; above: false }
                         MouseArea { id: hitArea; anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: hit.activate() } } }
@@ -1387,13 +1504,13 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: win.shiftMonth(1) } }
         Grid { columns: 7; spacing: 0; width: parent.width
-            Repeater { model: win.weekdayInitials
+            Repeater { model: win.rotatedWeekdayInitials
                 Text { required property string modelData
                        text: modelData; width: mini.width / 7; height: 16
                        horizontalAlignment: Text.AlignHCenter
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.caption } }
-            Repeater { model: Calendar.monthGrid(win.year, win.month)
+            Repeater { model: Calendar.monthGrid(win.year, win.month, win.firstDayOfWeek)
                 Item { id: md; required property var modelData
                     width: mini.width / 7; height: 22
                     Rectangle { anchors.centerIn: parent
@@ -1653,7 +1770,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    textFormat: Text.PlainText
                    visible: Calendar.accountConfigured
-                   text: Calendar.syncStatus; color: Theme.muted
+                   text: Calendar.syncStatus; Accessible.role: Accessible.AlertMessage; Accessible.name: text; color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.caption }
             Row { width: parent.width; spacing: 8
                 GlassButton { label: Calendar.syncing ? qsTr("Syncing…")
@@ -1896,7 +2013,7 @@ GlassWindow {
                                    color: win.calRedText; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
                             Grid { columns: 7; spacing: 0
-                                Repeater { model: Calendar.monthGrid(win.year, ym.index + 1)
+                                Repeater { model: Calendar.monthGrid(win.year, ym.index + 1, win.firstDayOfWeek)
                                     Item { id: yd; required property var modelData
                                         width: ym.width / 7; height: 17
                                         // Was mouse-only. One Tab stop
@@ -1952,9 +2069,7 @@ GlassWindow {
                          width: parent.width
                          height: parent.height - 48; spacing: 0
                     Row { width: parent.width; height: 24
-                        Repeater { model: [qsTr("Mon"), qsTr("Tue"), qsTr("Wed"),
-                                           qsTr("Thu"), qsTr("Fri"), qsTr("Sat"),
-                                           qsTr("Sun")]
+                        Repeater { model: win.rotatedWeekdayNames
                             Text { required property string modelData
                                    text: modelData
                                    width: (mainPane.width - 16) / 7
@@ -1966,7 +2081,7 @@ GlassWindow {
                            width: parent.width; height: parent.height - 24
                         property real cellW: width / 7
                         property real cellH: height / 6
-                        Repeater { model: Calendar.monthGrid(win.year, win.month)
+                        Repeater { model: Calendar.monthGrid(win.year, win.month, win.firstDayOfWeek)
                             Rectangle { id: cell; required property var modelData
                                 required property int index
                                 width: monthGrid.cellW; height: monthGrid.cellH
@@ -2034,6 +2149,7 @@ GlassWindow {
                                             Keys.onSpacePressed: pill.activate()
                                             Keys.onReturnPressed: pill.activate()
                                             Keys.onEnterPressed: pill.activate()
+                                            Keys.onDeletePressed: { win.openEdit(pill.modelData); win.askDelete() }
                                             Keys.onUpPressed:
                                                 win.focusEventSibling(pill, -1)
                                             Keys.onDownPressed:
@@ -2043,12 +2159,8 @@ GlassWindow {
                                                 win.openEdit(pill.modelData) }
                                             Accessible.role: Accessible.Button
                                             Accessible.name: pill.modelData.title
-                                            Accessible.description:
-                                                Calendar.dateLabel(
-                                                    cell.modelData.date,
-                                                    "dddd d MMMM")
-                                                + ", " + win.timeRange(
-                                                    pill.modelData)
+                                            Accessible.selected: win.selectedEventKey === win.eventKey(pill.modelData)
+                                            Accessible.description: win.eventDescription(pill.modelData, cell.modelData.date)
                                             Accessible.focusable:
                                                 pill.activeFocusOnTab
                                             Accessible.onPressAction:
@@ -2068,7 +2180,7 @@ GlassWindow {
                                                    anchors.left: parent.left
                                                    anchors.leftMargin: 8
                                                    anchors.verticalCenter: parent.verticalCenter
-                                                   color: Theme.muted }
+                                                   color: win.pillTextColor(pill.modelData.color) }
                                             Text { anchors.left: parent.left
                                                    textFormat: Text.PlainText
                                                    anchors.leftMargin: pill.modelData.rrule ? 21 : 9
@@ -2081,15 +2193,21 @@ GlassWindow {
                                                           : pill.modelData.time
                                                           ? win.compactTime(pill.modelData.time) + " " : "")
                                                          + pill.modelData.title
-                                                   color: "white"; font.family: Theme.font
+                                                   color: win.pillTextColor(pill.modelData.color); font.family: Theme.font
                                                    font.weight: Font.DemiBold
                                                    font.pixelSize: Theme.subhead
                                                    elide: Text.ElideRight }
+                                            GlassTooltip { text: pill.modelData.title; shown: pillArea.containsMouse; above: false }
                                             MouseArea { id: pillArea; anchors.fill: parent
                                                 hoverEnabled: true
-                                                onClicked: {
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                                onClicked: mouse => {
                                                     pill.forceActiveFocus()
-                                                    pill.activate() } } } }
+                                                    if (mouse.button === Qt.RightButton)
+                                                        win.openEventMenu(pill.modelData, pill, mouse.x, mouse.y)
+                                                    else if (mouse.button === Qt.MiddleButton) pill.activate()
+                                                    else win.selectEvent(pill.modelData, cell.modelData.date) }
+                                                onDoubleClicked: pill.activate() } } }
                                     Text { id: moreText
                                            visible: win.dayEvents(cell.modelData.date, win.rev).length
                                                     > win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH)
@@ -2279,11 +2397,8 @@ GlassWindow {
                                                 win.focusEventSibling(adPill, 1)
                                             Accessible.role: Accessible.Button
                                             Accessible.name: adPill.modelData.title
-                                            Accessible.description:
-                                                Calendar.dateLabel(ad.modelData,
-                                                                   "dddd d MMMM")
-                                                + ", " + win.timeRange(
-                                                    adPill.modelData)
+                                            Accessible.selected: win.selectedEventKey === win.eventKey(adPill.modelData)
+                                            Accessible.description: win.eventDescription(adPill.modelData, ad.modelData)
                                             Accessible.focusable:
                                                 adPill.activeFocusOnTab
                                             Accessible.onPressAction:
@@ -2309,11 +2424,18 @@ GlassWindow {
                                                           ? " –" + win.compactTime(adPill.modelData.endTime) : "")
                                                    color: Theme.text; font.family: Theme.font
                                                    font.pixelSize: Theme.subhead; elide: Text.ElideRight }
+                                            GlassTooltip { text: adPill.modelData.title; shown: adArea.containsMouse; above: false }
+                                            Keys.onDeletePressed: { win.openEdit(adPill.modelData); win.askDelete() }
                                             MouseArea { id: adArea; anchors.fill: parent
                                                 hoverEnabled: true
-                                                onClicked: {
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                                onClicked: mouse => {
                                                     adPill.forceActiveFocus()
-                                                    win.openEdit(adPill.modelData) } } } } }
+                                                    if (mouse.button === Qt.RightButton)
+                                                        win.openEventMenu(adPill.modelData, adPill, mouse.x, mouse.y)
+                                                    else if (mouse.button === Qt.MiddleButton) win.openEdit(adPill.modelData)
+                                                    else win.selectEvent(adPill.modelData, ad.modelData) }
+                                                onDoubleClicked: win.openEdit(adPill.modelData) } } } }
                                 Rectangle { anchors.left: parent.left; width: 1
                                             height: parent.height; color: Theme.hairline }
                                 // Overflow count on its own capsule:
@@ -2470,15 +2592,12 @@ GlassWindow {
                                         win.focusEventSibling(blk, 1)
                                     Accessible.role: Accessible.Button
                                     Accessible.name: blk.modelData.ev.title
-                                    Accessible.description:
-                                        Calendar.dateLabel(
-                                            timeline.dates[blk.modelData.col],
-                                            "dddd d MMMM")
-                                        + ", " + win.timeRange(blk.modelData.ev)
+                                    Accessible.selected: win.selectedEventKey === win.eventKey(blk.modelData.ev)
+                                    Accessible.description: win.eventDescription(blk.modelData.ev, timeline.dates[blk.modelData.col])
                                     Accessible.focusable: blk.activeFocusOnTab
                                     Accessible.onPressAction:
                                         win.openEdit(blk.modelData.ev)
-                                    border.color: blk.activeFocus
+                                    border.color: blk.activeFocus || win.selectedEventKey === win.eventKey(blk.modelData.ev)
                                         ? Theme.focusRing : "transparent"
                                     border.width: blk.activeFocus ? 2 : 0
                                     Rectangle { visible: !blk.isReminder
@@ -2515,11 +2634,18 @@ GlassWindow {
                                                color: Theme.muted; font.family: Theme.font
                                                font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                                width: parent.width } }
+                                    GlassTooltip { text: blk.modelData.ev.title; shown: blkArea.containsMouse; above: false }
+                                    Keys.onDeletePressed: { win.openEdit(blk.modelData.ev); win.askDelete() }
                                     MouseArea { id: blkArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: {
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                        onClicked: mouse => {
                                             blk.forceActiveFocus()
-                                            win.openEdit(blk.modelData.ev) } } } }
+                                            if (mouse.button === Qt.RightButton)
+                                                win.openEventMenu(blk.modelData.ev, blk, mouse.x, mouse.y)
+                                            else if (mouse.button === Qt.MiddleButton) win.openEdit(blk.modelData.ev)
+                                            else win.selectEvent(blk.modelData.ev, timeline.dates[blk.modelData.col]) }
+                                        onDoubleClicked: win.openEdit(blk.modelData.ev) } } }
                             // now line
                             Item { visible: timeline.dates.indexOf(Calendar.today) >= 0
                                    property int tick: win.nowTick
@@ -3388,20 +3514,10 @@ GlassWindow {
                     GlassButton { label: qsTr("Delete"); danger: true
                         onClicked: win.askDelete() }
                     GlassButton { label: qsTr("Duplicate")
-                        onClicked: {
-                            var id = Calendar.addEventEx(
-                                insTitle.text, evDate.text,
-                                win.editorAllDay ? "" : evStart.text,
-                                win.editorAllDay ? "" : evEnd.text,
-                                insLocation.text, insNotes.text,
-                                win.editorColor, win.buildRRule(), [],
-                                evEndDate.text,
-                                win.alertMinutesFor(win.alertChoice),
-                                win.editingTzid)
-                            if (id.length > 0) win.inspectorOpen = false } } }
+                        onClicked: win.duplicateInspector() } }
                 Row { width: parent.width; spacing: 8
                     GlassButton { id: insCancelBtn; label: qsTr("Cancel")
-                        onClicked: win.inspectorOpen = false }
+                        onClicked: win.requestCloseEditor() }
                     Item { width: Math.max(8, parent.width
                                - insCancelBtn.width - insSaveBtn.width - 16)
                            height: 1 }
@@ -3410,6 +3526,7 @@ GlassWindow {
                                       : (win.editingId.length > 0 ? qsTr("Save") : qsTr("Add Event"))
                         primary: true; onClicked: win.saveInspector() } }
                 Text { visible: Calendar.error.length > 0; text: Calendar.error
+                    Accessible.role: Accessible.AlertMessage; Accessible.name: text
                     textFormat: Text.PlainText
                     color: win.calRedText; font.family: Theme.font; font.pixelSize: Theme.callout
                     width: parent.width; wrapMode: Text.Wrap }
@@ -3419,6 +3536,16 @@ GlassWindow {
     // ---- picker popover (macOS grammar for Alert/Repeat/etc.) --------
     property string pickerProp: ""
     property var pickerOptions: []
+    property var pickerAnchor: null
+    property var tzAnchor: null
+    function focusPickerSibling(item, dir) {
+        var kids = item.parent.children, at = -1, opts = []
+        for (var i = 0; i < kids.length; i++)
+            if (kids[i].objectName === "localFocus") opts.push(kids[i])
+        for (var j = 0; j < opts.length; j++) if (opts[j] === item) at = j
+        var n = dir === 0 ? 0 : dir === 99 ? opts.length - 1
+              : Math.max(0, Math.min(opts.length - 1, at + dir))
+        if (opts[n]) opts[n].forceActiveFocus() }
     function pickerOpts(list) {
         var out = []
         for (var i = 0; i < list.length; i++)
@@ -3427,8 +3554,15 @@ GlassWindow {
     }
     function openPicker(anchor, prop, options) {
         win.pickerProp = prop; win.pickerOptions = options
+        win.pickerAnchor = anchor
         pickerPop.panelHeight = options.length * 32 + 24
         pickerPop.openAt(anchor)
+        Qt.callLater(function() {
+            var col = pickerPop.contentItem ? pickerPop.contentItem.children[0] : null
+            if (!col) return
+            for (var i = 0; i < col.children.length; i++)
+                if (col.children[i].current) { col.children[i].forceActiveFocus(); return }
+            if (col.children.length) col.children[0].forceActiveFocus() })
     }
     GlassPopover { id: pickerPop; panelWidth: 230
         Column { anchors.fill: parent; spacing: 2
@@ -3438,13 +3572,20 @@ GlassWindow {
                     border.color: pickOpt.activeFocus ? Theme.focusRing
                                                       : "transparent"
                     border.width: pickOpt.activeFocus ? 1 : 0
-                    objectName: "localFocus"; activeFocusOnTab: true
+                    objectName: "localFocus"; activeFocusOnTab: false
                     function activate() {
                         win[win.pickerProp] = pickOpt.modelData.value
-                        pickerPop.close() }
+                        pickerPop.close()
+                        if (win.pickerAnchor) win.pickerAnchor.forceActiveFocus() }
                     Keys.onSpacePressed: pickOpt.activate()
                     Keys.onReturnPressed: pickOpt.activate()
                     Keys.onEnterPressed: pickOpt.activate()
+                    Keys.onDownPressed: win.focusPickerSibling(pickOpt, 1)
+                    Keys.onUpPressed: win.focusPickerSibling(pickOpt, -1)
+                    Keys.onHomePressed: win.focusPickerSibling(pickOpt, 0)
+                    Keys.onEndPressed: win.focusPickerSibling(pickOpt, 99)
+                    Keys.onEscapePressed: { pickerPop.close()
+                        if (win.pickerAnchor) win.pickerAnchor.forceActiveFocus() }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: pickOpt.modelData.label
                     Accessible.checked: pickOpt.current
@@ -3471,6 +3612,7 @@ GlassWindow {
                         width: 13; height: 13; color: win.calRedText
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
+                    GlassTooltip { text: pickOpt.modelData.label; shown: pickOptArea.containsMouse; above: false }
                     MouseArea { id: pickOptArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: pickOpt.activate() } } } } }
@@ -3496,17 +3638,25 @@ GlassWindow {
                 model: win.tzFiltered()
                 delegate: Rectangle { id: tzOpt
                     required property var modelData
+                    required property int index
                     width: tzList.width; height: 30; radius: Theme.radiusRow
                     border.color: tzOpt.activeFocus ? Theme.focusRing
                                                     : "transparent"
                     border.width: tzOpt.activeFocus ? 1 : 0
-                    objectName: "localFocus"; activeFocusOnTab: true
+                    objectName: "localFocus"; activeFocusOnTab: false
                     function activate() {
                         win.setEditingZone(tzOpt.modelData.id)
-                        tzPop.close() }
+                        tzPop.close()
+                        if (win.tzAnchor) win.tzAnchor.forceActiveFocus() }
                     Keys.onSpacePressed: tzOpt.activate()
                     Keys.onReturnPressed: tzOpt.activate()
                     Keys.onEnterPressed: tzOpt.activate()
+                    Keys.onDownPressed: tzList.currentIndex = Math.min(tzList.count - 1, tzOpt.index + 1)
+                    Keys.onUpPressed: tzList.currentIndex = Math.max(0, tzOpt.index - 1)
+                    Keys.onHomePressed: tzList.currentIndex = 0
+                    Keys.onEndPressed: tzList.currentIndex = tzList.count - 1
+                    Keys.onEscapePressed: { tzPop.close()
+                        if (win.tzAnchor) win.tzAnchor.forceActiveFocus() }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: tzOpt.modelData.label
                     Accessible.checked: tzOpt.current
@@ -3531,6 +3681,7 @@ GlassWindow {
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
+                    GlassTooltip { text: tzOpt.modelData.label; shown: tzOptArea.containsMouse; above: false }
                     MouseArea { id: tzOptArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: tzOpt.activate() } } } } }
@@ -3902,7 +4053,7 @@ GlassWindow {
                               onClicked: win.askDelete() }
                 Item { width: parent.width - (win.editingId.length > 0 ? 320 : 220)
                        height: 1 }
-                GlassButton { label: qsTr("Cancel"); onClicked: editor.close() }
+                GlassButton { label: qsTr("Cancel"); onClicked: win.requestCloseEditor() }
                 GlassButton { label: win.editingId.length > 0
                                      ? qsTr("Save") : qsTr("Add event")
                               primary: true; onClicked: win.saveEvent() } }
@@ -4085,6 +4236,30 @@ GlassWindow {
                     Row { spacing: 8
                         GlassButton { label: qsTr("Export…")
                                       onClicked: win.exportIcs() }
+    GlassDialog {
+        id: discardDialog
+        title: qsTr("Discard unsaved changes?")
+        message: qsTr("This event has unsaved changes.")
+        confirmLabel: qsTr("Discard"); cancelLabel: qsTr("Keep Editing")
+        onConfirmed: win.runPending() }
+    // Event menu: existing Edit/Duplicate/Delete only (F5)
+    MouseArea { anchors.fill: parent; z: 210; visible: win.eventMenuOpen
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: win.eventMenuOpen = false }
+    GlassPanel { visible: win.eventMenuOpen; z: 211
+        x: Math.max(6, Math.min(win.eventMenuX, win.width - 196))
+        y: Math.max(6, Math.min(win.eventMenuY, win.height - 130))
+        width: 188; height: 118; radius: Theme.radiusMenu
+        color: Theme.panelColor
+        Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
+            GlassButton { width: parent.width; label: qsTr("Edit")
+                onClicked: { win.eventMenuOpen = false; win.openEdit(win.eventMenuEv) } }
+            GlassButton { width: parent.width; label: qsTr("Duplicate")
+                onClicked: { win.eventMenuOpen = false
+                    win.openEdit(win.eventMenuEv); win.duplicateInspector() } }
+            GlassButton { width: parent.width; label: qsTr("Delete"); danger: true
+                onClicked: { win.eventMenuOpen = false
+                    win.openEdit(win.eventMenuEv); win.askDelete() } } } }
                         GlassButton { label: qsTr("Import…")
                                       onClicked: win.importIcs() } }
                     Text { width: parent.width; wrapMode: Text.Wrap

@@ -10,6 +10,7 @@ Item {
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     signal newFolderRequested()
+    signal middleRequested(int row) // batch962
 
     // Dual pane: this view renders whichever pane model it is given
     // (the Files singleton for pane one, a FilesPane for pane two).

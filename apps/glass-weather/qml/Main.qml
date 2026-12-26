@@ -18,42 +18,43 @@ GlassWindow {
     appMenus: [
         { title: qsTr("File"), items: [
             { label: qsTr("Use Current Location"), action: "app:locate" },
-            { label: qsTr("Refresh Place"), action: "app:refresh-place" },
+            { label: qsTr("Refresh Place"), action: "app:refresh-place", enabled: win.place !== null },
             { label: qsTr("Refresh All"), action: "app:refresh" },
-            { label: qsTr("Move Place Up"), action: "app:move-place-up" },
-            { label: qsTr("Move Place Down"), action: "app:move-place-down" },
-            { label: qsTr("Rename Place…"), action: "app:rename-place" },
-            { label: qsTr("Pin / Unpin Place"), action: "app:toggle-pin" },
-            { label: qsTr("Copy Weather Summary"), action: "app:copy-summary" },
-            { label: qsTr("Copy Summary as Markdown"), action: "app:copy-summary-markdown" },
-            { label: qsTr("Copy Hourly Table as CSV"), action: "app:copy-hourly-csv" },
-            { label: qsTr("Copy Hourly Table as Markdown"), action: "app:copy-hourly-markdown" },
-            { label: qsTr("Remove Place…"), action: "app:remove-place" },
+            { label: qsTr("Move Place Up"), action: "app:move-place-up", enabled: Weather.selectedIndex > 0 },
+            { label: qsTr("Move Place Down"), action: "app:move-place-down", enabled: Weather.selectedIndex >= 0 && Weather.selectedIndex < Weather.places.length - 1 },
+            { label: qsTr("Rename Place…"), action: "app:rename-place", enabled: win.place !== null },
+            { label: qsTr("Pin / Unpin Place"), action: "app:toggle-pin", enabled: win.place !== null },
+            { label: qsTr("Copy Weather Summary"), action: "app:copy-summary", enabled: win.hasData },
+            { label: qsTr("Copy Summary as Markdown"), action: "app:copy-summary-markdown", enabled: win.hasData },
+            { label: qsTr("Copy Hourly Table as CSV"), action: "app:copy-hourly-csv", enabled: win.hasData },
+            { label: qsTr("Copy Hourly Table as Markdown"), action: "app:copy-hourly-markdown", enabled: win.hasData },
+            { label: qsTr("Edit Note…"), action: "app:edit-note", enabled: win.place !== null },
+            { label: qsTr("Remove Place…"), action: "app:remove-place", enabled: win.place !== null },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("View"), items: [
-            { label: qsTr("Celsius"), action: "app:celsius" },
-            { label: qsTr("Fahrenheit"), action: "app:fahrenheit" },
+            { label: qsTr("Celsius"), action: "app:celsius", checked: !Weather.fahrenheit },
+            { label: qsTr("Fahrenheit"), action: "app:fahrenheit", checked: Weather.fahrenheit },
             { sep: true },
             // Wind/pressure units are their own choices, not
             // chained to °C/°F (persisted; see src/units.*).
-            { label: qsTr("Wind: km/h"), action: "app:wind-kmh" },
-            { label: qsTr("Wind: mph"), action: "app:wind-mph" },
-            { label: qsTr("Wind: m/s"), action: "app:wind-ms" },
-            { label: qsTr("Wind: knots"), action: "app:wind-kn" },
+            { label: qsTr("Wind: km/h"), action: "app:wind-kmh", checked: Weather.windUnit === "kmh" },
+            { label: qsTr("Wind: mph"), action: "app:wind-mph", checked: Weather.windUnit === "mph" },
+            { label: qsTr("Wind: m/s"), action: "app:wind-ms", checked: Weather.windUnit === "ms" },
+            { label: qsTr("Wind: knots"), action: "app:wind-kn", checked: Weather.windUnit === "kn" },
             { sep: true },
-            { label: qsTr("Pressure: hPa"), action: "app:pressure-hpa" },
-            { label: qsTr("Pressure: inHg"), action: "app:pressure-inhg" },
-            { label: qsTr("Pressure: mmHg"), action: "app:pressure-mmhg" },
+            { label: qsTr("Pressure: hPa"), action: "app:pressure-hpa", checked: Weather.pressureUnit === "hpa" },
+            { label: qsTr("Pressure: inHg"), action: "app:pressure-inhg", checked: Weather.pressureUnit === "inhg" },
+            { label: qsTr("Pressure: mmHg"), action: "app:pressure-mmhg", checked: Weather.pressureUnit === "mmhg" },
             { sep: true },
-            { label: qsTr("Precipitation: mm"), action: "app:precip-mm" },
-            { label: qsTr("Precipitation: inches"), action: "app:precip-in" },
+            { label: qsTr("Precipitation: mm"), action: "app:precip-mm", checked: Weather.precipUnit === "mm" },
+            { label: qsTr("Precipitation: inches"), action: "app:precip-in", checked: Weather.precipUnit === "in" },
             { sep: true },
-            { label: qsTr("Distance: km"), action: "app:distance-km" },
-            { label: qsTr("Distance: miles"), action: "app:distance-mi" },
+            { label: qsTr("Distance: km"), action: "app:distance-km", checked: Weather.distanceUnit === "km" },
+            { label: qsTr("Distance: miles"), action: "app:distance-mi", checked: Weather.distanceUnit === "mi" },
             { sep: true },
-            { label: qsTr("Zoom Map In"), action: "app:map-zoom-in" },
-            { label: qsTr("Zoom Map Out"), action: "app:map-zoom-out" } ] },
+            { label: qsTr("Zoom Map In"), action: "app:map-zoom-in", enabled: win.hasData && Weather.mapZoom < 16 },
+            { label: qsTr("Zoom Map Out"), action: "app:map-zoom-out", enabled: win.hasData && Weather.mapZoom > 3 } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
             { label: qsTr("Zoom"), action: "app:zoom" },
@@ -180,7 +181,7 @@ GlassWindow {
                              .arg(Weather.places[win.pendingRename].name)
                        : "" }
             GlassTextField { id: renameField; width: parent.width
-                             placeholder: qsTr("Home, Office, …")
+                             placeholder: qsTr("Home, Office, …"); maximumLength: 60
                              onAccepted: renameSave.clicked() }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
@@ -210,7 +211,7 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    text: qsTr("Your own note for this place. It is saved on this device, shown with the forecast and labelled as your note in copied summaries; leave empty to clear.") }
             GlassTextField { id: noteField; width: parent.width
-                             placeholder: qsTr("Pack layers, water the plants, …")
+                             placeholder: qsTr("Pack layers, water the plants, …"); maximumLength: 280
                              onAccepted: noteSave.clicked() }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
@@ -283,9 +284,52 @@ GlassWindow {
     // Tile detail popover state (video 12:03-12:31).
     property string popKey: ""; property string popTitle: ""
     property string popValue: ""; property string popSub: ""
+    property var popInvoker: null
     function openDetail(key, title, value, sub) {
+        win.popInvoker = win.activeFocusItem
         win.popKey = key; win.popTitle = title
         win.popValue = value; win.popSub = sub }
+    function closeDetail() {
+        win.popKey = ""
+        if (win.popInvoker) win.popInvoker.forceActiveFocus()
+        win.popInvoker = null }
+    // batch932 (batch928 F1/F4/F5/F9): roving detail grid,
+    // search highlight, AT hero summary, glass-token panels
+    // (Clear truly clear via glassAlpha, Tinted/RT/IC solid
+    // via Theme.solidGlass; Dec 19 milky/charcoal sidebar).
+    property int searchHighlight: 0
+    property int detailFocusPos: 0
+    property var detailCards: []
+    readonly property color panelGlass: Theme.solidGlass
+        ? Theme.glass
+        : Qt.rgba(1, 1, 1, 0.06 + Theme.glassAlpha * 0.14)
+    function registerDetail(item) {
+        item.gridPos = win.detailCards.length
+        win.detailCards.push(item) }
+    function focusDetail(pos) {
+        if (win.detailCards.length === 0) return
+        var i = Math.max(0, Math.min(win.detailCards.length - 1, pos))
+        win.detailFocusPos = i
+        win.detailCards[i].forceActiveFocus() }
+    function ensureVisible(flick, item) {
+        if (!flick || !item) return
+        var y = item.mapToItem(flick.contentItem, 0, 0).y
+        if (y < flick.contentY + 8)
+            flick.contentY = Math.max(0, y - 8)
+        else if (y + item.height > flick.contentY + flick.height - 8)
+            flick.contentY = Math.min(
+                Math.max(0, flick.contentHeight - flick.height),
+                y + item.height - flick.height + 8) }
+    readonly property string heroSummary: win.hasData
+        ? win.displayName(win.place) + ", " + win.temp(win.place.temp)
+          + win.tempUnit().charAt(1) + ", " + win.place.condition
+          + qsTr(", high ") + win.temp(win.place.hi)
+          + qsTr(", low ") + win.temp(win.place.lo)
+          + (win.place.aqi !== undefined
+             ? qsTr(", air quality ") + win.place.aqi + " "
+               + win.aqiWord(win.place.aqi) : "")
+          + (win.place.note ? qsTr(". Your note: ") + win.place.note : "")
+        : ""
     property int clockTick: 0 // bumps each minute for place-local times
     // Batch3 P2 reopen, click-proven: focus-only reopen never
     // fires after click-away (focus never left the field), and
@@ -317,10 +361,11 @@ GlassWindow {
     function placeTime(p) {
         if (!p || !p.hasData || p.utcOffset === undefined) return ""
         var d = new Date(Date.now() + p.utcOffset * 1000)
-        var h = d.getUTCHours(), m = d.getUTCMinutes()
-        var ap = h >= 12 ? qsTr("PM") : qsTr("AM")
-        h = h % 12; if (h === 0) h = 12
-        return h + ":" + (m < 10 ? "0" : "") + m + " " + ap
+        var local = new Date(d.getUTCFullYear(), d.getUTCMonth(),
+                             d.getUTCDate(), d.getUTCHours(),
+                             d.getUTCMinutes())
+        return local.toLocaleTimeString(Qt.locale(),
+                                        Locale.ShortFormat)
     }
 
     // Place-local minutes since midnight (sun arc position);
@@ -1009,8 +1054,11 @@ GlassWindow {
                              }
                              onAccepted: {
                                  if (Weather.searchResults.length > 0) {
-                                     win.addSearchRow(0)
-                                 } else if (text.trim().length > 0) {
+                                     win.addSearchRow(Math.max(0, Math.min(
+                                         win.searchHighlight,
+                                         Weather.searchResults.length - 1)))
+                                 } else if (!Weather.searching
+                                            && text.trim().length > 0) {
                                      Weather.addPlace(text)
                                      text = ""; sideSearchField.text = ""
                                      win.searchOpen = false
@@ -1081,10 +1129,14 @@ GlassWindow {
                onActivated: Weather.selectedIndex = 8 }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !removeAlert.shown
-               onActivated: { sideSearchField.text = ""
-                              win.searchOpen = false } }
-    // Click-away layer for the search dropdown.
-    MouseArea { anchors.fill: parent; z: 15; visible: win.searchOpen
+               onActivated: win.searchOpen = false }
+    // Click-away layer for the search dropdown (detail side
+    // only: sidebar/search-field clicks must not be eaten).
+    MouseArea { anchors.top: parent.top; anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                anchors.left: parent.left
+                anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth : 0
+                z: 15; visible: win.searchOpen
                 onClicked: win.searchOpen = false }
 
     // Transient copy feedback pill (never blocks clicks).
@@ -1101,9 +1153,13 @@ GlassWindow {
                      duration: Theme.fadeMs } }
                  anchors.bottom: parent.bottom; anchors.bottomMargin: 22
                  anchors.horizontalCenter: parent.horizontalCenter
-                 anchors.horizontalCenterOffset: Theme.sidebarWidth / 2
+                 anchors.horizontalCenterOffset: win.sidebarOpen ? Theme.sidebarWidth / 2 : 0
                  width: Math.min(copyNoteText.implicitWidth + 32,
-                                parent.width - Theme.sidebarWidth - 48)
+                                parent.width
+                                - (win.sidebarOpen ? Theme.sidebarWidth : 0)
+                                - 48)
+                 Accessible.role: Accessible.AlertMessage
+                 Accessible.name: win.copyNote
                  height: 38
         Text { id: copyNoteText; anchors.centerIn: parent
                textFormat: Text.PlainText
@@ -1113,6 +1169,40 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: Font.DemiBold } }
 
+    property int menuPlaceIndex: -1
+    GlassContextMenu { id: placeMenu
+        model: [{ label: qsTr("Rename Place…"), id: "rename" },
+                { label: qsTr("Edit Note…"), id: "note" },
+                { label: qsTr("Pin / Unpin Place"), id: "pin" },
+                { label: qsTr("Move Place Up"), id: "up",
+                  enabled: win.menuPlaceIndex > 0 },
+                { label: qsTr("Move Place Down"), id: "down",
+                  enabled: win.menuPlaceIndex >= 0
+                      && win.menuPlaceIndex < Weather.places.length - 1 },
+                { separator: true },
+                { label: qsTr("Remove Place…"), id: "remove",
+                  danger: true }]
+        onTriggered: (index, id) => {
+            var i = win.menuPlaceIndex; if (i < 0) return
+            if (id === "rename") win.requestRenamePlace(i)
+            else if (id === "note") win.requestEditNote(i)
+            else if (id === "pin") Weather.togglePin(i)
+            else if (id === "up") Weather.movePlaceBy(i, -1)
+            else if (id === "down") Weather.movePlaceBy(i, 1)
+            else if (id === "remove") win.requestRemovePlace(i) } }
+    GlassContextMenu { id: heroMenu
+        model: [{ label: qsTr("Copy Weather Summary"), id: "copy",
+                  enabled: win.hasData },
+                { label: qsTr("Edit Note…"), id: "note",
+                  enabled: win.place !== null },
+                { label: qsTr("Refresh Place"), id: "refresh",
+                  enabled: win.place !== null }]
+        onTriggered: (index, id) => {
+            if (id === "copy") win.copySummary()
+            else if (id === "note")
+                win.requestEditNote(Weather.selectedIndex)
+            else if (id === "refresh")
+                Weather.refreshPlace(Weather.selectedIndex) } }
     // ---- Search suggestions ------------------------------------------
     Rectangle { z: 15; anchors.fill: searchPanel
                 anchors.margins: -2
@@ -1145,8 +1235,7 @@ GlassWindow {
         // sidebar "Current Location" text ghost through the first
         // result row (batch3 click w02). Frost stays via GlassPanel
         // edge; fill must occlude.
-        color: Theme.dark ? Qt.rgba(0.14, 0.14, 0.15, 0.96)
-                          : Qt.rgba(0.97, 0.97, 0.98, 0.96)
+        color: Theme.glassStrong
         implicitHeight: Math.min(searchCol.implicitHeight + 12,
                                  win.height - Theme.toolbarHeight - 24)
         Flickable { anchors.fill: parent; anchors.margins: 6
@@ -1184,6 +1273,7 @@ GlassWindow {
                             border.width: activeFocus ? 1 : 0
                             border.color: Theme.focusRing
                             color: rowArea.containsMouse || activeFocus
+                                   || searchRow.index === win.searchHighlight
                                    ? Theme.selection : "transparent"
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1224,6 +1314,8 @@ GlassWindow {
     }
 
     Row { anchors.fill: parent
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         // ---- Integrated places sidebar (flush, full height) --------
         Item { width: win.sidebarOpen ? Theme.sidebarWidth : 0
                height: parent.height; clip: true
@@ -1234,9 +1326,9 @@ GlassWindow {
             // window edge like every other sidebar (Dec 23).
             GlassSidebar { anchors.fill: parent
                 visible: win.sidebarOpen; scrollEdge: true
-                color: Theme.dark ? Qt.rgba(0.03, 0.22, 0.32, 0.58)
-                                  : Qt.rgba(1, 1, 1, 0.66)
-                Flickable { anchors.fill: parent; clip: true
+                color: Theme.sidebarGlass
+                Flickable { id: sideFlick
+                            anchors.fill: parent; clip: true
                             contentHeight: sideCol.height + 24
                             boundsBehavior: Flickable.DragAndOvershootBounds
                             flickDeceleration: 2200
@@ -1292,6 +1384,14 @@ GlassWindow {
                                 onTextChanged: searchField.text = text
                                 onActiveFocusChanged:
                                     if (activeFocus) win.reopenSearch()
+                                Keys.onDownPressed: {
+                                    win.searchOpen = true
+                                    win.searchHighlight = Math.min(
+                                        Weather.searchResults.length - 1,
+                                        win.searchHighlight + 1) }
+                                Keys.onUpPressed:
+                                    win.searchHighlight = Math.max(
+                                        0, win.searchHighlight - 1)
                                 onAccepted: sideSearchField.accepted() }
                             Text { visible: sideInput.text.length === 0
                                 anchors.fill: parent
@@ -1417,6 +1517,8 @@ GlassWindow {
                                color: win.sideMuted; font.family: Theme.font
                                font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                                leftPadding: 4; rightPadding: 4
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: Weather.locationNote
                                text: Weather.locationNote }
                         Repeater { id: placeRepeater
                                    model: Weather.places
@@ -1434,6 +1536,12 @@ GlassWindow {
                                     || pinArea.containsMouse
                                     || moveUpArea.containsMouse
                                     || moveDownArea.containsMouse
+                                readonly property bool chromeFocus:
+                                    placeCard.hovered || placeCard.activeFocus
+                                    || removeBtn.activeFocus
+                                    || pinBtn.activeFocus
+                                    || moveUpBtn.activeFocus
+                                    || moveDownBtn.activeFocus
                                 width: sideCol.width; height: 80; radius: Theme.radiusCard; clip: true
                                 // Still card; hover shows its buttons,
                                 // selection/focus is the border.
@@ -1442,7 +1550,11 @@ GlassWindow {
                                               || placeCard.sel
                                               ? Qt.rgba(1,1,1,0.9)
                                               : Qt.rgba(1,1,1,0.25)
-                                activeFocusOnTab: true
+                                activeFocusOnTab: placeCard.sel
+                                onActiveFocusChanged:
+                                    if (activeFocus)
+                                        win.ensureVisible(sideFlick,
+                                                          placeCard)
                                 Keys.onSpacePressed:
                                     Weather.selectedIndex = placeCard.index
                                 Keys.onReturnPressed:
@@ -1631,8 +1743,36 @@ GlassWindow {
                                                    ? placeCard.modelData.alerts.length : "" } } }
                                 MouseArea { id: cardArea; anchors.fill: parent
                                             hoverEnabled: true
-                                            onClicked: Weather.selectedIndex
-                                                           = placeCard.index
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                                            property real pressY: 0
+                                            property bool dragged: false
+                                            onPressed: mouse => {
+                                                pressY = mouse.y
+                                                dragged = false }
+                                            onPositionChanged: mouse => {
+                                                if (pressed
+                                                    && Math.abs(mouse.y - pressY) > 28)
+                                                    dragged = true }
+                                            onReleased: mouse => {
+                                                if (dragged
+                                                    && mouse.button === Qt.LeftButton) {
+                                                    var to = Math.max(0, Math.min(
+                                                        Weather.places.length - 1,
+                                                        placeCard.index + Math.round(
+                                                            (mouse.y - pressY) / 88)))
+                                                    if (to !== placeCard.index)
+                                                        Weather.movePlace(placeCard.index, to) } }
+                                            onClicked: mouse => {
+                                                if (mouse.button === Qt.RightButton) {
+                                                    win.menuPlaceIndex = placeCard.index
+                                                    var pt = cardArea.mapToItem(
+                                                        win, mouse.x, mouse.y)
+                                                    placeMenu.openAt(pt.x, pt.y)
+                                                } else if (mouse.button === Qt.MiddleButton) {
+                                                    Weather.selectedIndex = placeCard.index
+                                                    win.copySummary()
+                                                } else if (!dragged)
+                                                    Weather.selectedIndex = placeCard.index }
                                             onDoubleClicked:
                                                 win.requestRenamePlace(
                                                     placeCard.index) }
@@ -1648,9 +1788,7 @@ GlassWindow {
                                             // from the card to here used
                                             // to fade the focused button
                                             // to invisible.
-                                            opacity: placeCard.hovered
-                                                     || placeCard.activeFocus
-                                                     || removeBtn.activeFocus
+                                            opacity: placeCard.chromeFocus
                                                      ? 1 : 0
                                             Accessible.role: Accessible.Button
                                             Accessible.name: qsTr("Remove %1")
@@ -1697,9 +1835,7 @@ GlassWindow {
                                             anchors.rightMargin: 30
                                             width: 20; height: 20; radius: 10
                                             visible: opacity > 0.01
-                                            opacity: placeCard.hovered
-                                                     || placeCard.activeFocus
-                                                     || pinBtn.activeFocus
+                                            opacity: placeCard.chromeFocus
                                                      ? 1 : 0
                                             // Was mouse-only (remove/move
                                             // beside it are tabbable).
@@ -1757,10 +1893,7 @@ GlassWindow {
                                       anchors.right: parent.right
                                       anchors.rightMargin: 6; spacing: 4
                                       visible: opacity > 0.01
-                                      opacity: (placeCard.hovered
-                                                || placeCard.activeFocus
-                                                || moveUpBtn.activeFocus
-                                                || moveDownBtn.activeFocus)
+                                      opacity: (placeCard.chromeFocus)
                                                && Weather.places.length > 1
                                                ? 1 : 0
                                       Behavior on opacity {
@@ -1863,6 +1996,14 @@ GlassWindow {
         Flickable { id: detailFlick
                     width: parent.width - (win.sidebarOpen ? Theme.sidebarWidth : 0); height: parent.height
                     clip: true; contentHeight: mainCol.height + 24
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Pane
+                    Accessible.name: qsTr("Forecast")
+                    Keys.onPageDownPressed: contentY = Math.min(
+                        Math.max(0, contentHeight - height),
+                        contentY + height * 0.9)
+                    Keys.onPageUpPressed: contentY = Math.max(
+                        0, contentY - height * 0.9)
                     boundsBehavior: Flickable.DragAndOvershootBounds
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: mainCol; x: Theme.margin; width: detailFlick.width - Theme.margin * 2
@@ -1889,6 +2030,8 @@ GlassWindow {
                              implicitHeight: errText.implicitHeight + 20
                              border.color: Theme.danger
                     Text { id: errText; x: 14; y: 10
+                           Accessible.role: Accessible.AlertMessage
+                           Accessible.name: Weather.error
                            textFormat: Text.PlainText
                            width: parent.width - 28; wrapMode: Text.Wrap
                            text: Weather.error; color: Theme.text
@@ -1906,6 +2049,10 @@ GlassWindow {
                              visible: win.place !== null
                                       && win.placeAlerts.length > 0
                              implicitHeight: alertsCol.implicitHeight + 24
+                             Accessible.role: Accessible.AlertMessage
+                             Accessible.name: win.placeAlerts.length > 0
+                                 ? win.severityLabel(win.placeAlerts[0].severity)
+                                   + ": " + win.placeAlerts[0].title : ""
                     Column { id: alertsCol; x: 16; y: 12
                              width: parent.width - 32; spacing: 8
                         Row { spacing: 8
@@ -1998,7 +2145,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        lineHeight: Theme.lineHeightBody
-                                       maximumLineCount: alertRow.expanded ? 40 : 3
+                                       maximumLineCount: alertRow.expanded ? 0 : 3
                                        elide: Text.ElideRight
                                        text: alertRow.modelData.detail }
                                 Row { spacing: 10; width: parent.width
@@ -2168,6 +2315,14 @@ GlassWindow {
                 Item { width: parent.width; visible: win.hasData
                        height: win.place && win.place.isCurrentLocation
                                ? 236 : 216
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: win.heroSummary
+                    MouseArea { anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                onClicked: mouse => {
+                                    var pt = mapToItem(win, mouse.x,
+                                                       mouse.y)
+                                    heroMenu.openAt(pt.x, pt.y) } }
                     Column { anchors.centerIn: parent; spacing: 0
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                textFormat: Text.PlainText
@@ -2251,6 +2406,15 @@ GlassWindow {
                                    ? qsTr("Approximate location · from your internet connection")
                                    : qsTr("Current location") } } }
 
+                Text { visible: win.place !== null && !!win.place.note
+                                && win.place.note.length > 0
+                       width: parent.width; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Qt.rgba(1,1,1,0.92)
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       text: qsTr("Your note: ") + (win.place
+                             ? win.place.note : "") }
                 // Air quality + map (AQI real when fetched; the map
                 // is real OpenStreetMap tiles centred on the place,
                 // fetched/cached by the backend — a tile that fails
@@ -2263,7 +2427,7 @@ GlassWindow {
                                  // the opaque sky (hero grammar).
                                  color: Theme.reduceTransparency
                                         ? win.heroTop()
-                                        : Qt.rgba(1,1,1,0.16)
+                                        : win.panelGlass
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 16; width: parent.width - 32; spacing: 4
                                  anchors.verticalCenter: parent.verticalCenter
@@ -2324,7 +2488,7 @@ GlassWindow {
                                  // the opaque sky (hero grammar).
                                  color: Theme.reduceTransparency
                                         ? win.heroTop()
-                                        : Qt.rgba(1,1,1,0.16)
+                                        : win.panelGlass
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 12; y: 10; width: parent.width - 24
                                  spacing: 6
@@ -2487,6 +2651,35 @@ GlassWindow {
                                         cache: false; asynchronous: true
                                         smooth: true } }
                                 MouseArea { anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    property real pressX: 0
+                                    property real pressY: 0
+                                    onPressed: mouse => {
+                                        pressX = mouse.x; pressY = mouse.y }
+                                    onReleased: mouse => {
+                                        if (mouse.button !== Qt.LeftButton
+                                            || !win.hasData) return
+                                        var dx = mouse.x - pressX
+                                        var dy = mouse.y - pressY
+                                        if (Math.abs(dx) < 6
+                                            && Math.abs(dy) < 6) return
+                                        var deg = 360 / Math.pow(2,
+                                            Weather.mapZoom) / 256
+                                        Weather.setMapView(
+                                            win.place.lat + dy * deg,
+                                            win.place.lon - dx * deg,
+                                            Math.round(mapArea.width),
+                                            Math.round(mapArea.height)) }
+                                    onWheel: wheel => {
+                                        Weather.mapZoom = Weather.mapZoom
+                                            + (wheel.angleDelta.y > 0
+                                               ? 1 : -1)
+                                        wheel.accepted = true }
+                                    onClicked: mouse => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            var pt = mapToItem(win, mouse.x,
+                                                               mouse.y)
+                                            heroMenu.openAt(pt.x, pt.y) } }
                                     onDoubleClicked: Weather.mapZoom
                                                      = Weather.mapZoom + 1 }
                                 // Place marker: AQI-coloured dot at
@@ -2615,7 +2808,7 @@ GlassWindow {
                                          : "" } } } }
                 // Hourly
                 GlassPanel { width: parent.width; radius: Theme.radiusCapsule
-                             color: Qt.rgba(1,1,1,0.16)
+                             color: win.panelGlass
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData; implicitHeight: 158
                     Column { x: 16; y: 12; width: parent.width - 32
@@ -2760,7 +2953,7 @@ GlassWindow {
                 // gust bars (same hourly list as the strip above;
                 // hours the API omitted simply have no point/bar).
                 GlassPanel { width: parent.width; radius: Theme.radiusCapsule
-                             color: Qt.rgba(1,1,1,0.16)
+                             color: win.panelGlass
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData; implicitHeight: 150
                     Column { x: 16; y: 12; width: parent.width - 32
@@ -2875,7 +3068,7 @@ GlassWindow {
 
                 // 7-day
                 GlassPanel { width: parent.width; radius: Theme.radiusCapsule
-                             color: Qt.rgba(1,1,1,0.16)
+                             color: win.panelGlass
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData
                              implicitHeight: dayCol.implicitHeight + 24
@@ -3009,7 +3202,7 @@ GlassWindow {
 
                 // Saved places side by side (only with 2+ forecasts)
                 GlassPanel { width: parent.width; radius: Theme.radiusCapsule
-                             color: Qt.rgba(1,1,1,0.16)
+                             color: win.panelGlass
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData
                                       && win.comparisonCount >= 2
@@ -3193,7 +3386,7 @@ GlassWindow {
                               : "" }
                     GlassPanel { width: parent.cardW; height: 104; radius: Theme.radiusCard
                         color: Theme.reduceTransparency ? Theme.glass
-                                                       : Qt.rgba(1,1,1,0.16)
+                                                       : win.panelGlass
                         border.color: Qt.rgba(1,1,1,0.22)
                         activeFocusOnTab: true
                         Keys.onSpacePressed: win.openDetail("pressure",
@@ -4046,13 +4239,23 @@ GlassWindow {
                             onClicked: win.requestRemovePlace(
                                            Weather.selectedIndex) } } }
                 Item { width: 1; height: 8 } } }
+    GlassScrollBar { target: detailFlick; z: 25
+                     anchors.right: parent.right
+                     anchors.top: parent.top
+                     anchors.bottom: parent.bottom }
+    GlassScrollBar { target: sideFlick; z: 25
+                     visible: win.sidebarOpen && scrollable
+                     x: Theme.sidebarWidth - width
+                     anchors.top: parent.top
+                     anchors.bottom: parent.bottom }
     // ---- Tile detail popover (dark teal glass, video grammar) ----
     // Chart bars are the real 7-day forecast already on the place;
     // moon/sun draw from the same computed values as their tiles.
     Item { anchors.fill: parent; z: 80; visible: win.popKey.length > 0
+        onVisibleChanged: if (visible) popClose.forceActiveFocus()
         Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.28)
             MouseArea { anchors.fill: parent
-                        onClicked: win.popKey = "" } }
+                        onClicked: win.closeDetail() } }
         Rectangle { id: popCard
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: win.sidebarOpen
@@ -4177,7 +4380,8 @@ GlassWindow {
                            : win.popKey === "sun"
                            ? qsTr("Sunrise and sunset in place local time.")
                            : qsTr("Bars: the next %1 days from the same forecast.").arg(win.hasData && win.place.daily ? win.place.daily.length : 0) } } }
+            }
         Shortcut { sequence: "Escape"; enabled: win.popKey.length > 0
-                   onActivated: win.popKey = "" } }
+                   onActivated: win.closeDetail() } }
 }
 }

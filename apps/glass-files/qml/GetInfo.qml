@@ -7,6 +7,14 @@ import GlassFiles
 GlassPanel {
     id: root
     property int row: -1; radius: Theme.radiusCard; color: Theme.grouped
+    // batch962 F7/F4: multi-select summary + Columns path-only
+    // selection (nested items have no root-listing row).
+    property int selectionCount: row >= 0 ? 1 : 0
+    property var selectionPaths: []
+    readonly property string firstPath:
+        selectionPaths.length > 0 ? String(selectionPaths[0]) : ""
+    readonly property string firstName:
+        firstPath.split("/").filter(function(x){return x.length>0}).pop() || ""
     property var model: Files // active pane's model (dual pane)
     border.width: 0
     LayoutMirroring.enabled:
@@ -785,7 +793,24 @@ GlassPanel {
                     root._aclFocusKey = aclRemove.focusKey
                 onClicked: aclRow.openRemoveAlert() } }
     }
-    Text { visible: root.row < 0; anchors.centerIn: parent
+    Column { visible: root.row < 0 && root.selectionCount > 0
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; anchors.margins: 16; spacing: 8
+        Text { width: parent.width; wrapMode: Text.Wrap
+            text: root.selectionCount > 1
+                  ? qsTr("%1 items selected").arg(root.selectionCount)
+                  : root.firstName
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
+        Text { width: parent.width; wrapMode: Text.Wrap
+            text: root.selectionCount > 1
+                  ? root.selectionPaths.map(function(p){
+                        return String(p).split("/").pop() }).join("\n")
+                  : root.firstPath
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead; lineHeight: 1.35 } }
+    Text { visible: root.row < 0 && root.selectionCount === 0
+           anchors.centerIn: parent
            width: parent.width - 32; horizontalAlignment: Text.AlignHCenter
            wrapMode: Text.Wrap
            text: qsTr("Select a file to preview it here.")
@@ -797,6 +822,12 @@ GlassPanel {
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
             anchors.margins: 16; y: 16; spacing: 10
             visible: root.row >= 0
+            Text { visible: root.selectionCount > 1
+                width: parent.width; wrapMode: Text.Wrap
+                text: qsTr("%1 items selected").arg(root.selectionCount)
+                color: Theme.text; font.family: Theme.font
+                font.pixelSize: Theme.title3
+                font.weight: Font.DemiBold }
             Item { width: parent.width; height: 128
                 Rectangle { anchors.fill: parent
                             radius: Theme.radiusMedia

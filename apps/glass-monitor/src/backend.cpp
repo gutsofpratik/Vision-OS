@@ -2,6 +2,7 @@
 #include "columns.h"
 #include "gpu.h"
 #include "sample.h"
+#include "sizefmt.h"
 #include <QSettings>
 #include <QGuiApplication>
 #include <QClipboard>
@@ -55,18 +56,8 @@ void MonitorBackend::resetColumns(const QString& tab) {
     emit columnsChanged();
 }
 
-static QString human(qint64 kb) { // input KiB
-    if (kb >= 1024 * 1024) return QString::number(kb / 1048576.0, 'f', 2) + QStringLiteral(" GB");
-    if (kb >= 1024) return QString::number(kb / 1024.0, 'f', 0) + QStringLiteral(" MB");
-    return QString::number(kb) + QStringLiteral(" KB");
-}
-static QString humanBytes(qint64 b) {
-    if (b < 0) return QStringLiteral("—");
-    if (b >= qint64(1) << 30) return QString::number(b / 1073741824.0, 'f', 2) + QStringLiteral(" GB");
-    if (b >= qint64(1) << 20) return QString::number(b / 1048576.0, 'f', 1) + QStringLiteral(" MB");
-    if (b >= 1024) return QString::number(b / 1024.0, 'f', 0) + QStringLiteral(" KB");
-    return QString::number(b) + QStringLiteral(" B");
-}
+static QString human(qint64 kb) { return monitorsize::human(kb); }
+static QString humanBytes(qint64 b) { return monitorsize::humanBytes(b); }
 static QString humanRate(double bytesPerSec) {
     if (bytesPerSec < 0) return QStringLiteral("0 B/s");
     return humanBytes(qint64(bytesPerSec)) + QStringLiteral("/s");

@@ -31,6 +31,7 @@ Item {
     function locationKey() {
         return model.path + "|" + model.specialMode + "|"
                + model.tagFilter + "|" + model.activeSavedSearch }
+    signal middleRequested(string path, bool isDir) // batch962
     readonly property int selectedCount:
         model.viewMode === "columns" ? columnPaths.length
                                      : selectedRows.length
@@ -324,7 +325,8 @@ Item {
             onSelectionChanged: rows => root.setSelection(rows)
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
-            onNewFolderRequested: root.newFolderRequested() }
+            onNewFolderRequested: root.newFolderRequested()
+            onMiddleRequested: row => root.middleRow(row) }
         IconView { id: iconView; anchors.fill: parent
             // batch702 F8: outgoing view stays visible while
             // it fades; only the current view takes input.
@@ -341,7 +343,8 @@ Item {
             onSelectionChanged: rows => root.setSelection(rows)
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
-            onNewFolderRequested: root.newFolderRequested() }
+            onNewFolderRequested: root.newFolderRequested()
+            onMiddleRequested: row => root.middleRow(row) }
         ColumnView { id: columnView; anchors.fill: parent
             // batch702 F8: outgoing view stays visible while
             // it fades; only the current view takes input.
@@ -375,7 +378,30 @@ Item {
             onSelectionChanged: rows => root.setSelection(rows)
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
-            onNewFolderRequested: root.newFolderRequested() }
+            onNewFolderRequested: root.newFolderRequested()
+            onMiddleRequested: row => root.middleRow(row) }
+        // batch962 F8 real empty states (was blank zebra/grid).
+        Text { anchors.centerIn: parent; z: 4
+            width: parent.width - 48
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            visible: root.model.count === 0
+                     && root.model.filter.length === 0
+            text: root.model.specialMode === "recents"
+                  ? qsTr("No recent files")
+                  : root.model.specialMode === "saved"
+                  ? qsTr("No files match this saved search")
+                  : root.model.tagFilter.length > 0
+                  ? qsTr("No files tagged \u201c%1\u201d")
+                        .arg(root.model.tagFilter)
+                  : root.model.path
+                        === root.model.standardPath("trash")
+                  ? qsTr("Trash is empty")
+                  : qsTr("This folder is empty")
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text }
         // Background drop: the pane's current folder. Folder rows
         // inside the views are deeper DropAreas and win over this.
         // Recents/tag views have no folder to drop into: refuse.

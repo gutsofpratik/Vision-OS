@@ -119,6 +119,53 @@ int main(int argc, char** argv) {
               && snap.baseMs == 30LL * 24 * 3600 * 1000,
           "month-long stopwatch freezes at the cap");
 
+    // batch949: clock moved backwards while Clock was closed.
+    // The daemon feeds snapshot() the raw stored maps, so it
+    // must re-anchor like StopwatchState/TimerState sanitize
+    // do in the app: a future stopwatch anchor published as-is
+    // ticked from the stored elapsed, then jumped back to
+    // 0:00 when wall time reached the anchor; a timer end an
+    // hour past its total stayed clamped at the total for the
+    // whole shift instead of finishing on time.
+    snap = MenuBarState::snapshot(
+        stopwatch(true, 600000, now + 3600000), {}, now);
+    check(snap.visible && snap.running
+              && snap.text == QStringLiteral("10:00")
+              && snap.anchorMs == now - 600000,
+          "future stopwatch anchor re-anchors at stored elapsed");
+    check(MenuBarState::textAt(MenuBarState::storeValues(snap),
+                               now + 3600000)
+              == QStringLiteral("1:10:00"),
+          "re-anchored stopwatch never jumps back to 0:00");
+    snap = MenuBarState::snapshot(
+        stopwatch(true, 600000, 0), {}, now);
+    check(snap.visible && snap.running
+              && snap.anchorMs == now - 600000
+              && MenuBarState::textAt(
+                     MenuBarState::storeValues(snap),
+                     now + 60000)
+                     == QStringLiteral("11:00"),
+          "missing stopwatch anchor re-anchors at stored elapsed");
+    snap = MenuBarState::snapshot(
+        {}, timer(true, false, 300, 300000, now + 3900000), now);
+    check(snap.visible && snap.running && !snap.finished
+              && snap.text == QStringLiteral("5:00")
+              && snap.anchorMs == now + 300000,
+          "timer end past total re-anchors to now + total");
+    check(MenuBarState::textAt(MenuBarState::storeValues(snap),
+                               now + 300000)
+              == QStringLiteral("0:00"),
+          "re-anchored timer finishes on time, not an hour late");
+    snap = MenuBarState::snapshot(
+        {}, timer(true, false, 300, 240000, 0), now);
+    check(snap.visible && snap.running
+              && snap.anchorMs == now + 240000
+              && MenuBarState::textAt(
+                     MenuBarState::storeValues(snap),
+                     now + 60000)
+                     == QStringLiteral("3:00"),
+          "missing timer end re-anchors from stored remaining");
+
     // Junk stored data hides or clamps, never invents.
     snap = MenuBarState::snapshot(
         stopwatch(false, -5000, 0),

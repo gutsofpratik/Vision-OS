@@ -97,19 +97,23 @@ class CalendarBackend : public QObject {
     Q_PROPERTY(QVariantList conflicts READ conflicts NOTIFY changed)
 public:
     explicit CalendarBackend(QObject* parent = nullptr);
-    QVariantList events() const { return m_events; }
+    QVariantList events() const;
     QString error() const { return m_error; }
     QString today() const;
     bool accountConfigured() const;
     QString accountServer() const;
     QString accountUser() const;
     QString accountEmail() const;
-    QString passwordSource() const { return m_passwordSource; }
+    QString passwordSource() const {
+        return m_loaded ? m_passwordSource : QString();
+    }
     bool syncing() const { return m_syncing; }
     QString syncStatus() const { return m_syncStatus; }
     QString syncError() const { return m_syncError; }
-    QString lastSync() const { return m_lastSync; }
-    QVariantList remoteCalendars() const { return m_calendars; }
+    QString lastSync() const { return masterOn() ? m_lastSync : QString(); }
+    QVariantList remoteCalendars() const {
+        return masterOn() && m_loaded ? m_calendars : QVariantList();
+    }
     QString defaultCalendarHref() const;
     // Events where someone else is ORGANIZER and the account identity
     // is an ATTENDEE; selfPartstat NEEDS-ACTION/"" = new invitation.
@@ -141,11 +145,11 @@ public:
     Q_INVOKABLE int daysInMonth(int year, int month) const; // 0 if invalid, never an invented 30
     // 42 cells (6 weeks, Monday-first) incl. adjacent-month days:
     // {date, day, inMonth, isToday, weekday}
-    Q_INVOKABLE QVariantList monthGrid(int year, int month) const;
+    Q_INVOKABLE QVariantList monthGrid(int year, int month, int firstDay = 1) const;
     // Monday..Sunday of the week containing `date`:
     // {date, day, weekdayName, isToday}
     // Invalid/oversize date: 7 blank entries, never the current week.
-    Q_INVOKABLE QVariantList weekDates(const QString& date) const;
+    Q_INVOKABLE QVariantList weekDates(const QString& date, int firstDay = 1) const;
     Q_INVOKABLE QString addDays(const QString& date, int days) const;
     Q_INVOKABLE int daysBetween(const QString& from, const QString& to) const; // 0 if either invalid/oversize
     // Empty for an invalid/oversize date or format; input never echoed.
@@ -273,7 +277,9 @@ private:
     void persist();
     // CalDAV internals (backend.cpp).
     QString selfEmail() const;
-    void loadSyncState();
+    void loadSyncState() const;
+    bool ensureLoaded() const;
+    bool masterOn() const;
     bool saveSyncState();
     // Detaches synced events/tombstones/calendars from the account
     // (events stay as local copies). Used by removeAccount and by
@@ -291,13 +297,18 @@ private:
     // releases the syncing flag if it still owns it and honours a
     // queued rerun for the new account.
     void syncRunStale(int generation);
-    QVariantList m_events; QString m_error;
+    // mutable: a master-OFF launch loads nothing; the first
+    // read/write after the master returns ON reloads the stores
+    // (batch940) instead of persisting an empty list over them.
+    mutable QVariantList m_events; mutable QString m_error;
+    mutable bool m_loaded = false;
     CalDavClient m_caldav;
-    QVariantMap m_account;      // server,user,email,defaultCalendarHref
-    QVariantList m_calendars;   // {href,name,color,components}
-    QVariantList m_tombstones;  // {href,etag,calendarHref,uid}
-    QString m_lastSync, m_syncStatus, m_syncError, m_passwordSource;
-    QString m_sessionPassword; // memory only, never written to disk
+    mutable QVariantMap m_account; // server,user,email,defaultCalendarHref
+    mutable QVariantList m_calendars;   // {href,name,color,components}
+    mutable QVariantList m_tombstones;  // {href,etag,calendarHref,uid}
+    mutable QString m_lastSync, m_syncStatus, m_syncError,
+        m_passwordSource;
+    mutable QString m_sessionPassword; // memory only, never on disk
     bool m_syncing = false;
     bool m_syncQueued = false; // syncNow/connect during a run: rerun
     // Bumped on remove/connect; a sync run whose generation no

@@ -1,8 +1,10 @@
 #include "backend.h"
+#include "glasswallpaper.h"
 #include "icalendar.h"
 #include <QDate>
 #include <QDateTime>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QSet>
 #include <QTime>
 #include <QTimeZone>
@@ -63,6 +65,32 @@ bool saveList(const QString& name, const QVariantList& list) {
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+// Security batch940: Settings Privacy > Calendars master switch.
+// Calendars has no portal table, so Settings enforces OFF against
+// nothing (saved choice only); native Calendar never read the
+// switch, so opening it still loaded events.json + caldav.json,
+// search/range exposed every event, add/update/remove/import/
+// export and CalDAV sync still ran, and glass-calendard (fresh
+// CalendarBackend + eventsInRange) still fired alert
+// notifications naming event title/location. Mirror Settings'
+// privacyMasterOn() exactly: shared store first, legacy
+// Settings-local copy second, default on.
+bool calendarsMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-calendars");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings st(QStringLiteral("GlassOS"),
+                 QStringLiteral("glass-settings"));
+    return st.value(QStringLiteral("glass-settings-team1/")
+                        + key.mid(10),
+                    true)
+        .toBool();
+}
+const QString kCalendarsOffNote = QStringLiteral(
+    "Calendars is off in Settings, so Calendar can't read your "
+    "events. Turn it on in Settings, under Privacy, then try "
+    "again. Nothing was read or changed.");
 // Grid-helper date input is an ISO calendar date ("2026-12-24", at
 // most a signed/extended year): anything longer is not a date the
 // views can mean, and parsing/echoing it whole on the GUI thread
@@ -746,11 +774,28 @@ QString describeRule(const RRule& rule, const QDate& dtstart) {
 }
 } // namespace
 
-CalendarBackend::CalendarBackend(QObject* parent) : QObject(parent) {
+bool CalendarBackend::masterOn() const { return calendarsMasterOn(); }
+bool CalendarBackend::ensureLoaded() const {
+    if (m_loaded) return true;
+    if (!calendarsMasterOn()) { m_error = kCalendarsOffNote; return false; }
     for (const QVariant& v : loadList(QStringLiteral("events.json")))
         m_events << normalize(v.toMap());
     std::sort(m_events.begin(), m_events.end(), eventLess);
+    // Flag first: loadSyncState() reads accountConfigured(), whose
+    // gated accountServer() would re-enter ensureLoaded().
+    m_loaded = true;
     loadSyncState();
+    if (m_error == kCalendarsOffNote) m_error.clear();
+    return true;
+}
+QVariantList CalendarBackend::events() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return {};
+    return m_events;
+}
+CalendarBackend::CalendarBackend(QObject* parent) : QObject(parent) {
+    // Master OFF: do not even read events.json / caldav.json.
+    if (!calendarsMasterOn()) { m_error = kCalendarsOffNote; return; }
+    ensureLoaded();
 }
 QString CalendarBackend::today() const { return QDate::currentDate().toString(Qt::ISODate); }
 QString CalendarBackend::nowTime() const {
@@ -782,10 +827,11 @@ int CalendarBackend::daysInMonth(int year, int month) const {
     // day-of-month into a date that does not exist (Feb 30).
     return first.isValid() ? first.daysInMonth() : 0;
 }
-QVariantList CalendarBackend::monthGrid(int year, int month) const {
+QVariantList CalendarBackend::monthGrid(int year, int month, int firstDay) const {
     QDate first(year, month, 1);
     if (!first.isValid()) return {};
-    const QDate start = first.addDays(-(first.dayOfWeek() - 1)); // Monday
+    const int fd = (firstDay >= 1 && firstDay <= 7) ? firstDay : 1;
+    const QDate start = first.addDays(-((first.dayOfWeek() - fd + 7) % 7));
     const QDate todayDate = QDate::currentDate();
     QVariantList out;
     for (int i = 0; i < 42; ++i) {
@@ -798,12 +844,13 @@ QVariantList CalendarBackend::monthGrid(int year, int month) const {
     }
     return out;
 }
-QVariantList CalendarBackend::weekDates(const QString& date) const {
+QVariantList CalendarBackend::weekDates(const QString& date, int firstDay) const {
     const QDate d = parseGridDate(date);
     // Invalid input is a blank week (same 7-entry shape the views
     // index into), never the current week silently substituted.
+    const int fd = (firstDay >= 1 && firstDay <= 7) ? firstDay : 1;
     const QDate monday = d.isValid()
-        ? d.addDays(-(d.dayOfWeek() - 1)) : QDate();
+        ? d.addDays(-((d.dayOfWeek() - fd + 7) % 7)) : QDate();
     const QDate todayDate = QDate::currentDate();
     QVariantList out;
     for (int i = 0; i < 7; ++i) {
@@ -831,6 +878,7 @@ QString CalendarBackend::dateLabel(const QString& date, const QString& format) c
 }
 QVariantList CalendarBackend::eventsInRange(const QString& from,
                                             const QString& to) const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return {};
     const QDate fromDate = QDate::fromString(from, Qt::ISODate);
     const QDate toDate = QDate::fromString(to, Qt::ISODate);
     if (!fromDate.isValid() || !toDate.isValid() || fromDate > toDate)
@@ -949,6 +997,7 @@ QVariantList CalendarBackend::upcoming(const QString& fromDate, int limit) const
     return out;
 }
 // Backend batch883: search compared contains(CaseInsensitive)
+    if (!calendarsMasterOn() || !ensureLoaded()) return {};
 // only, so an unaccented query never found an accented event
 // -- "cafe" missed "Café with Zoë", "sao paulo" missed the
 // São Paulo location, and a composed query missed a decomposed
@@ -1417,6 +1466,10 @@ QString CalendarBackend::addEventEx(const QString& title, const QString& date,
                                     const QString& endDate,
                                     int alertMinutes,
                                     const QString& tzid) {
+    if (!calendarsMasterOn()) {
+        m_error = kCalendarsOffNote; emit changed(); return QString();
+    }
+    ensureLoaded();
     QVariantMap m;
     if (!validate(title, date, time, endTime, endDate, tzid, m))
         return QString();
@@ -1472,6 +1525,10 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
                                     const QString& endDate,
                                     int alertMinutes,
                                     const QString& tzid) {
+    if (!calendarsMasterOn()) {
+        m_error = kCalendarsOffNote; emit changed(); return false;
+    }
+    ensureLoaded();
     QVariantMap fields;
     if (!validate(title, date, time, endTime, endDate, tzid, fields))
         return false;
@@ -1665,6 +1722,10 @@ bool CalendarBackend::updateEvent(const QString& id, const QString& title,
     // same span. Its date/time are LOCAL wall time, so a zoned
     // event's fields are converted into its zone first (the
     // updateEventEx fields are wall time in tzid).
+    if (!calendarsMasterOn()) {
+        m_error = kCalendarsOffNote; emit changed(); return false;
+    }
+    ensureLoaded();
     QString rrule; QStringList exdates; QString endDate; QString tzid;
     int alertMinutes = -1; int spanDays = 0;
     for (const QVariant& v : m_events) {
@@ -1722,6 +1783,10 @@ bool CalendarBackend::updateEvent(const QString& id, const QString& title,
 }
 void CalendarBackend::removeEventEx(const QString& id, const QString& scope,
                                     const QString& occurrenceDate) {
+    if (!calendarsMasterOn()) {
+        m_error = kCalendarsOffNote; emit changed(); return;
+    }
+    ensureLoaded();
     const QDate occ = QDate::fromString(occurrenceDate, Qt::ISODate);
     for (int i = 0; i < m_events.size(); ++i) {
         QVariantMap m = m_events[i].toMap();
@@ -2253,12 +2318,15 @@ bool CalendarBackend::accountConfigured() const {
     return !accountServer().isEmpty() && !accountUser().isEmpty();
 }
 QString CalendarBackend::accountServer() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return QString();
     return m_account.value(QStringLiteral("server")).toString();
 }
 QString CalendarBackend::accountUser() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return QString();
     return m_account.value(QStringLiteral("user")).toString();
 }
 QString CalendarBackend::accountEmail() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return QString();
     return m_account.value(QStringLiteral("email")).toString();
 }
 QString CalendarBackend::selfEmail() const {
@@ -2268,6 +2336,7 @@ QString CalendarBackend::selfEmail() const {
     return email;
 }
 QString CalendarBackend::defaultCalendarHref() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return QString();
     const QString wanted =
         m_account.value(QStringLiteral("defaultCalendarHref")).toString();
     for (const QVariant& c : m_calendars) {
@@ -2285,6 +2354,7 @@ QString CalendarBackend::defaultCalendarHref() const {
     return QString();
 }
 QVariantList CalendarBackend::invitations() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return {};
     const QString self = selfEmail();
     QVariantList out;
     if (self.isEmpty()) return out;
@@ -2307,6 +2377,7 @@ QVariantList CalendarBackend::invitations() const {
     return out;
 }
 QVariantList CalendarBackend::conflicts() const {
+    if (!calendarsMasterOn() || !ensureLoaded()) return {};
     QVariantList out;
     for (const QVariant& v : m_events) {
         const QVariantMap m = v.toMap();
@@ -2339,6 +2410,8 @@ QVariant CalendarBackend::exportIcs(const QString& path) {
                            {QStringLiteral("count"), 0},
                            {QStringLiteral("error"), why}};
     };
+    if (!calendarsMasterOn()) return fail(kCalendarsOffNote);
+    ensureLoaded();
     QString dest = expandUserPath(path);
     if (dest.isEmpty())
         dest = QDir::homePath()
@@ -2418,6 +2491,8 @@ QVariant CalendarBackend::importIcs(const QString& path) {
                            {QStringLiteral("skipped"), 0},
                            {QStringLiteral("error"), why}};
     };
+    if (!calendarsMasterOn()) return fail(kCalendarsOffNote);
+    ensureLoaded();
     const QString src = expandUserPath(path);
     // Security batch120: a shared/downloaded .ics is untrusted.
     // readAll() with no regular-file or size check OOMs on a huge
@@ -2547,7 +2622,7 @@ QVariant CalendarBackend::importIcs(const QString& path) {
             {QStringLiteral("error"), QString()}};
 }
 
-void CalendarBackend::loadSyncState() {
+void CalendarBackend::loadSyncState() const {
     const QString path = dataFile(QStringLiteral("caldav.json"));
     QFile f(path);
     if (f.open(QIODevice::ReadOnly)) {
@@ -2729,6 +2804,10 @@ bool CalendarBackend::connectAccount(const QString& server,
                                      const QString& user,
                                      const QString& email,
                                      const QString& password) {
+    if (!calendarsMasterOn()) {
+        m_syncError = kCalendarsOffNote; emit changed(); return false;
+    }
+    ensureLoaded();
     QString url = server.trimmed();
     if (!url.contains(QStringLiteral("://")))
         url = QStringLiteral("https://") + url;
@@ -2838,6 +2917,10 @@ void CalendarBackend::detachSynced() {
 }
 
 void CalendarBackend::removeAccount() {
+    if (!calendarsMasterOn()) {
+        m_syncError = kCalendarsOffNote; emit changed(); return;
+    }
+    ensureLoaded();
 #ifdef GLASS_HAVE_QTKEYCHAIN
     const QString keychainKey = accountUser() + QLatin1Char('@')
                               + accountServer();
@@ -2883,6 +2966,10 @@ void CalendarBackend::removeAccount() {
 }
 
 void CalendarBackend::setDefaultCalendar(const QString& href) {
+    if (!calendarsMasterOn()) {
+        m_syncError = kCalendarsOffNote; emit changed(); return;
+    }
+    ensureLoaded();
     m_account[QStringLiteral("defaultCalendarHref")] = href;
     if (!saveSyncState())
         m_syncError = QStringLiteral(
@@ -2890,10 +2977,20 @@ void CalendarBackend::setDefaultCalendar(const QString& href) {
     emit changed();
 }
 
-void CalendarBackend::syncNow() { startSync(); }
+void CalendarBackend::syncNow() {
+    if (!calendarsMasterOn()) {
+        m_syncError = kCalendarsOffNote; emit changed(); return;
+    }
+    ensureLoaded();
+    startSync();
+}
 
 bool CalendarBackend::respondToInvitation(const QString& eventId,
                                           const QString& response) {
+    if (!calendarsMasterOn()) {
+        m_syncError = kCalendarsOffNote; emit changed(); return false;
+    }
+    ensureLoaded();
     const QString partstat =
         response == QStringLiteral("accepted") ? QStringLiteral("ACCEPTED")
         : response == QStringLiteral("declined") ? QStringLiteral("DECLINED")
@@ -2943,6 +3040,10 @@ bool CalendarBackend::respondToInvitation(const QString& eventId,
 }
 
 void CalendarBackend::resolveConflict(const QString& eventId, bool keepLocal) {
+    if (!calendarsMasterOn()) {
+        m_syncError = kCalendarsOffNote; emit changed(); return;
+    }
+    ensureLoaded();
     for (int i = 0; i < m_events.size(); ++i) {
         QVariantMap m = m_events[i].toMap();
         if (m.value(QStringLiteral("id")).toString() != eventId) continue;
@@ -3037,6 +3138,7 @@ void CalendarBackend::syncRunStale(int generation) {
 }
 
 void CalendarBackend::startSync() {
+    if (!calendarsMasterOn()) return; // batch940
     if (m_syncing) {
         // Not dropped: rerun once the current run finishes (an
         // edit/RSVP/connect during a sync must still reach the

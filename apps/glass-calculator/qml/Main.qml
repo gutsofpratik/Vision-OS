@@ -23,10 +23,14 @@ import GlassCalculator
 GlassWindow {
     id: win
     width: 240; height: 396; visible: true; title: qsTr("Calculator")
-    minimumWidth: 240; minimumHeight: 380
+    // F3 batch927: per-mode minimums (incl. tape) like the fixed-size
+    // mac frames -- Scientific/Convert/Notes/History can no longer
+    // shrink to 240 and clip keys or drive mainArea negative.
+    minimumWidth: win.baseSize().w + win.tapeW
+    minimumHeight: win.baseSize().h
     color: "transparent"
     toolbarHeight: 44
-    resizable: true // green zoom/fullscreen live (keys scale with width)
+    resizable: true // grow/zoom above the per-mode minimum only
 
     property string mode: "basic" // basic|scientific|programmer|convert|notes
     property bool rpn: false
@@ -159,15 +163,51 @@ GlassWindow {
         return n
     }
     function refocusKeys() { keyCatcher.forceActiveFocus() }
+    // F1 batch927: mode-aware focus return (menu dismiss/trigger in
+    // Convert/Math Notes must not steal typing to keyCatcher).
+    function returnFocus() {
+        if (win.mode === "convert") convertInput.forceActiveFocus()
+        else if (win.mode === "notes") notesEdit.forceActiveFocus()
+        else win.refocusKeys()
+    }
+    // F1: typing from any focused control reaches the mode's editor.
+    function forwardKey(event) {
+        if (win.mode === "convert" || win.mode === "notes") {
+            if (event.text && event.text.length === 1
+                    && event.key !== Qt.Key_Space
+                    && !(event.modifiers & Qt.ControlModifier)) {
+                var ed = win.mode === "convert" ? convertInput : notesEdit
+                ed.forceActiveFocus()
+                ed.insert(ed.cursorPosition, event.text)
+                event.accepted = true; return true }
+            if (event.key === Qt.Key_Backspace) {
+                var ed2 = win.mode === "convert" ? convertInput : notesEdit
+                ed2.forceActiveFocus()
+                if (ed2.cursorPosition > 0)
+                    ed2.remove(ed2.cursorPosition - 1, ed2.cursorPosition)
+                event.accepted = true; return true }
+            return false }
+        return win.calcKey(event)
+    }
+    function validMode(m) {
+        return ["basic","scientific","programmer","convert","notes"]
+            .indexOf(m) >= 0 ? m : "basic"
+    }
     function setMode(m) {
+        m = win.validMode(m)
+        // F6: one gate for menu + Ctrl+1..4 + keyCatcher. Convert is
+        // disabled from Programmer in the menu; shortcuts obey too.
+        if (m === "convert" && win.mode === "programmer") {
+            win.returnFocus(); return }
+        // RPN has no Programmer stack UI here (f-0316 stack ops not
+        // invented); entering Programmer clears it coherently.
+        if (m === "programmer") win.rpn = false
         if (m !== win.mode && !Theme.reduceMotion) modeFade.restart()
         win.mode = m
         win.menuOpen = false
         modeMenu.close()
         win.applySize(); win.savePrefs()
-        if (m === "convert") convertInput.forceActiveFocus()
-        else if (m === "notes") notesEdit.forceActiveFocus()
-        else win.refocusKeys()
+        win.returnFocus()
     }
     function openMenu() {
         modeMenu.model = [
@@ -182,7 +222,7 @@ GlassWindow {
               checked: win.mode === "convert",
               enabled: win.mode !== "programmer" },
             { label: qsTr("RPN Mode"), id: "rpn", glyph: "⇥",
-              checked: win.rpn },
+              checked: win.rpn, enabled: win.mode !== "programmer" },
             { separator: true },
             { label: qsTr("Math Notes…"), id: "notes", glyph: "✎",
               checked: win.mode === "notes" },
@@ -214,7 +254,7 @@ GlassWindow {
         var wantParens = false
         for (var i = 0; i < args.length; ++i) {
             var a = String(args[i])
-            if (a.indexOf("--mode=") === 0) { win.mode = a.substring(7); demo = true }
+            if (a.indexOf("--mode=") === 0) { win.mode = win.validMode(a.substring(7)); demo = true }
             else if (a === "--theme=light") Theme.dark = false
             else if (a === "--theme=dark") Theme.dark = true
             else if (a === "--menu") win.menuOpen = true
@@ -224,10 +264,12 @@ GlassWindow {
             else if (a === "--graph") win.qaGraph = true
         }
         if (!demo) { // restore last mode/angle/RPN/base/tape + Math Notes
-            win.mode = String(Calc.prefGet("mode", "basic"))
+            win.mode = win.validMode(String(Calc.prefGet("mode", "basic")))
             win.degrees = Calc.prefGet("degrees", true)
             win.rpn = Calc.prefGet("rpn", false)
             win.progBase = Calc.prefGet("progBase", 16)
+            if ([8, 10, 16].indexOf(win.progBase) < 0) win.progBase = 16
+            if (win.mode === "programmer") win.rpn = false
             win.showBinary = Calc.prefGet("showBinary", true)
             win.showTape = Calc.prefGet("showTape", false)
             win.showSeparators = Calc.prefGet("showSeparators", true)
@@ -251,9 +293,7 @@ GlassWindow {
         if (win.qaGraph) { graphSheet.open(); graphCanvas.requestPaint() }
         win.applySize()
         if (win.menuOpen) win.openMenu()
-        if (win.mode === "convert") convertInput.forceActiveFocus()
-        else if (win.mode === "notes") notesEdit.forceActiveFocus()
-        else win.refocusKeys()
+        win.returnFocus()
     }
 
     // ================= converter =================
@@ -283,9 +323,21 @@ GlassWindow {
             : qsTr("Saved: %1 (changed %2). Your rates only — never fetched.")
                   .arg(parts.join(" · ")).arg(Calc.currencyRatesUpdated())
     }
+    // F8 batch927: strict numeric input -- "1abc"/"1.2.3"/"1,2,3"/
+    // "0x10" must not silently misparse into a copyable result.
+    // Thousands commas only in proper groups.
+    function parseStrictNumber(t) {
+        var x = String(t).trim()
+        if (!/^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d*)?([eE][+-]?\d+)?$/.test(x)
+                && !/^[+-]?\.\d+([eE][+-]?\d+)?$/.test(x)) return NaN
+        return parseFloat(x.replace(/,/g, ""))
+    }
     function doConvert(record) {
-        var v = parseFloat(String(convertInput.text).replace(/,/g, ""))
-        if (isNaN(v)) { win.convertResult = "—"; win.convertFormula = qsTr("Type a number to convert."); return }
+        var v = win.parseStrictNumber(convertInput.text)
+        if (isNaN(v)) { win.convertResult = "—"
+            win.convertFormula = String(convertInput.text).trim().length
+                ? qsTr("Enter a valid number to convert.")
+                : qsTr("Type a number to convert."); return }
         var r = Calc.convertEx(v, win.category, win.fromUnit, win.toUnit, record)
         if (r.ok) { win.convertResult = Calc.format(r.value); win.convertFormula = r.formula }
         else { win.convertResult = "—"; win.convertFormula = r.error }
@@ -340,8 +392,33 @@ GlassWindow {
                        + Calc.tapeEntries[i].result)
         if (lines.length) Calc.copyText(lines.join("\n"))
     }
+    // F10 tape roving helpers (tapeList defined in sidebar below).
+    function moveTapeFocus(delta) {
+        if (!Calc.tapeEntries.length) return
+        tapeList.currentIndex = Math.max(0, Math.min(
+            Calc.tapeEntries.length - 1, tapeList.currentIndex + delta))
+        var it = tapeList.itemAtIndex(tapeList.currentIndex)
+        if (it) it.forceActiveFocus()
+    }
+    function deleteTapeRow(idx) {
+        Calc.removeTape(idx)
+        Qt.callLater(function() { // focus neighbour, never nowhere
+            if (!Calc.tapeEntries.length) { win.returnFocus(); return }
+            tapeList.currentIndex = Math.min(idx, Calc.tapeEntries.length - 1)
+            var it = tapeList.itemAtIndex(tapeList.currentIndex)
+            if (it) it.forceActiveFocus(); else win.returnFocus() })
+    }
+    function progBaseSubscript() { // f-0320: 0₁₆ base subscript
+        return win.progBase === 16 ? "\u2081\u2086"
+             : win.progBase === 10 ? "\u2081\u2080" : "\u2088"
+    }
+    function copyDisplay() { // copy plain value, no subscript glyphs
+        Calc.copyText(win.mode === "programmer"
+            ? win.sep(win.progDisplay()) : win.displayMain())
+    }
     function displayMain() {
-        if (win.mode === "programmer") return win.sep(win.progDisplay())
+        if (win.mode === "programmer")
+            return win.sep(win.progDisplay()) + win.progBaseSubscript()
         if (win.rpn && (win.mode === "basic" || win.mode === "scientific"))
             return win.rpnEntry.length ? win.groupedEntry(win.rpnEntry)
                 : (win.rpnStack.length ? win.sep(Calc.format(win.rpnStack[win.rpnStack.length - 1])) : "0")
@@ -591,14 +668,16 @@ GlassWindow {
         if (op === "+") return (a + b) | 0
         if (op === "-") return (a - b) | 0
         if (op === "×") return Math.imul(a, b)
-        if (op === "÷") return b === 0 ? a : (a / b) | 0
+        if (op === "÷") { if (b === 0) { win.errorText = qsTr("division by zero"); return a } return (a / b) | 0 }
         if (op === "AND") return a & b
         if (op === "OR") return a | b
         if (op === "XOR") return a ^ b
         if (op === "NOR") return ~(a | b)
-        if (op === "mod") return b === 0 ? a : a % b
-        if (op === "X<<Y") return a << (b & 31)
-        if (op === "X>>Y") return a >> (b & 31)
+        if (op === "mod") { if (b === 0) { win.errorText = qsTr("division by zero"); return a } return a % b }
+        if (op === "X<<Y" || op === "X>>Y") {
+            // F7: shift-by-32 silently shifted 0 via &31; refuse loudly.
+            if (b < 0 || b > 31) { win.errorText = qsTr("shift count out of range (0–31)"); return a }
+            return op === "X<<Y" ? a << b : a >> b }
         return b
     }
     function progCommit() {
@@ -618,7 +697,7 @@ GlassWindow {
             // so the entry can never disagree with the wrapped value.
             var maxDigits = win.progBase === 16 ? 8 : win.progBase === 10 ? 10 : 11
             if (win.progEntry.replace("-", "").length < maxDigits) win.progEntry += act
-            win.progSetFromEntry(); return
+            win.errorText = ""; win.progSetFromEntry(); return
         }
         if (act === "ac") {
             // C clears the entry only (pending op/stack survive);
@@ -831,11 +910,13 @@ GlassWindow {
         color: !key.keyEnabled ? Theme.disabledFill
              : key.active && (key.kind === "op" || key.kind === "eq") ? "white"
              : key.active ? (Theme.dark ? "#f5f5f7" : "#1c1c20")
-             : key.kind === "op" || key.kind === "eq" ? "#ff9f0a"
+             : key.kind === "op" || key.kind === "eq"
+               ? (Theme.increaseContrast ? "#b25e00" : "#ff9f0a")
              : key.kind === "func" ? (Theme.dark ? "#a5a5a8" : "#b8b8bf")
              : key.kind === "sci" ? (Theme.dark ? "#2c2c2f" : "#cfcfd6")
              : (Theme.dark ? "#333336" : "#e2e2e8")
-        border.color: Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.08)
+        border.color: Theme.increaseContrast ? Theme.hairline
+            : Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.08)
         border.width: 1
         scale: keyArea.pressed && key.keyEnabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
@@ -848,7 +929,7 @@ GlassWindow {
                              ? (Theme.dark ? 0.10 : 0.06) : 0
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.hoverMs } } }
-        Text { anchors.centerIn: parent; text: key.label
+        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: key.label
                visible: key.act !== "back"
                color: key.active && key.kind === "sci"
                    ? (Theme.dark ? "#111113" : "white") : key.fg
@@ -863,13 +944,14 @@ GlassWindow {
                     name: "backspace"
                     width: 26; height: 26; color: key.fg
                     visible: key.act === "back" && backIcon.known }
-        Text { anchors.centerIn: parent; text: "\u232b"
+        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "\u232b"
                visible: key.act === "back" && !backIcon.known
                color: key.fg; font.family: Theme.font
                font.pixelSize: 22; font.weight: Font.Medium }
         MouseArea { id: keyArea; anchors.fill: parent; hoverEnabled: true
                     enabled: key.keyEnabled
                     onClicked: key.tapped(key.act) }
+        Keys.onPressed: function(event) { win.forwardKey(event) }
         Accessible.role: Accessible.Button
         Accessible.name: key.act === "back" ? qsTr("Delete")
             : key.act === "eq" ? qsTr("Equals")
@@ -905,20 +987,46 @@ GlassWindow {
              : unitArea.containsMouse ? Theme.hover : "transparent"
         border.color: unitRow.activeFocus ? Theme.focusRing : "transparent"
         border.width: unitRow.activeFocus ? 1 : 0
-        activeFocusOnTab: true
+        // F8: roving tabindex -- one Tab stop per unit list (the
+        // selected row), arrows/Home/End/typeahead move within it.
+        activeFocusOnTab: unitRow.selected
+        function moveFocus(delta) {
+            var rows = unitRow.parent ? unitRow.parent.children : []
+            var idx = -1
+            for (var i = 0; i < rows.length; ++i) if (rows[i] === unitRow) idx = i
+            var j = Math.max(0, Math.min(rows.length - 1, idx + delta))
+            if (rows[j]) rows[j].forceActiveFocus()
+        }
+        Keys.onUpPressed: unitRow.moveFocus(-1)
+        Keys.onDownPressed: unitRow.moveFocus(1)
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Home) { unitRow.moveFocus(-9999); event.accepted = true }
+            else if (event.key === Qt.Key_End) { unitRow.moveFocus(9999); event.accepted = true }
+            else if (event.text && event.text.length === 1
+                     && /[a-zA-Z0-9.+-]/.test(event.text)) {
+                // F1/F8: typing goes to the value field, or typeahead
+                // when it matches a unit name/symbol start.
+                var rows = unitRow.parent ? unitRow.parent.children : []
+                var hit = null
+                for (var i = 0; i < rows.length; ++i)
+                    if (rows[i].name && rows[i].name.toLowerCase().indexOf(event.text.toLowerCase()) === 0) { hit = rows[i]; break }
+                if (hit && /[a-zA-Z]/.test(event.text)) hit.forceActiveFocus()
+                else { convertInput.forceActiveFocus()
+                       convertInput.insert(convertInput.cursorPosition, event.text) }
+                event.accepted = true } }
         Keys.onSpacePressed: { unitRow.tapped()
                                convertInput.forceActiveFocus() }
         Keys.onReturnPressed: { unitRow.tapped()
                                 convertInput.forceActiveFocus() }
         Keys.onEnterPressed: { unitRow.tapped()
                                 convertInput.forceActiveFocus() }
-        Text { anchors.left: parent.left; anchors.leftMargin: 10
+        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                width: 58; elide: Text.ElideRight; text: unitRow.symbol
                color: unitRow.selected ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: Font.DemiBold }
-        Text { anchors.left: parent.left; anchors.leftMargin: 74
+        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 74
                anchors.right: parent.right; anchors.rightMargin: 28
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight; text: unitRow.name; color: Theme.muted
@@ -929,7 +1037,7 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                color: (Theme.dark ? "#ff9f0a" : "#b25e00") }
         MouseArea { id: unitArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: unitRow.tapped() }
+                    onClicked: { unitRow.forceActiveFocus(); unitRow.tapped() } }
         Accessible.role: Accessible.ListItem; Accessible.name: unitRow.name
         Accessible.selectable: true
         Accessible.selected: unitRow.selected
@@ -957,15 +1065,14 @@ GlassWindow {
         border.color: cap.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: cap.activeFocus ? 1 : 1
         activeFocusOnTab: cap.enabled
+        Keys.onPressed: function(event) { win.forwardKey(event) }
         Keys.onSpacePressed: cap.activate()
         Keys.onReturnPressed: cap.activate()
         Keys.onEnterPressed: cap.activate()
         function activate() {
             cap.tapped()
             if (!cap.returnFocus) return
-            if (win.mode === "convert") convertInput.forceActiveFocus()
-            else if (win.mode === "notes") notesEdit.forceActiveFocus()
-            else win.refocusKeys()
+            win.returnFocus()
         }
         scale: capArea.pressed && cap.enabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
@@ -973,7 +1080,7 @@ GlassWindow {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
-        Text { id: capText; anchors.centerIn: parent; text: cap.label
+        Text { textFormat: Text.PlainText; id: capText; anchors.centerIn: parent; text: cap.label
                color: !cap.enabled ? Theme.disabledText
                     : cap.selected ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -994,6 +1101,8 @@ GlassWindow {
     Item {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: 44; z: 20
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         // No zoomEnabled pin: resizable:true above
@@ -1005,14 +1114,18 @@ GlassWindow {
         // accentText focus ring the hand-rolled copy lacked).
         GlassGroup {
             id: sidebarBtn
-            anchors.left: parent.left; anchors.leftMargin: 78
+            // F10: rides the sidebar top-right edge when open (f-0328),
+            // sits by the traffic lights when closed.
+            x: win.showTape ? 210 : 78
+            Behavior on x { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
             GlassSidebarToggle { sidebarOpen: win.showTape
                 toolTip: win.showTape ? qsTr("Hide History Sidebar")
                                       : qsTr("Show History Sidebar")
                 onToggled: { win.showTape = !win.showTape
-                             win.applySize(); win.savePrefs() } } }
-        Text { anchors.left: sidebarBtn.right; anchors.leftMargin: 12
+                             win.applySize(); win.savePrefs()
+                             win.returnFocus() } } }
+        Text { textFormat: Text.PlainText; anchors.left: sidebarBtn.right; anchors.leftMargin: 12
                anchors.verticalCenter: parent.verticalCenter
                visible: win.mode === "convert" || win.mode === "notes"
                text: win.mode === "convert" ? qsTr("Convert") : qsTr("Math Notes")
@@ -1039,6 +1152,7 @@ GlassWindow {
                           ? Theme.hairline : "transparent"
             border.width: modeBtn.activeFocus ? 1 : 1
             activeFocusOnTab: true
+            Keys.onPressed: function(event) { win.forwardKey(event) }
             Keys.onSpacePressed: modeMenu.shown ? modeMenu.close()
                                                 : win.openMenu()
             Keys.onReturnPressed: modeMenu.shown ? modeMenu.close()
@@ -1064,8 +1178,11 @@ GlassWindow {
     // ================= body =================
     Row {
         anchors.fill: parent; anchors.topMargin: 44
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         // ---------- history sidebar ----------
         Item {
+            id: tapeSidebar
             visible: width > 1; clip: true
             width: win.showTape ? 248 : 0; height: parent.height
             Behavior on width { NumberAnimation {
@@ -1077,7 +1194,7 @@ GlassWindow {
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 10
                     Row { width: parent.width
                           visible: Calc.tapeEntries.length > 0
-                        Text { id: historyTitle; text: qsTr("History")
+                        Text { textFormat: Text.PlainText; id: historyTitle; text: qsTr("History")
                                visible: Calc.tapeEntries.length > 0
                                color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.title3
@@ -1105,7 +1222,7 @@ GlassWindow {
                                name: "recents"; width: 28; height: 28
                                visible: Calc.tapeEntries.length === 0
                                color: Theme.muted }
-                        Text { id: emptyTapeText
+                        Text { textFormat: Text.PlainText; id: emptyTapeText
                                anchors.centerIn: parent; width: parent.width - 20
                                visible: Calc.tapeEntries.length === 0
                                horizontalAlignment: Text.AlignHCenter
@@ -1125,7 +1242,16 @@ GlassWindow {
                                               ? Theme.focusRing : "transparent"
                                 border.width: tapeRow.activeFocus ? 1 : 0
                                 objectName: "localFocus"
-                                activeFocusOnTab: true
+                                // F10: roving -- one Tab stop for
+                                // the tape, arrows move, Delete removes.
+                                activeFocusOnTab: tapeRow.index === tapeList.currentIndex
+                                Keys.onUpPressed: win.moveTapeFocus(-1)
+                                Keys.onDownPressed: win.moveTapeFocus(1)
+                                Keys.onPressed: function(event) {
+                                    if (event.key === Qt.Key_Delete) {
+                                        win.deleteTapeRow(tapeRow.index)
+                                        event.accepted = true }
+                                    else win.forwardKey(event) }
                                 // Tab walks delegates, not
                                 // currentIndex: reveal below-fold rows.
                                 onActiveFocusChanged:
@@ -1150,13 +1276,13 @@ GlassWindow {
                                 Column { anchors.left: parent.left; anchors.leftMargin: 10
                                          anchors.right: parent.right; anchors.rightMargin: 30
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                    Text { width: parent.width; elide: Text.ElideLeft
-                                           horizontalAlignment: Text.AlignRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideLeft
+                                           horizontalAlignment: Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignLeft : Text.AlignRight
                                            text: win.sep(tapeRow.modelData.expr); color: Theme.muted
                                            font.family: Theme.monoFont
                                            font.pixelSize: Theme.subhead }
-                                    Text { width: parent.width; elide: Text.ElideLeft
-                                           horizontalAlignment: Text.AlignRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideLeft
+                                           horizontalAlignment: Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignLeft : Text.AlignRight
                                            text: "= " + win.sep(tapeRow.modelData.result)
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
@@ -1176,7 +1302,7 @@ GlassWindow {
                                             visible: tapeArea.containsMouse
                                                      || tapeDelete.activeFocus
                                             objectName: "localFocus"
-                                            activeFocusOnTab: true
+                                            activeFocusOnTab: false // roving row owns Tab; AT press still works
                                             onActiveFocusChanged:
                                                 if (tapeDelete.activeFocus)
                                                     tapeList.positionViewAtIndex(
@@ -1190,31 +1316,38 @@ GlassWindow {
                                                           ? 0 : Theme.pressMs
                                                 easing.type: Easing.OutCubic } }
                                             Keys.onSpacePressed:
-                                                Calc.removeTape(tapeRow.index)
+                                                win.deleteTapeRow(tapeRow.index)
                                             Keys.onReturnPressed:
-                                                Calc.removeTape(tapeRow.index)
+                                                win.deleteTapeRow(tapeRow.index)
                                             Keys.onEnterPressed:
-                                                Calc.removeTape(tapeRow.index)
+                                                win.deleteTapeRow(tapeRow.index)
                                             Accessible.role: Accessible.Button
                                             Accessible.name: qsTr("Remove %1 from history")
                                                 .arg(tapeRow.modelData.result)
                                             Accessible.onPressAction:
-                                                Calc.removeTape(tapeRow.index)
+                                                win.deleteTapeRow(tapeRow.index)
                                     GlassIcon { anchors.centerIn: parent
                                            name: "x"; width: 11; height: 11
                                            color: Theme.muted }
                                     MouseArea { id: tapeDeleteArea
                                         anchors.fill: parent; anchors.margins: -4
                                         hoverEnabled: true
-                                        onClicked: Calc.removeTape(tapeRow.index) } }
+                                        onClicked: win.deleteTapeRow(tapeRow.index) } }
                                 MouseArea { id: tapeArea; anchors.fill: parent
                                             hoverEnabled: true; z: -1
-                                    onClicked: tapeRow.activate() } } } } } }
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: function(mouse) {
+                                        if (mouse.button === Qt.RightButton)
+                                            win.deleteTapeRow(tapeRow.index)
+                                        else tapeRow.activate() } } } } } } }
         }
 
         Item {
             id: mainArea
-            width: parent.width - win.tapeW; height: parent.height
+            // F10: follow the animated sidebar width (no gap/overlap
+            // during the slide); F3 minimum keeps this non-negative.
+            width: Math.max(0, parent.width - tapeSidebar.width)
+            height: parent.height
             SequentialAnimation { id: modeFade
                 NumberAnimation { target: mainArea; property: "opacity"
                                   to: 0.3; duration: Theme.fadeMs / 2 }
@@ -1224,6 +1357,8 @@ GlassWindow {
             // ---------- calculator (basic / scientific / programmer) ----------
             Column {
                 id: calcCol
+                LayoutMirroring.enabled: false // digit order stays LTR
+                LayoutMirroring.childrenInherit: true
                 visible: win.mode === "basic" || win.mode === "scientific"
                          || win.mode === "programmer"
                 anchors.fill: parent
@@ -1238,8 +1373,9 @@ GlassWindow {
                 // Right-aligned display, no slab.
                 Item { width: parent.width
                        height: win.mode === "programmer" ? 78 : 64
-                    Text { anchors.right: parent.right; anchors.top: parent.top
-                           width: parent.width; horizontalAlignment: Text.AlignRight
+                    Text { textFormat: Text.PlainText; id: subDisplay
+                           anchors.right: parent.right; anchors.top: parent.top
+                           width: parent.width; horizontalAlignment: Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignLeft : Text.AlignRight
                            // Expression tail is the live end:
                            // elide the head, never the newest input.
                            elide: Text.ElideLeft
@@ -1247,10 +1383,14 @@ GlassWindow {
                                                       : win.displaySub()
                            color: win.errorText.length ? Theme.dangerText
                                                        : Theme.muted
-                           font.family: Theme.font; font.pixelSize: Theme.callout }
-                    Text { id: mainDisplay
+                           font.family: Theme.font; font.pixelSize: Theme.callout
+                           Accessible.role: win.errorText.length
+                               ? Accessible.AlertMessage : Accessible.StaticText
+                           Accessible.name: win.errorText.length
+                               ? win.errorText : win.displaySub() }
+                    Text { textFormat: Text.PlainText; id: mainDisplay
                            anchors.right: parent.right; anchors.bottom: parent.bottom
-                           width: parent.width; horizontalAlignment: Text.AlignRight
+                           width: parent.width; horizontalAlignment: Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignLeft : Text.AlignRight
                            // Fit, never elide: ElideLeft hid the most
                            // significant digits of a long result.
                            fontSizeMode: Text.HorizontalFit
@@ -1260,7 +1400,13 @@ GlassWindow {
                            font.pixelSize: text.length <= 8 ? 36
                                : text.length <= 11 ? 34
                                : text.length <= 15 ? 28
-                               : text.length <= 20 ? 23 : 19 }
+                               : text.length <= 20 ? 23 : 19
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: qsTr("Display %1").arg(win.displayMain()) }
+                    // F4: right-click display copies (Ctrl+C parity).
+                    MouseArea { anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                onClicked: win.copyDisplay() }
                 }
 
                 // Programmer strip: ASCII/Unicode · Hide Binary · base
@@ -1314,7 +1460,10 @@ GlassWindow {
                          Keys.onReturnPressed: win.progToggleBit(win.bitFocus)
                          Keys.onEnterPressed: win.progToggleBit(win.bitFocus)
                          Keys.onPressed: function(event) {
-                             if (event.key === Qt.Key_Home) {
+                             if (/^[0-9a-fA-F]$/.test(event.text || "")
+                                     || "+-*/".indexOf(event.text || "") >= 0)
+                                 win.forwardKey(event)
+                             else if (event.key === Qt.Key_Home) {
                                  win.bitFocus = 31; event.accepted = true }
                              else if (event.key === Qt.Key_End) {
                                  win.bitFocus = 0; event.accepted = true } }
@@ -1366,7 +1515,7 @@ GlassWindow {
                                                 Accessible.onPressAction:
                                                     if (bitCell.bit < 32)
                                                         win.progToggleBit(bitCell.bit)
-                                                Text { anchors.centerIn: parent
+                                                Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                                        text: bitCell.bit >= 32 ? "·"
                                                            : ((win.progValue >>> bitCell.bit) & 1) ? "1" : "0"
                                                        color: text === "1" ? Theme.text : Theme.muted
@@ -1385,14 +1534,14 @@ GlassWindow {
                                                                 win.progToggleBit(bitCell.bit) } } } } } }
                             }
                             Item { width: parent.width; height: 13
-                                Text { x: 0; text: String(bitBlock.modelData + 31)
+                                Text { textFormat: Text.PlainText; x: 0; text: String(bitBlock.modelData + 31)
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption }
-                                Text { x: parent.width / 2 - 6
+                                Text { textFormat: Text.PlainText; x: parent.width / 2 - 6
                                        text: String(bitBlock.modelData + 15)
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption }
-                                Text { anchors.right: parent.right
+                                Text { textFormat: Text.PlainText; anchors.right: parent.right
                                        text: String(bitBlock.modelData)
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption } } } }
@@ -1451,7 +1600,7 @@ GlassWindow {
                                 radius: Theme.radiusCard; color: Theme.grouped
                                 border.color: Theme.hairline; border.width: 1
                         Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
-                            Text { text: qsTr("From"); color: Theme.muted
+                            Text { textFormat: Text.PlainText; text: qsTr("From"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Rectangle { width: parent.width; height: 52; radius: Theme.radiusMedia
@@ -1476,6 +1625,14 @@ GlassWindow {
                             Flickable { id: fromFlick; width: parent.width; clip: true
                                         height: win.category === "Currency" ? 150 : 238
                                         contentHeight: fromUnits.implicitHeight
+                                Rectangle { id: fromScrollThumb; width: 4; radius: 2
+                                    visible: fromFlick.contentHeight > fromFlick.height
+                                    x: fromFlick.width - 5
+                                    y: fromFlick.contentY + (fromFlick.contentHeight > 0
+                                        ? fromFlick.contentY / fromFlick.contentHeight * fromFlick.height : 0)
+                                    height: Math.max(24, fromFlick.height * fromFlick.height
+                                                     / Math.max(1, fromFlick.contentHeight))
+                                    color: Theme.muted; opacity: 0.6; z: 5 }
                                 Column { id: fromUnits; width: parent.width; spacing: 2
                                     Repeater { model: Calc.units(win.category)
                                         UnitRow { required property string modelData
@@ -1487,8 +1644,8 @@ GlassWindow {
                                                         win.doConvert(false) } } } } } } }
                     Rectangle { anchors.centerIn: parent; width: 44; height: 44
                                 radius: 22; z: 3
-                                color: swapArea.containsMouse ? "#f08c00"
-                                                               : "#ff9f0a"
+                                color: Theme.increaseContrast ? "#b25e00"
+                                     : swapArea.containsMouse ? "#f08c00" : "#ff9f0a"
                                 border.color: activeFocus ? Theme.focusRing
                                                           : Theme.hairline
                                 border.width: activeFocus ? 1 : 1
@@ -1524,15 +1681,18 @@ GlassWindow {
                                 radius: Theme.radiusCard; color: Theme.grouped
                                 border.color: Theme.hairline; border.width: 1
                         Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
-                            Text { text: qsTr("To"); color: Theme.muted
+                            Text { textFormat: Text.PlainText; text: qsTr("To"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Rectangle { width: parent.width; height: 52; radius: Theme.radiusMedia
                                         color: Theme.contentGlass
                                         border.color: Theme.separator; border.width: 1
-                                Text { anchors.left: parent.left; anchors.leftMargin: 14
+                                Text { textFormat: Text.PlainText; id: convertResultText
+                                       anchors.left: parent.left; anchors.leftMargin: 14
                                        anchors.verticalCenter: parent.verticalCenter
                                        width: parent.width - 28
+                                       Accessible.role: Accessible.AlertMessage
+                                       Accessible.name: qsTr("Converted result %1 %2").arg(win.convertResult).arg(win.toUnit)
                                        fontSizeMode: Text.HorizontalFit
                                        minimumPixelSize: 11
                                        text: win.convertResult; color: Theme.text
@@ -1544,6 +1704,14 @@ GlassWindow {
                             Flickable { id: toFlick; width: parent.width; clip: true
                                         height: win.category === "Currency" ? 150 : 238
                                         contentHeight: toUnits.implicitHeight
+                                Rectangle { id: toScrollThumb; width: 4; radius: 2
+                                    visible: toFlick.contentHeight > toFlick.height
+                                    x: toFlick.width - 5
+                                    y: toFlick.contentY + (toFlick.contentHeight > 0
+                                        ? toFlick.contentY / toFlick.contentHeight * toFlick.height : 0)
+                                    height: Math.max(24, toFlick.height * toFlick.height
+                                                     / Math.max(1, toFlick.contentHeight))
+                                    color: Theme.muted; opacity: 0.6; z: 5 }
                                 Column { id: toUnits; width: parent.width; spacing: 2
                                     Repeater { model: Calc.units(win.category)
                                         UnitRow { required property string modelData
@@ -1556,7 +1724,7 @@ GlassWindow {
                 Column { visible: win.category === "Currency"
                          width: parent.width; spacing: 6
                     Row { spacing: 8
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                text: qsTr("Your manual rate — 1 USD =")
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout }
@@ -1596,7 +1764,7 @@ GlassWindow {
                                         font.pixelSize: Theme.callout
                                         Accessible.role: Accessible.EditableText
                                         Accessible.name: qsTr("Currency code") }
-                            Text { anchors.left: parent.left
+                            Text { textFormat: Text.PlainText; anchors.left: parent.left
                                    anchors.leftMargin: 10
                                    anchors.verticalCenter: parent.verticalCenter
                                    visible: rateCodeInput.text.length === 0
@@ -1606,8 +1774,8 @@ GlassWindow {
                         CapsuleBtn { label: qsTr("Save rate")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: {
-                                         var code = rateCodeInput.text.trim().toUpperCase()
-                                         var v = parseFloat(rateValueInput.text.replace(/,/g, ""))
+                                         var code = rateCodeInput.text.trim().toUpperCase() || "INR" // placeholder is the actual default (F8)
+                                         var v = win.parseStrictNumber(rateValueInput.text)
                                          if (Calc.setCurrencyRate(code, v)) {
                                              win.refreshRates()
                                              win.doConvert(false)
@@ -1615,18 +1783,22 @@ GlassWindow {
                         CapsuleBtn { label: qsTr("Clear rate")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: {
-                                         var code = rateCodeInput.text.trim().toUpperCase()
+                                         var code = rateCodeInput.text.trim().toUpperCase() || "INR" // placeholder is the actual default (F8)
                                          if (Calc.clearCurrencyRate(code)) {
                                              win.refreshRates()
                                              win.doConvert(false)
                                          } else win.rateStatus = qsTr("No saved rate for that code.") } } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
+                           Accessible.role: Accessible.AlertMessage
+                           Accessible.name: win.rateStatus
                            text: win.rateStatus; color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.callout } }
                 Row { width: parent.width; spacing: 10
-                    Text { anchors.verticalCenter: parent.verticalCenter
+                    Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                            width: parent.width - 222; elide: Text.ElideRight
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: win.convertFormula
                            text: win.convertFormula
                            color: win.convertResult === "—"
                                   && convertInput.text.trim().length > 0
@@ -1650,7 +1822,7 @@ GlassWindow {
                 visible: win.mode === "notes"
                 anchors.fill: parent; anchors.margins: 20; anchors.topMargin: 6
                 Column { anchors.fill: parent; spacing: 10
-                    Text { id: notesIntro; width: parent.width
+                    Text { textFormat: Text.PlainText; id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
                            text: qsTr("One calculation per line — answers on the right; click an answer to copy it with its unit. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “5 km in miles”, “100 cm to m”, “72 f in c”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, spelled-out numbers work too (“five km in miles”, “twenty-five + three”), and “y = x^2” graphs. Unknown or mixed units show an error, currency converts only at manual rates you save in Convert (never fetched), other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
@@ -1664,8 +1836,18 @@ GlassWindow {
                             Flickable { id: notesFlick
                                         width: parent.width - 180; height: parent.height
                                         clip: true
+                                        contentWidth: Math.max(width, notesEdit.width)
                                         contentHeight: Math.max(height, notesEdit.implicitHeight)
-                                TextEdit { id: notesEdit; width: notesFlick.width
+                                Rectangle { id: notesScrollThumb; width: 4; radius: 2
+                                    visible: notesFlick.contentHeight > notesFlick.height
+                                    x: notesFlick.contentX + notesFlick.width - 5
+                                    y: notesFlick.contentY + (notesFlick.contentHeight > 0
+                                        ? notesFlick.contentY / notesFlick.contentHeight * notesFlick.height : 0)
+                                    height: Math.max(24, notesFlick.height * notesFlick.height
+                                                     / Math.max(1, notesFlick.contentHeight))
+                                    color: Theme.muted; opacity: 0.6; z: 5 }
+                                TextEdit { id: notesEdit
+                                           width: Math.max(notesFlick.width, implicitWidth)
                                            // Fill the pane: clicks below
                                            // the last line must focus too.
                                            height: Math.max(notesFlick.height,
@@ -1674,6 +1856,18 @@ GlassWindow {
                                            color: Theme.text; selectionColor: Theme.selection
                                            font.family: Theme.font; font.pixelSize: Theme.title3
                                            wrapMode: TextEdit.NoWrap
+                                           textFormat: TextEdit.PlainText
+                                           // F2: caret ensure-visible both axes.
+                                           onCursorRectangleChanged: {
+                                               var r = cursorRectangle
+                                               if (r.y < notesFlick.contentY)
+                                                   notesFlick.contentY = r.y
+                                               else if (r.y + r.height > notesFlick.contentY + notesFlick.height)
+                                                   notesFlick.contentY = r.y + r.height - notesFlick.height
+                                               if (r.x < notesFlick.contentX)
+                                                   notesFlick.contentX = r.x
+                                               else if (r.x + r.width > notesFlick.contentX + notesFlick.width)
+                                                   notesFlick.contentX = r.x + r.width - notesFlick.width }
                                            Accessible.role: Accessible.EditableText
                                            Accessible.name: qsTr("Math Notes")
                                            Accessible.description: qsTr("One calculation per line. Answers appear on the right.")
@@ -1691,12 +1885,12 @@ GlassWindow {
                                 Column { width: 150; spacing: 0
                                          y: -notesFlick.contentY
                                     Repeater { model: win.notesAnswers(notesEdit.text)
-                                        Text { id: answerText
+                                        Text { textFormat: Text.PlainText; id: answerText
                                                required property string modelData
                                                required property int index
                                                width: 150
                                                height: notesMetrics.height
-                                               horizontalAlignment: Text.AlignRight
+                                               horizontalAlignment: Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignLeft : Text.AlignRight
                                                elide: Text.ElideLeft
                                                verticalAlignment: Text.AlignVCenter
                                                text: modelData
@@ -1738,6 +1932,12 @@ GlassWindow {
                                                // action: focus can outlive
                                                // an edit that turns the
                                                // answer into an error.
+                                               Keys.onPressed: function(event) {
+                                                   if (event.text && event.text.length === 1
+                                                           && event.key !== Qt.Key_Space) {
+                                                       notesEdit.forceActiveFocus()
+                                                       notesEdit.insert(notesEdit.cursorPosition, event.text)
+                                                       event.accepted = true } }
                                                Keys.onSpacePressed:
                                                    if (answerText.copyable)
                                                        Calc.copyText(
@@ -1781,7 +1981,7 @@ GlassWindow {
                                                    onClicked: Calc.copyText(
                                                        answerText.modelData.substring(2)) } } } } } } }
                     Row { id: notesFooter; width: parent.width; spacing: 10
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                width: Math.max(0, parent.width
                                    - copyAnswersBtn.width
                                    - clearNotesBtn.width
@@ -1976,7 +2176,7 @@ GlassWindow {
                         Rectangle { width: 9; height: 9; radius: 4.5
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: win.graphColors[parent.index % 6] }
-                        Text { width: Math.min(implicitWidth,
+                        Text { textFormat: Text.PlainText; width: Math.min(implicitWidth,
                                                graphCol.width - 15)
                                elide: Text.ElideRight
                                text: parent.modelData.label + " = "
@@ -1984,7 +2184,7 @@ GlassWindow {
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout } } } }
             } }
-            Text { width: parent.width; elide: Text.ElideRight
+            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                    text: win.graphSaveStatus.length > 0
                          ? win.graphSaveStatus
                          : win.graphReadout.length > 0 ? win.graphReadout
@@ -1995,7 +2195,7 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { width: parent.width; spacing: 8
-                Text { id: xRangeLabel; anchors.verticalCenter: parent.verticalCenter
+                Text { textFormat: Text.PlainText; id: xRangeLabel; anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("x range"); color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
@@ -2024,35 +2224,46 @@ GlassWindow {
     }
     GlassContextMenu {
         id: modeMenu
-        onDismissed: { win.menuOpen = false; win.refocusKeys() }
+        onDismissed: { win.menuOpen = false; win.returnFocus() }
         onTriggered: (index, id) => {
             win.menuOpen = false
             if (id === "rpn") {
+                if (win.mode === "programmer") { win.returnFocus(); return }
                 win.rpn = !win.rpn
                 win.savePrefs()
                 // mac RPN lives in Basic AND Scientific; only pull
                 // out of modes that have no RPN keypad.
                 if (win.rpn && win.mode !== "basic"
                         && win.mode !== "scientific") win.setMode("basic")
-                else win.refocusKeys()
+                else win.returnFocus()
             } else if (id === "tape") { win.toggleTape()
-                                         win.refocusKeys() }
+                                         win.returnFocus() }
             else if (id === "separators") {
                 win.showSeparators = !win.showSeparators; win.savePrefs()
-                win.refocusKeys()
+                win.returnFocus()
             } else win.setMode(id)
         }
     }
 
     // ================= keyboard =================
-    Item {
-        id: keyCatcher; anchors.fill: parent
-        focus: win.mode !== "convert" && win.mode !== "notes"
-        Keys.onPressed: function(event) {
-            if (win.mode === "convert" || win.mode === "notes") return
+    // F1 batch927: shared calc-key handler. Focused buttons/rows/
+    // bit-strip forward unhandled calc keys here, so typing never
+    // dies after a click/Tab away from the keypad. Space/Return on
+    // a focused control still activate that control (their own
+    // handlers run; calcKey ignores Space, and Return only when
+    // the caller is keyCatcher itself -- see guard below).
+    function calcKey(event, fromCatcher) {
+            if (win.mode === "convert" || win.mode === "notes") return false
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Tab
+                    || event.key === Qt.Key_Backtab) return false
+            // Return/Enter/Escape belong to the focused control
+            // unless keyCatcher itself holds focus.
+            if (!fromCatcher && (event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Escape)) return false
             var ctrl = (event.modifiers & Qt.ControlModifier)
                        || (event.modifiers & Qt.MetaModifier)
-            if (ctrl && event.key === Qt.Key_C) { Calc.copyText(win.displayMain()); event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_C) { win.copyDisplay(); event.accepted = true; return true }
             if (ctrl && event.key === Qt.Key_V && win.mode === "programmer") {
                 // Paste a number in the current base (0x… in hex);
                 // anything outside the base is refused, not mangled.
@@ -2063,41 +2274,49 @@ GlassWindow {
                 for (var pi = 0; pi < pt.length; ++pi)
                     if (parseInt(pt.charAt(pi), 16) >= win.progBase
                             || isNaN(parseInt(pt.charAt(pi), 16))) okP = false
+                var maxPaste = win.progBase === 16 ? 8 : win.progBase === 10 ? 10 : 11
+                if (okP && pt.length > maxPaste) { okP = false
+                    win.errorText = qsTr("paste exceeds %1 digits for this base").arg(maxPaste) }
                 if (okP) { win.progEntry = (negP ? "-" : "") + pt.toUpperCase()
                            win.progFresh = false; win.progSetFromEntry()
                            win.errorText = "" }
-                event.accepted = true; return }
+                event.accepted = true; return true }
             if (ctrl && event.key === Qt.Key_V && win.mode !== "programmer") {
                 var t = Calc.clipboardText()
                     .replace(/×/g, "*").replace(/÷/g, "/")
                     .replace(/−/g, "-").replace(/,/g, "")
                     .replace(/[^0-9.+\-*/()^%!a-zA-Z π]/g, "")
                 if (t.length) win.insertText(t, true)
-                event.accepted = true; return }
-            if (ctrl && event.key === Qt.Key_1) { win.setMode("basic"); event.accepted = true; return }
-            if (ctrl && event.key === Qt.Key_2) { win.setMode("scientific"); event.accepted = true; return }
-            if (ctrl && event.key === Qt.Key_3) { win.setMode("programmer"); event.accepted = true; return }
-            if (ctrl && event.key === Qt.Key_4) { win.setMode("convert"); event.accepted = true; return }
+                event.accepted = true; return true }
+            if (ctrl && event.key === Qt.Key_1) { win.setMode("basic"); event.accepted = true; return true }
+            if (ctrl && event.key === Qt.Key_2) { win.setMode("scientific"); event.accepted = true; return true }
+            if (ctrl && event.key === Qt.Key_3) { win.setMode("programmer"); event.accepted = true; return true }
+            if (ctrl && event.key === Qt.Key_4) { win.setMode("convert"); event.accepted = true; return true }
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 win.press(win.rpn && win.mode !== "programmer" ? "enter" : "eq")
-                event.accepted = true; return }
-            if (event.key === Qt.Key_Equal) { win.press(win.rpn ? "enter" : "eq"); event.accepted = true; return }
-            if (event.key === Qt.Key_Backspace) { win.press("back"); event.accepted = true; return }
+                event.accepted = true; return true }
+            if (event.key === Qt.Key_Equal) { win.press(win.rpn ? "enter" : "eq"); event.accepted = true; return true }
+            if (event.key === Qt.Key_Backspace) { win.press("back"); event.accepted = true; return true }
             if (event.key === Qt.Key_Escape) {
                 if (win.menuOpen) modeMenu.close(); else win.press("ac")
-                event.accepted = true; return }
+                event.accepted = true; return true }
             var txt = event.text
             if (win.mode === "programmer" && txt.length === 1
                     && /[0-9a-fA-F]/.test(txt)) {
-                win.press(txt.toUpperCase()); event.accepted = true; return }
+                win.press(txt.toUpperCase()); event.accepted = true; return true }
             if (txt.length === 1 && "0123456789.+-*/()^%!".indexOf(txt) >= 0) {
                 win.press(txt === "*" ? "×" : txt === "/" ? "÷" : txt)
-                event.accepted = true; return }
+                event.accepted = true; return true }
             if (txt.length === 1 && /[a-zA-Z]/.test(txt) && win.mode !== "programmer") {
                 if (win.rpn) { if (txt.toLowerCase() === "e") win.press("e") }
                 else win.insertText(txt.toLowerCase(), false)
-                event.accepted = true; return }
-        }
+                event.accepted = true; return true }
+            return false
+    }
+    Item {
+        id: keyCatcher; anchors.fill: parent
+        focus: win.mode !== "convert" && win.mode !== "notes"
+        Keys.onPressed: function(event) { win.calcKey(event, true) }
     }
     Shortcut { sequence: "Ctrl+1"; onActivated: win.setMode("basic") }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.setMode("scientific") }
@@ -2105,6 +2324,6 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+4"; onActivated: win.setMode("convert") }
     Shortcut { sequence: "Ctrl+T"; onActivated: win.toggleTape() }
     Shortcut { sequence: "Ctrl+Shift+C"
-               onActivated: Calc.copyText(win.mode === "convert"
-                   ? win.convertResult : win.displayMain()) }
+               onActivated: win.mode === "convert"
+                   ? Calc.copyText(win.convertResult) : win.copyDisplay() }
 }

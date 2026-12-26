@@ -2559,12 +2559,36 @@ bool SystemController::applyTrueTone(){
     m_lastTrueToneTemp=temp;
     return true;
 }
+// Security batch965: Settings Privacy > Clipboard master.
+// Clipboard has no portal table in kPrivacyCaps, so Settings
+// enforces the master switch against nothing -- saved choice
+// only -- and this archiver never read it: with the master OFF
+// every plain copy was still archived into the persistent
+// Search history on disk and handed back out by
+// clipboardHistory(). Mirror Settings privacyMasterOn()
+// exactly: shared store first, legacy glass-settings copy
+// second, default on.
+static bool clipboardMasterOn(){
+    const QVariant v=sharedPrefRaw(QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-clipboard"));
+    if(v.isValid() && !v.toString().isEmpty())
+        return v.toBool()
+            || v.toString()==QLatin1String("true")
+            || v.toString()==QLatin1String("1");
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral(
+        "glass-settings-team1/"
+        "privacy-cap-allow-apps-to-request-app-clipboard"),
+        true).toBool();
+}
 static bool clipboardHistoryEnabled(){
     auto pref=[](const char* key){
         const QVariant v=sharedPrefRaw(
             QStringLiteral("customize/")+QLatin1String(key));
         return !v.isValid() || v.toBool(); }; // rows default on
-    return pref("search-clipboard-history-in-search")
+    return clipboardMasterOn()
+        && pref("search-clipboard-history-in-search")
         && pref("search-clipboard-history");
 }
 void SystemController::noteClipboard(){
@@ -2629,6 +2653,13 @@ void SystemController::noteClipboard(){
     m_clipboardHistoryCached=true;
 }
 QStringList SystemController::clipboardHistory() const {
+    // Security batch965: while the Privacy > Clipboard master
+    // is OFF the archive is not handed out either (Search
+    // renders whatever this returns). The cache/disk copy is
+    // left untouched, so flipping the master back on restores
+    // the earlier archive, as Settings promises for the saved
+    // per-app choices.
+    if(!clipboardMasterOn()) return {};
     // Search calls this per keystroke. The shell is the only
     // writer (noteClipboard/clearClipboardHistory both refresh
     // the cache), so once populated the cache is authoritative

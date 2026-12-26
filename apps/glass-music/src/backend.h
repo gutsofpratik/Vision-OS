@@ -142,11 +142,11 @@ class MusicBackend : public QObject {
 public:
     explicit MusicBackend(QObject* parent = nullptr);
     ~MusicBackend() override;
-    QVariantList tracks() const { return m_tracks; }
-    QVariantList playlists() const { return m_playlists; }
+    QVariantList tracks() const { return masterOn() ? m_tracks : QVariantList(); }
+    QVariantList playlists() const { return masterOn() ? m_playlists : QVariantList(); }
     QString musicDir() const;
     QString error() const { return m_error; }
-    int favouriteCount() const { return m_favourites.size(); }
+    int favouriteCount() const { return masterOn() ? m_favourites.size() : 0; }
     bool scanning() const { return m_scanning; }
     int scanCount() const { return m_scanCount; }
     bool libraryLoaded() const { return m_libraryLoaded; }
@@ -298,6 +298,11 @@ signals:
     // MPRIS Raise: the window lives in QML, so it listens for this.
     void raiseRequested();
 private:
+    // Security batch950: Settings Privacy > Media & Music master.
+    bool masterOn() const;
+    bool refuseIfMasterOff();
+    void ensureStoresLoaded();
+    bool m_storesLoaded = false;
     void startScan();
     void finishScan(quint64 generation, LibraryScan::Result result);
     // (Re)build the watched directory + track-file sets from the

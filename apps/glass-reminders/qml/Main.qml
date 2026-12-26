@@ -18,6 +18,124 @@ GlassWindow {
     // (Shortcut otherwise wins over the focused item's Keys).
     function focusIsBare() { return win.roleOf(win.activeFocusItem)
                                     === Accessible.NoRole }
+    // batch937 (Testing batch933): dialog gate, row-focus test,
+    // roving row focus, menu keyboard, AT row summary.
+    function anyDialogShown() {
+        return deleteDialog.shown || clearDialog.shown
+            || discardDialog.shown || deleteListDialog.shown
+            || deleteSmartDialog.shown || deleteSubDialog.shown
+            || clearSubDialog.shown }
+    function focusInSelectedRow() {
+        var it = win.activeFocusItem
+        while (it) {
+            if (it.isRemRow === true)
+                return it.reminderId === win.selectedId
+            it = it.parent }
+        return false }
+    function focusRowAt(i) {
+        if (i < 0 || i >= rowsRepeater.count) return
+        var row = rowsRepeater.itemAt(i)
+        if (row) row.forceActiveFocus() }
+    function focusMenuItem(rep, i) {
+        if (!rep || rep.count === 0) return
+        var idx = ((i % rep.count) + rep.count) % rep.count
+        for (var k = 0; k < rep.count; ++k) {
+            var it = rep.itemAt((idx + k) % rep.count)
+            if (it && it.rowEnabled !== false) {
+                it.forceActiveFocus(); return } } }
+    function menuKey(event, rep, idx) {
+        if (event.key === Qt.Key_Down) {
+            win.focusMenuItem(rep, idx + 1); event.accepted = true }
+        else if (event.key === Qt.Key_Up) {
+            win.focusMenuItem(rep, idx - 1); event.accepted = true }
+        else if (event.key === Qt.Key_Home) {
+            win.focusMenuItem(rep, 0); event.accepted = true }
+        else if (event.key === Qt.Key_End) {
+            win.focusMenuItem(rep, rep.count - 1); event.accepted = true }
+        else if (event.text.length === 1
+                 && event.text.toLowerCase() >= "a"
+                 && event.text.toLowerCase() <= "z") {
+            for (var k = 1; k <= rep.count; ++k) {
+                var it = rep.itemAt((idx + k) % rep.count)
+                if (it && it.Accessible.name
+                        && it.Accessible.name.toLowerCase()
+                               .indexOf(event.text.toLowerCase()) === 0) {
+                    win.focusMenuItem(rep, (idx + k) % rep.count)
+                    event.accepted = true; return } } } }
+    function rowSummary(m) {
+        var parts = []
+        if (m.done) parts.push(qsTr("completed"))
+        if (m.priority > 0)
+            parts.push(qsTr("priority %1").arg(
+                ["", "!", "!!", "!!!"][m.priority]))
+        if (m.flagged) parts.push(qsTr("flagged"))
+        if (m.listName) parts.push(m.listName)
+        if (m.dueLabel) parts.push(m.dueLabel)
+        if (m.subtaskTotal > 0)
+            parts.push(qsTr("%1 of %2 subtasks completed")
+                           .arg(m.subtaskDone).arg(m.subtaskTotal))
+        if (m.subtaskOverdue > 0)
+            parts.push(qsTr("%1 subtasks overdue").arg(m.subtaskOverdue))
+        if (m.notes) parts.push(m.notes)
+        return parts.join(", ") }
+    function repeatLabel(v) {
+        return ({ "Never": qsTr("Never"), "Daily": qsTr("Daily"),
+                  "Weekly": qsTr("Weekly"), "Monthly": qsTr("Monthly"),
+                  "Yearly": qsTr("Yearly") })[v] || v }
+    function earlyLabel(v) {
+        return ({ "None": qsTr("None"),
+                  "5 minutes before": qsTr("5 minutes before"),
+                  "15 minutes before": qsTr("15 minutes before"),
+                  "1 hour before": qsTr("1 hour before"),
+                  "1 day before": qsTr("1 day before") })[v] || v }
+    property string inspectorSnapshot: ""
+    property string listSnapshot: ""
+    property string smartSnapshot: ""
+    property string pendingDiscardKind: ""
+    property var pendingDiscardAction: null
+    property var ctxInvoker: null
+    property string quickFeedback: ""
+    property string pendingSubId: ""
+    property string pendingSubTitle: ""
+    function inspectorState() {
+        return JSON.stringify([titleField.text, notesField.text,
+            dueField.text, win.editPriority, win.editFlagged,
+            win.editListId, win.editDateOn, win.editTimeOn,
+            win.editRepeat, win.editEarly, locationField.text,
+            tagsField.text, urlField.text]) }
+    function inspectorDirty() {
+        return win.inspectorOpen && win.inspectorSnapshot.length > 0
+            && win.inspectorState() !== win.inspectorSnapshot }
+    function askDiscard(kind, action) {
+        win.pendingDiscardKind = kind
+        win.pendingDiscardAction = action
+        discardDialog.open() }
+    function requestCloseInspector() {
+        if (win.inspectorDirty())
+            win.askDiscard("inspector", function() {
+                win.inspectorSnapshot = ""; win.inspectorOpen = false })
+        else { win.inspectorSnapshot = ""; win.inspectorOpen = false } }
+    function listState() {
+        return JSON.stringify([listNameField.text, win.editListColor]) }
+    function requestCloseListEditor() {
+        if (win.listEditorOpen && win.listSnapshot.length > 0
+                && win.listState() !== win.listSnapshot)
+            win.askDiscard("list", function() {
+                win.listSnapshot = ""; win.listEditorOpen = false })
+        else { win.listSnapshot = ""; win.listEditorOpen = false } }
+    function smartState() {
+        return JSON.stringify([smartNameField.text, smartTagField.text,
+            win.smartColor, win.smartFlagged, win.smartCompleted,
+            win.smartPriority, win.smartDueMode, win.smartListId]) }
+    function requestCloseSmartEditor() {
+        if (win.smartEditorOpen && win.smartSnapshot.length > 0
+                && win.smartState() !== win.smartSnapshot)
+            win.askDiscard("smart", function() {
+                win.smartSnapshot = ""; win.smartEditorOpen = false })
+        else { win.smartSnapshot = ""; win.smartEditorOpen = false } }
+    function closeCtx() {
+        win.ctxOpen = false
+        if (win.ctxInvoker) win.ctxInvoker.forceActiveFocus() }
     function roleOf(item: Item): int {
         // qmllint disable plugin
         return item ? item.Accessible.role : Accessible.NoRole
@@ -187,6 +305,7 @@ GlassWindow {
         { id: "today", label: qsTr("Today"), icon: "calendar", color: "#3d8fd1" },
         { id: "scheduled", label: qsTr("Scheduled"), icon: "clock", color: "#d94f63" },
         { id: "all", label: qsTr("All"), icon: "list", color: "#48484a" },
+        { id: "flagged", label: qsTr("Flagged"), icon: "flag", color: "#ff9f0a" },
         { id: "completed", label: qsTr("Completed"), icon: "check", color: "#636366" }
     ]
 
@@ -238,9 +357,16 @@ GlassWindow {
     // legible; a flat factor left yellow at ~3:1.
     function titleColor() {
         var c = Qt.color(win.currentColor())
-        if (Theme.dark) return c
         var lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
-        return Qt.darker(c, lum > 0.55 ? 2.3 : lum > 0.35 ? 1.8 : 1.45)
+        if (Theme.dark) // mirror of light path: lift dark greys (All
+            // #48484a / Completed #636366) over dark + Tinted charcoal
+            return Qt.lighter(c, lum < 0.18 ? 2.4
+                                 : lum < 0.35 ? 1.9 : 1.35)
+        // Clear glass over a bright wallpaper: darken a step more.
+        var clearStep = (!Theme.solidGlass && Theme.glassAlpha < 0.4)
+                        ? 1.18 : 1
+        return Qt.darker(c, (lum > 0.55 ? 2.3 : lum > 0.35 ? 1.8 : 1.45)
+                            * clearStep)
     }
     function firstListId() {
         return Reminders.lists.length > 0 ? Reminders.lists[0].id : ""
@@ -270,6 +396,7 @@ GlassWindow {
         win.smartListId = sl ? (sl.listId || "") : ""
         win.smartError = ""
         win.smartEditorOpen = true
+        win.smartSnapshot = win.smartState()
         smartNameField.forceActiveFocus()
     }
     function saveSmart() {
@@ -286,6 +413,7 @@ GlassWindow {
             : Reminders.createSmartList(smartNameField.text,
                                         win.smartColor, criteria)
         if (!r.ok) { win.smartError = r.error; return }
+        win.smartSnapshot = ""
         win.smartEditorOpen = false
         win.mode = "smart"
         win.selectedSmartId = win.editingSmartId.length > 0
@@ -300,11 +428,31 @@ GlassWindow {
         // apply only where the text said nothing.
         var due = win.mode === "today" ? Reminders.dueToday()
                 : win.mode === "scheduled" ? Reminders.dueTomorrow() : ""
-        Reminders.addQuickItem(title, due, win.defaultListId(),
+        var newId = Reminders.addQuickItem(title, due,
+                               win.defaultListId(),
                                win.mode === "flagged")
-        if (!Reminders.error) quickField.text = ""
+        if (!Reminders.error) {
+            quickField.text = ""
+            // Item landing outside the current view must not vanish
+            // silently (non-matching smart list / search filter).
+            var rows = win.visibleRows(), seen = false
+            for (var i = 0; i < rows.length; ++i)
+                if (rows[i].id === newId) seen = true
+            if (!seen && newId.length > 0) {
+                var lname = ""
+                for (var j = 0; j < Reminders.lists.length; ++j)
+                    if (Reminders.lists[j].id === win.defaultListId())
+                        lname = Reminders.lists[j].name
+                win.quickFeedback = qsTr("Added to %1").arg(lname)
+            } else win.quickFeedback = ""
+        }
     }
     function openInspector(item) {
+        if (win.inspectorDirty()
+                && (!item || item.id !== win.editingId)) {
+            win.askDiscard("inspector", function() {
+                win.inspectorSnapshot = ""; win.openInspector(item) })
+            return }
         win.notifyDaemonOn = Reminders.notificationDaemonRunning()
         win.creating = !item
         win.editingId = item ? item.id : ""
@@ -327,6 +475,7 @@ GlassWindow {
         win.editingSubtaskId = ""
         subtaskField.text = ""
         win.inspectorOpen = true
+        win.inspectorSnapshot = win.inspectorState()
         if (win.focusSubtaskOnOpen && item) {
             win.focusSubtaskOnOpen = false
             subtaskField.forceActiveFocus()
@@ -402,7 +551,8 @@ GlassWindow {
             Reminders.setItemExtras(id, win.editRepeat, win.editEarly,
                                     locationField.text, tagsField.text,
                                     urlField.text)
-        if (!Reminders.error) win.inspectorOpen = false
+        if (!Reminders.error) {
+            win.inspectorSnapshot = ""; win.inspectorOpen = false }
     }
     function sortedRows(rows) {
         var arr = JSON.parse(JSON.stringify(rows))
@@ -497,6 +647,7 @@ GlassWindow {
         win.editListColor = list ? list.color
             : win.palette[Reminders.lists.length % win.palette.length]
         win.listEditorOpen = true
+        win.listSnapshot = win.listState()
     }
     function saveList() {
         if (win.editingListId.length > 0)
@@ -504,7 +655,8 @@ GlassWindow {
                                win.editListColor)
         else
             Reminders.addList(listNameField.text, win.editListColor)
-        if (!Reminders.error) win.listEditorOpen = false
+        if (!Reminders.error) {
+            win.listSnapshot = ""; win.listEditorOpen = false }
     }
     function emptyTitle() {
         return win.searchQuery.length > 0 ? qsTr("No matches")
@@ -548,6 +700,8 @@ GlassWindow {
         win.subDueId = sub.id
         win.subDueCurrent = sub.due || ""
         subDuePop.openAt(anchor)
+        Qt.callLater(function() {
+            win.focusMenuItem(subDueRepeater, 0) })
     }
     function pickerOpts(list) {
         var out = []
@@ -559,11 +713,19 @@ GlassWindow {
         win.pickerProp = prop; win.pickerOptions = options
         pickerPop.panelHeight = options.length * 32 + 24
         pickerPop.openAt(anchor)
+        Qt.callLater(function() {
+            var at = 0
+            for (var i = 0; i < options.length; ++i)
+                if (win[prop] === options[i].value) at = i
+            win.focusMenuItem(pickRepeater, at) })
     }
     GlassPopover { id: pickerPop; panelWidth: 230
         Column { anchors.fill: parent; spacing: 2
-            Repeater { model: win.pickerOptions
+            Repeater { id: pickRepeater; model: win.pickerOptions
                 Rectangle { id: pickOpt; required property var modelData
+                    required property int index
+                    Keys.onPressed: (e) => win.menuKey(e, pickRepeater,
+                                                       pickOpt.index)
                     width: parent.width; height: Theme.sidebarRow; radius: Theme.radiusRow
                     color: pickOptArea.pressed ? Theme.selection
                          : pickOptArea.containsMouse ? Theme.hover
@@ -600,12 +762,15 @@ GlassWindow {
                         onClicked: pickOpt.pick() } } } } }
     GlassPopover { id: subDuePop; panelWidth: 220; panelHeight: 152
         Column { anchors.fill: parent; spacing: 2
-            Repeater { model: [
+            Repeater { id: subDueRepeater; model: [
                     { label: qsTr("Today"), value: Reminders.dueToday() },
                     { label: qsTr("Tomorrow"), value: Reminders.dueTomorrow() },
                     { label: qsTr("Next Week"), value: Reminders.dueNextWeek() },
                     { label: qsTr("No Date"), value: "" } ]
                 Rectangle { id: subDueOpt; required property var modelData
+                    required property int index
+                    Keys.onPressed: (e) => win.menuKey(e, subDueRepeater,
+                                                       subDueOpt.index)
                     width: parent.width; height: Theme.sidebarRow; radius: Theme.radiusRow
                     color: subDueArea.pressed ? Theme.selection
                          : subDueArea.containsMouse ? Theme.hover
@@ -624,6 +789,11 @@ GlassWindow {
                     Accessible.role: Accessible.RadioButton
                     Accessible.focusable: true
                     Accessible.name: subDueOpt.modelData.label
+                    Accessible.checked:
+                        subDueOpt.modelData.value.length === 0
+                        ? win.subDueCurrent.length === 0
+                        : win.subDueCurrent.substring(0, 10)
+                          === subDueOpt.modelData.value.substring(0, 10)
                     Accessible.onPressAction: subDueOpt.pick()
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.right: parent.right
@@ -643,24 +813,37 @@ GlassWindow {
                     MouseArea { id: subDueArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: subDueOpt.pick() } } } } }
-    Shortcut { sequence: "Ctrl+N"; onActivated: win.openInspector(null) }
+    Shortcut { sequence: "Ctrl+N"; enabled: !win.anyDialogShown()
+               onActivated: win.openInspector(null) }
     Shortcut { sequence: "Ctrl+Alt+S"; onActivated: win.toggleSidebar() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+F"; enabled: !win.anyDialogShown()
+               onActivated: { searchField.forceActiveFocus()
+                              Qt.callLater(function() {
+                                  searchField.selectAll() }) } }
     Shortcut { sequence: "Delete"
                enabled: win.selectedId.length > 0 && !win.inspectorOpen
                         && !win.listEditorOpen
-                        && !deleteDialog.shown && !clearDialog.shown
-                        && win.focusIsBare()
+                        && !win.anyDialogShown()
+                        && (win.focusIsBare() || win.focusInSelectedRow())
                onActivated: win.askDelete(win.selectedId, "") }
     Shortcut { sequence: "Escape"
                enabled: (win.ctxOpen || win.inspectorOpen
-                         || win.listEditorOpen || win.dragging)
+                         || win.listEditorOpen || win.smartEditorOpen
+                         || win.dragging || win.searchQuery.length > 0)
                         && win.editingSubtaskId.length === 0
-                        && !deleteDialog.shown && !clearDialog.shown
-               onActivated: { win.cancelDrag(); win.cancelSubDrag()
-                              win.ctxOpen = false; win.inspectorOpen = false
-                              win.listEditorOpen = false
-                              win.contentItem.forceActiveFocus() } }
+                        && !win.anyDialogShown()
+               onActivated: {
+                   if (win.dragging || win.subDragging) {
+                       win.cancelDrag(); win.cancelSubDrag() }
+                   else if (win.ctxOpen) win.closeCtx()
+                   else if (win.inspectorOpen) win.requestCloseInspector()
+                   else if (win.listEditorOpen)
+                       win.requestCloseListEditor()
+                   else if (win.smartEditorOpen)
+                       win.requestCloseSmartEditor()
+                   else if (win.searchQuery.length > 0) {
+                       searchField.text = ""; win.searchQuery = "" }
+               } }
     // Keyboard reorder (accessibility twin of the drag handle):
     // move the selected reminder past its visible neighbour.
     // Manual sort only -- in a view sort this would silently do
@@ -668,12 +851,14 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Up"
                enabled: win.reorderable()
                         && win.selectedId.length > 0
-                        && !win.inspectorOpen && win.focusIsBare()
+                        && !win.inspectorOpen && !win.anyDialogShown()
+                        && (win.focusIsBare() || win.focusInSelectedRow())
                onActivated: win.moveById(win.selectedId, -1) }
     Shortcut { sequence: "Ctrl+Down"
                enabled: win.reorderable()
                         && win.selectedId.length > 0
-                        && !win.inspectorOpen && win.focusIsBare()
+                        && !win.inspectorOpen && !win.anyDialogShown()
+                        && (win.focusIsBare() || win.focusInSelectedRow())
                onActivated: win.moveById(win.selectedId, 1) }
 
     // Sidebar row: accent-tint selection pill, blue text when selected.
@@ -785,6 +970,7 @@ GlassWindow {
         Row { anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassTextField { id: searchField; width: 180
+                             clearButton: true
                              placeholder: qsTr("Search")
                              onTextChanged: win.searchQuery = text }
             GlassGroup {
@@ -799,11 +985,15 @@ GlassWindow {
                     onCloseClicked: win.close()
                     onMinimiseClicked: win.showMinimised()
                     onZoomClicked: win.toggleMaximised() }
-    GlassGroup { x: 78; y: 5; z: 60
+    GlassGroup { x: Qt.application.layoutDirection === Qt.RightToLeft
+                    ? parent.width - 78 - width : 78; y: 5; z: 60
         GlassSidebarToggle { sidebarOpen: win.sidebarOpen
             onToggled: win.toggleSidebar() } }
     Row {
         anchors.fill: parent
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
 
         // ================= Integrated sidebar =================
         Item { id: sidebarItem; visible: width > 1; clip: true
@@ -895,7 +1085,9 @@ GlassWindow {
                                         onClicked: smartCard.pick() }
                                     Accessible.role: Accessible.RadioButton
                                     Accessible.focusable: true
-                                    Accessible.name: modelData.label
+                                    Accessible.name: qsTr("%1, %2 reminders")
+                                        .arg(modelData.label)
+                                        .arg(win.countFor(modelData.id))
                                     Accessible.checked:
                                         win.mode === smartCard.modelData.id
                                     Accessible.onPressAction: smartCard.pick()
@@ -981,10 +1173,20 @@ GlassWindow {
                                         onClicked: win.openListEditor(listRow.modelData) }
                                     MouseArea { id: listArea; anchors.fill: parent
                                                 hoverEnabled: true; z: -1
-                                                onClicked: listRow.pick() }
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                onClicked: function(mouse) {
+                                                    if (mouse
+                                                            && mouse.button
+                                                               === Qt.RightButton)
+                                                        win.openListEditor(listRow.modelData)
+                                                    else listRow.pick() } }
+                                    GlassTooltip { text: listRow.modelData.name
+                                        shown: listArea.containsMouse }
                                     Accessible.role: Accessible.ListItem
                                     Accessible.focusable: true
-                                    Accessible.name: modelData.name
+                                    Accessible.name: qsTr("%1, %2 reminders")
+                                        .arg(modelData.name)
+                                        .arg(modelData.openCount)
                                     Accessible.onPressAction: listRow.pick()
                                 } }
                         }
@@ -1076,18 +1278,12 @@ GlassWindow {
                                     GlassButton { label: qsTr("Save"); primary: true
                                                   onClicked: win.saveList() }
                                     GlassButton { label: qsTr("Cancel")
-                                        onClicked: win.listEditorOpen = false } }
+                                        onClicked: win.requestCloseListEditor() } }
                                 GlassButton {
                                     visible: win.editingListId.length > 0
                                              && Reminders.lists.length > 1
                                     label: qsTr("Delete List"); danger: true
-                                    onClicked: {
-                                        var wasSelected = win.mode === "list"
-                                            && win.selectedListId === win.editingListId
-                                        Reminders.removeList(win.editingListId)
-                                        win.listEditorOpen = false
-                                        if (wasSelected) win.mode = "all"
-                                    } }
+                                    onClicked: deleteListDialog.open() }
                                 Text { visible: win.editingListId.length > 0
                                        width: parent.width; wrapMode: Text.Wrap
                                        text: qsTr("Deleting a list moves its reminders to your first list.")
@@ -1096,7 +1292,6 @@ GlassWindow {
                             }
                         }
                         Item { width: parent.width; height: 26
-                            visible: Reminders.smartLists.length > 0
                             GlassSidebarSection { text: qsTr("Smart Lists"); compact: true; inset: 8
                                            x: LayoutMirroring.enabled ? 36 : 0
                                            width: Math.max(0, parent.width - 36)
@@ -1124,7 +1319,9 @@ GlassWindow {
                                     Keys.onEnterPressed: smartRowArea.clicked(null)
                                     Accessible.role: Accessible.ListItem
                                     Accessible.focusable: true
-                                    Accessible.name: modelData.name
+                                    Accessible.name: qsTr("%1, %2 reminders")
+                                        .arg(modelData.name)
+                                        .arg(modelData.count)
                                     Accessible.onPressAction:
                                         smartRowArea.clicked(null)
                                     color: smartRowArea.pressed
@@ -1187,11 +1384,19 @@ GlassWindow {
                                         onClicked: win.openSmartEditor(smartRow.modelData) }
                                     MouseArea { id: smartRowArea; anchors.fill: parent
                                                 hoverEnabled: true; z: -1
-                                                onClicked: {
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                onClicked: function(mouse) {
+                                                    if (mouse
+                                                            && mouse.button
+                                                               === Qt.RightButton) {
+                                                        win.openSmartEditor(smartRow.modelData)
+                                                        return }
                                                     win.mode = "smart"
                                                     win.selectedSmartId = smartRow.modelData.id
                                                     win.selectedId = ""
                                                 } }
+                                    GlassTooltip { text: smartRow.modelData.name
+                                        shown: smartRowArea.containsMouse }
                                 } }
                         }
                         Rectangle {
@@ -1341,17 +1546,11 @@ GlassWindow {
                                     GlassButton { label: qsTr("Save"); primary: true
                                                   onClicked: win.saveSmart() }
                                     GlassButton { label: qsTr("Cancel")
-                                        onClicked: win.smartEditorOpen = false } }
+                                        onClicked: win.requestCloseSmartEditor() } }
                                 GlassButton {
                                     visible: win.editingSmartId.length > 0
                                     label: qsTr("Delete Smart List"); danger: true
-                                    onClicked: {
-                                        var wasSelected = win.mode === "smart"
-                                            && win.selectedSmartId === win.editingSmartId
-                                        Reminders.deleteSmartList(win.editingSmartId)
-                                        win.smartEditorOpen = false
-                                        if (wasSelected) win.mode = "all"
-                                    } }
+                                    onClicked: deleteSmartDialog.open() }
                                 Text { width: parent.width; wrapMode: Text.Wrap
                                        text: qsTr("Reminders matching every rule appear here automatically. Deleting a smart list never deletes reminders.")
                                        color: Theme.muted; font.family: Theme.font
@@ -1419,7 +1618,9 @@ GlassWindow {
                            }
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout
-                           width: parent.width; elide: Text.ElideRight } }
+                           width: parent.width; elide: Text.ElideRight
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text } }
                 // macOS grammar: a "Clear" text button, shown only
                 // when there is something to clear (0 Completed = none).
                 GlassGroup { anchors.right: parent.right
@@ -1468,6 +1669,19 @@ GlassWindow {
                                                 clearBtn.forceActiveFocus()
                                                 win.clearConfirmOpen = true } } } } }
 
+            Item { width: parent.width; height: 36
+                GlassSegmented { id: sortSegmented
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.margin
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 340
+                    options: [
+                        { label: qsTr("Manual"), value: "manual" },
+                        { label: qsTr("Due"), value: "due" },
+                        { label: qsTr("Title"), value: "title" },
+                        { label: qsTr("Priority"), value: "priority" } ]
+                    value: win.sortMode
+                    onChanged: function(v) { win.sortMode = v } } }
             Row { visible: win.mode !== "completed"
                   x: Theme.margin; width: parent.width - Theme.margin * 2
                   height: 44; spacing: 10
@@ -1488,6 +1702,8 @@ GlassWindow {
                    visible: win.mode !== "completed" && parsed.matched
                             && quickField.text.trim().length > 0
                    height: visible ? 20 : 0
+                Accessible.role: Accessible.StaticText
+                Accessible.name: quickPreview.parsed.summary
                 Text { anchors.left: parent.left
                        anchors.leftMargin: Theme.margin + 32
                        anchors.right: parent.right
@@ -1504,6 +1720,13 @@ GlassWindow {
                            ? win.dangerText : Theme.accentText
                        font.family: Theme.font
                        font.pixelSize: Theme.callout } }
+            Text { visible: win.quickFeedback.length > 0
+                   anchors.left: parent.left
+                   anchors.leftMargin: Theme.margin + 32
+                   text: win.quickFeedback; color: Theme.accentText
+                   font.family: Theme.font; font.pixelSize: Theme.callout
+                   Accessible.role: Accessible.AlertMessage
+                   Accessible.name: win.quickFeedback }
             Rectangle { anchors.left: parent.left
                         anchors.leftMargin: Theme.margin + 32
                         anchors.right: parent.right
@@ -1516,7 +1739,7 @@ GlassWindow {
                    // or the list bottom and the error line sit
                    // 52px below the window and the empty state
                    // centres visibly low.
-                   height: parent.height - Theme.toolbarHeight - 72 - 45
+                   height: parent.height - Theme.toolbarHeight - 72 - 45 - 36
                            - quickPreview.height
                            - (errorText.visible
                               ? errorText.implicitHeight + 8 : 0)
@@ -1547,6 +1770,9 @@ GlassWindow {
                                         id: remRow
                                         required property var modelData
                                         required property int index
+                                        property bool isRemRow: true
+                                        property string reminderId:
+                                            remRow.modelData.id
                                         width: rowsCol.width
                                         height: rowCol.implicitHeight + 20
                                         radius: Theme.radiusMedia
@@ -1560,6 +1786,32 @@ GlassWindow {
                                             win.openInspector(remRow.modelData)
                                         Keys.onEnterPressed:
                                             win.openInspector(remRow.modelData)
+                                        Keys.onUpPressed:
+                                            win.focusRowAt(remRow.index - 1)
+                                        Keys.onDownPressed:
+                                            win.focusRowAt(remRow.index + 1)
+                                        Keys.onHomePressed: win.focusRowAt(0)
+                                        Keys.onEndPressed:
+                                            win.focusRowAt(rowsRepeater.count - 1)
+                                        Keys.onSpacePressed:
+                                            Reminders.toggleDone(remRow.modelData.id)
+                                        Keys.onPressed: function(e) {
+                                            if (e.text.toLowerCase() === "f") {
+                                                Reminders.toggleFlag(remRow.modelData.id)
+                                                e.accepted = true }
+                                            else if (e.key === Qt.Key_Menu
+                                                     || (e.key === Qt.Key_F10
+                                                         && (e.modifiers
+                                                             & Qt.ShiftModifier))) {
+                                                var pt = remRow.mapToItem(
+                                                    win.contentItem, 24, 24)
+                                                win.ctxId = remRow.modelData.id
+                                                win.ctxFlagged = remRow.modelData.flagged
+                                                win.ctxDone = remRow.modelData.done
+                                                win.ctxInvoker = remRow
+                                                win.ctxX = pt.x; win.ctxY = pt.y
+                                                win.ctxOpen = true
+                                                e.accepted = true } }
                                         border.width: remRow.activeFocus
                                                       ? 1 : 0
                                         border.color: Theme.focusRing
@@ -1570,9 +1822,7 @@ GlassWindow {
                                             win.selectedId
                                                 === remRow.modelData.id
                                         Accessible.description:
-                                            remRow.modelData.dueLabel
-                                                ? remRow.modelData.dueLabel
-                                                : ""
+                                            win.rowSummary(remRow.modelData)
                                         Accessible.onPressAction:
                                             win.selectedId
                                                 = remRow.modelData.id
@@ -1585,6 +1835,9 @@ GlassWindow {
                                             ? Theme.selection
                                             : rowArea.containsMouse ? Theme.hover
                                                                     : "transparent"
+                                        GlassTooltip { text: remRow.modelData.title
+                                            shown: rowArea.containsMouse
+                                                   && rowTitle.truncated }
                                         MouseArea { id: rowArea
                                                     anchors.fill: parent
                                                     hoverEnabled: true; z: -1
@@ -1596,6 +1849,7 @@ GlassWindow {
                                                             win.ctxId = remRow.modelData.id
                                                             win.ctxFlagged = remRow.modelData.flagged
                                                             win.ctxDone = remRow.modelData.done
+                                                            win.ctxInvoker = remRow
                                                             win.ctxX = pt.x; win.ctxY = pt.y
                                                             win.ctxOpen = true } }
                                                     onDoubleClicked:
@@ -1618,7 +1872,7 @@ GlassWindow {
                                                 : remRow.modelData.listColor
                                             border.width: doneBox.activeFocus
                                                           ? 1 : 2
-                                            activeFocusOnTab: true
+                                            activeFocusOnTab: false
                                             onActiveFocusChanged: if (activeFocus)
                                                 win.revealFocus(doneBox)
                                             Keys.onSpacePressed:
@@ -1665,7 +1919,8 @@ GlassWindow {
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.subhead
                                                        font.weight: Font.DemiBold }
-                                                Text { text: remRow.modelData.title
+                                                Text { id: rowTitle
+                                                       text: remRow.modelData.title
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.fontSize
                                                        font.strikeout: remRow.modelData.done
@@ -1801,7 +2056,7 @@ GlassWindow {
                                                                 duration: Theme.fadeMs } }
                                                         border.width: flagBtn.activeFocus ? 1 : 0
                                                         border.color: Theme.focusRing
-                                                        activeFocusOnTab: true
+                                                        activeFocusOnTab: false
                                             onActiveFocusChanged: if (activeFocus)
                                                 win.revealFocus(flagBtn)
                                                         Keys.onSpacePressed:
@@ -1840,6 +2095,7 @@ GlassWindow {
                                                 Accessible.onPressAction:
                                                     Reminders.toggleFlag(remRow.modelData.id) }
                                             GlassIconButton { id: detailsBtn
+                                                activeFocusOnTab: false
                                                 icon: "info"
                                                 label: qsTr("Details")
                                                 implicitWidth: 28
@@ -1981,6 +2237,8 @@ GlassWindow {
                    anchors.left: parent.left
                    anchors.leftMargin: Theme.margin
                    text: Reminders.error; color: win.dangerText
+                   Accessible.role: Accessible.AlertMessage
+                   Accessible.name: Reminders.error
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    width: parent.width - 40; wrapMode: Text.Wrap }
         }
@@ -2011,7 +2269,7 @@ GlassWindow {
                                      anchors.verticalCenter: parent.verticalCenter
                             GlassIconButton { icon: "x"; label: qsTr("Close")
                                 implicitWidth: 28; implicitHeight: 24
-                                onClicked: win.inspectorOpen = false } } }
+                                onClicked: win.requestCloseInspector() } } }
                     GroupedSection { title: qsTr("Title")
                         Item { width: parent.width; height: 48
                             GlassTextField { id: titleField
@@ -2023,14 +2281,30 @@ GlassWindow {
                                 placeholder: qsTr("Reminder title")
                                 onAccepted: win.saveInspector() } } }
                     GroupedSection { title: qsTr("Notes")
-                        Item { width: parent.width; height: 48
-                            GlassTextField { id: notesField
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                anchors.right: parent.right
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                placeholder: qsTr("Add a note") } } }
+                        Item { width: parent.width; height: 76
+                            Rectangle { anchors.fill: parent
+                                        anchors.margins: 8
+                                        radius: Theme.radiusRow
+                                        color: Theme.grouped
+                                        border.width: notesField.activeFocus ? 1 : 0
+                                        border.color: Theme.focusRing
+                                TextEdit { id: notesField
+                                    anchors.fill: parent; anchors.margins: 8
+                                    wrapMode: TextEdit.Wrap
+                                    color: Theme.text
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize
+                                    Accessible.role: Accessible.EditableText
+                                    Accessible.name: qsTr("Notes") }
+                                Text { visible: notesField.text.length === 0
+                                       anchors.left: parent.left
+                                       anchors.leftMargin: 8
+                                       anchors.top: parent.top
+                                       anchors.topMargin: 8
+                                       text: qsTr("Add a note")
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize } } } }
                     GroupedSection { title: qsTr("Subtasks")
                         Column { id: subCol
                                  width: parent.width; spacing: 0
@@ -2344,9 +2618,10 @@ GlassWindow {
                                             label: qsTr("Delete subtask")
                                             implicitWidth: 24
                                             implicitHeight: 24
-                                            onClicked: Reminders.removeSubtask(
-                                                win.editingId,
-                                                subRow.modelData.id) } } } }
+                                            onClicked: {
+                                                win.pendingSubId = subRow.modelData.id
+                                                win.pendingSubTitle = subRow.modelData.title
+                                                deleteSubDialog.open() } } } } }
                             Item { visible: !win.creating
                                               && subRepeater.count > 0
                                    width: parent.width; height: 30
@@ -2367,9 +2642,7 @@ GlassWindow {
                                               anchors.rightMargin: 10
                                               anchors.verticalCenter: parent.verticalCenter
                                               label: qsTr("Clear Completed")
-                                              onClicked:
-                                                  Reminders.clearCompletedSubtasks(
-                                                      win.editingId) } }
+                                              onClicked: clearSubDialog.open() } }
                             Row { visible: !win.creating
                                   anchors.left: parent.left
                                   anchors.leftMargin: 10
@@ -2429,11 +2702,26 @@ GlassWindow {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 10
                                 width: parent.width - 20
-                                visible: win.editDateOn
+                                visible: win.editDateOn || activeFocus
                                 placeholder: qsTr("2026-12-20 09:30")
-                                onTextChanged: {
-                                    win.editDateOn = text.length >= 10
-                                    win.editTimeOn = text.length > 10 } }
+                                // Typing never hides the field:
+                                // editDateOn is toggle/segmented only.
+                                onTextChanged:
+                                    win.editTimeOn = text.length > 10 }
+                            Text { id: dueErrorText
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                width: parent.width - 20; wrapMode: Text.Wrap
+                                visible: win.editDateOn
+                                    && dueField.text.length > 0
+                                    && !/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/
+                                           .test(dueField.text)
+                                text: qsTr("Use YYYY-MM-DD or YYYY-MM-DD HH:MM.")
+                                color: win.dangerText
+                                font.family: Theme.font
+                                font.pixelSize: Theme.callout
+                                Accessible.role: Accessible.AlertMessage
+                                Accessible.name: text }
                             GlassSegmented {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 10
@@ -2445,6 +2733,8 @@ GlassWindow {
                                     { label: qsTr("None"), value: "none" } ]
                                 value: win.duePreset()
                                 onChanged: function(v) {
+                                    win.editDateOn = v !== "none"
+                                    if (v === "none") win.editTimeOn = false
                                     dueField.text = v === "today"
                                         ? Reminders.dueToday()
                                         : v === "tomorrow"
@@ -2479,10 +2769,11 @@ GlassWindow {
                                             Accessible.role: Accessible.ComboBox
                                             Accessible.focusable: true
                                             Accessible.name: qsTr("Repeat: %1")
-                                                .arg(win.editRepeat)
+                                                .arg(win.repeatLabel(win.editRepeat))
                                             Accessible.onPressAction:
                                                 repeatArea.clicked(null)
-                                    Text { anchors.centerIn: parent; text: win.editRepeat
+                                    Text { anchors.centerIn: parent
+                                           text: win.repeatLabel(win.editRepeat)
                                            width: Math.min(implicitWidth, 106)
                                            elide: Text.ElideRight
                                            horizontalAlignment: Text.AlignHCenter
@@ -2492,7 +2783,11 @@ GlassWindow {
                                         hoverEnabled: true
                                         onClicked: win.openPicker(repeatArea.parent,
                                             "editRepeat",
-                                            win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } }
+                                            [{ label: qsTr("Never"), value: "Never" },
+                                             { label: qsTr("Daily"), value: "Daily" },
+                                             { label: qsTr("Weekly"), value: "Weekly" },
+                                             { label: qsTr("Monthly"), value: "Monthly" },
+                                             { label: qsTr("Yearly"), value: "Yearly" }]) } } }
                             Row { anchors.left: parent.left; anchors.leftMargin: 10
                                   width: parent.width - 20
                                 Text { width: parent.width - 130; height: 26
@@ -2520,10 +2815,11 @@ GlassWindow {
                                             Accessible.role: Accessible.ComboBox
                                             Accessible.focusable: true
                                             Accessible.name: qsTr("Early Reminder: %1")
-                                                .arg(win.editEarly)
+                                                .arg(win.earlyLabel(win.editEarly))
                                             Accessible.onPressAction:
                                                 earlyArea.clicked(null)
-                                    Text { anchors.centerIn: parent; text: win.editEarly
+                                    Text { anchors.centerIn: parent
+                                           text: win.earlyLabel(win.editEarly)
                                            width: Math.min(implicitWidth, 106)
                                            elide: Text.ElideRight
                                            horizontalAlignment: Text.AlignHCenter
@@ -2533,8 +2829,11 @@ GlassWindow {
                                         hoverEnabled: true
                                         onClicked: win.openPicker(earlyArea.parent,
                                             "editEarly",
-                                            win.pickerOpts(["None","5 minutes before","15 minutes before",
-                                             "1 hour before","1 day before"])) } } }
+                                            [{ label: qsTr("None"), value: "None" },
+                                             { label: qsTr("5 minutes before"), value: "5 minutes before" },
+                                             { label: qsTr("15 minutes before"), value: "15 minutes before" },
+                                             { label: qsTr("1 hour before"), value: "1 hour before" },
+                                             { label: qsTr("1 day before"), value: "1 day before" }]) } } }
                             Text { anchors.left: parent.left; anchors.leftMargin: 10
                                    width: parent.width - 20; wrapMode: Text.Wrap
                                    text: qsTr("Completing a repeating reminder schedules its next occurrence. ")
@@ -2649,7 +2948,7 @@ GlassWindow {
                                       primary: true
                                       onClicked: win.saveInspector() }
                         GlassButton { label: qsTr("Cancel")
-                                      onClicked: win.inspectorOpen = false } }
+                                      onClicked: win.requestCloseInspector() } }
                     GlassButton { visible: !win.creating
                                   label: qsTr("Delete Reminder"); danger: true
                                   onClicked: win.askDelete(win.editingId,
@@ -2662,7 +2961,7 @@ GlassWindow {
     // Right-click menu on a reminder row
     MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: win.ctxOpen = false }
+                onClicked: win.closeCtx() }
     Rectangle { anchors.fill: ctxMenu; anchors.margins: -2
                 anchors.topMargin: 4; anchors.bottomMargin: -6
                 radius: Theme.radiusMenu + 2; color: Theme.shadowSoft
@@ -2676,13 +2975,16 @@ GlassWindow {
         border.color: Theme.hairline; border.width: 1
         opacity: win.ctxOpen ? 1 : 0
         scale: win.ctxOpen || Theme.reduceMotion ? 1 : 0.96
-        transformOrigin: Item.TopLeft
+        transformOrigin: Qt.application.layoutDirection === Qt.RightToLeft
+                         ? Item.TopRight : Item.TopLeft
+        onVisibleChanged: if (visible) Qt.callLater(function() {
+                              win.focusMenuItem(ctxRepeater, 0) })
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.menuInMs
             easing.type: Easing.OutCubic } }
         Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
-            Repeater { model: [
+            Repeater { id: ctxRepeater; model: [
                     { label: qsTr("Open Details"), id: "open" },
                     { label: qsTr("Add Subtask…"), id: "subtask" },
                     { label: win.ctxFlagged ? qsTr("Unflag")
@@ -2693,6 +2995,9 @@ GlassWindow {
                     { label: qsTr("Move Down"), id: "down" },
                     { label: qsTr("Delete Reminder"), id: "delete" } ]
                 Rectangle { id: ctxRow; required property var modelData
+                    required property int index
+                    Keys.onPressed: (e) => win.menuKey(e, ctxRepeater,
+                                                       ctxRow.index)
                     readonly property bool rowEnabled:
                         !((ctxRow.modelData.id === "up"
                            || ctxRow.modelData.id === "down")
@@ -2781,6 +3086,63 @@ GlassWindow {
         message: qsTr("Every completed reminder in all lists is deleted. This cannot be undone.")
         confirmLabel: qsTr("Clear"); cancelLabel: qsTr("Cancel")
         onConfirmed: Reminders.clearDone() }
+    GlassDialog { id: discardDialog
+        title: qsTr("Save changes?")
+        message: qsTr("You have unsaved changes.")
+        buttons: [{ label: qsTr("Save"), role: "primary", id: "save" },
+                  { label: qsTr("Discard"), role: "destructive",
+                    id: "discard" },
+                  { label: qsTr("Cancel"), role: "secondary",
+                    id: "cancel" }]
+        onButtonClicked: function(id) {
+            var action = win.pendingDiscardAction
+            var kind = win.pendingDiscardKind
+            win.pendingDiscardAction = null; win.pendingDiscardKind = ""
+            if (id === "cancel" || !action) return
+            if (id === "save") {
+                if (kind === "inspector") win.saveInspector()
+                else if (kind === "list") win.saveList()
+                else if (kind === "smart") win.saveSmart()
+                if (Reminders.error) return
+                if (kind === "inspector" && win.inspectorOpen) return
+                if (kind === "list" && win.listEditorOpen) return
+                if (kind === "smart" && win.smartEditorOpen) return
+            }
+            action() } }
+    GlassDialog { id: deleteListDialog; destructive: true
+        title: qsTr("Delete this list?")
+        message: qsTr("Deleting a list moves its reminders to your first list.")
+        confirmLabel: qsTr("Delete List"); cancelLabel: qsTr("Cancel")
+        onConfirmed: {
+            var wasSelected = win.mode === "list"
+                && win.selectedListId === win.editingListId
+            Reminders.removeList(win.editingListId)
+            win.listSnapshot = ""; win.listEditorOpen = false
+            if (wasSelected) win.mode = "all" } }
+    GlassDialog { id: deleteSmartDialog; destructive: true
+        title: qsTr("Delete this smart list?")
+        message: qsTr("Deleting a smart list never deletes reminders.")
+        confirmLabel: qsTr("Delete Smart List")
+        cancelLabel: qsTr("Cancel")
+        onConfirmed: {
+            var wasSelected = win.mode === "smart"
+                && win.selectedSmartId === win.editingSmartId
+            Reminders.deleteSmartList(win.editingSmartId)
+            win.smartSnapshot = ""; win.smartEditorOpen = false
+            if (wasSelected) win.mode = "all" } }
+    GlassDialog { id: deleteSubDialog; destructive: true
+        title: win.pendingSubTitle.length > 0
+               ? qsTr("Delete \u201c%1\u201d?").arg(win.pendingSubTitle)
+               : qsTr("Delete this subtask?")
+        message: qsTr("This cannot be undone.")
+        confirmLabel: qsTr("Delete"); cancelLabel: qsTr("Cancel")
+        onConfirmed: Reminders.removeSubtask(win.editingId,
+                                             win.pendingSubId) }
+    GlassDialog { id: clearSubDialog; destructive: true
+        title: qsTr("Clear completed subtasks?")
+        message: qsTr("Every completed subtask is deleted. This cannot be undone.")
+        confirmLabel: qsTr("Clear"); cancelLabel: qsTr("Cancel")
+        onConfirmed: Reminders.clearCompletedSubtasks(win.editingId) }
     Connections { target: win
         function onClearConfirmOpenChanged() {
             if (win.clearConfirmOpen) { clearDialog.open()

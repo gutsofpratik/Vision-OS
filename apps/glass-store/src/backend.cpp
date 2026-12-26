@@ -60,6 +60,27 @@ static bool sharedPrefBool(const QString& rowKey, bool fallback) {
         .value(QStringLiteral("glass-settings-team1/") + rowKey,
                fallback).toBool();
 }
+// Security batch955: Settings Privacy > App Management master
+// switch. App Management has no portal table, so Settings
+// enforces OFF against nothing (saved choice only); native
+// Store never read the switch, so install/remove/update,
+// local-file routing, source add/remove, permission edits,
+// queued retries and the weekly offload-unused uninstall
+// timer all still ran. Mirror Settings' privacyMasterOn()
+// exactly via sharedPrefBool (shared store first, legacy
+// Settings-local copy second, default on). Browse/search/
+// launch/update-check and System Update are not app
+// management and stay available (updates never stopped).
+static bool appManagementMasterOn() {
+    return sharedPrefBool(
+        QStringLiteral(
+            "privacy-cap-allow-apps-to-request-app-app-management"),
+        true);
+}
+static const QString kAppManagementOffNote = QStringLiteral(
+    "App Management is off in Settings, so Store can't install, "
+    "remove or update apps. Turn it on in Settings, under "
+    "Privacy, then try again. Nothing was changed.");
 // Short synchronous capture for nmcli/systemctl probes (install
 // clicks and startup reconcile only; never the streamed job proc).
 static bool runCaptureSync(const QString& exe, const QStringList& args,
@@ -1722,6 +1743,13 @@ QVariantList StoreBackend::lanes() const {
              QStringLiteral("experimental, CLI tools mainly; GUI/Metal not promised"))};
 }
 
+bool StoreBackend::masterOn() const { return appManagementMasterOn(); }
+bool StoreBackend::refuseIfMasterOff() {
+    if (appManagementMasterOn()) return false;
+    m_status = kAppManagementOffNote;
+    emit changed();
+    return true;
+}
 void StoreBackend::run(const QStringList& args, const QString& what,
                        const QString& exe, const QStringList& env) {
     const QString program = exe.isEmpty() ? m_exe : exe;
@@ -2118,6 +2146,7 @@ void StoreBackend::dryRun(const QString& remote, const QString& appId) {
         QStringLiteral("dry run of %1 from %2").arg(appId, remote));
 }
 void StoreBackend::install(const QString& remote, const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (remote.isEmpty()) {
         m_status = QStringLiteral("No Flatpak remote is known for %1 — not guessing one, nothing installed.").arg(appId);
         emit changed(); return;
@@ -2149,6 +2178,7 @@ QVariant StoreBackend::leftoverScan(const QString& appId) const {
             : QStringLiteral("No leftover data found in %1.").arg(dir)}});
 }
 void StoreBackend::uninstall(const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (!safeId(appId)) {
         m_status = QStringLiteral("refused: app id contains characters outside [A-Za-z0-9._-]");
         emit changed(); return;
@@ -2194,6 +2224,7 @@ void StoreBackend::checkUpdates() {
          QStringLiteral("--columns=name,application,version")}, QStringLiteral("update check"));
 }
 void StoreBackend::applyUpdates() {
+    if (refuseIfMasterOff()) return;
     m_pendingJobKind = QStringLiteral("update-all");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
@@ -2270,6 +2301,7 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
 }
 
 void StoreBackend::routeFile(const QString& rawPath) {
+    if (refuseIfMasterOff()) return;
     const QVariantMap v = analyseFile(rawPath).toMap();
     const QString path = v.value(QStringLiteral("path")).toString();
     const QString lane = v.value(QStringLiteral("lane")).toString();
@@ -2384,6 +2416,7 @@ void StoreBackend::refreshRemotes() {
          QStringLiteral("--columns=name,url")}, QStringLiteral("sources list"));
 }
 void StoreBackend::addRemote(const QString& name, const QString& url) {
+    if (refuseIfMasterOff()) return;
     const QString n = name.trimmed(), u = url.trimmed();
     const QUrl parsed(u);
     const bool urlOk = parsed.scheme() == QStringLiteral("https")
@@ -2398,6 +2431,7 @@ void StoreBackend::addRemote(const QString& name, const QString& url) {
         QStringLiteral("add source %1").arg(n));
 }
 void StoreBackend::removeRemote(const QString& name) {
+    if (refuseIfMasterOff()) return;
     if (!safeId(name)) {
         m_status = QStringLiteral("refused: unsafe source name"); emit changed(); return;
     }
@@ -2422,6 +2456,7 @@ void StoreBackend::launchApp(const QString& appId) {
     emit changed();
 }
 void StoreBackend::updateOne(const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (!safeId(appId)) {
         m_status = QStringLiteral("refused: unsafe app id"); emit changed(); return;
     }
@@ -2495,6 +2530,7 @@ void StoreBackend::dryRunApp(const QString& source, const QString& remote, const
             .arg(archTarget(remote, appId)), m_pacman);
 }
 void StoreBackend::installApp(const QString& source, const QString& remote, const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (source == QStringLiteral("Flatpak")) { install(remote, appId); return; }
     QString err;
     if (!checkArchIds(remote, appId, err)) { m_status = err; emit changed(); return; }
@@ -2530,6 +2566,7 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
         QStringLiteral("Arch install of %1").arg(archTarget(remote, appId)), pk);
 }
 void StoreBackend::reinstallApp(const QString& source, const QString& remote, const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (source == QStringLiteral("Flatpak")) {
         if (remote.isEmpty()) {
             m_status = QStringLiteral("No source is known for %1 — not guessing one.").arg(appId);
@@ -2569,6 +2606,7 @@ void StoreBackend::reinstallApp(const QString& source, const QString& remote, co
         QStringLiteral("Arch install of %1").arg(archTarget(remote, appId)), pk);
 }
 void StoreBackend::removeApp(const QString& source, const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (source == QStringLiteral("Flatpak")) { uninstall(appId); return; }
     if (source != QStringLiteral("Arch")) {
         m_status = QStringLiteral("Source for %1 is unknown — not guessing one, nothing removed.").arg(appId);
@@ -2592,6 +2630,7 @@ void StoreBackend::removeApp(const QString& source, const QString& appId) {
         QStringLiteral("Arch remove of %1").arg(appId), pk);
 }
 void StoreBackend::updateApp(const QString& source, const QString& appId) {
+    if (refuseIfMasterOff()) return;
     if (source == QStringLiteral("Flatpak")) { updateOne(appId); return; }
     if (source != QStringLiteral("Arch")) {
         m_status = QStringLiteral("Source for %1 is unknown — not guessing one.").arg(appId);
@@ -3026,8 +3065,12 @@ void StoreBackend::refreshDownloadPolicy(bool forceMetered,
     const bool offload = sharedPrefBool(
         QStringLiteral("apps-offload-unused-apps-automatically"),
         false);
-    bool dirty = allow != m_allowMetered || offload != m_offloadPref;
-    const bool offloadChanged = offload != m_offloadPref;
+    const bool master = appManagementMasterOn();
+    bool dirty = allow != m_allowMetered || offload != m_offloadPref
+        || master != m_appMgmtMaster;
+    const bool offloadChanged = offload != m_offloadPref
+        || master != m_appMgmtMaster;
+    m_appMgmtMaster = master;
     m_allowMetered = allow;
     m_offloadPref = offload;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -3202,6 +3245,18 @@ void StoreBackend::reconcileOffloadTimer() {
                  QStringLiteral("daemon-reload")}, out, err, 10000);
         return true;
     };
+    if (!appManagementMasterOn()) {
+        const bool had = removeUnits();
+        m_offloadStatus = had
+            ? QStringLiteral("App Management is off in Settings — "
+                             "the weekly offload timer was disabled "
+                             "and its units removed; nothing is "
+                             "uninstalled automatically.")
+            : QStringLiteral("App Management is off in Settings — "
+                             "no offload timer is installed and "
+                             "nothing is uninstalled automatically.");
+        return;
+    }
     if (!m_offloadPref) {
         const bool had = removeUnits();
         m_offloadStatus = had
@@ -3575,6 +3630,14 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
     const QString source = item.value(QStringLiteral("source")).toString();
     const QString remote = item.value(QStringLiteral("remote")).toString();
     const QString appId = item.value(QStringLiteral("appId")).toString();
+    // Master turned OFF after queueing: app jobs stay queued
+    // (never parked/failed); system-update is exempt.
+    if (kind != QStringLiteral("system-update")
+            && !appManagementMasterOn()) {
+        m_status = kAppManagementOffNote;
+        emit changed();
+        return false;
+    }
     m_activeQueueId = item.value(QStringLiteral("id")).toString();
     m_pendingJobKind = kind; m_pendingJobSource = source;
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
@@ -3668,6 +3731,10 @@ void StoreBackend::processQueue() {
     for (const QVariant& v : m_queue) {
         const QVariantMap item = v.toMap();
         if (!item.value(QStringLiteral("auto")).toBool()) continue;
+        if (item.value(QStringLiteral("kind")).toString()
+                != QStringLiteral("system-update")
+                && !appManagementMasterOn())
+            continue; // stays queued until master back on
         if (item.value(QStringLiteral("state")).toString() != QStringLiteral("queued"))
             continue;
         if (item.value(QStringLiteral("nextRetryAt")).toLongLong()
@@ -3836,6 +3903,7 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
     runNextPermissionStep();
 }
 void StoreBackend::setPermission(const QString& key, bool on) {
+    if (refuseIfMasterOff()) return;
     if (m_permBusy) {
         m_status = QStringLiteral("Permissions are still loading — "
                                   "wait a moment, then toggle again.");

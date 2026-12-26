@@ -58,6 +58,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
+#include "glasswallpaper.h"
 #include <QStandardPaths>
 #include <QTimer>
 #include <algorithm>
@@ -68,6 +70,22 @@
 #include <unistd.h>
 
 namespace {
+
+// Settings > Privacy > Reminders master switch (batch945): no
+// portal table enforces it, so the daemon reads it itself --
+// shared store first, legacy Settings-local copy second, on.
+bool remindersMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-reminders");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings st(QStringLiteral("GlassOS"),
+                 QStringLiteral("glass-settings"));
+    return st.value(QStringLiteral("glass-settings-team1/")
+                        + key.mid(10),
+                    true)
+        .toBool();
+}
 QString dataDir() {
     return QStandardPaths::writableLocation(
         QStandardPaths::AppDataLocation);
@@ -191,6 +209,7 @@ public:
 
     Q_SCRIPTABLE QString Ping() { return QStringLiteral("pong"); }
     Q_SCRIPTABLE QString Status() {
+        if (!remindersMasterOn()) { m_alerts.clear(); return QStringLiteral("reminders=off"); }
         const QDateTime now = QDateTime::currentDateTime();
         int due = 0;
         QDateTime next;
@@ -214,6 +233,10 @@ public:
 
     // --check: human-readable schedule + state, no firing.
     int check() {
+        if (!remindersMasterOn()) {
+            std::printf("Reminders is off in Settings; no reminders read\n");
+            return 0;
+        }
         const QDateTime now = QDateTime::currentDateTime();
         std::printf("data dir: %s\n", qPrintable(dataDir()));
         std::printf("reminders stored: %d (open with a due date: %d)\n",
@@ -306,6 +329,7 @@ private:
     // file is logged and treated as empty, never moved or rewritten
     // (the app owns recovery; the daemon must not fight it).
     void reload() {
+        if (!remindersMasterOn()) { m_alerts.clear(); m_stored = 0; m_openDated = 0; schedule(); return; }
         m_alerts.clear();
         m_stored = 0;
         m_openDated = 0;
@@ -512,6 +536,7 @@ private:
     }
 
     void tick() {
+        if (!remindersMasterOn()) { m_alerts.clear(); schedule(); return; }
         const QDateTime now = QDateTime::currentDateTime();
         bool stateChanged = false;
         for (const Alert& a : m_alerts) {
