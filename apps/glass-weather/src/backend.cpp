@@ -162,7 +162,7 @@ QString kindFor(int code) {
     case 71: case 73: case 75: case 77: case 85: case 86:
         return QStringLiteral("snow");
     case 95: case 96: case 99: return QStringLiteral("thunder");
-    default: return QStringLiteral("cloud");
+    default: return QStringLiteral("unknown");
     }
 }
 QString compassFor(double deg) {

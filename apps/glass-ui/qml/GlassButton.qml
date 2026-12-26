@@ -10,6 +10,7 @@ import QtQuick
 Rectangle {
     id: root
     property string label: ""
+    property string accessibleName: "" // AT override (batch447: "Apply Title")
     property color labelColor: "transparent" // override (destructive red text)
     property bool primary: false
     property bool danger: false
@@ -18,13 +19,29 @@ Rectangle {
     signal clicked()
     // Shared gates: prominent/focused each fed three bindings.
     readonly property bool _prominent: root.primary || root.danger
-    readonly property bool _focused: root.activeFocus && root.enabled
+    // Live gate (batch447 F3): hidden/opacity-0 ancestor (sheet
+    // faded out) must not stay clickable/keyable/AT-pressable or
+    // keep focus. Binding walk captures ancestor visible/opacity.
+    readonly property bool _live: {
+        if (!root.enabled || !root.visible || root.opacity <= 0)
+            return false
+        for (var n = root.parent; n; n = n.parent) {
+            if (n.visible === false || n.opacity === 0
+                    || n.enabled === false) return false
+        }
+        return true
+    }
+    on_LiveChanged: if (!root._live) {
+                        root._spaceHeld = false
+                        if (root.activeFocus) root.focus = false
+                    }
+    readonly property bool _focused: root.activeFocus && root._live
                                      && Theme.keyboardNavigation
     // mac press grammar: drag off a held button un-highlights it
     // (release outside already cancels); Space highlights on
     // key-down and fires on key-up, Esc/focus-loss cancels.
     property bool _spaceHeld: false
-    readonly property bool _pressed: root.enabled
+    readonly property bool _pressed: root._live
         && ((area.pressed && area.containsMouse) || root._spaceHeld)
     implicitWidth: text.implicitWidth + (root.small ? 24 : 30)
     implicitHeight: root.small ? Theme.buttonHSmall : Theme.buttonH
@@ -52,7 +69,7 @@ Rectangle {
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
-    activeFocusOnTab: root.enabled
+    activeFocusOnTab: root._live
     // One key handler for Space/Return/Enter (was three).
     onActiveFocusChanged: {
         if (root.activeFocus) Theme.noteFocusArrival()
@@ -61,7 +78,7 @@ Rectangle {
     onEnabledChanged: if (!root.enabled) root._spaceHeld = false
     Keys.onPressed: event => {
         Theme.noteKeyboard()
-        if (!root.enabled) return
+        if (!root._live) return
         if (event.key === Qt.Key_Escape && root._spaceHeld) {
             root._spaceHeld = false; event.accepted = true; return
         }
@@ -76,7 +93,7 @@ Rectangle {
     }
     Keys.onReleased: event => {
         if (event.key !== Qt.Key_Space || event.isAutoRepeat) return
-        if (root._spaceHeld && root.enabled) root.clicked()
+        if (root._spaceHeld && root._live) root.clicked()
         root._spaceHeld = false; event.accepted = true
     }
     // No pill shadow (Pratik Dec 24): rim/hairline only.
@@ -110,12 +127,15 @@ Rectangle {
            font.weight: Font.DemiBold }
     MouseArea { id: area; anchors.fill: parent
                 preventStealing: true
-                hoverEnabled: root.enabled // no hover delivery while disabled
-                enabled: root.enabled
+                hoverEnabled: root._live // no hover delivery while disabled
+                enabled: root._live
                 cursorShape: Qt.ArrowCursor // mac: buttons keep the arrow
                 onClicked: { Theme.noteMouseFocus()
                              if (!root.activeFocus) root.forceActiveFocus()
                              root.clicked() } }
-    Accessible.role: Accessible.Button; Accessible.name: root.label
-    Accessible.onPressAction: if (root.enabled) root.clicked()
+    Accessible.role: Accessible.Button
+    Accessible.name: root.accessibleName.length > 0
+                     ? root.accessibleName : root.label
+    Accessible.ignored: !root._live
+    Accessible.onPressAction: if (root._live) root.clicked()
 }

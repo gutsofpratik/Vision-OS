@@ -877,12 +877,10 @@ private:
     }
 
     // --- RTC wake-from-suspend -----------------------------------------
-    QString wakealarmPath() const {
-        const QString env = QString::fromLocal8Bit(
-            qgetenv("GLASS_ALARMD_WAKEALARM"));
-        return env.isEmpty()
-            ? QStringLiteral("/sys/class/rtc/rtc0/wakealarm") : env;
-    }
+    // Batch496: env override is harness-temp-only
+    // (alarmstore.h alarmdWakealarmPath); production is
+    // always the real RTC node this truncating write hits.
+    QString wakealarmPath() const { return alarmdWakealarmPath(); }
     qint64 readWakealarm() const {
         QFile f(wakealarmPath());
         if (!f.open(QIODevice::ReadOnly)) return -1;
@@ -1136,7 +1134,8 @@ int main(int argc, char* argv[]) {
                     "GLASS_ALARM_SOUND, GLASS_ALARM_SOUND_DIR,\n"
                     "GLASS_ALARMD_MISSED_WINDOW_MIN (default 15),\n"
                     "GLASS_ALARMD_RING_SECONDS (default 300),\n"
-                    "GLASS_ALARMD_RTC=off, GLASS_ALARMD_WAKEALARM,\n"
+                    "GLASS_ALARMD_RTC=off, GLASS_ALARMD_WAKEALARM (temp fake\n"
+                    "under GLASS_CLOCK_TEST_HARNESS=1 only),\n"
                     "GLASS_ALARMD_SYSTEMD_RUN / _SYSTEMCTL / _RTCWAKE\n"
                     "(helper path overrides: trusted-dir only, or temp fake\n"
                     "under GLASS_CLOCK_TEST_HARNESS=1; \"off\" disables).\n"
@@ -1232,11 +1231,7 @@ int main(int argc, char* argv[]) {
                     qPrintable(remindAt.isValid()
                                    ? remindAt.toString(Qt::ISODate)
                                    : QStringLiteral("-")));
-        const QString wakePath = QString::fromLocal8Bit(
-                                     qgetenv("GLASS_ALARMD_WAKEALARM"))
-                                     .isEmpty()
-            ? QStringLiteral("/sys/class/rtc/rtc0/wakealarm")
-            : QString::fromLocal8Bit(qgetenv("GLASS_ALARMD_WAKEALARM"));
+        const QString wakePath = alarmdWakealarmPath();
         QFile wf(wakePath);
         if (wf.open(QIODevice::ReadOnly)) {
             const qint64 epoch = QString::fromUtf8(wf.readAll())

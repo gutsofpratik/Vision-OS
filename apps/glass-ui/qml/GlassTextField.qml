@@ -35,6 +35,23 @@ Rectangle {
     readonly property bool _showClear: root._reserveClear
         && (input.activeFocus || hoverArea.containsMouse)
     signal accepted()
+    // Live gate (batch447 F3): a focused field under a hidden /
+    // opacity-0 ancestor must not keep typing invisibly; drop
+    // focus and leave Tab/AT until live again. Binding walk
+    // captures ancestor visible/opacity/enabled.
+    readonly property bool _live: {
+        if (!root.enabled || !root.visible || root.opacity <= 0)
+            return false
+        for (var n = root.parent; n; n = n.parent) {
+            if (n.visible === false || n.opacity === 0
+                    || n.enabled === false) return false
+        }
+        return true
+    }
+    on_LiveChanged: if (!root._live) {
+                        if (input.activeFocus) input.focus = false
+                        if (root.activeFocus) root.focus = false
+                    }
     // Edit-menu compat (Team7 polish8): GlassWindow's Edit fallback
     // calls these on the focused item; forward to the inner input.
     function copy() { input.copy() }
@@ -44,8 +61,8 @@ Rectangle {
     function undo() { input.undo() }
     function redo() { input.redo() }
     function clear() { input.text = "" }
-    activeFocusOnTab: root.enabled
-    onActiveFocusChanged: if (activeFocus && root.enabled)
+    activeFocusOnTab: root._live
+    onActiveFocusChanged: if (activeFocus && root._live)
                               input.forceActiveFocus()
     implicitWidth: 220
     implicitHeight: Theme.fieldH
@@ -88,7 +105,7 @@ Rectangle {
         anchors.rightMargin: root._reserveClear ? 28 : Theme.space10
         verticalAlignment: TextInput.AlignVCenter
         clip: true
-        enabled: root.enabled
+        enabled: root._live
         color: root.enabled ? Theme.text : Theme.disabledText
         font.family: Theme.font
         font.pixelSize: Theme.fontSize
@@ -128,6 +145,7 @@ Rectangle {
         MouseArea {
             anchors.fill: parent
             anchors.margins: -6
+            enabled: root._live
             cursorShape: Qt.ArrowCursor
             onClicked: {
                 input.text = ""
@@ -145,5 +163,6 @@ Rectangle {
         cursorShape: root.enabled ? Qt.IBeamCursor : Qt.ArrowCursor
     }
     Accessible.role: Accessible.EditableText
+    Accessible.ignored: !root._live
     Accessible.name: root.label.length > 0 ? root.label : root.placeholder
 }

@@ -33,7 +33,8 @@ Overrides for tests/debugging: `GLASS_CLOCK_DATA_DIR`,
 `GLASS_ALARMS_FILE`, `GLASS_ALARM_SOUND`, `GLASS_ALARM_SOUND_DIR`,
 `GLASS_ALARMD_MISSED_WINDOW_MIN` (default 15),
 `GLASS_ALARMD_RING_SECONDS` (default 300), `GLASS_ALARMD_RTC=off`,
-`GLASS_ALARMD_WAKEALARM` (wakealarm path),
+`GLASS_ALARMD_WAKEALARM` (wakealarm path; temp regular file under
+`GLASS_CLOCK_TEST_HARNESS=1` only, else the real RTC node — batch496),
 `GLASS_ALARMD_SYSTEMD_RUN` / `GLASS_ALARMD_SYSTEMCTL` /
 `GLASS_ALARMD_RTCWAKE` (helper path, or `off` to disable a route;
 players/helpers are trusted-system-dir only, never PATH-resolved —

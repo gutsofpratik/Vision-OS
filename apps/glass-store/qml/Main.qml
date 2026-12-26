@@ -232,18 +232,65 @@ GlassWindow {
     }
 
     component LaneBadge: Rectangle {
+        id: badge
         property string lane: "Linux"
         property int score: -1
-        width: badgeText.implicitWidth + 14; height: 18; radius: 9
-        color: Qt.rgba(win.laneColor(lane).r, win.laneColor(lane).g,
-                       win.laneColor(lane).b, 0.16)
-        border.width: 1
-        border.color: Qt.rgba(win.laneColor(lane).r, win.laneColor(lane).g,
-                              win.laneColor(lane).b, 0.38)
+        // Normalise once (testing414 F3): strip bidi/control
+        // chars, trim, match case-insensitively to a canonical
+        // lane; empty/unknown hides the badge instead of an
+        // orphan " · 50/100" pill or a danger-red guess.
+        readonly property string canonicalLane: {
+            const clean = String(lane).replace(
+                /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,
+                "").trim().toLowerCase()
+            return clean === "linux" ? "Linux"
+                 : clean === "windows" ? "Windows"
+                 : clean === "android" ? "Android"
+                 : clean === "macos" ? "macOS" : ""
+        }
+        // Score clamped for display (F4); negative = no score.
+        readonly property int shownScore: score >= 0
+                                          ? Math.min(100, score) : -1
+        // laneColor returns a string; Qt.color it before reading
+        // .r/.g/.b or every lane tints black (F1).
+        readonly property color laneCol: Qt.color(
+                                             win.laneColor(canonicalLane))
+        readonly property string meaning: canonicalLane === "" ? ""
+            : qsTr("%1 compatibility").arg(canonicalLane)
+              + (shownScore >= 0
+                 ? qsTr(", score %1 out of 100").arg(shownScore) : "")
+        visible: canonicalLane !== ""
+        width: Math.min(badgeText.implicitWidth + 14, 180)
+        height: 18; radius: 9
+        opacity: enabled ? 1 : 0.45
+        // Reduce Transparency / Increase Contrast (F7): solid
+        // tint + stronger, wider border, mirroring Theme.
+        color: Qt.rgba(laneCol.r, laneCol.g, laneCol.b,
+                       Theme.solidGlass ? 0.32 : 0.16)
+        border.width: Theme.increaseContrast ? 2 : 1
+        border.color: Qt.rgba(laneCol.r, laneCol.g, laneCol.b,
+                              Theme.increaseContrast ? 0.85 : 0.38)
+        Accessible.role: Accessible.StaticText
+        Accessible.name: meaning
         Text { id: badgeText; anchors.centerIn: parent
-               text: parent.lane + (parent.score >= 0 ? " · " + parent.score + "/100" : "")
+               width: Math.min(implicitWidth, badge.width - 14)
+               elide: Text.ElideRight; clip: true
+               Accessible.ignored: true
+               text: badge.canonicalLane
+                     + (badge.shownScore >= 0
+                        ? " · " + badge.shownScore + "/100" : "")
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.caption; font.weight: Font.DemiBold }
+        // Hover explains lane + score (F2); NoButton so clicks
+        // and wheel still fall through to the row. No clip on
+        // the pill itself or the tooltip above it is clipped;
+        // the elided, width-capped text cannot overflow (F5).
+        MouseArea { id: hoverArea; anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                    Accessible.ignored: true }
+        GlassTooltip { text: badge.meaning
+                       shown: hoverArea.containsMouse && badge.enabled }
     }
     // App tile: the real AppStream icon when metadata resolved one
     // (local cached/stock file or the catalog's remote icon); otherwise
@@ -253,48 +300,242 @@ GlassWindow {
         id: appTile
         property string name: ""
         property string iconSource: ""
-        width: 52; height: 52; radius: Theme.radiusMedia; clip: true
+        // Fallback identity from the name (testing409 F1): a stable
+        // hash picks an original gradient pair and the initial is
+        // the mark, store glyph secondary — unresolved apps no
+        // longer all show the same generic tile.
+        readonly property int _hash: {
+            var h = 0, s = name || ""
+            for (var i = 0; i < s.length; i++)
+                h = ((h << 5) - h + s.charCodeAt(i)) | 0
+            return Math.abs(h)
+        }
+        readonly property var _palette: [
+            ["#5e5ce6", "#bf5af2"], ["#0a5cff", "#00a3c8"],
+            ["#00875a", "#00a3c8"], ["#c93400", "#e8590c"],
+            ["#a4133c", "#e53888"], ["#6d28d9", "#2563eb"],
+            ["#b45309", "#92400e"], ["#0f766e", "#155e75"]]
+        readonly property color _tileA: _palette[_hash % _palette.length][0]
+        readonly property color _tileB: _palette[_hash % _palette.length][1]
+        readonly property string _initial: {
+            var s = (name || "").trim()
+            for (var i = 0; i < s.length; i++)
+                if (/[A-Za-z0-9]/.test(s[i])) return s[i].toUpperCase()
+            return s.length ? s[0].toUpperCase() : ""
+        }
+        // Transparent-icon guard (F3): a Ready icon whose painted
+        // pixels are all but invisible is treated as unresolved.
+        property bool _iconBlank: false
+        property bool _iconChecked: false
+        property string _checkedSource: ""
+        readonly property bool _iconShown: iconImg.status === Image.Ready
+                                           && _iconChecked && !_iconBlank
+        readonly property real _r: Math.min(radius, width / 2, height / 2)
+        property real _pulse: 1
+        width: 52; height: 52
+        radius: Math.min(Theme.radiusMedia, width / 2, height / 2)
+        clip: true
         color: Theme.grouped
-        border.width: 1; border.color: Theme.hairline
-        GlassIcon { anchors.centerIn: parent; name: "store"
-                    width: parent.width * 0.42; height: width
-                    color: Theme.muted
-                    visible: iconImg.status !== Image.Ready }
-        Image { id: iconImg; anchors.fill: parent
+        // Decorative beside the row/detail title that names the
+        // app; never an unnamed AT node (F4), never a Tab stop,
+        // pointer falls through to the row (no MouseArea).
+        Accessible.ignored: true
+        // Disabled rows dim the whole tile (F5).
+        opacity: enabled ? 1 : 0.45
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        onIconSourceChanged: {
+            _iconChecked = false; _iconBlank = false; _checkedSource = ""
+            if (iconSource) iconCanvas.loadImage(iconSource)
+            iconCanvas.requestPaint()
+        }
+        onWidthChanged: iconCanvas.requestPaint()
+        onHeightChanged: iconCanvas.requestPaint()
+        Component.onCompleted: if (iconSource) iconCanvas.loadImage(iconSource)
+        // Loading pulses the glyph; error/missing stay steady (F5).
+        SequentialAnimation {
+            running: iconImg.status === Image.Loading && !Theme.reduceMotion
+            loops: Animation.Infinite
+            onRunningChanged: if (!running) appTile._pulse = 1
+            NumberAnimation { target: appTile; property: "_pulse"
+                              from: 1; to: 0.35; duration: 500 }
+            NumberAnimation { target: appTile; property: "_pulse"
+                              from: 0.35; to: 1; duration: 500 }
+        }
+        Item { id: fallback; anchors.fill: parent
+               opacity: appTile._iconShown ? 0 : 1
+               visible: !appTile._iconShown || opacity > 0
+               Behavior on opacity { NumberAnimation {
+                   duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+            Rectangle { anchors.fill: parent; radius: appTile._r
+                        Accessible.ignored: true
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: appTile._tileA }
+                            GradientStop { position: 1; color: appTile._tileB } } }
+            Text { objectName: "fallbackInitial"
+                   anchors.centerIn: parent
+                   anchors.verticalCenterOffset: -Math.min(parent.width,
+                       parent.height) * 0.07
+                   text: appTile._initial
+                   visible: text !== ""
+                   color: "white"; font.family: Theme.font
+                   font.pixelSize: Math.max(10, Math.round(
+                       Math.min(parent.width, parent.height) * 0.42))
+                   font.weight: Font.Bold
+                   opacity: iconImg.status === Image.Loading ? 0.8 : 1
+                   Accessible.ignored: true }
+            GlassIcon { objectName: "fallbackGlyph"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: appTile._initial === ""
+                           ? (parent.height - height) / 2
+                           : parent.height - height
+                             - Math.max(3, parent.height * 0.07)
+                        name: "store"
+                        width: Math.max(8, Math.min(parent.width,
+                            parent.height) * 0.24)
+                        height: width
+                        color: Qt.rgba(1, 1, 1, 0.85)
+                        opacity: appTile._pulse
+                        Accessible.ignored: true }
+        }
+        Image { id: iconImg; objectName: "iconImage"
+                anchors.fill: parent
                 source: appTile.iconSource
-                sourceSize.width: 256; sourceSize.height: 256
+                // Decode at tile size x DPR, capped (F6), not a
+                // fixed 256 for every 52/56/88 tile.
+                sourceSize.width: Math.min(256, Math.max(1, Math.round(
+                    appTile.width * Screen.devicePixelRatio)))
+                sourceSize.height: Math.min(256, Math.max(1, Math.round(
+                    appTile.height * Screen.devicePixelRatio)))
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true; cache: true
-                visible: status === Image.Ready }
+                smooth: true; mipmap: true
+                visible: false
+                Accessible.ignored: true }
+        // The icon paints clipped to the rounded tile inset by the
+        // hairline, so opaque square icons keep rounded corners
+        // (F2); crossfades in on Ready, instant under Reduce
+        // Motion (F5). Alpha is sampled once per source (F3);
+        // remote icons that cannot be sampled are assumed painted.
+        Canvas { id: iconCanvas; objectName: "iconCanvas"
+                 anchors.fill: parent
+                 opacity: appTile._iconShown ? 1 : 0
+                 Behavior on opacity { NumberAnimation {
+                     duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+                 Accessible.ignored: true
+                 onImageLoaded: requestPaint()
+                 onPaint: {
+                     var ctx = getContext("2d")
+                     ctx.clearRect(0, 0, width, height)
+                     if (!appTile.iconSource
+                             || !isImageLoaded(appTile.iconSource)) return
+                     var iw = iconImg.implicitWidth
+                     var ih = iconImg.implicitHeight
+                     if (iw <= 0 || ih <= 0) return
+                     var s = Math.min(Math.max(1, width - 2) / iw,
+                                      Math.max(1, height - 2) / ih)
+                     var dw = iw * s, dh = ih * s
+                     var r = Math.max(0, appTile._r - 1)
+                     ctx.save(); ctx.beginPath()
+                     ctx.moveTo(1 + r, 1)
+                     ctx.lineTo(width - 1 - r, 1)
+                     ctx.arcTo(width - 1, 1, width - 1, 1 + r, r)
+                     ctx.lineTo(width - 1, height - 1 - r)
+                     ctx.arcTo(width - 1, height - 1, width - 1 - r,
+                               height - 1, r)
+                     ctx.lineTo(1 + r, height - 1)
+                     ctx.arcTo(1, height - 1, 1, height - 1 - r, r)
+                     ctx.lineTo(1, 1 + r)
+                     ctx.arcTo(1, 1, 1 + r, 1, r)
+                     ctx.closePath(); ctx.clip()
+                     ctx.drawImage(appTile.iconSource,
+                                   (width - dw) / 2, (height - dh) / 2,
+                                   dw, dh)
+                     ctx.restore()
+                     if (appTile._checkedSource !== appTile.iconSource) {
+                         var blank = false
+                         try {
+                             var data = ctx.getImageData(0, 0, width,
+                                                         height).data
+                             var maxA = 0
+                             for (var i = 3; i < data.length; i += 16) {
+                                 if (data[i] > maxA) maxA = data[i]
+                                 if (maxA >= 24) break
+                             }
+                             blank = maxA < 24
+                         } catch (e) { blank = false }
+                         appTile._checkedSource = appTile.iconSource
+                         appTile._iconBlank = blank
+                         appTile._iconChecked = true
+                     }
+                 } }
+        // Hairline above the icon, rounded (F2).
+        Rectangle { anchors.fill: parent; radius: appTile._r
+                    color: "transparent"
+                    border.width: 1; border.color: Theme.hairline
+                    Accessible.ignored: true }
     }
     component ProgressRing: Item {
         property int value: -1
+        // AT verb per call site (busyLabel); the install sheet's
+        // "Downloading" is only the default (testing404 F3).
+        property string label: qsTr("Downloading")
+        readonly property int shownValue: value < 0 ? -1
+                                          : Math.min(100, value)
+        readonly property bool spinning: value < 0 && !Theme.reduceMotion
+                                         && visible && enabled
         width: 44; height: 44
+        opacity: enabled ? 1 : 0.45
+        // Determinate / Reduce Motion / hidden / disabled all leave
+        // the arc at the top, never frozen at a spin angle (F1/F4).
+        onSpinningChanged: if (!spinning) ring.rotation = 0
+        onValueChanged: ring.requestPaint()
+        onEnabledChanged: ring.requestPaint()
         Canvas { id: ring; anchors.fill: parent
             onPaint: {
                 const ctx = getContext("2d"); ctx.clearRect(0,0,width,height)
-                ctx.lineWidth = 4; ctx.lineCap = "round"
+                const d = Math.min(width, height)
+                ctx.lineWidth = Math.max(1, Math.min(4, d/8))
+                ctx.lineCap = "round"
+                const radius = Math.max(0, d/2 - ctx.lineWidth/2 - 2)
                 ctx.strokeStyle = Theme.separator
-                ctx.beginPath(); ctx.arc(width/2,height/2,width/2-4,0,Math.PI*2); ctx.stroke()
-                ctx.strokeStyle = Theme.accent
-                const frac = parent.value >= 0 ? parent.value/100 : 0.3
+                ctx.beginPath(); ctx.arc(width/2,height/2,radius,0,Math.PI*2); ctx.stroke()
+                ctx.strokeStyle = parent.enabled ? Theme.accent
+                                                 : Theme.disabledGlyph
+                const frac = parent.shownValue >= 0 ? parent.shownValue/100 : 0.3
                 ctx.beginPath()
-                ctx.arc(width/2,height/2,width/2-4,-Math.PI/2,-Math.PI/2+Math.PI*2*frac)
+                ctx.arc(width/2,height/2,radius,-Math.PI/2,-Math.PI/2+Math.PI*2*frac)
                 ctx.stroke()
             }
-            Connections { target: ring.parent
-                          function onValueChanged() { ring.requestPaint() } }
+            // Theme/accent/contrast flips repaint live, incl. the
+            // startup dark-default -> Prefs.dark apply (F2).
+            Connections { target: Theme
+                          function onDarkChanged() { ring.requestPaint() }
+                          function onAccentChanged() { ring.requestPaint() }
+                          function onIncreaseContrastChanged() { ring.requestPaint() } }
             RotationAnimation on rotation {
-                running: ring.parent.value < 0 && !Theme.reduceMotion
+                running: ring.parent.spinning
                 from: 0; to: 360; duration: 1100
                 loops: Animation.Infinite } }
         Text { anchors.centerIn: parent
-               visible: parent.value >= 0
-               text: parent.value + "%"; color: Theme.text
-               font.family: Theme.font; font.pixelSize: 10
+               // Mini rings (34px toolbar) carry no % label, like
+               // macOS; larger rings scale it (F5).
+               visible: parent.shownValue >= 0
+                        && Math.min(parent.width, parent.height) >= 40
+               text: parent.shownValue + "%"
+               color: parent.enabled ? Theme.text : Theme.disabledText
+               font.family: Theme.font
+               font.pixelSize: Math.max(8, Math.round(
+                   Math.min(parent.width, parent.height) * 10 / 44))
                font.weight: Font.DemiBold }
+        // Swallow left clicks so the surface behind a busy ring is
+        // not activated; wheel still reaches the scroller (F6).
+        MouseArea { anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton }
         Accessible.role: Accessible.ProgressBar
-        Accessible.name: qsTr("Downloading")
+        Accessible.name: label
+        Accessible.description: shownValue >= 0
+                                ? qsTr("%1%").arg(shownValue)
+                                : qsTr("In progress")
     }
     component GetPill: Rectangle {
         property string label: qsTr("Get")
@@ -537,6 +778,9 @@ GlassWindow {
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
                 ProgressRing { value: Store.progress
+                               label: Store.busyLabel ? Store.busyLabel
+                                                      : qsTr("Working\u2026")
+                               visible: busyCluster.visible
                                width: 34; height: 34
                                anchors.verticalCenter: parent.verticalCenter }
                 GlassGroup { visible: Store.cancellable
@@ -728,7 +972,8 @@ GlassWindow {
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
                                     LaneBadge { id: laneBadge
-                                                visible: row.modelData.lane !== "Linux"
+                                                visible: laneBadge.canonicalLane !== ""
+                                                         && laneBadge.canonicalLane !== "Linux"
                                                 lane: row.modelData.lane
                                                 score: row.modelData.score
                                                 anchors.verticalCenter: parent.verticalCenter } }
@@ -939,7 +1184,10 @@ GlassWindow {
                             onClicked: Store.removeApp(win.sourceOf(win.detailApp),
                                                        (win.detailApp || {}).appId) } }
                     Row { visible: Store.busy; spacing: 12
-                        ProgressRing { value: Store.progress }
+                        ProgressRing { value: Store.progress
+                                       label: Store.busyLabel ? Store.busyLabel
+                                                              : qsTr("Working\u2026")
+                                       visible: Store.busy }
                         Text { anchors.verticalCenter: parent.verticalCenter
                                text: Store.busyLabel; color: Theme.muted
                                font.family: Theme.font
@@ -1331,7 +1579,10 @@ GlassWindow {
                                                 ? qsTr("This is the cached list — check again when you're online to be sure.")
                                                 : qsTr("Arch system packages are checked read-only (checkupdates). App updates are under Updates.") } } }
                     Row { visible: Store.busy; spacing: 12
-                        ProgressRing { value: Store.progress }
+                        ProgressRing { value: Store.progress
+                                       label: Store.busyLabel ? Store.busyLabel
+                                                              : qsTr("Working\u2026")
+                                       visible: Store.busy }
                         Text { anchors.verticalCenter: parent.verticalCenter
                                text: Store.busyLabel; color: Theme.muted
                                font.family: Theme.font
@@ -1687,7 +1938,9 @@ GlassWindow {
                                font.pixelSize: Theme.callout } } } }
             Row { visible: win.installing; spacing: 14
                   anchors.horizontalCenter: parent.horizontalCenter
-                ProgressRing { value: Store.progress; width: 56; height: 56 }
+                ProgressRing { value: Store.progress; width: 56; height: 56
+                               label: qsTr("Downloading")
+                               visible: win.installing }
                 Column { anchors.verticalCenter: parent.verticalCenter; spacing: 2
                     Text { text: qsTr("Downloading…"); color: Theme.text
                            font.family: Theme.font

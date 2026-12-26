@@ -1767,36 +1767,123 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
     // code required once one exists) or unlock-then-disable
     // from the lock toggle. The code goes to the backend's
     // salted hash and is cleared from the fields either way.
+    // PassField (batch367, testing364 F1-F7): same three fields,
+    // GlassTextField grammar (soft-rect radiusField/fieldH, 2px
+    // appAccent ring+glow, Theme.selection, accent caret, hover
+    // step, disabled tokens) with the AT identity on the focused
+    // input itself. Digits-only is enforced (validator + filter),
+    // never hint-only; hidden/disabled/empty-label rows are inert
+    // and cannot hold focus; Return emits accepted for the sheet's
+    // primary button; width shrinks with its container.
     component PassField: Row {
         id: pf
         property string label: ""
         property alias text: pfInput.text
+        signal accepted()
         spacing: 12
-        Text { text: pf.label; color: Theme.text; width: 118
+        width: parent && parent.width > 0
+               ? Math.min(362, parent.width) : 362
+        readonly property bool _ancestorsVisible: {
+            var p = pf
+            while (p) { if (!p.visible) return false; p = p.parent }
+            return true }
+        readonly property bool _live: pf.label.length > 0
+            && pf._ancestorsVisible && pf.enabled
+        readonly property real _labelW: pf.width >= 362 ? 118
+            : Math.max(64, Math.round(pf.width * 0.32))
+        readonly property real _fieldW:
+            Math.max(80, pf.width - pf._labelW - pf.spacing)
+        function _focusFromMouse() {
+            if (!pf._live) return
+            Theme.noteMouseFocus(); pfInput.forceActiveFocus() }
+        Text { text: pf.label; width: pf._labelW
+               color: pf._live ? Theme.text : Theme.disabledText
                elide: Text.ElideRight
                horizontalAlignment: Text.AlignRight
                anchors.verticalCenter: parent.verticalCenter
                font.family: Theme.font
-               font.pixelSize: Theme.fontSize }
-        Rectangle { width: 232; height: 30; radius: 15
-            color: Theme.capsule; border.width: 1
-            border.color: pfInput.activeFocus ? Theme.focusRing
-                                              : Theme.hairline
+               font.pixelSize: Theme.fontSize
+               MouseArea { anchors.fill: parent
+                   cursorShape: pf._live ? Qt.IBeamCursor
+                                         : Qt.ArrowCursor
+                   onClicked: pf._focusFromMouse() } }
+        Rectangle { id: pfField; width: pf._fieldW
+            height: Theme.fieldH; radius: Theme.radiusField
+            color: !pf._live ? Theme.disabledCapsule
+                 : pfInput.activeFocus ? Theme.content
+                 : pfHover.containsMouse ? Theme.capsuleHover
+                 : Theme.capsule
+            border.width: pfInput.activeFocus && pf._live ? 2 : 1
+            border.color: pfInput.activeFocus && pf._live
+                          ? Theme.appAccent
+                        : pfHover.containsMouse && pf._live
+                          ? Theme.separator : Theme.hairline
+            Behavior on color {
+                ColorAnimation { duration: Theme.hoverMs } }
+            Behavior on border.color {
+                ColorAnimation { duration: Theme.hoverMs } }
+            Rectangle { anchors.fill: parent; anchors.margins: -3
+                radius: pfField.radius + 3; color: "transparent"
+                border.width: 3
+                border.color: Qt.rgba(Theme.appAccent.r,
+                    Theme.appAccent.g, Theme.appAccent.b, 0.28)
+                visible: pfInput.activeFocus && pf._live; z: -1 }
+            MouseArea { anchors.fill: parent
+                cursorShape: pf._live ? Qt.IBeamCursor
+                                      : Qt.ArrowCursor
+                onClicked: function(m) {
+                    pf._focusFromMouse()
+                    if (pf._live)
+                        pfInput.cursorPosition =
+                            m.x < pfField.width / 2
+                            ? 0 : pfInput.text.length } }
             TextInput { id: pfInput; anchors.fill: parent
-                anchors.leftMargin: 12; anchors.rightMargin: 12
+                anchors.leftMargin: Theme.space10
+                anchors.rightMargin: Theme.space10
                 verticalAlignment: TextInput.AlignVCenter
                 clip: true; echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhDigitsOnly
                 maximumLength: 8
-                color: Theme.text; font.family: Theme.font
-                font.pixelSize: Theme.fontSize }
-            Text { visible: pfInput.text.length === 0
-                anchors.left: parent.left
-                anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("4–8 digits"); color: Theme.muted
+                validator: RegularExpressionValidator {
+                    regularExpression: /^[0-9]{0,8}$/ }
+                enabled: pf._live
+                activeFocusOnTab: pf._live
+                color: pf._live ? Theme.text : Theme.disabledText
+                selectionColor: Theme.selection
+                selectedTextColor: Theme.text
                 font.family: Theme.font
-                font.pixelSize: Theme.fontSize } } }
+                font.pixelSize: Theme.fontSize
+                cursorDelegate: Rectangle { width: 2
+                    color: Theme.appAccent
+                    visible: pfInput.activeFocus }
+                Accessible.role: Accessible.EditableText
+                Accessible.name: pf.label
+                Accessible.description:
+                    qsTr("Passcode, 4 to 8 digits")
+                Accessible.focusable: pf._live
+                property bool _filtering: false
+                onTextChanged: {
+                    if (pfInput._filtering) return
+                    var c = pfInput.text.replace(/[^0-9]/g, "")
+                    if (c.length > 8) c = c.slice(0, 8)
+                    if (c !== pfInput.text) {
+                        pfInput._filtering = true
+                        pfInput.text = c
+                        pfInput._filtering = false } }
+                onAccepted: if (pf._live) pf.accepted() }
+            Text { visible: pfInput.text.length === 0
+                x: Theme.space10
+                width: pfField.width - 2 * Theme.space10
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                text: qsTr("4\u20138 digits")
+                color: pf._live ? Theme.muted : Theme.disabledText
+                font.family: Theme.font
+                font.pixelSize: Theme.fontSize }
+            MouseArea { id: pfHover; anchors.fill: parent
+                hoverEnabled: true; acceptedButtons: Qt.NoButton
+                cursorShape: pf._live ? Qt.IBeamCursor
+                                      : Qt.ArrowCursor } } }
     GlassSheet { id: passcodeSheet
         title: passcodeSheet.mode === "unlock"
                ? qsTr("Unlock Screen Time")
@@ -1815,13 +1902,19 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
             PassField { id: stCurrent
                 visible: Backend.screenTimePasscodeSet
                 label: passcodeSheet.mode === "unlock"
-                       ? qsTr("Passcode") : qsTr("Current") }
+                       ? qsTr("Passcode") : qsTr("Current")
+                onAccepted: if (passPrimary.enabled)
+                                passPrimary.clicked() }
             PassField { id: stNew
                 visible: passcodeSheet.mode === "set"
-                label: qsTr("New passcode") }
+                label: qsTr("New passcode")
+                onAccepted: if (passPrimary.enabled)
+                                passPrimary.clicked() }
             PassField { id: stNew2
                 visible: passcodeSheet.mode === "set"
-                label: qsTr("Verify") }
+                label: qsTr("Verify")
+                onAccepted: if (passPrimary.enabled)
+                                passPrimary.clicked() }
             Text { width: parent.width; wrapMode: Text.WordWrap
                    text: passcodeSheet.mode === "unlock"
                        ? qsTr("Enter the passcode to turn the lock off. While locked, Downtime, restrictions and web-content changes are refused.")
@@ -1847,7 +1940,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 stCurrent.text, "")) {
                             passcodeSheet.clearFields()
                             passcodeSheet.close() } } }
-                GlassButton { primary: true
+                GlassButton { id: passPrimary; primary: true
                     label: passcodeSheet.mode === "unlock"
                            ? qsTr("Unlock")
                            : Backend.screenTimePasscodeSet

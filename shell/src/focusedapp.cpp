@@ -1,5 +1,6 @@
 #include "focusedapp.h"
 #include "trustedtool.h"
+#include "glassqa.h"
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -440,7 +441,9 @@ FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
         bus.registerService(QStringLiteral("com.canonical.AppMenu.Registrar"));
     }
     const QString qa = QString::fromLocal8Bit(qgetenv("GLASS_QA_FOCUSED"));
-    if (!qa.isEmpty()) applyQaFixture(qa);
+    // batch481: offscreen QA only; leaked env must not spoof
+    // the focused app/menus in a real session.
+    if (!qa.isEmpty() && glassQaHooksArmed()) applyQaFixture(qa);
 }
 
 void FocusedApp::setIdentity(const QString& appId,

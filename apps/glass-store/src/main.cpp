@@ -7,6 +7,7 @@
 #include "glassresident.h"
 #include "glassfont.h"
 #include "backend.h"
+#include "storeqa.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
@@ -25,8 +26,7 @@ int main(int argc, char* argv[]) {
     if (engine.rootObjects().isEmpty()) return 1;
     // Dev/QA hook: GLASS_STORE_PAGE=system|updates|... opens that page
     // (used for offscreen screenshots; no effect when unset).
-    const QString page = QProcessEnvironment::systemEnvironment()
-                             .value(QStringLiteral("GLASS_STORE_PAGE"));
+    const QString page = storeQaEnv("GLASS_STORE_PAGE");
     if (!page.isEmpty())
         engine.rootObjects().first()->setProperty("page", page);
     glassInstallScreenshotHook(engine);

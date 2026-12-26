@@ -297,6 +297,9 @@ public:
     Q_INVOKABLE bool isArchiveEntryPath(const QString& path) const;
     Q_INVOKABLE bool batchRename(const QStringList& paths, const QString& base, int startAt);
     Q_INVOKABLE void copyPathText(const QStringList& paths);
+    // Get Info MetaRow click/right-click copy (batch487):
+    // full value verbatim; empty refused, no false notice.
+    Q_INVOKABLE bool copyText(const QString& text);
     Q_INVOKABLE bool makeAlias(const QStringList& paths); // symlink "<name> alias"
     Q_INVOKABLE bool openTerminalHere();
     Q_INVOKABLE bool emptyTrash();

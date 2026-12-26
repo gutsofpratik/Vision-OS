@@ -405,30 +405,137 @@ GlassWindow {
     }
 
     // One label/value line in the stats card; value right-aligned in a
-    // tabular mono so figures line up column-wise.
+    // tabular mono so figures line up column-wise (batch492,
+    // testing489 F1-F5): truncated label/value shows the full text
+    // in a GlassTooltip and click/right-click copies the full value
+    // (wheel rejected so any enclosing Flickable still scrolls);
+    // AT reads one StaticText "Label, value"; disabled dims on the
+    // disabled tokens; both-empty collapses; widths clamped and
+    // under 160px the label stacks above the value; RTL mirrors.
     component StatRow: Item {
+        id: stat
         property string label: ""
         property string value: ""
         property bool strong: false
-        height: strong ? 34 : 28
-        Text { id: statLabel
-               anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-               // Label takes what it needs (capped); the value gets
-               // the rest, so "Load Average" figures never clip.
-               width: Math.min(parent.width * 0.44,
-                               statLabel.implicitWidth + 4)
+        // Call sites toggle this instead of visible so the
+        // both-empty collapse below is never overridden.
+        property bool shown: true
+        function clean(t) {
+            return String(t === null || t === undefined ? "" : t)
+                .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+        }
+        // Tooltip text wrapped to card width: the shared pill
+        // centres on the row, so a one-line long value pill
+        // would lose both ends. Break at spaces, <=42 chars.
+        function tipWrap(t) {
+            if (t.length <= 42) return t
+            var parts = t.split(/(?<= )/)
+            var lines = [], cur = ""
+            for (var i = 0; i < parts.length; i++) {
+                var seg = parts[i]
+                while (seg.length > 42) {
+                    if (cur.length > 0) { lines.push(cur); cur = "" }
+                    lines.push(seg.slice(0, 42)); seg = seg.slice(42)
+                }
+                if (cur.length + seg.length > 42 && cur.length > 0) {
+                    lines.push(cur); cur = seg
+                } else cur += seg
+            }
+            if (cur.length > 0) lines.push(cur)
+            return lines.join("\n")
+        }
+        readonly property string _label: clean(label)
+        readonly property string _value: clean(value)
+        readonly property bool _empty: _label.length === 0
+                                       && _value.length === 0
+        readonly property bool _stacked: width < 160
+        readonly property bool _rtl: LayoutMirroring.enabled
+        readonly property bool _live: visible && opacity > 0.01
+                                      && enabled && !_empty
+        readonly property real _labelW: _stacked
+            ? Math.max(0, width)
+            : Math.max(0, Math.min(width * 0.44,
+                                   statLabel.implicitWidth + 4))
+        readonly property real _valueW: _stacked
+            ? Math.max(0, width)
+            : Math.max(0, width - _labelW - 8)
+        height: _empty ? 0
+            : _stacked ? statLabel.height + statValue.height + 2
+                       : (strong ? 34 : 28)
+        visible: shown && !_empty
+        LayoutMirroring.childrenInherit: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: _label.length > 0 && _value.length > 0
+            ? qsTr("%1, %2").arg(_label).arg(_value)
+            : (_label.length > 0 ? _label : _value)
+        Accessible.onPressAction: stat.copyValue()
+        function copyValue() {
+            if (!stat._live || stat.value.length === 0) return
+            if (typeof Mon !== "undefined" && Mon.copyText)
+                Mon.copyText(stat.value)
+        }
+        Text { id: statLabel; text: stat._label
+               textFormat: Text.PlainText
+               visible: stat._label.length > 0
+               // Label takes what it needs (capped); the value
+               // gets the rest, so "Load Average" figures
+               // never clip.
+               width: stat._labelW; maximumLineCount: 1
+               x: stat._stacked ? 0
+                  : stat._rtl ? Math.max(0, stat.width - stat._labelW)
+                              : 0
+               y: stat._stacked ? 0
+                  : Math.max(0, (stat.height - height) / 2)
                elide: Text.ElideRight
-               text: parent.label; color: Theme.muted
+               horizontalAlignment: stat._rtl && !stat._stacked
+                   ? Text.AlignRight : Text.AlignLeft
+               color: stat.enabled ? Theme.muted
+                                   : Theme.disabledText
                font.family: Theme.font
-               font.pixelSize: parent.strong ? Theme.fontSize : Theme.callout }
-        Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-               width: parent.width - statLabel.width - 8
-               elide: Text.ElideRight
-               horizontalAlignment: Text.AlignRight
-               text: parent.value; color: Theme.text
+               font.pixelSize: stat.strong ? Theme.fontSize
+                                           : Theme.callout
+               Accessible.ignored: true }
+        Text { id: statValue; text: stat._value
+               textFormat: Text.PlainText
+               visible: stat._value.length > 0
+               width: stat._valueW; maximumLineCount: 1
+               x: stat._stacked ? 0
+                  : stat._rtl ? 0 : stat._labelW + 8
+               y: stat._stacked ? statLabel.height + 2
+                  : Math.max(0, (stat.height - height) / 2)
+               // Middle-elide a long figure so both the leading
+               // magnitude and the tail units survive.
+               elide: Text.ElideMiddle
+               horizontalAlignment: stat._stacked
+                   ? (stat._rtl ? Text.AlignRight : Text.AlignLeft)
+                   : (stat._rtl ? Text.AlignLeft : Text.AlignRight)
+               color: stat.enabled ? Theme.text
+                                   : Theme.disabledGlyph
                font.family: Theme.monoFont
-               font.pixelSize: parent.strong ? Theme.title3 : Theme.callout
-               font.weight: parent.strong ? Font.DemiBold : Font.Normal }
+               font.pixelSize: stat.strong ? Theme.title3
+                                           : Theme.callout
+               font.weight: stat.strong ? Font.DemiBold
+                                        : Font.Normal
+               Accessible.ignored: true }
+        MouseArea { id: statArea; anchors.fill: parent
+            enabled: stat._live
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: Qt.IBeamCursor
+            onClicked: stat.copyValue()
+            // Never swallow the wheel: enclosing scroll
+            // areas must keep scrolling over rows.
+            onWheel: function(wheel) { wheel.accepted = false }
+            Accessible.ignored: true }
+        GlassTooltip {
+            text: stat.tipWrap(statLabel.truncated
+                      && statValue.truncated
+                ? stat._label + ": " + stat._value
+                : statLabel.truncated ? stat._label
+                : statValue.truncated ? stat._value : "")
+            shown: stat._live && statArea.containsMouse
+                   && (statLabel.truncated
+                       || statValue.truncated) }
     }
 
     // ---- Pure content ground: white light / near-black dark ---------
@@ -1251,13 +1358,13 @@ GlassWindow {
                             color: Theme.separator }
                 Column { width: 244; anchors.verticalCenter: parent.verticalCenter
                     // CPU: Threads / Processes lead, load + uptime follow.
-                    StatRow { visible: win.tab === "cpu"; width: 244; strong: true
+                    StatRow { shown: win.tab === "cpu"; width: 244; strong: true
                               label: qsTr("Threads"); value: String(Mon.threadCount) }
-                    StatRow { visible: win.tab === "cpu"; width: 244; strong: true
+                    StatRow { shown: win.tab === "cpu"; width: 244; strong: true
                               label: qsTr("Processes"); value: String(Mon.processCount) }
-                    StatRow { visible: win.tab === "cpu"; width: 244
+                    StatRow { shown: win.tab === "cpu"; width: 244
                               label: qsTr("Load Average"); value: Mon.loadAverage }
-                    StatRow { visible: win.tab === "cpu"; width: 244
+                    StatRow { shown: win.tab === "cpu"; width: 244
                               label: qsTr("Uptime"); value: Mon.uptime }
                     Repeater { model: win.tab === "cpu" ? [] : win.stats().slice(3)
                         delegate: StatRow { required property var modelData

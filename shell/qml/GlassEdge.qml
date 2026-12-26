@@ -14,12 +14,17 @@ Item {
     property int radius: Theme.cardRadius
     property bool strong: false
     readonly property int _r1: Math.max(0, root.radius - 1)
-    readonly property int _rimMargin: Math.max(6, root.radius)
+    // Capped at half the width: on small controls (slider knob
+    // 22 wide r10, ToggleTile circle 38 r19) an uncapped margin
+    // made the rim width negative and the rim vanished.
+    readonly property int _rimMargin: Math.min(
+        Math.max(6, root.radius), Math.max(0, root.width / 2))
     Loader { anchors.fill: parent
         active: !Theme.reduceTransparency
         sourceComponent: Item {
             Rectangle { x: 1; y: 1
-                width: parent.width - 2; height: parent.height - 2
+                width: Math.max(0, parent.width - 2)
+                height: Math.max(0, parent.height - 2)
                 radius: root._r1
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: Theme.cardSheen }
@@ -27,11 +32,12 @@ Item {
                     GradientStop { position: 1.0; color: Theme.controlShade }
                 } }
             Rectangle { x: 1; y: 1
-                width: parent.width - 2; height: parent.height - 2
+                width: Math.max(0, parent.width - 2)
+                height: Math.max(0, parent.height - 2)
                 radius: root._r1; color: "transparent"
                 border.width: 1; border.color: Theme.innerGlow }
             Rectangle { x: root._rimMargin; y: 1
-                width: parent.width - root._rimMargin * 2
+                width: Math.max(0, parent.width - root._rimMargin * 2)
                 height: 1
                 gradient: Gradient { orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "transparent" }
@@ -45,8 +51,8 @@ Item {
             // Bottom rim shade, same fade as the top rim (GlassPanel
             // parity: a card lit only from above reads flat-bottomed).
             Rectangle { x: root._rimMargin
-                y: parent.height - 2
-                width: parent.width - root._rimMargin * 2
+                y: Math.max(0, parent.height - 2)
+                width: Math.max(0, parent.width - root._rimMargin * 2)
                 height: 1
                 gradient: Gradient { orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "transparent" }
@@ -57,11 +63,24 @@ Item {
                 // flat clear, no reflection): specular arcs
                 // wrapping all four corners, brightest top,
                 // fading down sides, faint bottom counter-arc.
-                // Static Canvas, resize paint only -- Dock
+                // Static Canvas, repaint on resize/radius/theme only -- Dock
                 // magnification/panel springs cannot jank on it.
-                Canvas { anchors.fill: parent
+                Canvas { id: cornerCanvas; anchors.fill: parent
                     onWidthChanged: requestPaint()
                     onHeightChanged: requestPaint()
+                    // onPaint reads root.radius + Theme.light/
+                    // increaseContrast: repaint when they flip
+                    // live (Control Centre appearance toggle,
+                    // Dock/pill radius bindings), not only on
+                    // resize -- stale corner alpha/geometry.
+                    Connections { target: root
+                        function onRadiusChanged() {
+                            cornerCanvas.requestPaint() } }
+                    Connections { target: Theme
+                        function onLightChanged() {
+                            cornerCanvas.requestPaint() }
+                        function onIncreaseContrastChanged() {
+                            cornerCanvas.requestPaint() } }
                     onPaint: {
                         var ctx = getContext("2d"); ctx.reset()
                         var r = Math.max(2, root.radius - 1)
@@ -81,7 +100,9 @@ Item {
                                     : 1 - 0.6 * t0
                                 ctx.strokeStyle = "rgba(255,255,255,"
                                     + (corners[c][3] * fade
-                                       * (Theme.light ? 1 : 0.75)) + ")"
+                                       * (Theme.light ? 1 : 0.75)
+                                       * (Theme.increaseContrast
+                                          ? 1.4 : 1)) + ")"
                                 ctx.beginPath()
                                 ctx.arc(corners[c][0], corners[c][1], r,
                                         corners[c][2] + t0 * Math.PI / 2,

@@ -338,6 +338,9 @@ Flickable {
         property string value: ""
         property string valueId: ""
         property bool enabled: true
+        // Add-style pickers (no current value, batch442 F1):
+        // arrows must open the menu, never instantly pick.
+        property bool pickOnArrow: true
         // Row-label context for AT: the value alone ("On",
         // "100%") does not say which setting this is.
         property string label: ""
@@ -391,8 +394,27 @@ Flickable {
                 if (String(list[i]) === want) return i
             return -1
         }
+        // Live gate (batch442 F5): custom `enabled` shadows
+        // Item.enabled, so ancestor disabled/hidden/opacity-0
+        // must be walked explicitly for mouse/keys/AT.
+        function _live() {
+            if (!pk.enabled || !pk.visible || pk.opacity <= 0)
+                return false
+            for (var n = pk.parent; n; n = n.parent) {
+                if (n.visible === false || n.opacity === 0)
+                    return false
+                if (n.enabled === false) return false
+            }
+            return true
+        }
+        onEnabledChanged: if (!pk.enabled && pk.activeFocus)
+                              pk.focus = false
+        onVisibleChanged: if (!pk.visible && pk.activeFocus)
+                              pk.focus = false
+        onOpacityChanged: if (pk.opacity <= 0 && pk.activeFocus)
+                              pk.focus = false
         function pickAt(i) {
-            if (!pk.enabled || pk.options.length === 0) return
+            if (!pk._live() || pk.options.length === 0) return
             var n = pk.options.length
             var idx = ((i % n) + n) % n
             pk.picked(pk.optionIds.length > idx
@@ -400,7 +422,7 @@ Flickable {
                       : String(pk.options[idx]))
         }
         function openMenu() {
-            if (!pk.enabled || pk.options.length === 0) return
+            if (!pk._live() || pk.options.length === 0) return
             menu.model = pk.options.map((o, i) => ({
                 label: String(o),
                 id: pk.optionIds.length > i ? String(pk.optionIds[i])
@@ -432,8 +454,14 @@ Flickable {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
-        Keys.onDownPressed: pk.pickAt(pk.currentIndex() + 1)
-        Keys.onUpPressed: pk.pickAt(pk.currentIndex() - 1)
+        Keys.onDownPressed: {
+            if (!pk.pickOnArrow || pk.currentIndex() < 0)
+                pk.openMenu()
+            else pk.pickAt(pk.currentIndex() + 1) }
+        Keys.onUpPressed: {
+            if (!pk.pickOnArrow || pk.currentIndex() < 0)
+                pk.openMenu()
+            else pk.pickAt(pk.currentIndex() - 1) }
         Accessible.role: Accessible.ComboBox
         Accessible.name: pk.label.length > 0
             ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
@@ -1183,112 +1211,278 @@ Flickable {
         spacing: 6
         property string removeName: ""
         property string removeFile: ""
+        property int removeIndex: -1
+        // One live gate (batch442 F5): disabled/hidden/opacity-0
+        // section is faded, inert to mouse/keys/AT, drops focus.
+        readonly property bool _live: loginSec.enabled
+            && loginSec.visible && loginSec.opacity > 0
+        property bool _refreshBusy: false
+        property string _pendingFocusKind: ""
+        property string _pendingFocusFile: ""
+        property int _pendingFocusIndex: -1
         readonly property var addable: {
             var have = {}
-            for (var i = 0; i < Backend.loginItems.length; ++i)
-                have[Backend.loginItems[i].fileName] = true
-            return Backend.loginApps.filter(a => !have[a.id])
+            var items = Backend.loginItems || []
+            for (var i = 0; i < items.length; ++i)
+                if (items[i] && items[i].fileName)
+                    have[items[i].fileName] = true
+            return (Backend.loginApps || []).filter(
+                a => a && a.id && a.name && !have[a.id])
         }
+        // Duplicate app names disambiguated by id (batch442 F7).
+        readonly property var addableLabels: {
+            var counts = {}
+            for (var i = 0; i < loginSec.addable.length; ++i)
+                counts[loginSec.addable[i].name] =
+                    (counts[loginSec.addable[i].name] || 0) + 1
+            return loginSec.addable.map(a => counts[a.name] > 1
+                ? qsTr("%1 (%2)").arg(a.name).arg(a.id) : a.name)
+        }
+        function _queueFocus(kind, file, index) {
+            loginSec._pendingFocusKind = kind
+            loginSec._pendingFocusFile = file || ""
+            loginSec._pendingFocusIndex = index === undefined
+                ? -1 : index
+            Qt.callLater(loginSec._applyFocus)
+        }
+        function _applyFocus() {
+            var kind = loginSec._pendingFocusKind
+            if (kind.length === 0 || !loginSec._live) return
+            loginSec._pendingFocusKind = ""
+            if (kind === "picker") { loginPicker.forceActiveFocus(); return }
+            var fallback = null
+            for (var i = 0; i < loginRepeater.count; ++i) {
+                var row = loginRepeater.itemAt(i)
+                if (!row) continue
+                var ctl = kind === "remove" ? row.removeRef
+                                            : row.toggleRef
+                if (ctl && ctl.visible && !fallback) fallback = ctl
+                if (row.fileKey === loginSec._pendingFocusFile
+                        && ctl && ctl.visible) {
+                    ctl.forceActiveFocus(); return
+                }
+            }
+            // Removed row: same index if it exists, else first
+            // control, else Add picker / Refresh (batch442 F3).
+            var idx = Math.min(loginSec._pendingFocusIndex,
+                               loginRepeater.count - 1)
+            if (idx >= 0) {
+                var r2 = loginRepeater.itemAt(idx)
+                var c2 = r2 ? (r2.toggleRef && r2.toggleRef.visible
+                               ? r2.toggleRef : r2.removeRef) : null
+                if (c2 && c2.visible) { c2.forceActiveFocus(); return }
+            }
+            if (fallback) { fallback.forceActiveFocus(); return }
+            if (loginPicker.enabled) loginPicker.forceActiveFocus()
+            else loginRefresh.forceActiveFocus()
+        }
+        Connections { target: Backend
+            function onLoginChanged() {
+                if (loginSec._pendingFocusKind.length > 0)
+                    Qt.callLater(loginSec._applyFocus) } }
+        on_LiveChanged: {
+            if (loginSec._live) return
+            var w = loginSec.Window.window
+            var item = w ? w.activeFocusItem : null
+            for (var n = item; n; n = n.parent)
+                if (n === loginSec) { item.focus = false; break }
+        }
+        Timer { id: loginRefreshLatch; interval: 600
+                onTriggered: loginSec._refreshBusy = false }
         Row { width: parent.width
-            Text { text: qsTr("Open at Login"); color: Theme.muted
+            Text { text: qsTr("Open at Login")
+                   color: loginSec._live ? Theme.muted
+                                         : Theme.disabledText
                    width: parent.width - loginRefresh.width
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14
                    anchors.verticalCenter: parent.verticalCenter }
             GlassButton { id: loginRefresh; label: qsTr("Refresh")
-                          onClicked: Backend.refreshLoginItems() } }
-        Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                          enabled: loginSec._live
+                              && !loginSec._refreshBusy
+                          onClicked: {
+                              if (!loginSec._live
+                                      || loginSec._refreshBusy) return
+                              loginSec._refreshBusy = true
+                              loginRefreshLatch.restart()
+                              Backend.refreshLoginItems() } } }
+        Rectangle { width: parent.width; radius: 12
+            color: loginSec._live ? Theme.grouped
+                                  : Theme.disabledCapsule
             border.color: Theme.separator; border.width: 1
             implicitHeight: loginCol.implicitHeight
             Column { id: loginCol; width: parent.width
-                Text { visible: Backend.loginItems.length === 0
+                Text { visible: (Backend.loginItems || []).length === 0
                     width: parent.width; leftPadding: 14; rightPadding: 14
                     topPadding: 14; bottomPadding: 14
                     wrapMode: Text.WordWrap
                     text: qsTr("No login items. Add an app below and it will open when you log in.")
-                    color: Theme.muted; font.family: Theme.font
+                    color: loginSec._live ? Theme.muted
+                                          : Theme.disabledText
+                    font.family: Theme.font
                     font.pixelSize: Theme.fontSize }
-                Repeater { model: Backend.loginItems
+                Repeater { id: loginRepeater
+                    model: Backend.loginItems || []
                     delegate: Item { id: li
                         required property var modelData
                         required property int index
+                        // Malformed rows degrade labelled (F8):
+                        // no exec deref, unknown scope gets no
+                        // controls and no "System" label.
+                        readonly property string itemName:
+                            li.modelData && li.modelData.name
+                                ? String(li.modelData.name)
+                                : qsTr("Unknown app")
+                        readonly property string fileKey:
+                            li.modelData && li.modelData.fileName
+                                ? String(li.modelData.fileName) : ""
+                        readonly property bool isUser:
+                            !!li.modelData
+                            && li.modelData.scope === "user"
+                        readonly property bool isSystem:
+                            !!li.modelData
+                            && li.modelData.scope === "system"
+                        readonly property bool itemEnabled:
+                            !!li.modelData
+                            && li.modelData.enabled === true
+                        property var toggleRef: liToggle
+                        property var removeRef: liRemove
                         width: parent ? parent.width : 520
                         implicitHeight: 52
-                        Column { anchors.left: parent.left
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: qsTr("%1, %2, %3")
+                            .arg(li.itemName)
+                            .arg(li.itemEnabled
+                                 ? qsTr("opens at login")
+                                 : qsTr("disabled"))
+                            .arg(li.isSystem ? qsTr("system")
+                                 : li.isUser ? qsTr("user")
+                                 : qsTr("unknown scope"))
+                        Rectangle { id: liIcon
+                            anchors.left: parent.left
                             anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28; height: 28; radius: 7
+                            color: loginSec._live ? Theme.capsule
+                                                  : Theme.disabledCapsule
+                            GlassIcon { anchors.centerIn: parent
+                                name: "app-window"; width: 16; height: 16
+                                color: loginSec._live ? Theme.muted
+                                                      : Theme.disabledText } }
+                        Column { anchors.left: liIcon.right
+                            anchors.leftMargin: 10
                             anchors.right: liBtns.left
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 1
+                            Text { id: liName; width: parent.width
+                                   elide: Text.ElideRight
+                                   text: li.itemName
+                                   color: loginSec._live ? Theme.text
+                                                         : Theme.disabledText
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   Accessible.role: Accessible.ListItem
+                                   Accessible.name: li.Accessible.name
+                                   MouseArea { id: liNameHover
+                                       anchors.fill: parent
+                                       hoverEnabled: true
+                                       acceptedButtons: Qt.NoButton }
+                                   GlassTooltip { text: li.itemName
+                                       shown: liNameHover.containsMouse
+                                           && liName.truncated } }
+                            // No raw exec/path subtitle (F6).
                             Text { width: parent.width; elide: Text.ElideRight
-                                   text: li.modelData.name
-                                   color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: Theme.fontSize }
-                            Text { width: parent.width; elide: Text.ElideRight
-                                   text: (li.modelData.enabled
+                                   text: (li.itemEnabled
                                           ? qsTr("Opens at login")
                                           : qsTr("Disabled"))
-                                       + " · " + (li.modelData.scope === "user"
-                                           ? "~/.config/autostart"
-                                           : qsTr("/etc/xdg/autostart · system, read-only"))
-                                       + (li.modelData.exec.length > 0
-                                          ? " · " + li.modelData.exec : "")
-                                   color: Theme.muted; font.family: Theme.font
+                                       + (li.isSystem
+                                           ? qsTr(" · System, read-only")
+                                           : li.isUser ? ""
+                                           : qsTr(" · Unknown scope"))
+                                   color: loginSec._live ? Theme.muted
+                                                         : Theme.disabledText
+                                   font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         Row { id: liBtns; spacing: 8
                             anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
-                            Text { visible: li.modelData.scope !== "user"
-                                   text: qsTr("System"); color: Theme.muted
+                            Text { visible: !li.isUser
+                                   text: li.isSystem ? qsTr("System")
+                                                     : qsTr("Unknown")
+                                   color: loginSec._live ? Theme.muted
+                                                         : Theme.disabledText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold
                                    anchors.verticalCenter: parent.verticalCenter }
-                            GlassToggle {
-                                visible: li.modelData.scope === "user"
-                                on: li.modelData.enabled
-                                label: li.modelData.name
+                            GlassToggle { id: liToggle
+                                visible: li.isUser
+                                enabled: loginSec._live && li.isUser
+                                on: li.itemEnabled
+                                label: qsTr("%1, open at login")
+                                    .arg(li.itemName)
                                 anchors.verticalCenter: parent.verticalCenter
-                                onToggled: v => Backend.setLoginItemEnabled(
-                                    li.modelData.fileName, v) }
-                            GlassButton {
-                                visible: li.modelData.scope === "user"
-                                label: qsTr("Remove…")
+                                onToggled: v => {
+                                    if (!loginSec._live) return
+                                    loginSec._queueFocus(
+                                        "toggle", li.fileKey, li.index)
+                                    Backend.setLoginItemEnabled(
+                                        li.fileKey, v) } }
+                            GlassButton { id: liRemove
+                                visible: li.isUser
+                                enabled: loginSec._live && li.isUser
+                                label: loginSec.width < 380
+                                    ? qsTr("−") : qsTr("Remove…")
                                 anchors.verticalCenter: parent.verticalCenter
+                                Accessible.name: qsTr(
+                                    "Remove %1 from login items")
+                                    .arg(li.itemName)
                                 onClicked: {
-                                    loginSec.removeName = li.modelData.name
-                                    loginSec.removeFile =
-                                        li.modelData.fileName
+                                    if (!loginSec._live) return
+                                    loginSec.removeName = li.itemName
+                                    loginSec.removeFile = li.fileKey
+                                    loginSec.removeIndex = li.index
                                     loginRemoveDialog.open() } } }
                         Rectangle { anchors.bottom: parent.bottom
                             anchors.left: parent.left; anchors.leftMargin: 14
                             anchors.right: parent.right; height: 1
                             color: Theme.separator
                             visible: li.index
-                                < Backend.loginItems.length - 1 } } }
+                                < (Backend.loginItems || []).length - 1 } } }
                 Item { width: parent.width; implicitHeight: 52
                     Text { anchors.left: parent.left; anchors.leftMargin: 14
                            anchors.verticalCenter: parent.verticalCenter
                            text: qsTr("Add item")
-                           color: Theme.text; font.family: Theme.font
+                           color: loginSec._live ? Theme.text
+                                                 : Theme.disabledText
+                           font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
-                    Picker { anchors.right: parent.right
+                    Picker { id: loginPicker
+                        anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth,
+                            Math.max(110, loginSec.width - 124))
                         label: qsTr("Add item")
-                        options: loginSec.addable.map(a => a.name)
+                        pickOnArrow: false
+                        options: loginSec.addableLabels
                         optionIds: loginSec.addable.map(a => a.id)
                         value: loginSec.addable.length > 0
                             ? qsTr("Choose an app…")
                             : qsTr("No more apps to add")
-                        enabled: loginSec.addable.length > 0
-                        onPicked: v => Backend.addLoginItem(v) }
+                        enabled: loginSec._live
+                            && loginSec.addable.length > 0
+                        onPicked: v => {
+                            if (!loginSec._live) return
+                            loginSec._queueFocus("picker", "", -1)
+                            Backend.addLoginItem(v) } }
                     Rectangle { anchors.top: parent.top
                         anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.right: parent.right; height: 1
                         color: Theme.separator
-                        visible: Backend.loginItems.length > 0 } } } }
+                        visible: (Backend.loginItems || []).length > 0 } } } }
         BackendError { message: Backend.loginError }
         GlassDialog { id: loginRemoveDialog; destructive: true
             title: qsTr("Remove “%1” from login items?").arg(loginSec.removeName)
@@ -1297,7 +1491,10 @@ Flickable {
             Component.onCompleted: {
                 loginRemoveDialog.parent = loginSec.Window.contentItem
                 loginRemoveDialog.anchors.fill = loginRemoveDialog.parent }
-            onConfirmed: Backend.removeLoginItem(loginSec.removeFile) }
+            onConfirmed: {
+                loginSec._queueFocus("toggle", "",
+                                     loginSec.removeIndex)
+                Backend.removeLoginItem(loginSec.removeFile) } }
     }
 
     component T1Section: Column {
@@ -1628,160 +1825,389 @@ Flickable {
         id: wpk
         property string which: "desktop"
         width: parent ? parent.width : 520; spacing: 14
-        Repeater { model: { var rev = root.prefRev
-                            return Backend.wallpaperBuiltins() }
-            delegate: Column { id: wpTile
+        // Tiles scale down with a narrow pane (aspect kept)
+        // instead of clipping at a fixed 152px (batch429 F6).
+        readonly property real tileW: Math.min(152, Math.max(0, width))
+        readonly property real tileH: tileW * 95 / 152
+        // One live gate for mouse, keys and AT: a disabled,
+        // hidden or opacity-0 picker picks nothing (F3).
+        readonly property bool live: enabled && visible && opacity > 0
+        property bool _chooseLatch: false
+        Timer { id: chooseLatchTimer; interval: 600
+                onTriggered: wpk._chooseLatch = false }
+        onLiveChanged: if (!live) wpk._dropFocus()
+        function _collect(item, out) {
+            for (var i = 0; i < item.children.length; ++i) {
+                out.push(item.children[i])
+                wpk._collect(item.children[i], out)
+            }
+        }
+        function _dropFocus() {
+            var ds = []
+            wpk._collect(wpk, ds)
+            for (var i = 0; i < ds.length; ++i)
+                if (ds[i].activeFocus) ds[i].focus = false
+        }
+        function _valid(m) {
+            return !!m && !!m.exists && String(m.id) !== ""
+        }
+        // Roving tabindex (F1): the radio group is ONE Tab
+        // stop — the selected tile, else the first pickable
+        // one (custom when no builtin qualifies).
+        function _tabId() {
+            var rev = root.prefRev
+            var cur = String(root.wpGet(wpk.which + "Id", "first-light"))
+            var list = Backend.wallpaperBuiltins()
+            var i
+            for (i = 0; i < list.length; ++i)
+                if (wpk._valid(list[i]) && String(list[i].id) === cur)
+                    return cur
+            if (cur === "custom"
+                    && String(root.wpGet(wpk.which + "Custom", "")) !== "")
+                return "custom"
+            for (i = 0; i < list.length; ++i)
+                if (wpk._valid(list[i])) return String(list[i].id)
+            return String(root.wpGet(wpk.which + "Custom", "")) !== ""
+                   ? "custom" : ""
+        }
+        function _tiles() {
+            var out = []
+            var list = Backend.wallpaperBuiltins()
+            for (var i = 0; i < list.length; ++i) {
+                if (!wpk._valid(list[i])) continue
+                var d = wpRep.itemAt(i)
+                if (d) out.push({ rect: d.tileRectRef,
+                                  name: String(list[i].name) })
+            }
+            if (customTileCol.visible)
+                out.push({ rect: customTileRect, name: qsTr("Your picture") })
+            return out
+        }
+        // Arrows move focus AND selection in Flow geometry,
+        // skipping missing/empty tiles (F1/F2).
+        function _move(fromRect, dx, dy) {
+            if (!wpk.live) return
+            var ts = wpk._tiles()
+            if (ts.length === 0) return
+            var idx = -1
+            for (var i = 0; i < ts.length; ++i)
+                if (ts[i].rect === fromRect) idx = i
+            if (idx < 0) {
+                ts[0].rect.forceActiveFocus()
+                ts[0].rect.pick()
+                return
+            }
+            var cols = Math.max(1, Math.floor((wpk.width + wpk.spacing)
+                                               / (wpk.tileW + wpk.spacing)))
+            var next = Math.max(0, Math.min(ts.length - 1,
+                                            idx + dx + dy * cols))
+            ts[next].rect.forceActiveFocus()
+            ts[next].rect.pick()
+        }
+        function _typeAhead(fromRect, text) {
+            if (!wpk.live || !text || text.length !== 1) return false
+            var ts = wpk._tiles()
+            var idx = -1
+            for (var i = 0; i < ts.length; ++i)
+                if (ts[i].rect === fromRect) idx = i
+            for (var k = 1; k <= ts.length; ++k) {
+                var j = (idx + k) % ts.length
+                if (ts[j].name.toLowerCase()
+                        .indexOf(text.toLowerCase()) === 0) {
+                    ts[j].rect.forceActiveFocus()
+                    ts[j].rect.pick()
+                    return true
+                }
+            }
+            return false
+        }
+        Repeater { id: wpRep
+            model: { var rev = root.prefRev
+                     return Backend.wallpaperBuiltins() }
+            delegate: Item { id: wpTile
                 required property var modelData
-                spacing: 5
-                readonly property bool selected:
+                property var tileRectRef: tileRect
+                width: wpk.tileW; height: wpCol.height
+                readonly property bool isSelected:
                     String(root.wpGet(wpk.which + "Id", "first-light"))
                     === wpTile.modelData.id
-                Rectangle { id: tileRect
-                    width: 152; height: 95; radius: 12; clip: true
-                    color: Theme.capsule
-                    // Focus ring is wider than the selected ring,
-                    // so the two states never read as one.
-                    border.color: tileRect.activeFocus
-                                  || wpTile.selected ? Theme.accentText
-                                                : Theme.hairline
-                    border.width: tileRect.activeFocus ? 3
-                                  : wpTile.selected ? 2 : 1
-                    activeFocusOnTab: true
-                    Keys.onSpacePressed: tileRect.pick()
-                    Keys.onReturnPressed: tileRect.pick()
-                    Keys.onEnterPressed: tileRect.pick()
-                    function pick() { root.wpSet(wpk.which + "Id",
-                                                  wpTile.modelData.id) }
+                readonly property bool pickable: wpk._valid(wpTile.modelData)
+                readonly property string shownName:
+                    String(wpTile.modelData.name) !== ""
+                    ? String(wpTile.modelData.name) : qsTr("Unavailable")
+                Column { id: wpCol; spacing: 5
+                    Rectangle { id: tileRect
+                        width: wpk.tileW; height: wpk.tileH
+                        radius: 12; clip: true
+                        color: wpk.enabled ? Theme.capsule
+                                           : Theme.disabledCapsule
+                        // Focus ring is wider than the selected ring,
+                        // so the two states never read as one.
+                        border.color: tileRect.activeFocus
+                                      || wpTile.isSelected ? Theme.accentText
+                                                    : Theme.hairline
+                        border.width: tileRect.activeFocus ? 3
+                                      : wpTile.isSelected ? 2 : 1
+                        activeFocusOnTab: wpTile.pickable
+                            && wpk._tabId() === String(wpTile.modelData.id)
+                        // Space fires on release, focus loss cancels,
+                        // auto-repeat never re-fires (F4).
+                        property bool _spaceArmed: false
+                        onActiveFocusChanged:
+                            if (!activeFocus) tileRect._spaceArmed = false
+                        Keys.onSpacePressed: (event) => {
+                            if (!event.isAutoRepeat)
+                                tileRect._spaceArmed = true
+                            event.accepted = true }
+                        Keys.onReleased: (event) => {
+                            if (event.key === Qt.Key_Space
+                                    && tileRect._spaceArmed) {
+                                tileRect._spaceArmed = false
+                                tileRect.pick()
+                                event.accepted = true } }
+                        Keys.onReturnPressed: tileRect.pick()
+                        Keys.onEnterPressed: tileRect.pick()
+                        Keys.onRightPressed: wpk._move(tileRect, 1, 0)
+                        Keys.onLeftPressed: wpk._move(tileRect, -1, 0)
+                        Keys.onDownPressed: wpk._move(tileRect, 0, 1)
+                        Keys.onUpPressed: wpk._move(tileRect, 0, -1)
+                        Keys.onPressed: (event) => {
+                            if (wpk._typeAhead(tileRect, event.text))
+                                event.accepted = true }
+                        function pick() {
+                            if (!wpk.live || !wpTile.pickable
+                                    || wpTile.isSelected) return
+                            root.wpSet(wpk.which + "Id",
+                                       wpTile.modelData.id) }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: qsTr("%1 wallpaper for %2")
+                            .arg(wpTile.shownName)
+                            .arg(wpk.which === "lock"
+                                 ? qsTr("lock screen") : qsTr("desktop"))
+                        Accessible.selected: wpTile.isSelected
+                        Accessible.checkable: true
+                        Accessible.checked: wpTile.isSelected
+                        Accessible.onPressAction: tileRect.pick()
+                        Image { id: tileImg
+                            anchors.fill: parent; asynchronous: true
+                            fillMode: Image.PreserveAspectCrop
+                            opacity: wpk.enabled && wpTile.pickable
+                                     ? 1 : 0.45
+                            source: root.wpDark() ? wpTile.modelData.darkUrl
+                                                  : wpTile.modelData.lightUrl }
+                        Text { anchors.centerIn: parent
+                            // Missing file OR a load error: name the
+                            // tile instead of a blank grey box (F2).
+                            visible: !wpTile.modelData.exists
+                                     || tileImg.status === Image.Error
+                            width: parent.width - 16
+                            elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter
+                            text: wpTile.shownName
+                            color: wpk.enabled && wpTile.pickable
+                                   ? Theme.muted : Theme.disabledText
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        // Ring above the image (tile border is
+                        // under the photo) + hover state.
+                        Rectangle { anchors.fill: parent; radius: 12
+                            color: "transparent"
+                            border.width: tileRect.activeFocus ? 3
+                                          : wpTile.isSelected ? 2 : 1
+                            border.color: !wpk.enabled ? Theme.hairline
+                                          : tileRect.activeFocus
+                                          || wpTile.isSelected
+                                          ? Theme.focusRing
+                                          : tileArea.containsMouse
+                                            && wpTile.pickable
+                                          ? Theme.muted : Theme.hairline
+                            Behavior on border.color {
+                                ColorAnimation {
+                                    // Reduce Motion: no fade at all,
+                                    // never a longer one (F7).
+                                    duration: Theme.reduceMotion
+                                              ? 0 : Theme.fadeMs } } } }
+                    Text { id: tileLabel
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: wpk.tileW; elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignHCenter
+                        text: wpTile.shownName
+                        color: wpk.enabled && wpTile.pickable
+                               ? Theme.text : Theme.disabledText
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize
+                        font.weight: wpTile.isSelected ? Font.DemiBold
+                                                   : Font.Normal } }
+                // Tile + name label are one control (F1); click
+                // focuses as well as picks.
+                MouseArea { id: tileArea; anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: wpk.live && wpTile.pickable
+                    onClicked: { tileRect.forceActiveFocus()
+                                 tileRect.pick() } }
+                GlassTooltip { text: wpTile.shownName
+                    shown: tileLabel.truncated && wpk.live
+                           && (tileArea.containsMouse
+                               || tileRect.activeFocus) } } }
+        // Your picture (once chosen) + choose tile.
+        Item { id: customTileCol
+            width: wpk.tileW; height: customCol.height
+            visible: String(root.wpGet(wpk.which + "Custom", "")) !== ""
+            readonly property bool isSelected:
+                String(root.wpGet(wpk.which + "Id", "")) === "custom"
+            onVisibleChanged:
+                if (!visible && customTileRect.activeFocus)
+                    customTileRect.focus = false
+            Column { id: customCol; spacing: 5
+                Rectangle { id: customTileRect
+                    width: wpk.tileW; height: wpk.tileH
+                    radius: 12; clip: true
+                    color: wpk.enabled ? Theme.capsule
+                                       : Theme.disabledCapsule
+                    border.color: customTileRect.activeFocus
+                                  || customTileCol.isSelected ? Theme.accentText
+                                                     : Theme.hairline
+                    border.width: customTileRect.activeFocus ? 3
+                                  : customTileCol.isSelected ? 2 : 1
+                    activeFocusOnTab: wpk._tabId() === "custom"
+                    property bool _spaceArmed: false
+                    onActiveFocusChanged:
+                        if (!activeFocus) customTileRect._spaceArmed = false
+                    Keys.onSpacePressed: (event) => {
+                        if (!event.isAutoRepeat)
+                            customTileRect._spaceArmed = true
+                        event.accepted = true }
+                    Keys.onReleased: (event) => {
+                        if (event.key === Qt.Key_Space
+                                && customTileRect._spaceArmed) {
+                            customTileRect._spaceArmed = false
+                            customTileRect.pick()
+                            event.accepted = true } }
+                    Keys.onReturnPressed: customTileRect.pick()
+                    Keys.onEnterPressed: customTileRect.pick()
+                    Keys.onRightPressed: wpk._move(customTileRect, 1, 0)
+                    Keys.onLeftPressed: wpk._move(customTileRect, -1, 0)
+                    Keys.onDownPressed: wpk._move(customTileRect, 0, 1)
+                    Keys.onUpPressed: wpk._move(customTileRect, 0, -1)
+                    Keys.onPressed: (event) => {
+                        if (wpk._typeAhead(customTileRect, event.text))
+                            event.accepted = true }
+                    function pick() {
+                        if (!wpk.live || !customTileCol.visible
+                                || customTileCol.isSelected) return
+                        root.wpSet(wpk.which + "Id", "custom") }
                     Accessible.role: Accessible.RadioButton
-                    Accessible.name: qsTr("%1 wallpaper for %2")
-                        .arg(wpTile.modelData.name)
-                        .arg(wpk.which === "lock"
-                             ? qsTr("lock screen") : qsTr("desktop"))
-                    Accessible.selected: wpTile.selected
+                    Accessible.name: qsTr("Your picture, %1 wallpaper")
+                        .arg(wpk.which === "lock" ? qsTr("lock screen")
+                                                  : qsTr("desktop"))
+                    Accessible.selected: customTileCol.isSelected
                     Accessible.checkable: true
-                    Accessible.checked: wpTile.selected
-                    Accessible.onPressAction: tileRect.pick()
-                    Image { anchors.fill: parent; asynchronous: true
-                        fillMode: Image.PreserveAspectCrop
-                        source: root.wpDark() ? wpTile.modelData.darkUrl
-                                              : wpTile.modelData.lightUrl }
+                    Accessible.checked: customTileCol.isSelected
+                    Accessible.onPressAction: customTileRect.pick()
+                    Image { id: customImg
+                        anchors.fill: parent; asynchronous: true
+                        cache: false; fillMode: Image.PreserveAspectCrop
+                        sourceSize.width: 640
+                        opacity: wpk.enabled ? 1 : 0.45
+                        source: Theme.fileUrl(String(root.wpGet(wpk.which + "Custom", ""))) }
                     Text { anchors.centerIn: parent
-                        visible: !wpTile.modelData.exists
+                        visible: customImg.status === Image.Error
                         width: parent.width - 16
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
-                        text: wpTile.modelData.name; color: Theme.muted
+                        text: qsTr("Your picture")
+                        color: wpk.enabled ? Theme.muted
+                                           : Theme.disabledText
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    // Ring above the image (tile border is
-                    // under the photo) + hover state.
                     Rectangle { anchors.fill: parent; radius: 12
                         color: "transparent"
-                        border.width: tileRect.activeFocus ? 3
-                                      : wpTile.selected ? 2 : 1
-                        border.color: tileRect.activeFocus
-                                      || wpTile.selected
+                        border.width: customTileRect.activeFocus ? 3
+                                      : customTileCol.isSelected ? 2 : 1
+                        border.color: !wpk.enabled ? Theme.hairline
+                                      : customTileRect.activeFocus
+                                      || customTileCol.isSelected
                                       ? Theme.focusRing
-                                      : tileArea.containsMouse
+                                      : customTileArea.containsMouse
                                       ? Theme.muted : Theme.hairline
                         Behavior on border.color {
                             ColorAnimation {
-                                duration: Theme.fadeMs } } }
-                    MouseArea { id: tileArea; anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: tileRect.pick() } }
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.fadeMs } } } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
-                    width: 152; elide: Text.ElideRight
+                    width: wpk.tileW; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: wpTile.modelData.name; color: Theme.text
+                    text: qsTr("Your picture")
+                    color: wpk.enabled ? Theme.text : Theme.disabledText
                     font.family: Theme.font; font.pixelSize: Theme.fontSize
-                    font.weight: wpTile.selected ? Font.DemiBold
-                                               : Font.Normal } } }
-        // Your picture (once chosen) + choose tile.
-        Column { id: customTileCol; spacing: 5
-            visible: String(root.wpGet(wpk.which + "Custom", "")) !== ""
-            readonly property bool selected:
-                String(root.wpGet(wpk.which + "Id", "")) === "custom"
-            Rectangle { id: customTileRect
-                width: 152; height: 95; radius: 12; clip: true
-                color: Theme.capsule
-                border.color: customTileRect.activeFocus
-                              || customTileCol.selected ? Theme.accentText
-                                                 : Theme.hairline
-                border.width: customTileRect.activeFocus ? 3
-                              : customTileCol.selected ? 2 : 1
-                activeFocusOnTab: true
-                Keys.onSpacePressed: customTileRect.pick()
-                Keys.onReturnPressed: customTileRect.pick()
-                Keys.onEnterPressed: customTileRect.pick()
-                function pick() { root.wpSet(wpk.which + "Id",
-                                              "custom") }
-                Accessible.role: Accessible.RadioButton
-                Accessible.name: qsTr("Your picture, %1 wallpaper")
-                    .arg(wpk.which === "lock" ? qsTr("lock screen")
-                                              : qsTr("desktop"))
-                Accessible.selected: customTileCol.selected
-                Accessible.checkable: true
-                Accessible.checked: customTileCol.selected
-                Accessible.onPressAction: customTileRect.pick()
-                Image { anchors.fill: parent; asynchronous: true
-                    cache: false; fillMode: Image.PreserveAspectCrop
-                    sourceSize.width: 640
-                    source: Theme.fileUrl(String(root.wpGet(wpk.which + "Custom", ""))) }
-                Rectangle { anchors.fill: parent; radius: 12
-                    color: "transparent"
-                    border.width: customTileRect.activeFocus ? 3
-                                  : customTileCol.selected ? 2 : 1
-                    border.color: customTileRect.activeFocus
-                                  || customTileCol.selected
+                    font.weight: customTileCol.isSelected ? Font.DemiBold : Font.Normal } }
+            MouseArea { id: customTileArea; anchors.fill: parent
+                hoverEnabled: true
+                enabled: wpk.live
+                onClicked: { customTileRect.forceActiveFocus()
+                             customTileRect.pick() } } }
+        Item { id: chooseTileCol
+            width: wpk.tileW; height: chooseCol.height
+            Column { id: chooseCol; spacing: 5
+                Rectangle { id: chooseTileRect
+                    width: wpk.tileW; height: wpk.tileH; radius: 12
+                    color: !wpk.enabled ? Theme.disabledCapsule
+                         : chooseTileArea.pressed ? Theme.selection
+                         : chooseTileArea.containsMouse
+                         ? Theme.capsuleHover : Theme.capsule
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+                    border.color: chooseTileRect.activeFocus
                                   ? Theme.focusRing
-                                  : customTileArea.containsMouse
+                                  : chooseTileArea.containsMouse
+                                    && wpk.enabled
                                   ? Theme.muted : Theme.hairline
-                    Behavior on border.color {
-                        ColorAnimation { duration: Theme.fadeMs } } }
-                MouseArea { id: customTileArea; anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: customTileRect.pick() } }
-            Text { anchors.horizontalCenter: parent.horizontalCenter
-                width: 152; elide: Text.ElideRight
-                horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Your picture"); color: Theme.text
-                font.family: Theme.font; font.pixelSize: Theme.fontSize
-                font.weight: customTileCol.selected ? Font.DemiBold : Font.Normal } }
-        Column { spacing: 5
-            Rectangle { id: chooseTileRect
-                width: 152; height: 95; radius: 12
-                color: chooseTileArea.pressed ? Theme.selection
-                     : chooseTileArea.containsMouse
-                     ? Theme.capsuleHover : Theme.capsule
-                Behavior on color { ColorAnimation {
-                    duration: Theme.fadeMs } }
-                border.color: chooseTileRect.activeFocus
-                              ? Theme.focusRing
-                              : chooseTileArea.containsMouse
-                              ? Theme.muted : Theme.hairline
-                border.width: chooseTileRect.activeFocus ? 1 : 1
-                activeFocusOnTab: true
-                Keys.onSpacePressed: chooseTileRect.pick()
-                Keys.onReturnPressed: chooseTileRect.pick()
-                Keys.onEnterPressed: chooseTileRect.pick()
-                function pick() { root.wpTarget = wpk.which
-                                  wpFileDialog.open() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Choose your own %1 picture")
-                    .arg(wpk.which === "lock" ? qsTr("lock screen")
-                                              : qsTr("desktop"))
-                Accessible.onPressAction: chooseTileRect.pick()
-                GlassIcon { anchors.centerIn: parent; name: "plus"
-                    width: 30; height: 30; color: Theme.muted }
-                MouseArea { id: chooseTileArea; anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: chooseTileRect.pick() } }
-            Text { anchors.horizontalCenter: parent.horizontalCenter
-                width: 152; elide: Text.ElideRight
-                horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Choose your own…"); color: Theme.text
-                font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+                    // Same 3px focus ring as the tiles (F5).
+                    border.width: chooseTileRect.activeFocus ? 3 : 1
+                    activeFocusOnTab: true
+                    property bool _spaceArmed: false
+                    onActiveFocusChanged:
+                        if (!activeFocus) chooseTileRect._spaceArmed = false
+                    Keys.onSpacePressed: (event) => {
+                        if (!event.isAutoRepeat)
+                            chooseTileRect._spaceArmed = true
+                        event.accepted = true }
+                    Keys.onReleased: (event) => {
+                        if (event.key === Qt.Key_Space
+                                && chooseTileRect._spaceArmed) {
+                            chooseTileRect._spaceArmed = false
+                            chooseTileRect.pick()
+                            event.accepted = true } }
+                    Keys.onReturnPressed: chooseTileRect.pick()
+                    Keys.onEnterPressed: chooseTileRect.pick()
+                    function pick() {
+                        // Single-instance dialog (F4): a double-click
+                        // or key repeat opens it once.
+                        if (!wpk.live || wpk._chooseLatch
+                                || wpFileDialog.visible) return
+                        wpk._chooseLatch = true
+                        chooseLatchTimer.restart()
+                        root.wpTarget = wpk.which
+                        wpFileDialog.open() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Choose your own %1 picture")
+                        .arg(wpk.which === "lock" ? qsTr("lock screen")
+                                                  : qsTr("desktop"))
+                    Accessible.onPressAction: chooseTileRect.pick()
+                    GlassIcon { anchors.centerIn: parent; name: "plus"
+                        width: 30; height: 30
+                        color: wpk.enabled ? Theme.muted
+                                           : Theme.disabledText } }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                    width: wpk.tileW; elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    text: qsTr("Choose your own…")
+                    color: wpk.enabled ? Theme.text : Theme.disabledText
+                    font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+            MouseArea { id: chooseTileArea; anchors.fill: parent
+                hoverEnabled: true
+                enabled: wpk.live
+                onClicked: { chooseTileRect.forceActiveFocus()
+                             chooseTileRect.pick() } } }
     }
 
     Column { id: col

@@ -214,7 +214,8 @@ Rectangle {
             for (var i = 0; i < reps.length; ++i) {
                 // Case-insensitive: Capitalise may already have
                 // upper-cased the shortcut's first letter.
-                if (reps[i].from
+                if (reps[i] && typeof reps[i].from === "string"
+                        && typeof reps[i].to === "string"
                         && reps[i].from.toLowerCase()
                            === word.toLowerCase() && reps[i].to) {
                     out = before.substring(

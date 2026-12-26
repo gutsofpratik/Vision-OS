@@ -544,7 +544,7 @@ GlassWindow {
 
                 // Mirror pane: honest about the platform.
                 GroupedSection { title: qsTr("Screen Mirroring")
-                    Row2 { icon: "mirror"
+                    SettingsRow { icon: "mirror"; last: true
                         label: Mirror.mirrorToolAvailable
                             ? qsTr("Mirror this phone over USB")
                             : qsTr("Screen mirroring unavailable")
@@ -558,8 +558,6 @@ GlassWindow {
                                    + "and file sending below "
                                    + "still work over Wi-Fi.")
                         GlassButton {
-                            anchors.verticalCenter:
-                                parent.verticalCenter
                             label: qsTr("Start Mirroring")
                             primary: true
                             enabled: Mirror.mirrorToolAvailable
@@ -570,14 +568,12 @@ GlassWindow {
 
                 GroupedSection { title: qsTr("Notifications")
                     visible: win.device && win.device.paired
-                    Row2 { icon: "bell"
+                    SettingsRow { icon: "bell"; last: true
                         label: qsTr("Phone notifications")
                         detail: qsTr("Show this phone's "
                                      + "notifications on "
                                      + "Vision OS.")
                         GlassToggle {
-                            anchors.verticalCenter:
-                                parent.verticalCenter
                             label: qsTr("Phone notifications")
                             on: win.device
                                 ? win.device.notifications
@@ -590,13 +586,11 @@ GlassWindow {
 
                 GroupedSection { title: qsTr("Clipboard")
                     visible: win.device && win.device.paired
-                    Row2 { icon: "copy"
+                    SettingsRow { icon: "copy"; last: true
                         label: qsTr("Shared clipboard")
                         detail: qsTr("Copy on one device, "
                                      + "paste on the other.")
                         GlassToggle {
-                            anchors.verticalCenter:
-                                parent.verticalCenter
                             label: qsTr("Shared clipboard")
                             on: win.device
                                 ? win.device.clipboard : false
@@ -608,7 +602,7 @@ GlassWindow {
 
                 GroupedSection { title: qsTr("Send to Phone")
                     visible: win.device && win.device.paired
-                    Row2 { icon: "share"
+                    SettingsRow { icon: "share"
                         label: qsTr("Send a file")
                         detail: win.device
                                 && win.device.reachable
@@ -617,17 +611,17 @@ GlassWindow {
                             : qsTr("Phone is not reachable "
                                    + "right now.")
                         GlassButton {
-                            anchors.verticalCenter:
-                                parent.verticalCenter
                             label: qsTr("Send File…")
                             enabled: win.device
                                      && win.device.reachable
                                      && win.device.share
                             onClicked: fileDialog.open() } }
-                    Rectangle { height: 1
-                                color: Theme.separator
-                                x: 52; width: parent.width - 52 }
                     Item { width: parent.width; height: 52
+                        Rectangle { height: 1
+                                    color: Theme.separator
+                                    x: 52
+                                    y: parent.height - 1
+                                    width: parent.width - 66 }
                         GlassTextField { id: sendTextField
                             anchors.left: parent.left
                             anchors.leftMargin: 52
@@ -651,13 +645,11 @@ GlassWindow {
                                 Mirror.sendText(win.device.id,
                                                 sendTextField.text)
                                 sendTextField.text = "" } } }
-                    Row2 { icon: "bell"
+                    SettingsRow { icon: "bell"; last: true
                         label: qsTr("Ping phone")
                         detail: qsTr("Send a test notification "
                                      + "to the phone.")
                         GlassButton {
-                            anchors.verticalCenter:
-                                parent.verticalCenter
                             label: qsTr("Ping")
                             enabled: win.device
                                      && win.device.reachable
@@ -698,44 +690,6 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: Mirror.clearMessage() }
         }
-    }
-
-    component Row2: Item {
-        id: row2
-        property string icon: ""
-        property string label: ""
-        property string detail: ""
-        default property alias control: controlSlot.data
-        width: parent ? parent.width : 600
-        height: Math.max(56, rowCol.implicitHeight + 18)
-        GlassIcon { name: row2.icon; size: 18
-                    anchors.left: parent.left
-                    anchors.leftMargin: 16
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.muted }
-        Column { id: rowCol
-                 anchors.left: parent.left
-                 anchors.leftMargin: 52
-                 anchors.right: controlSlot.left
-                 anchors.rightMargin: 12
-                 anchors.verticalCenter: parent.verticalCenter
-                 spacing: 1
-            Text { width: parent.width; elide: Text.ElideRight
-                   text: row2.label
-                   color: Theme.text
-                   font.family: Theme.font
-                   font.pixelSize: Theme.fontSize }
-            Text { width: parent.width; wrapMode: Text.Wrap
-                   text: row2.detail
-                   color: Theme.muted
-                   font.family: Theme.font
-                   font.pixelSize: Theme.callout } }
-        Item { id: controlSlot
-               anchors.right: parent.right
-               anchors.rightMargin: 14
-               anchors.verticalCenter: parent.verticalCenter
-               width: childrenRect.width
-               height: 36 }
     }
 
     FileDialog { id: fileDialog

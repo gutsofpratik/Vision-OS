@@ -120,6 +120,12 @@ Item {
                    font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold }
             Item { id: contentHolder
+                   // Exit fade: content is inert the moment the sheet
+                   // starts closing -- a fading/invisible footer or
+                   // field must not click, Tab, AT-press or Return
+                   // (testing424 F3). Entrance: _shown flips first,
+                   // so open()'s focus walk sees enabled content.
+                   enabled: root._shown
                    width: parent.width
                    readonly property real _titleSpace:
                        root._hasTitle ? sheetTitle.implicitHeight + 12 : 0

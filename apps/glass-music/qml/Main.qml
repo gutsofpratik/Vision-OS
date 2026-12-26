@@ -351,7 +351,7 @@ GlassWindow {
             if (!map[key]) {
                 map[key] = { name: t[i].album, artist: aa,
                              albumArtist: aa, count: 0,
-                             hue: win.hueFor(t[i].album + aa) }
+                             hue: win.hueFor(win.artworkSeed(t[i].album, aa)) }
                 order.push(key)
             }
             map[key].count++
@@ -402,7 +402,7 @@ GlassWindow {
         return order.map(function(n) {
             return { name: n, count: map[n].count,
                      albumCount: Object.keys(map[n].albums).length,
-                     hue: win.hueFor(n) }
+                     hue: win.hueFor(win.artworkSeed(n, "")) }
         })
     }
     // Genres / Composers: one row per embedded-tag value (a track
@@ -435,10 +435,28 @@ GlassWindow {
         })
     }
     function hueFor(text) {
+        var t = text === null || text === undefined ? "" : String(text)
         var h = 0
-        for (var i = 0; i < text.length; i++)
-            h = (h * 31 + text.charCodeAt(i)) % 360
+        for (var i = 0; i < t.length; i++)
+            h = (h * 31 + t.charCodeAt(i)) % 360
         return h / 360
+    }
+    // Canonical artwork seed (batch472 F3): every surface seeds
+    // album + NUL + albumArtist through here, so the playing
+    // album matches its grid tile, "AB"+"C" never collides with
+    // "A"+"BC", and unknown/no-track is one fallback everywhere.
+    function artworkSeed(album, albumArtist) {
+        var a = album === null || album === undefined
+                ? "" : String(album)
+        var aa = albumArtist === null || albumArtist === undefined
+                 ? "" : String(albumArtist)
+        if (!a && !aa) return "\u0000Music"
+        return a + "\u0000" + aa
+    }
+    function artworkSeedForTrack(track) {
+        return track ? win.artworkSeed(track.album,
+                                       track.albumArtist || track.artist)
+                     : win.artworkSeed("", "")
     }
     function play(path) {
         if (!path) return
@@ -707,23 +725,107 @@ GlassWindow {
         Accessible.selected: sideRow.active
         Accessible.onPressAction: sideRow.clicked()
     }
+    // Generated album tile (real embedded cover art is the
+    // backend-owned remainder, batch469 F1 — never faked here).
+    // Decorative by default (AT-ignored, no pointer grab, parent
+    // card owns the click); button:true makes it the mini/now
+    // artwork button: Tab + Space/Return/Enter, focus ring,
+    // pointing cursor, right/middle/wheel swallowed, gated by
+    // `gate` (a track is loaded), enabled and effective opacity.
     component Artwork: Rectangle {
         id: art
         property string seed: ""
         property real corner: 8
-        radius: art.corner; clip: true
+        property bool button: false
+        property bool gate: true
+        signal activated()
+        // No Item.effectiveOpacity in QtQuick: walk the parent
+        // chain (binding tracks each ancestor opacity/visible).
+        readonly property real effOpacity: {
+            if (!art.button) return 1
+            var o = art.opacity
+            for (var p = art.parent; p; p = p.parent) {
+                if (p.visible === false) return 0
+                if (p.opacity !== undefined) o *= p.opacity
+            }
+            return o
+        }
+        readonly property bool interactive: art.button && art.gate
+            && art.enabled && art.visible && art.effOpacity > 0.01
+        readonly property bool dimmed: !art.enabled
+        readonly property real hue: win.hueFor(art.seed)
+        // White-note contrast (F4): pale hues (yellow/green/cyan)
+        // carry far more luminance at the same HSL lightness, so
+        // cap lightness by the hue's own luminance; Increase
+        // Contrast deepens both stops further.
+        function stopLightness(base, hue) {
+            var c = Qt.hsla(hue, 0.55, 0.5, 1)
+            function lin(v) { return v <= 0.03928 ? v / 12.92
+                : Math.pow((v + 0.055) / 1.055, 2.4) }
+            var lum = 0.2126 * lin(c.r) + 0.7152 * lin(c.g)
+                    + 0.0722 * lin(c.b)
+            return Math.max(0.08, base - 0.20 * Math.min(1, lum / 0.525)
+                            - (Theme.increaseContrast ? 0.07 : 0))
+        }
+        radius: isFinite(art.corner)
+                ? Math.max(0, Math.min(art.corner,
+                                       Math.min(art.width,
+                                                art.height) / 2))
+                : Math.min(8, Math.min(art.width, art.height) / 2)
+        clip: true
+        objectName: art.button ? "localFocus" : ""
+        activeFocusOnTab: art.interactive
+        Keys.onSpacePressed: if (art.interactive) art.activated()
+        Keys.onReturnPressed: if (art.interactive) art.activated()
+        Keys.onEnterPressed: if (art.interactive) art.activated()
+        Accessible.ignored: !art.button
+        Accessible.role: art.button ? Accessible.Button
+                                    : Accessible.NoRole
+        Accessible.focusable: art.interactive
+        Accessible.onPressAction: if (art.interactive) art.activated()
         gradient: Gradient {
             GradientStop { position: 0
-                color: Qt.hsla(win.hueFor(art.seed), 0.55,
-                               Theme.dark ? 0.38 : 0.48, 1) }
+                color: Qt.hsla(art.hue, 0.55,
+                               art.stopLightness(
+                                   Theme.dark ? 0.38 : 0.48,
+                                   art.hue), 1) }
             GradientStop { position: 1
-                color: Qt.hsla((win.hueFor(art.seed) + 0.12) % 1, 0.6,
-                               Theme.dark ? 0.2 : 0.34, 1) }
+                color: Qt.hsla((art.hue + 0.12) % 1, 0.6,
+                               art.stopLightness(
+                                   Theme.dark ? 0.2 : 0.34,
+                                   (art.hue + 0.12) % 1), 1) }
         }
         GlassIcon { anchors.centerIn: parent; name: "music"
-               weight: "bold"; color: Qt.rgba(1, 1, 1, 0.85)
-               width: Math.max(18, art.width * 0.42)
+               weight: "bold"; color: "white"
+               Accessible.ignored: true
+               width: Math.min(Math.min(art.width, art.height),
+                               Math.max(Math.min(18, Math.min(
+                                   art.width, art.height) * 0.42),
+                                   Math.min(art.width,
+                                            art.height) * 0.42))
                height: width }
+        Rectangle { anchors.fill: parent; radius: art.radius
+            visible: art.dimmed
+            color: Theme.dark
+                   ? Qt.rgba(0, 0, 0, 1 - Theme.menuDisabledOpacity)
+                   : Qt.rgba(1, 1, 1, 1 - Theme.menuDisabledOpacity) }
+        Rectangle { anchors.fill: parent; radius: art.radius
+            color: "transparent"
+            visible: art.activeFocus && Theme.keyboardNavigation
+            border.width: Theme.focusRingWidth
+            border.color: Theme.focusRing }
+        MouseArea { anchors.fill: parent
+            enabled: art.button
+            acceptedButtons: Qt.AllButtons
+            cursorShape: art.interactive ? Qt.PointingHandCursor
+                                         : Qt.ArrowCursor
+            onClicked: mouse => {
+                if (!art.interactive) return
+                Theme.noteMouseFocus()
+                art.forceActiveFocus()
+                if (mouse.button === Qt.LeftButton) art.activated()
+            }
+            onWheel: wheel => { wheel.accepted = true } }
     }
 
     component HeaderCell: Item {
@@ -1069,7 +1171,8 @@ GlassWindow {
                                     Accessible.onPressAction: open()
                                     Artwork { width: parent.width
                                               height: parent.width; corner: 12
-                                        seed: homeCard.modelData.name + homeCard.modelData.artist
+                                        seed: win.artworkSeed(homeCard.modelData.name,
+                                              homeCard.modelData.artist)
                                         scale: homeArea.containsMouse
                                                && !Theme.reduceMotion
                                                ? 1.02 : 1
@@ -1349,7 +1452,7 @@ GlassWindow {
                                 Artwork { width: 38; height: 38; corner: 6
                                     anchors.left: parent.left; anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    seed: allPlRow.modelData.name }
+                                    seed: win.artworkSeed(allPlRow.modelData.name, "") }
                                 Column { anchors.left: parent.left; anchors.leftMargin: 58
                                     anchors.right: allPlCount.left
                                     anchors.rightMargin: 12
@@ -1574,7 +1677,9 @@ GlassWindow {
                                                 id: rowArt
                                                 width: 34; height: 34; corner: 6
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                seed: trackRow.modelData.album + trackRow.modelData.artist
+                                                seed: win.artworkSeed(trackRow.modelData.album,
+                                                      trackRow.modelData.albumArtist
+                                                      || trackRow.modelData.artist)
                                             }
                                             Column {
                                                 anchors.left: rowArt.right
@@ -1738,7 +1843,8 @@ GlassWindow {
                                 Artwork {
                                     width: parent.width
                                     height: parent.width; corner: 12
-                                    seed: albumCard.modelData.name + albumCard.modelData.artist
+                                    seed: win.artworkSeed(albumCard.modelData.name,
+                                              albumCard.modelData.artist)
                                     scale: albumArea.containsMouse
                                            && !Theme.reduceMotion ? 1.02 : 1
                                     Behavior on scale { NumberAnimation {
@@ -1831,7 +1937,7 @@ GlassWindow {
                                     anchors.left: parent.left
                                     anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    seed: artistRow.modelData.name
+                                    seed: win.artworkSeed(artistRow.modelData.name, "")
                                 }
                                 Column {
                                     anchors.left: artistArt.right
@@ -1983,8 +2089,8 @@ GlassWindow {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 6
                                         anchors.verticalCenter: parent.verticalCenter
-                                        seed: win.trackByPath(queueRow.modelData)
-                                              ? win.trackByPath(queueRow.modelData).album : ""
+                                        seed: win.artworkSeedForTrack(
+                                              win.trackByPath(queueRow.modelData))
                                     }
                                     Column {
                                         anchors.left: queueArt.right
@@ -2272,16 +2378,14 @@ GlassWindow {
                 Artwork { width: win.miniLarge ? 168 : 44
                           height: width; corner: 10
                           anchors.verticalCenter: parent.verticalCenter
-                          seed: win.trackByPath(win.nowPath)
-                                ? win.trackByPath(win.nowPath).album : "Music"
+                          seed: win.artworkSeedForTrack(
+                                    win.trackByPath(win.nowPath))
                           opacity: win.nowPath ? 1 : 0.45
-                    MouseArea { anchors.fill: parent
-                                onClicked: win.toggleMiniLarge() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: win.miniLarge
-                        ? qsTr("Hide large artwork")
-                        : qsTr("Show large artwork")
-                    Accessible.onPressAction: win.toggleMiniLarge() }
+                          button: true; gate: !!win.nowPath
+                          Accessible.name: win.miniLarge
+                              ? qsTr("Hide large artwork")
+                              : qsTr("Show large artwork")
+                          onActivated: win.toggleMiniLarge() }
                 Column { visible: !win.miniLarge
                          width: parent.width - 68; spacing: 2
                          anchors.verticalCenter: parent.verticalCenter
@@ -2446,21 +2550,19 @@ GlassWindow {
             Artwork { id: nowArt; width: 36; height: 36; corner: 8
                 visible: !win.mini && !!win.nowPath
                 anchors.verticalCenter: parent.verticalCenter
-                seed: Music.isRadio ? Music.radioStationName
-                      : win.trackByPath(win.nowPath)
-                      ? win.trackByPath(win.nowPath).album : "Music"
+                seed: Music.isRadio
+                      ? win.artworkSeed(Music.radioStationName, "")
+                      : win.artworkSeedForTrack(
+                            win.trackByPath(win.nowPath))
                 opacity: win.nowPath ? 1 : 0.45
+                button: true; gate: !!win.nowPath
+                Accessible.name: qsTr("Open Now Playing")
+                onActivated: win.nowPlaying = true
                 GlassIcon { anchors.centerIn: parent; name: "expand"
                     width: 16; height: 16; color: "white"
-                    visible: nowArtArea.containsMouse && !!win.nowPath }
-                MouseArea { id: nowArtArea; anchors.fill: parent
-                    hoverEnabled: true; enabled: !!win.nowPath
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.nowPlaying = true }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Open Now Playing")
-                Accessible.focusable: !!win.nowPath
-                Accessible.onPressAction: win.nowPlaying = true }
+                    Accessible.ignored: true
+                    visible: nowArtHover.hovered && !!win.nowPath }
+                HoverHandler { id: nowArtHover } }
             GlassIcon { name: "music"; width: 22; height: 22
                 visible: !win.nowPath && !Music.playbackError
                 anchors.verticalCenter: parent.verticalCenter
@@ -2677,9 +2779,10 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter
                  width: Math.min(360, parent.width * 0.42); spacing: 18
             Artwork { width: parent.width; height: parent.width; corner: 14
-                seed: Music.isRadio ? Music.radioStationName
-                      : win.trackByPath(win.nowPath)
-                      ? win.trackByPath(win.nowPath).album : "Music" }
+                seed: Music.isRadio
+                      ? win.artworkSeed(Music.radioStationName, "")
+                      : win.artworkSeedForTrack(
+                            win.trackByPath(win.nowPath)) }
             Column { width: parent.width; spacing: 2
                 Text { width: parent.width; elide: Text.ElideRight
                     text: Music.isRadio
@@ -2935,13 +3038,34 @@ GlassWindow {
         signal accepted()
         width: parent ? parent.width : 0
         spacing: 10
-        Text { width: 104; text: tagRow.label
+        // Narrow (batch447 F6): label column shrinks before the
+        // field does; field width never goes negative.
+        readonly property real _labelW: tagRow.width >= 420 ? 104
+                                      : tagRow.width >= 320 ? 80 : 56
+        Item { width: tagRow._labelW; height: tagField.height
                anchors.verticalCenter: parent.verticalCenter
-               horizontalAlignment: Text.AlignRight
-               color: Theme.muted; font.family: Theme.font
-               font.pixelSize: Theme.callout }
+            Text { id: tagLabel; anchors.fill: parent
+                   text: tagRow.label
+                   verticalAlignment: Text.AlignVCenter
+                   horizontalAlignment: Text.AlignRight
+                   elide: Text.ElideRight
+                   color: tagRow.fieldEnabled ? Theme.muted
+                                              : Theme.disabledGlyph
+                   font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            GlassTooltip { text: tagRow.label
+                           shown: tagLabel.truncated
+                                  && tagLabelArea.containsMouse }
+            MouseArea { id: tagLabelArea; anchors.fill: parent
+                        hoverEnabled: true
+                        enabled: tagRow.fieldEnabled
+                        // Label click focuses its field (F5).
+                        onClicked: tagField.forceActiveFocus() } }
         GlassTextField { id: tagField
-                         width: tagRow.width - 114
+                         width: Math.max(40, tagRow.width
+                                         - tagRow._labelW - 10)
+                         label: tagRow.label.length > 0
+                             ? tagRow.label : tagRow.placeholder
                          placeholder: tagRow.placeholder
                          enabled: tagRow.fieldEnabled
                          onAccepted: tagRow.accepted() }
@@ -3094,21 +3218,76 @@ GlassWindow {
         property alias text: batchField.text
         property bool mixed: false
         property bool apply: false
+        signal accepted()
         width: parent ? parent.width : 0
         spacing: 10
-        Text { width: 104; text: batchRow.label
+        // Narrow (batch447 F6): label/Apply shrink first, field
+        // keeps a usable floor and never goes negative (at 200
+        // the field was -6 and vanished).
+        readonly property real _labelW: batchRow.width >= 420 ? 104
+                                      : batchRow.width >= 320 ? 80 : 56
+        readonly property real _applyW: batchRow.width >= 360 ? 82 : 64
+        // Ticking Apply is to type the replacement (F1): focus
+        // moves into the field, existing value selected. Unticking
+        // a focused field returns focus to Apply, not nowhere.
+        onApplyChanged: {
+            if (batchRow.apply) {
+                Qt.callLater(function() {
+                    if (batchRow.apply && batchField.enabled) {
+                        batchField.forceActiveFocus()
+                        batchField.selectAll()
+                    }
+                })
+            } else if (batchField.activeFocus
+                       || batchField.children.length > 0
+                          && batchField.children[0].activeFocus) {
+                applyBtn.forceActiveFocus()
+            }
+        }
+        Item { width: batchRow._labelW; height: batchField.height
                anchors.verticalCenter: parent.verticalCenter
-               horizontalAlignment: Text.AlignRight
-               color: Theme.muted; font.family: Theme.font
-               font.pixelSize: Theme.callout }
+            Text { id: batchLabel; anchors.fill: parent
+                   text: batchRow.label
+                   verticalAlignment: Text.AlignVCenter
+                   horizontalAlignment: Text.AlignRight
+                   elide: Text.ElideRight
+                   // Unticked reads dimmer than ticked (F7):
+                   // muted == disabledText, so use disabledGlyph.
+                   color: batchRow.apply ? Theme.muted
+                                         : Theme.disabledGlyph
+                   font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            GlassTooltip { text: batchRow.label
+                           shown: batchLabel.truncated
+                                  && batchLabelArea.containsMouse }
+            MouseArea { id: batchLabelArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: batchField.forceActiveFocus() } }
         GlassTextField { id: batchField
-                         width: batchRow.width - 114 - 92
+                         width: Math.max(40, batchRow.width
+                                         - batchRow._labelW
+                                         - batchRow._applyW - 20)
+                         label: batchRow.label.length > 0
+                             ? batchRow.label
+                             : batchRow.mixed
+                               ? qsTr("Mixed — type to replace all")
+                               : batchRow.label
                          placeholder: batchRow.mixed
                              ? qsTr("Mixed — type to replace all")
                              : batchRow.label
-                         enabled: batchRow.apply }
-        GlassButton { width: 82
+                         // Unticked: readOnly-but-selectable (F7)
+                         // so the current value can be checked /
+                         // copied; dimmed, out of Tab order.
+                         readOnly: !batchRow.apply
+                         opacity: batchRow.apply ? 1 : 0.6
+                         activeFocusOnTab: batchRow.apply
+                         onAccepted: if (batchRow.apply)
+                                         batchRow.accepted() }
+        GlassButton { id: applyBtn; width: batchRow._applyW
                       label: qsTr("Apply")
+                      accessibleName: batchRow.label.length > 0
+                          ? qsTr("Apply %1").arg(batchRow.label)
+                          : qsTr("Apply")
                       primary: batchRow.apply
                       Accessible.checkable: true
                       Accessible.checked: batchRow.apply
@@ -3200,16 +3379,32 @@ GlassWindow {
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    font.weight: Font.DemiBold }
-            BatchFieldRow { id: batchTitle; label: qsTr("Title") }
-            BatchFieldRow { id: batchArtist; label: qsTr("Artist") }
+            BatchFieldRow { id: batchTitle; label: qsTr("Title")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
+            BatchFieldRow { id: batchArtist; label: qsTr("Artist")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
             BatchFieldRow { id: batchAlbumArtist
-                            label: qsTr("Album Artist") }
-            BatchFieldRow { id: batchAlbum; label: qsTr("Album") }
-            BatchFieldRow { id: batchGenre; label: qsTr("Genre") }
+                            label: qsTr("Album Artist")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
+            BatchFieldRow { id: batchAlbum; label: qsTr("Album")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
+            BatchFieldRow { id: batchGenre; label: qsTr("Genre")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
             BatchFieldRow { id: batchComposer
-                            label: qsTr("Composer") }
-            BatchFieldRow { id: batchDate; label: qsTr("Date") }
-            BatchFieldRow { id: batchTrack; label: qsTr("Track") }
+                            label: qsTr("Composer")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
+            BatchFieldRow { id: batchDate; label: qsTr("Date")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
+            BatchFieldRow { id: batchTrack; label: qsTr("Track")
+                            onAccepted: if (batchSaveBtn.enabled)
+                                            batchSheet.save() }
             Text { width: parent.width; wrapMode: Text.Wrap
                    text: qsTr("Tick Apply on the fields to write to every selected track; unticked fields keep each file's own values. Clearing a ticked field removes that tag everywhere. Separate multiple artists, genres or composers with ; Date is YYYY-MM-DD, Track is 3 or 3/12.")
                    color: Theme.muted; font.family: Theme.font
@@ -3247,7 +3442,8 @@ GlassWindow {
                 GlassButton { label: batchSheet.saved
                                   ? qsTr("Close") : qsTr("Cancel")
                               onClicked: batchSheet.close() }
-                GlassButton { label: qsTr("Save to %1 Tracks")
+                GlassButton { id: batchSaveBtn
+                              label: qsTr("Save to %1 Tracks")
                                   .arg(batchSheet.paths.length)
                               primary: true
                               visible: !batchSheet.saved

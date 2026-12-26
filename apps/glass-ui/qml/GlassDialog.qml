@@ -70,11 +70,11 @@ Item {
         root._shown = true
         if (wasShown) return
         if (dialogLoader.item)
-            dialogLoader.item.focusPrimary()
+            dialogLoader.item.focusDefault()
         else
             Qt.callLater(function() {
                 if (root._shown && dialogLoader.item)
-                    dialogLoader.item.focusPrimary()
+                    dialogLoader.item.focusDefault()
             })
     }
     function close() {
@@ -121,7 +121,18 @@ Item {
                 surface._entered = true
             })
             function _btn(i) { return btnRepeater.itemAt(i) }
-            function focusPrimary() {
+            // Destructive dialogs default to Cancel (batch442
+            // F2, macOS sheet grammar): Return must never be a
+            // one-key destructive confirm. Non-destructive
+            // keeps primary default.
+            function focusDefault() {
+                if (root.destructive) {
+                    for (let i = 0; i < root._model.length; ++i)
+                        if (root._model[i].role !== "primary"
+                                && surface._btn(i)) {
+                            surface._btn(i).forceActiveFocus(); return
+                        }
+                }
                 for (let i = 0; i < root._model.length; ++i)
                     if (root._model[i].role === "primary"
                             && surface._btn(i)) {
@@ -149,7 +160,7 @@ Item {
                         Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
                         MouseArea { anchors.fill: parent; enabled: root._shown
                                     cursorShape: Qt.ArrowCursor
-                                    onClicked: surface.focusPrimary() } }
+                                    onClicked: surface.focusDefault() } }
             // No dialog/sheet shadow (Pratik Dec 24):
             // backdrop wash + hairline only.
             Rectangle {
@@ -261,16 +272,18 @@ Item {
                        onActivated: root.doCancel() }
             Shortcut { sequences: ["Return", "Enter"]; enabled: root._shown
                        onActivated: {
-                           // Focused non-primary button wins over
-                           // the default action.
+                           // Focused button wins (explicit Tab to
+                           // Remove + Return still removes); with
+                           // no focus a destructive dialog cancels
+                           // instead of confirming (batch442 F2).
                            for (let i = 0; i < root._model.length; ++i) {
                                const b = surface._btn(i)
-                               if (b && b.activeFocus
-                                       && root._model[i].role !== "primary") {
+                               if (b && b.activeFocus) {
                                    root._activate(root._model[i]); return
                                }
                            }
-                           root.doConfirm()
+                           if (root.destructive) root.doCancel()
+                           else root.doConfirm()
                        } }
         }
     }

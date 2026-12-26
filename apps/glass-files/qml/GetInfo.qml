@@ -31,18 +31,128 @@ GlassPanel {
         function onNotice(message) { root.refresh() }
         function onApplyEnclosedProgress(done, total, text) {
             root.applyEnclosedStatus = text } }
-    component MetaRow: Row {
+    // One inspector metadata row (batch487, testing484 F1-F6):
+    // truncated value (Where path) shows the full text in a
+    // GlassTooltip and click/right-click copies the full value
+    // (wheel is rejected so the inspector Flickable still
+    // scrolls); AT reads one StaticText "Label, value"; word
+    // wrap capped at 4 lines; disabled dims on the disabled
+    // tokens; both-empty collapses; under 180px the label
+    // stacks above the value; RTL mirrors label/value sides.
+    component MetaRow: Item {
+        id: meta
         property string label: ""; property string value: ""
         property bool middle: false
-        width: parent ? parent.width : 232; spacing: 8
-        Text { width: 74; text: parent.label; color: Theme.muted
-            font.family: Theme.font; font.pixelSize: Theme.subhead
-            horizontalAlignment: Text.AlignRight
-            elide: Text.ElideRight }
-        Text { width: parent.width - 82; text: parent.value; color: Theme.text
-            font.family: Theme.font; font.pixelSize: Theme.subhead
-            wrapMode: parent.middle ? Text.NoWrap : Text.WrapAnywhere
-            elide: parent.middle ? Text.ElideMiddle : Text.ElideNone }
+        // Call sites toggle this instead of visible so the
+        // both-empty collapse below is never overridden.
+        property bool shown: true
+        function clean(t) {
+            return String(t === null || t === undefined ? "" : t)
+                .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+        }
+        // Tooltip text wrapped to inspector width: the shared
+        // pill centres on the row and the Flickable clips, so
+        // a one-line 480px path pill would lose both ends.
+        // Break after "/" (paths) or at spaces, <=42 chars.
+        function tipWrap(t) {
+            if (t.length <= 42) return t
+            var parts = t.split(/(?<=\/)|(?<= )/)
+            var lines = [], cur = ""
+            for (var i = 0; i < parts.length; i++) {
+                var seg = parts[i]
+                while (seg.length > 42) {
+                    if (cur.length > 0) { lines.push(cur); cur = "" }
+                    lines.push(seg.slice(0, 42)); seg = seg.slice(42)
+                }
+                if (cur.length + seg.length > 42 && cur.length > 0) {
+                    lines.push(cur); cur = seg
+                } else cur += seg
+            }
+            if (cur.length > 0) lines.push(cur)
+            return lines.join("\n")
+        }
+        readonly property string _label: clean(label)
+        readonly property string _value: clean(value)
+        readonly property bool _empty: _label.length === 0
+                                       && _value.length === 0
+        readonly property bool _stacked: width < 180
+        readonly property bool _rtl: LayoutMirroring.enabled
+        readonly property bool _live: visible && opacity > 0.01
+                                      && enabled && !_empty
+        readonly property real _labelW: _stacked
+            ? Math.max(0, width) : 74
+        readonly property real _valueW: _stacked
+            ? Math.max(0, width)
+            : Math.max(0, width - 82)
+        width: parent ? parent.width : 232
+        height: _empty ? 0
+            : _stacked ? labelText.height + valueText.height + 2
+                       : Math.max(labelText.height,
+                                  valueText.height)
+        visible: shown && !_empty
+        LayoutMirroring.childrenInherit: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: _label.length > 0 && _value.length > 0
+            ? qsTr("%1, %2").arg(_label).arg(_value)
+            : (_label.length > 0 ? _label : _value)
+        Accessible.onPressAction: meta.copyValue()
+        function copyValue() {
+            if (!meta._live || meta.value.length === 0) return
+            if (root.model && root.model.copyText)
+                root.model.copyText(meta.value)
+        }
+        Text { id: labelText; text: meta._label
+            textFormat: Text.PlainText
+            visible: meta._label.length > 0
+            width: meta._labelW; maximumLineCount: 1
+            x: meta._stacked ? 0
+               : meta._rtl ? Math.max(0, meta.width - 74) : 0
+            y: 0
+            color: meta.enabled ? Theme.muted
+                                : Theme.disabledText
+            font.family: Theme.font
+            font.pixelSize: Theme.subhead
+            horizontalAlignment: meta._stacked
+                ? Text.AlignLeft : Text.AlignRight
+            elide: Text.ElideRight
+            Accessible.ignored: true }
+        Text { id: valueText; text: meta._value
+            textFormat: Text.PlainText
+            visible: meta._value.length > 0
+            width: meta._valueW
+            x: meta._stacked ? 0
+               : meta._rtl ? 0 : 82
+            y: meta._stacked ? labelText.height + 2 : 0
+            color: meta.enabled ? Theme.text
+                                : Theme.disabledGlyph
+            font.family: Theme.font
+            font.pixelSize: Theme.subhead
+            horizontalAlignment: Text.AlignLeft
+            wrapMode: meta.middle ? Text.NoWrap : Text.Wrap
+            maximumLineCount: meta.middle ? 1 : 4
+            elide: meta.middle ? Text.ElideMiddle
+                               : Text.ElideRight
+            Accessible.ignored: true }
+        MouseArea { id: metaArea; anchors.fill: parent
+            enabled: meta._live
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: Qt.IBeamCursor
+            onClicked: meta.copyValue()
+            // Never swallow the wheel: the inspector
+            // Flickable must keep scrolling over rows.
+            onWheel: function(wheel) { wheel.accepted = false }
+            Accessible.ignored: true }
+        GlassTooltip {
+            above: false
+            text: meta.tipWrap(labelText.truncated
+                      && valueText.truncated
+                ? meta._label + ": " + meta._value
+                : labelText.truncated ? meta._label
+                : valueText.truncated ? meta._value : "")
+            shown: meta._live && metaArea.containsMouse
+                   && (labelText.truncated
+                       || valueText.truncated) }
     }
     // One Sharing & Permissions class: name + Finder access words,
     // then Read/Write/Execute toggles (real chmod via the backend;
@@ -418,12 +528,12 @@ GlassPanel {
             MetaRow { label: qsTr("Created"); value: root.info.created || "—" }
             MetaRow { label: qsTr("Where"); middle: true
                       value: root.info.where || "—" }
-            MetaRow { visible: root.info.isDir === true
+            MetaRow { shown: root.info.isDir === true
                 label: qsTr("Items"); value: String(root.info.items || 0) }
             MetaRow { label: qsTr("Access")
                 value: (root.info.readable ? qsTr("Read") : qsTr("No read"))
                        + (root.info.writable ? qsTr(" & Write") : "") }
-            MetaRow { visible: root.info.isDir !== true
+            MetaRow { shown: root.info.isDir !== true
                 label: qsTr("Open with")
                 value: root.info.defaultApp
                        ? String(root.info.defaultApp)

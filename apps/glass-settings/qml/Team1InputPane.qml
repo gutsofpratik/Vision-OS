@@ -250,6 +250,9 @@ Flickable {
         property string value: ""
         property string valueId: ""
         property bool enabled: true
+        // Add-style pickers (no current value, batch442 F1):
+        // arrows must open the menu, never instantly pick.
+        property bool pickOnArrow: true
         // Row-label context for AT: the value alone ("On",
         // "100%") does not say which setting this is.
         property string label: ""
@@ -303,8 +306,27 @@ Flickable {
                 if (String(list[i]) === want) return i
             return -1
         }
+        // Live gate (batch442 F5): custom `enabled` shadows
+        // Item.enabled, so ancestor disabled/hidden/opacity-0
+        // must be walked explicitly for mouse/keys/AT.
+        function _live() {
+            if (!pk.enabled || !pk.visible || pk.opacity <= 0)
+                return false
+            for (var n = pk.parent; n; n = n.parent) {
+                if (n.visible === false || n.opacity === 0)
+                    return false
+                if (n.enabled === false) return false
+            }
+            return true
+        }
+        onEnabledChanged: if (!pk.enabled && pk.activeFocus)
+                              pk.focus = false
+        onVisibleChanged: if (!pk.visible && pk.activeFocus)
+                              pk.focus = false
+        onOpacityChanged: if (pk.opacity <= 0 && pk.activeFocus)
+                              pk.focus = false
         function pickAt(i) {
-            if (!pk.enabled || pk.options.length === 0) return
+            if (!pk._live() || pk.options.length === 0) return
             var n = pk.options.length
             var idx = ((i % n) + n) % n
             pk.picked(pk.optionIds.length > idx
@@ -312,7 +334,7 @@ Flickable {
                       : String(pk.options[idx]))
         }
         function openMenu() {
-            if (!pk.enabled || pk.options.length === 0) return
+            if (!pk._live() || pk.options.length === 0) return
             menu.model = pk.options.map((o, i) => ({
                 label: String(o),
                 id: pk.optionIds.length > i ? String(pk.optionIds[i])
@@ -344,8 +366,14 @@ Flickable {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
-        Keys.onDownPressed: pk.pickAt(pk.currentIndex() + 1)
-        Keys.onUpPressed: pk.pickAt(pk.currentIndex() - 1)
+        Keys.onDownPressed: {
+            if (!pk.pickOnArrow || pk.currentIndex() < 0)
+                pk.openMenu()
+            else pk.pickAt(pk.currentIndex() + 1) }
+        Keys.onUpPressed: {
+            if (!pk.pickOnArrow || pk.currentIndex() < 0)
+                pk.openMenu()
+            else pk.pickAt(pk.currentIndex() - 1) }
         Accessible.role: Accessible.ComboBox
         Accessible.name: pk.label.length > 0
             ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
@@ -877,112 +905,278 @@ Flickable {
         spacing: 6
         property string removeName: ""
         property string removeFile: ""
+        property int removeIndex: -1
+        // One live gate (batch442 F5): disabled/hidden/opacity-0
+        // section is faded, inert to mouse/keys/AT, drops focus.
+        readonly property bool _live: loginSec.enabled
+            && loginSec.visible && loginSec.opacity > 0
+        property bool _refreshBusy: false
+        property string _pendingFocusKind: ""
+        property string _pendingFocusFile: ""
+        property int _pendingFocusIndex: -1
         readonly property var addable: {
             var have = {}
-            for (var i = 0; i < Backend.loginItems.length; ++i)
-                have[Backend.loginItems[i].fileName] = true
-            return Backend.loginApps.filter(a => !have[a.id])
+            var items = Backend.loginItems || []
+            for (var i = 0; i < items.length; ++i)
+                if (items[i] && items[i].fileName)
+                    have[items[i].fileName] = true
+            return (Backend.loginApps || []).filter(
+                a => a && a.id && a.name && !have[a.id])
         }
+        // Duplicate app names disambiguated by id (batch442 F7).
+        readonly property var addableLabels: {
+            var counts = {}
+            for (var i = 0; i < loginSec.addable.length; ++i)
+                counts[loginSec.addable[i].name] =
+                    (counts[loginSec.addable[i].name] || 0) + 1
+            return loginSec.addable.map(a => counts[a.name] > 1
+                ? qsTr("%1 (%2)").arg(a.name).arg(a.id) : a.name)
+        }
+        function _queueFocus(kind, file, index) {
+            loginSec._pendingFocusKind = kind
+            loginSec._pendingFocusFile = file || ""
+            loginSec._pendingFocusIndex = index === undefined
+                ? -1 : index
+            Qt.callLater(loginSec._applyFocus)
+        }
+        function _applyFocus() {
+            var kind = loginSec._pendingFocusKind
+            if (kind.length === 0 || !loginSec._live) return
+            loginSec._pendingFocusKind = ""
+            if (kind === "picker") { loginPicker.forceActiveFocus(); return }
+            var fallback = null
+            for (var i = 0; i < loginRepeater.count; ++i) {
+                var row = loginRepeater.itemAt(i)
+                if (!row) continue
+                var ctl = kind === "remove" ? row.removeRef
+                                            : row.toggleRef
+                if (ctl && ctl.visible && !fallback) fallback = ctl
+                if (row.fileKey === loginSec._pendingFocusFile
+                        && ctl && ctl.visible) {
+                    ctl.forceActiveFocus(); return
+                }
+            }
+            // Removed row: same index if it exists, else first
+            // control, else Add picker / Refresh (batch442 F3).
+            var idx = Math.min(loginSec._pendingFocusIndex,
+                               loginRepeater.count - 1)
+            if (idx >= 0) {
+                var r2 = loginRepeater.itemAt(idx)
+                var c2 = r2 ? (r2.toggleRef && r2.toggleRef.visible
+                               ? r2.toggleRef : r2.removeRef) : null
+                if (c2 && c2.visible) { c2.forceActiveFocus(); return }
+            }
+            if (fallback) { fallback.forceActiveFocus(); return }
+            if (loginPicker.enabled) loginPicker.forceActiveFocus()
+            else loginRefresh.forceActiveFocus()
+        }
+        Connections { target: Backend
+            function onLoginChanged() {
+                if (loginSec._pendingFocusKind.length > 0)
+                    Qt.callLater(loginSec._applyFocus) } }
+        on_LiveChanged: {
+            if (loginSec._live) return
+            var w = loginSec.Window.window
+            var item = w ? w.activeFocusItem : null
+            for (var n = item; n; n = n.parent)
+                if (n === loginSec) { item.focus = false; break }
+        }
+        Timer { id: loginRefreshLatch; interval: 600
+                onTriggered: loginSec._refreshBusy = false }
         Row { width: parent.width
-            Text { text: qsTr("Open at Login"); color: Theme.muted
+            Text { text: qsTr("Open at Login")
+                   color: loginSec._live ? Theme.muted
+                                         : Theme.disabledText
                    width: parent.width - loginRefresh.width
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14
                    anchors.verticalCenter: parent.verticalCenter }
             GlassButton { id: loginRefresh; label: qsTr("Refresh")
-                          onClicked: Backend.refreshLoginItems() } }
-        Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                          enabled: loginSec._live
+                              && !loginSec._refreshBusy
+                          onClicked: {
+                              if (!loginSec._live
+                                      || loginSec._refreshBusy) return
+                              loginSec._refreshBusy = true
+                              loginRefreshLatch.restart()
+                              Backend.refreshLoginItems() } } }
+        Rectangle { width: parent.width; radius: 12
+            color: loginSec._live ? Theme.grouped
+                                  : Theme.disabledCapsule
             border.color: Theme.separator; border.width: 1
             implicitHeight: loginCol.implicitHeight
             Column { id: loginCol; width: parent.width
-                Text { visible: Backend.loginItems.length === 0
+                Text { visible: (Backend.loginItems || []).length === 0
                     width: parent.width; leftPadding: 14; rightPadding: 14
                     topPadding: 14; bottomPadding: 14
                     wrapMode: Text.WordWrap
                     text: qsTr("No login items. Add an app below and it will open when you log in.")
-                    color: Theme.muted; font.family: Theme.font
+                    color: loginSec._live ? Theme.muted
+                                          : Theme.disabledText
+                    font.family: Theme.font
                     font.pixelSize: Theme.fontSize }
-                Repeater { model: Backend.loginItems
+                Repeater { id: loginRepeater
+                    model: Backend.loginItems || []
                     delegate: Item { id: li
                         required property var modelData
                         required property int index
+                        // Malformed rows degrade labelled (F8):
+                        // no exec deref, unknown scope gets no
+                        // controls and no "System" label.
+                        readonly property string itemName:
+                            li.modelData && li.modelData.name
+                                ? String(li.modelData.name)
+                                : qsTr("Unknown app")
+                        readonly property string fileKey:
+                            li.modelData && li.modelData.fileName
+                                ? String(li.modelData.fileName) : ""
+                        readonly property bool isUser:
+                            !!li.modelData
+                            && li.modelData.scope === "user"
+                        readonly property bool isSystem:
+                            !!li.modelData
+                            && li.modelData.scope === "system"
+                        readonly property bool itemEnabled:
+                            !!li.modelData
+                            && li.modelData.enabled === true
+                        property var toggleRef: liToggle
+                        property var removeRef: liRemove
                         width: parent ? parent.width : 520
                         implicitHeight: 52
-                        Column { anchors.left: parent.left
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: qsTr("%1, %2, %3")
+                            .arg(li.itemName)
+                            .arg(li.itemEnabled
+                                 ? qsTr("opens at login")
+                                 : qsTr("disabled"))
+                            .arg(li.isSystem ? qsTr("system")
+                                 : li.isUser ? qsTr("user")
+                                 : qsTr("unknown scope"))
+                        Rectangle { id: liIcon
+                            anchors.left: parent.left
                             anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 28; height: 28; radius: 7
+                            color: loginSec._live ? Theme.capsule
+                                                  : Theme.disabledCapsule
+                            GlassIcon { anchors.centerIn: parent
+                                name: "app-window"; width: 16; height: 16
+                                color: loginSec._live ? Theme.muted
+                                                      : Theme.disabledText } }
+                        Column { anchors.left: liIcon.right
+                            anchors.leftMargin: 10
                             anchors.right: liBtns.left
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 1
+                            Text { id: liName; width: parent.width
+                                   elide: Text.ElideRight
+                                   text: li.itemName
+                                   color: loginSec._live ? Theme.text
+                                                         : Theme.disabledText
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   Accessible.role: Accessible.ListItem
+                                   Accessible.name: li.Accessible.name
+                                   MouseArea { id: liNameHover
+                                       anchors.fill: parent
+                                       hoverEnabled: true
+                                       acceptedButtons: Qt.NoButton }
+                                   GlassTooltip { text: li.itemName
+                                       shown: liNameHover.containsMouse
+                                           && liName.truncated } }
+                            // No raw exec/path subtitle (F6).
                             Text { width: parent.width; elide: Text.ElideRight
-                                   text: li.modelData.name
-                                   color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: Theme.fontSize }
-                            Text { width: parent.width; elide: Text.ElideRight
-                                   text: (li.modelData.enabled
+                                   text: (li.itemEnabled
                                           ? qsTr("Opens at login")
                                           : qsTr("Disabled"))
-                                       + " · " + (li.modelData.scope === "user"
-                                           ? "~/.config/autostart"
-                                           : qsTr("/etc/xdg/autostart · system, read-only"))
-                                       + (li.modelData.exec.length > 0
-                                          ? " · " + li.modelData.exec : "")
-                                   color: Theme.muted; font.family: Theme.font
+                                       + (li.isSystem
+                                           ? qsTr(" · System, read-only")
+                                           : li.isUser ? ""
+                                           : qsTr(" · Unknown scope"))
+                                   color: loginSec._live ? Theme.muted
+                                                         : Theme.disabledText
+                                   font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         Row { id: liBtns; spacing: 8
                             anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
-                            Text { visible: li.modelData.scope !== "user"
-                                   text: qsTr("System"); color: Theme.muted
+                            Text { visible: !li.isUser
+                                   text: li.isSystem ? qsTr("System")
+                                                     : qsTr("Unknown")
+                                   color: loginSec._live ? Theme.muted
+                                                         : Theme.disabledText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold
                                    anchors.verticalCenter: parent.verticalCenter }
-                            GlassToggle {
-                                visible: li.modelData.scope === "user"
-                                on: li.modelData.enabled
-                                label: li.modelData.name
+                            GlassToggle { id: liToggle
+                                visible: li.isUser
+                                enabled: loginSec._live && li.isUser
+                                on: li.itemEnabled
+                                label: qsTr("%1, open at login")
+                                    .arg(li.itemName)
                                 anchors.verticalCenter: parent.verticalCenter
-                                onToggled: v => Backend.setLoginItemEnabled(
-                                    li.modelData.fileName, v) }
-                            GlassButton {
-                                visible: li.modelData.scope === "user"
-                                label: qsTr("Remove…")
+                                onToggled: v => {
+                                    if (!loginSec._live) return
+                                    loginSec._queueFocus(
+                                        "toggle", li.fileKey, li.index)
+                                    Backend.setLoginItemEnabled(
+                                        li.fileKey, v) } }
+                            GlassButton { id: liRemove
+                                visible: li.isUser
+                                enabled: loginSec._live && li.isUser
+                                label: loginSec.width < 380
+                                    ? qsTr("−") : qsTr("Remove…")
                                 anchors.verticalCenter: parent.verticalCenter
+                                Accessible.name: qsTr(
+                                    "Remove %1 from login items")
+                                    .arg(li.itemName)
                                 onClicked: {
-                                    loginSec.removeName = li.modelData.name
-                                    loginSec.removeFile =
-                                        li.modelData.fileName
+                                    if (!loginSec._live) return
+                                    loginSec.removeName = li.itemName
+                                    loginSec.removeFile = li.fileKey
+                                    loginSec.removeIndex = li.index
                                     loginRemoveDialog.open() } } }
                         Rectangle { anchors.bottom: parent.bottom
                             anchors.left: parent.left; anchors.leftMargin: 14
                             anchors.right: parent.right; height: 1
                             color: Theme.separator
                             visible: li.index
-                                < Backend.loginItems.length - 1 } } }
+                                < (Backend.loginItems || []).length - 1 } } }
                 Item { width: parent.width; implicitHeight: 52
                     Text { anchors.left: parent.left; anchors.leftMargin: 14
                            anchors.verticalCenter: parent.verticalCenter
                            text: qsTr("Add item")
-                           color: Theme.text; font.family: Theme.font
+                           color: loginSec._live ? Theme.text
+                                                 : Theme.disabledText
+                           font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
-                    Picker { anchors.right: parent.right
+                    Picker { id: loginPicker
+                        anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth,
+                            Math.max(110, loginSec.width - 124))
                         label: qsTr("Add item")
-                        options: loginSec.addable.map(a => a.name)
+                        pickOnArrow: false
+                        options: loginSec.addableLabels
                         optionIds: loginSec.addable.map(a => a.id)
                         value: loginSec.addable.length > 0
                             ? qsTr("Choose an app…")
                             : qsTr("No more apps to add")
-                        enabled: loginSec.addable.length > 0
-                        onPicked: v => Backend.addLoginItem(v) }
+                        enabled: loginSec._live
+                            && loginSec.addable.length > 0
+                        onPicked: v => {
+                            if (!loginSec._live) return
+                            loginSec._queueFocus("picker", "", -1)
+                            Backend.addLoginItem(v) } }
                     Rectangle { anchors.top: parent.top
                         anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.right: parent.right; height: 1
                         color: Theme.separator
-                        visible: Backend.loginItems.length > 0 } } } }
+                        visible: (Backend.loginItems || []).length > 0 } } } }
         BackendError { message: Backend.loginError }
         GlassDialog { id: loginRemoveDialog; destructive: true
             title: qsTr("Remove “%1” from login items?").arg(loginSec.removeName)
@@ -991,7 +1185,10 @@ Flickable {
             Component.onCompleted: {
                 loginRemoveDialog.parent = loginSec.Window.contentItem
                 loginRemoveDialog.anchors.fill = loginRemoveDialog.parent }
-            onConfirmed: Backend.removeLoginItem(loginSec.removeFile) }
+            onConfirmed: {
+                loginSec._queueFocus("toggle", "",
+                                     loginSec.removeIndex)
+                Backend.removeLoginItem(loginSec.removeFile) } }
     }
 
     // Text Replacements editor: shared customize/text-replacements
@@ -1000,12 +1197,27 @@ Flickable {
     component TextReplacementsSection: Column {
         id: trSec
         spacing: 6
+        // Live gate (batch437, testing434 F6): a disabled, hidden
+        // or fully transparent section must be inert on every
+        // path (mouse, keys, AT) and drop focus it holds.
+        readonly property bool live: trSec.enabled && trSec.visible
+                                     && trSec.opacity > 0
+        // F7: only well-formed entries render -- a stored
+        // {from:123} / "junk" / null row showed "undefined" and
+        // crashed the consumer's toLowerCase(). Next save
+        // rewrites the store cleaned.
         property var items: {
             var rev = root.prefRev
             try {
                 var arr = JSON.parse(String(Backend.sharedGet(
                     "customize/text-replacements", "[]")))
-                return Array.isArray(arr) ? arr : []
+                if (!Array.isArray(arr)) return []
+                return arr.filter(x => x && typeof x === "object"
+                    && typeof x.from === "string"
+                    && typeof x.to === "string"
+                    && x.from.trim().length > 0
+                    && !/\s/.test(x.from.trim())
+                    && x.to.trim().length > 0)
             } catch (e) { return [] }
         }
         function save(next) {
@@ -1013,11 +1225,77 @@ Flickable {
                               JSON.stringify(next))
             root.prefRev++
         }
-        Text { text: qsTr("Replacements"); color: Theme.muted
+        // F4: validation mirrors the consumer (TextFieldLike
+        // splits the typed word on /\s/ and matches
+        // case-insensitively, first wins): any whitespace in
+        // the shortcut can never expand, and a case-variant
+        // duplicate would be silently dead.
+        readonly property string fromTrim: trFrom.text.trim()
+        readonly property bool fromHasSpace: /\s/.test(trSec.fromTrim)
+        readonly property int dupIndex: {
+            var f = trSec.fromTrim.toLowerCase()
+            if (f.length === 0) return -1
+            for (var i = 0; i < trSec.items.length; ++i)
+                if (trSec.items[i].from.toLowerCase() === f)
+                    return i
+            return -1
+        }
+        readonly property bool canAdd: trSec.live
+            && trSec.fromTrim.length > 0 && !trSec.fromHasSpace
+            && trTo.text.trim().length > 0
+        function addReplacement() {
+            if (!trSec.canAdd) return
+            var next = trSec.items.slice()
+            var entry = { from: trSec.fromTrim,
+                          to: trTo.text.trim() }
+            // Duplicate (any case) replaces in place, keeping
+            // its row position -- never silently moved to end.
+            if (trSec.dupIndex >= 0) next[trSec.dupIndex] = entry
+            else next.push(entry)
+            trSec.save(next)
+            trFrom.text = ""; trTo.text = ""
+            // F2: focus stays usable for the next entry.
+            trFrom.forceActiveFocus()
+        }
+        // F3: latch repeat Removes during relayout -- a
+        // double-click slid the next row under the cursor and
+        // deleted two replacements. One deliberate delete per
+        // burst; focus lands on the next Remove (or Shortcut).
+        property double _lastRemoveMs: 0
+        function removeAt(idx) {
+            if (!trSec.live) return
+            var now = Date.now()
+            if (now - trSec._lastRemoveMs < 400) return
+            trSec._lastRemoveMs = now
+            trSec.save(trSec.items.filter((x, i) => i !== idx))
+            Qt.callLater(function() {
+                if (!trSec.live) return
+                var n = trRepeater.count
+                if (n > 0) {
+                    var row = trRepeater.itemAt(Math.min(idx, n - 1))
+                    if (row && row.removeBtn)
+                        row.removeBtn.forceActiveFocus()
+                } else trFrom.forceActiveFocus()
+            })
+        }
+        function dropHeldFocus() {
+            if (trSec.live) return
+            var item = trSec.Window.window
+                ? trSec.Window.window.activeFocusItem : null
+            for (var o = item; o; o = o.parent)
+                if (o === trSec) { item.focus = false; return }
+        }
+        onEnabledChanged: trSec.dropHeldFocus()
+        onVisibleChanged: trSec.dropHeldFocus()
+        onOpacityChanged: trSec.dropHeldFocus()
+        Text { text: qsTr("Replacements")
+               color: trSec.enabled ? Theme.muted : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.subhead
                font.weight: Font.DemiBold; leftPadding: 14 }
         Rectangle { width: parent.width; radius: 12
-            color: Theme.grouped; border.color: Theme.separator
+            color: trSec.enabled ? Theme.grouped
+                                 : Theme.disabledCapsule
+            border.color: Theme.separator
             border.width: 1
             implicitHeight: trCol.implicitHeight
             Column { id: trCol; width: parent.width
@@ -1026,15 +1304,19 @@ Flickable {
                     rightPadding: 14; topPadding: 14; bottomPadding: 14
                     wrapMode: Text.WordWrap
                     text: qsTr("No replacements yet. For example, “omw” → “On my way!”")
-                    color: Theme.muted; font.family: Theme.font
+                    color: trSec.enabled ? Theme.muted
+                                         : Theme.disabledText
+                    font.family: Theme.font
                     font.pixelSize: Theme.fontSize }
-                Repeater { model: trSec.items
+                Repeater { id: trRepeater; model: trSec.items
                     delegate: Item { id: trRow
                         required property var modelData
                         required property int index
+                        property var removeBtn: trRemove
                         width: parent ? parent.width : 520
                         implicitHeight: 48
-                        Text { anchors.left: parent.left
+                        Text { id: trRowText
+                            anchors.left: parent.left
                             anchors.leftMargin: 14
                             anchors.right: trRemove.left
                             anchors.rightMargin: 12
@@ -1042,75 +1324,157 @@ Flickable {
                             elide: Text.ElideRight
                             text: trRow.modelData.from + "  →  "
                                   + trRow.modelData.to
-                            color: Theme.text; font.family: Theme.font
-                            font.pixelSize: Theme.fontSize }
+                            color: trSec.enabled ? Theme.text
+                                                 : Theme.disabledText
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: qsTr("%1, expands to %2")
+                                .arg(trRow.modelData.from)
+                                .arg(trRow.modelData.to)
+                            MouseArea { id: trRowHover
+                                anchors.fill: parent
+                                hoverEnabled: trSec.live
+                                acceptedButtons: Qt.NoButton }
+                            // F8: full pair on hover when elided.
+                            GlassTooltip {
+                                text: trRowText.text
+                                shown: trRowHover.containsMouse
+                                       && trRowText.truncated } }
                         GlassButton { id: trRemove
                             label: qsTr("Remove")
+                            enabled: trSec.live
                             anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
-                            onClicked: trSec.save(
-                                trSec.items.filter(
-                                    (x, i) => i !== trRow.index)) }
+                            Accessible.name: qsTr("Remove %1")
+                                .arg(trRow.modelData.from)
+                            Accessible.description:
+                                qsTr("Remove %1, expands to %2")
+                                .arg(trRow.modelData.from)
+                                .arg(trRow.modelData.to)
+                            onClicked: trSec.removeAt(trRow.index) }
                         Rectangle { anchors.bottom: parent.bottom
                             anchors.left: parent.left
                             anchors.leftMargin: 14
                             anchors.right: parent.right; height: 1
                             color: Theme.separator } } }
-                Row { width: parent.width; spacing: 8
+                // F8: fields flex to the pane (Expands-to takes
+                // the remainder) and stack full-width under
+                // ~440 instead of spilling outside the card.
+                Flow { id: trAddRow; width: parent.width; spacing: 8
                       leftPadding: 14; rightPadding: 14
                       topPadding: 10; bottomPadding: 10
-                    Rectangle { width: 110; height: 32; radius: 9
-                        color: Theme.capsule
-                        border.color: Theme.hairline; border.width: 1
+                    readonly property bool narrow: trCol.width < 440
+                    readonly property real avail: trCol.width - 28
+                        - 14 - 24 - trAdd.implicitWidth
+                    Rectangle { id: trFromRect
+                        width: trAddRow.narrow ? trCol.width - 28
+                            : Math.min(110, Math.max(72,
+                                          trAddRow.avail * 0.33))
+                        height: 32; radius: 9
+                        color: trSec.enabled ? Theme.capsule
+                                             : Theme.disabledCapsule
+                        border.width: trFrom.activeFocus
+                                      && Theme.keyboardNavigation ? 2 : 1
+                        border.color: trFrom.activeFocus
+                                      && Theme.keyboardNavigation
+                                      ? Theme.focusRing : Theme.hairline
                         TextInput { id: trFrom; anchors.fill: parent
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
                             verticalAlignment: TextInput.AlignVCenter
-                            clip: true; color: Theme.text
+                            clip: true
+                            enabled: trSec.live
+                            activeFocusOnTab: true
+                            color: trSec.enabled ? Theme.text
+                                                 : Theme.disabledText
                             font.family: Theme.font
-                            font.pixelSize: Theme.fontSize }
+                            font.pixelSize: Theme.fontSize
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Shortcut")
+                            onActiveFocusChanged:
+                                if (trFrom.activeFocus)
+                                    Theme.noteFocusArrival()
+                            Keys.onPressed: Theme.noteKeyboard()
+                            onAccepted: trTo.forceActiveFocus() }
                         Text { anchors.left: parent.left
                             anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Shortcut")
                             visible: trFrom.text === ""
-                            color: Theme.muted; font.family: Theme.font
+                            color: trSec.enabled ? Theme.muted
+                                                 : Theme.disabledText
+                            font.family: Theme.font
                             font.pixelSize: Theme.fontSize } }
-                    GlassIcon { name: "chevron-right"; width: 14; height: 14
-                           color: Theme.muted
-                           anchors.verticalCenter: parent.verticalCenter }
-                    Rectangle { width: 220; height: 32; radius: 9
-                        color: Theme.capsule
-                        border.color: Theme.hairline; border.width: 1
+                    Item { visible: !trAddRow.narrow
+                           width: 14; height: 32
+                        GlassIcon { name: "chevron-right"
+                           width: 14; height: 14
+                           anchors.centerIn: parent
+                           color: trSec.enabled ? Theme.muted
+                                                : Theme.disabledText } }
+                    Rectangle { id: trToRect
+                        width: trAddRow.narrow ? trCol.width - 28
+                            : Math.max(72, trAddRow.avail
+                                           - trFromRect.width)
+                        height: 32; radius: 9
+                        color: trSec.enabled ? Theme.capsule
+                                             : Theme.disabledCapsule
+                        border.width: trTo.activeFocus
+                                      && Theme.keyboardNavigation ? 2 : 1
+                        border.color: trTo.activeFocus
+                                      && Theme.keyboardNavigation
+                                      ? Theme.focusRing : Theme.hairline
                         TextInput { id: trTo; anchors.fill: parent
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
                             verticalAlignment: TextInput.AlignVCenter
-                            clip: true; color: Theme.text
+                            clip: true
+                            enabled: trSec.live
+                            activeFocusOnTab: true
+                            color: trSec.enabled ? Theme.text
+                                                 : Theme.disabledText
                             font.family: Theme.font
-                            font.pixelSize: Theme.fontSize }
+                            font.pixelSize: Theme.fontSize
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Expands to")
+                            onActiveFocusChanged:
+                                if (trTo.activeFocus)
+                                    Theme.noteFocusArrival()
+                            Keys.onPressed: Theme.noteKeyboard()
+                            onAccepted: trSec.addReplacement() }
                         Text { anchors.left: parent.left
                             anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Expands to")
                             visible: trTo.text === ""
-                            color: Theme.muted; font.family: Theme.font
+                            color: trSec.enabled ? Theme.muted
+                                                 : Theme.disabledText
+                            font.family: Theme.font
                             font.pixelSize: Theme.fontSize } }
-                    GlassButton { label: qsTr("Add")
-                        anchors.verticalCenter: parent.verticalCenter
-                        enabled: trFrom.text.trim().length > 0
-                                 && trTo.text.trim().length > 0
-                                 && trFrom.text.trim()
-                                     .indexOf(" ") < 0
-                        onClicked: {
-                            var from = trFrom.text.trim()
-                            var next = trSec.items.filter(
-                                x => x.from !== from)
-                            next.push({ from: from,
-                                        to: trTo.text.trim() })
-                            trSec.save(next)
-                            trFrom.text = ""; trTo.text = "" } } } } }
+                    Item { width: trAdd.implicitWidth; height: 32
+                        GlassButton { id: trAdd; label: qsTr("Add")
+                            anchors.centerIn: parent
+                            enabled: trSec.canAdd
+                            onClicked: trSec.addReplacement() } } }
+                // F4: say why Add is off / what a duplicate does.
+                Text { visible: trSec.fromHasSpace
+                                || trSec.dupIndex >= 0
+                    width: parent.width; leftPadding: 14
+                    rightPadding: 14; bottomPadding: 10
+                    wrapMode: Text.WordWrap
+                    text: trSec.fromHasSpace
+                        ? qsTr("A shortcut can't contain spaces.")
+                        : qsTr("“%1” will replace the existing “%2” replacement.")
+                            .arg(trSec.fromTrim)
+                            .arg(trSec.dupIndex >= 0
+                                 ? trSec.items[trSec.dupIndex].from
+                                 : "")
+                    color: trSec.enabled ? Theme.muted
+                                         : Theme.disabledText
+                    font.family: Theme.font
+                    font.pixelSize: Theme.callout } } }
     }
 
     component T1Section: Column {

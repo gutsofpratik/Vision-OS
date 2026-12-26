@@ -289,36 +289,118 @@ GlassWindow {
     // Sat/Sun indistinguishable at a glance.
     readonly property var dayShort: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
     component AnalogFace: Canvas {
+        id: face
         property string timeText: "00:00" // HH:mm
-        property int tick: win.minTick
+        property string cityName: ""
+        // Seconds are zone-independent (offsets are whole
+        // minutes), so one live second hand serves every row.
+        // It steps once a second -- never sweeps -- which is
+        // also the Reduce Motion behaviour.
+        property int seconds: win.secTick % 60
         width: 46; height: 46
+        // Disabled rows fade the face like the rest of the row.
+        opacity: enabled ? 1 : 0.45
+        // Strict shape + range: malformed zone data must draw
+        // the placeholder face, never NaN or wrapped hands.
+        readonly property var _parts:
+            /^\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?\s*$/.exec(timeText)
+        readonly property bool valid: _parts !== null
+            && parseInt(_parts[1]) <= 23 && parseInt(_parts[2]) <= 59
+            && (_parts[3] === undefined || parseInt(_parts[3]) <= 59)
+        readonly property int _hh: valid ? parseInt(_parts[1]) : 0
+        readonly property int _mm: valid ? parseInt(_parts[2]) : 0
+        readonly property int _ss: valid && _parts[3] !== undefined
+            ? parseInt(_parts[3])
+            : Math.max(0, Math.min(59, seconds))
+        // Live gate for the swallow area + AT: an invisible
+        // (hidden / opacity-0) face must not eat row clicks.
+        readonly property bool _live: {
+            for (var p = face; p; p = p.parent)
+                if (!p.visible || p.opacity <= 0) return false
+            return true
+        }
+        Accessible.role: Accessible.StaticText
+        Accessible.ignored: !_live
+        Accessible.name: !valid
+            ? (cityName ? qsTr("%1, time unavailable").arg(cityName)
+                        : qsTr("Time unavailable"))
+            : (cityName ? qsTr("%1, %2").arg(cityName).arg(timeText.trim())
+                        : timeText.trim())
         onTimeTextChanged: requestPaint()
-        onTickChanged: requestPaint()
+        onSecondsChanged: requestPaint()
+        onEnabledChanged: requestPaint()
+        // Appearance flips repaint now, not at the next minute.
+        Connections {
+            target: Theme
+            function onDarkChanged() { face.requestPaint() }
+            function onIncreaseContrastChanged() { face.requestPaint() }
+            function onReduceTransparencyChanged() { face.requestPaint() }
+            function onGlassAlphaChanged() { face.requestPaint() }
+        }
+        // Swallow clicks on the face (they used to fall through
+        // to the row hover/remove zone); wheel is left alone so
+        // the city Flickable still scrolls.
+        MouseArea {
+            anchors.fill: parent
+            enabled: face._live
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                             | Qt.MiddleButton
+            onClicked: function(mouse) { mouse.accepted = true }
+        }
         onPaint: {
             var ctx = getContext("2d"); ctx.reset()
-            var cx = width / 2, cy = height / 2, r = width / 2 - 1
-            ctx.fillStyle = Theme.dark ? "#f2f2f5" : "#ffffff"
+            var cx = width / 2, cy = height / 2
+            var r = Math.max(0, Math.min(width, height) / 2 - 1)
+            if (r <= 0) return
+            var k = r / 22 // 46px row face is the design size
+            var ic = Theme.increaseContrast
+            ctx.fillStyle = Theme.solidGlass || !Theme.dark
+                ? "#ffffff" : "#f2f2f5"
             ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
-            ctx.strokeStyle = Theme.dark ? "rgba(0,0,0,0.25)" : "rgba(0,0,0,0.18)"
-            ctx.lineWidth = 1; ctx.stroke()
-            ctx.fillStyle = "#1c1c20"; ctx.font = "600 7px Inter"
-            ctx.textAlign = "center"; ctx.textBaseline = "middle"
-            for (var n = 1; n <= 12; ++n) {
-                var a = n * Math.PI / 6 - Math.PI / 2
-                ctx.fillText(String(n), cx + Math.cos(a) * (r - 7),
-                             cy + Math.sin(a) * (r - 7)) }
-            var parts = timeText.split(":")
-            var hh = parseInt(parts[0]) % 12, mm = parseInt(parts[1])
-            function hand(angle, len, w, col) {
+            ctx.strokeStyle = ic ? "rgba(0,0,0,0.65)"
+                : Theme.dark ? "rgba(0,0,0,0.25)" : "rgba(0,0,0,0.18)"
+            ctx.lineWidth = ic ? Math.max(1, 1.5 * k) : 1; ctx.stroke()
+            var ink = ic ? "#000000" : "#1c1c20"
+            // Numerals scale with the face and drop out at mini
+            // sizes instead of collapsing into a centre blob.
+            if (Math.min(width, height) >= 28) {
+                var fs = Math.max(5, 7 * k)
+                ctx.fillStyle = ink
+                ctx.font = "600 " + fs + "px Inter"
+                ctx.textAlign = "center"; ctx.textBaseline = "middle"
+                for (var n = 1; n <= 12; ++n) {
+                    var a = n * Math.PI / 6 - Math.PI / 2
+                    ctx.fillText(String(n),
+                                 cx + Math.cos(a) * (r - fs),
+                                 cy + Math.sin(a) * (r - fs)) }
+            }
+            if (!valid) {
+                // Placeholder: blank face, neutral pin, no hands.
+                ctx.fillStyle = "rgba(0,0,0,0.35)"
+                ctx.beginPath()
+                ctx.arc(cx, cy, Math.max(1, 2 * k), 0, Math.PI * 2)
+                ctx.fill()
+                return
+            }
+            function hand(angle, len, w, col, tail) {
                 ctx.strokeStyle = col; ctx.lineWidth = w
                 ctx.lineCap = "round"; ctx.beginPath()
-                ctx.moveTo(cx, cy)
+                ctx.moveTo(cx - Math.cos(angle) * (tail || 0),
+                           cy - Math.sin(angle) * (tail || 0))
                 ctx.lineTo(cx + Math.cos(angle) * len,
                            cy + Math.sin(angle) * len); ctx.stroke() }
-            hand((hh + mm / 60) * Math.PI / 6 - Math.PI / 2, r - 14, 2.4, "#1c1c20")
-            hand(mm * Math.PI / 30 - Math.PI / 2, r - 9, 1.6, "#1c1c20")
+            hand((_hh % 12 + _mm / 60) * Math.PI / 6 - Math.PI / 2,
+                 Math.max(2, r - 14 * k), Math.max(1, 2.4 * k), ink)
+            hand((_mm + _ss / 60) * Math.PI / 30 - Math.PI / 2,
+                 Math.max(2, r - 9 * k), Math.max(0.8, 1.6 * k), ink)
+            // Red second hand for the red centre pin (macOS).
+            hand(_ss * Math.PI / 30 - Math.PI / 2,
+                 Math.max(2, r - 5 * k), Math.max(0.8, 1 * k),
+                 "#e5484d", 4 * k)
             ctx.fillStyle = "#e5484d"
-            ctx.beginPath(); ctx.arc(cx, cy, 2, 0, Math.PI * 2); ctx.fill()
+            ctx.beginPath()
+            ctx.arc(cx, cy, Math.max(1, 2 * k), 0, Math.PI * 2)
+            ctx.fill()
         } }
 
     function fmtSw(ms) {
@@ -676,6 +758,7 @@ GlassWindow {
                         AnalogFace { anchors.left: parent.left
                                      anchors.leftMargin: 20
                                      anchors.verticalCenter: parent.verticalCenter
+                                     cityName: Clock.localZoneName().split("/").pop().replace(/_/g, " ")
                                      timeText: { win.minTick
                                                  return Clock.localTime().substring(0, 5) } }
                         Column { anchors.left: parent.left; anchors.leftMargin: 78
@@ -713,6 +796,7 @@ GlassWindow {
                             AnalogFace { anchors.left: parent.left
                                          anchors.leftMargin: 20
                                          anchors.verticalCenter: parent.verticalCenter
+                                         cityName: cityRow.modelData.city
                                          timeText: cityRow.modelData.time }
                             Column { anchors.left: parent.left; anchors.leftMargin: 78
                                      anchors.verticalCenter: parent.verticalCenter

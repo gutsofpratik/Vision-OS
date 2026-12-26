@@ -487,25 +487,100 @@ GlassWindow {
     // Drawn weather glyph (original shapes, no icon font / emoji).
     component WeatherGlyph: Canvas {
         id: glyph
-        property string kind: "cloud"
-        property bool isDay: true
+        // var, not string/bool: a malformed kind (" CLEAR ",
+        // 42, null) or isDay ("false" string, 1) from a stored
+        // or API payload must not coerce into a real condition
+        // or a sun at night (batch454 F2/F7). kindNorm/dayNow
+        // are the strict readings onPaint uses.
+        property var kind: "cloud"
+        property var isDay: true
+        // Sky panels (hourly/daily) keep the white cloud in
+        // either theme; the empty state sits on the pale body/
+        // light sky, where white was ~1.08:1 (batch454 F1).
+        property bool onSky: true
+        readonly property string kindNorm:
+            typeof kind === "string" ? kind.trim().toLowerCase() : ""
+        readonly property bool dayNow: isDay === true
         width: 30; height: 30
+        // Decorative: the condition is already grouped into the
+        // row Accessible.name at every call site (batch454 F3).
+        Accessible.ignored: true
+        // Disabled ancestor fades the glyph like other disabled
+        // glyph ink (batch454 F5).
+        opacity: enabled ? 1 : Theme.menuDisabledOpacity
+        // Effective ancestor opacity: an opacity-0 host must
+        // not stay clickable through the glyph (batch454 F5).
+        readonly property real _ancestorOpacity: {
+            var o = 1
+            var p = parent
+            while (p) { o *= p.opacity; p = p.parent }
+            return o
+        }
+        // Swallow right/middle only (no menu on a glyph); left
+        // and wheel stay with the row / hourly Flickable. An
+        // invisible (opacity-0) host swallows left too.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: glyph._ancestorOpacity <= 0.01
+                ? Qt.AllButtons
+                : (Qt.RightButton | Qt.MiddleButton)
+            onClicked: function(mouse) { mouse.accepted = true }
+        }
+        WheelHandler {
+            enabled: glyph._ancestorOpacity <= 0.01
+            onWheel: function(event) { event.accepted = true }
+        }
         property bool darkNow: Theme.dark
+        property bool icNow: Theme.increaseContrast
         onDarkNowChanged: requestPaint()
+        onIcNowChanged: requestPaint()
         onKindChanged: requestPaint()
         onIsDayChanged: requestPaint()
+        onOnSkyChanged: requestPaint()
         onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
         onPaint: {
             var ctx = getContext("2d")
             var s = Math.min(width, height) / 30
             ctx.reset()
+            // Centre the 30-unit drawing in a non-square box
+            // instead of anchoring top-left (batch454 F6).
+            ctx.translate((width - 30 * s) / 2,
+                          (height - 30 * s) / 2)
             ctx.scale(s, s)
-            // Glyphs only ever sit on the sky panels, in either
-            // theme: clouds stay white, never dark slate on blue.
-            var cloud = "rgba(255,255,255,0.92)"
-            var cloudBack = "rgba(255,255,255,0.50)"
+            // On-sky clouds stay white, never dark slate on
+            // blue, byte-identical to before. Off-sky in Light
+            // the cloud is slate (>=3:1 on the light body and
+            // the pale empty-state sky), darker under Increase
+            // Contrast; off-sky Dark keeps white, full alpha
+            // under IC (batch454 F1).
+            var cloud = glyph.onSky || Theme.dark
+                ? (glyph.onSky ? "rgba(255,255,255,0.92)"
+                   : Theme.increaseContrast
+                     ? "rgba(255,255,255,1)"
+                     : "rgba(255,255,255,0.92)")
+                : Theme.increaseContrast
+                  ? "rgba(36,66,92,0.97)"
+                  : "rgba(61,90,115,0.92)"
+            var cloudBack = glyph.onSky
+                ? "rgba(255,255,255,0.50)"
+                : Theme.dark
+                  ? (Theme.increaseContrast
+                     ? "rgba(255,255,255,0.70)"
+                     : "rgba(255,255,255,0.50)")
+                  : Theme.increaseContrast
+                    ? "rgba(36,66,92,0.65)"
+                    : "rgba(61,90,115,0.45)"
+            // Pale moon/snow ink also vanishes off-sky in Light.
+            var moonInk = !glyph.onSky && !Theme.dark
+                ? "#7a86c8" : "#e6e9ff"
+            var snowInk = !glyph.onSky && !Theme.dark
+                ? "#4da3ff" : "#ffffff"
+            // Stroke floor ~1 device px so drops/rays/fog lines
+            // survive tiny sizes instead of merging to blobs.
+            var lw = Math.max(2, 1 / Math.max(s, 0.01))
             function sun(cx, cy, r) {
-                ctx.strokeStyle = "#f2b13d"; ctx.lineWidth = 2
+                ctx.strokeStyle = "#f2b13d"; ctx.lineWidth = lw
                 ctx.lineCap = "round"
                 for (var i = 0; i < 8; ++i) {
                     var a = i * Math.PI / 4
@@ -520,11 +595,25 @@ GlassWindow {
                 ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
             }
             function moon(cx, cy, r) {
-                ctx.fillStyle = "#e6e9ff"
+                // Crescent from the two circles' real
+                // intersection points: the old fixed-angle arc
+                // join left a stray speck at the top-right
+                // (batch454 F6).
+                var d = r * 0.55, e = -r * 0.25, R = r * 0.82
+                var dist = Math.sqrt(d * d + e * e)
+                var a = (r * r - R * R + dist * dist) / (2 * dist)
+                var h = Math.sqrt(Math.max(0, r * r - a * a))
+                var ux = d / dist, uy = e / dist
+                var px = cx + a * ux, py = cy + a * uy
+                var x1 = px - h * uy, y1 = py + h * ux
+                var x2 = px + h * uy, y2 = py - h * ux
+                ctx.fillStyle = moonInk
                 ctx.beginPath()
-                ctx.arc(cx, cy, r, Math.PI * 0.35, Math.PI * 1.65)
-                ctx.arc(cx + r * 0.55, cy - r * 0.25, r * 0.82,
-                        Math.PI * 1.5, Math.PI * 0.5, true)
+                ctx.arc(cx, cy, r, Math.atan2(y1 - cy, x1 - cx),
+                        Math.atan2(y2 - cy, x2 - cx), false)
+                ctx.arc(cx + d, cy + e, R,
+                        Math.atan2(y2 - cy - e, x2 - cx - d),
+                        Math.atan2(y1 - cy - e, x1 - cx - d), true)
                 ctx.closePath(); ctx.fill()
             }
             // One flat-bottom cloud silhouette (three full
@@ -548,26 +637,32 @@ GlassWindow {
                 ctx.closePath(); ctx.fill()
             }
             function drops(isLong) {
-                ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = 2
+                ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = lw
                 ctx.lineCap = "round"
-                for (var i = -1; i <= 1; ++i) {
+                // Tiny sizes: one centre drop, three merge.
+                var n = s < 0.45 ? 0 : 1
+                for (var i = -n; i <= n; ++i) {
                     ctx.beginPath()
                     ctx.moveTo(15 + i * 6 + 1.5, 23)
                     ctx.lineTo(15 + i * 6 - 1, isLong ? 28.5 : 26)
                     ctx.stroke()
                 }
             }
-            switch (glyph.kind) {
+            switch (glyph.kindNorm) {
             case "clear":
-                if (glyph.isDay) sun(15, 15, 6.5); else moon(15, 15, 9)
+                if (glyph.dayNow) sun(15, 15, 6.5); else moon(15, 15, 9)
                 break
             case "partly":
-                if (glyph.isDay) sun(10.5, 10.5, 4.6); else moon(10, 10, 6)
+                if (glyph.dayNow) sun(10.5, 10.5, 4.6); else moon(10, 10, 6)
                 cloudShape(16.5, 18.5, 21, cloud)
+                break
+            case "cloud":
+                cloudShape(17, 13, 20, cloudBack)
+                cloudShape(13.5, 17.5, 22, cloud)
                 break
             case "fog":
                 cloudShape(15, 12, 22, cloudBack)
-                ctx.strokeStyle = cloud; ctx.lineWidth = 2; ctx.lineCap = "round"
+                ctx.strokeStyle = cloud; ctx.lineWidth = lw; ctx.lineCap = "round"
                 for (var f = 0; f < 3; ++f) {
                     ctx.beginPath()
                     ctx.moveTo(6 + (f % 2) * 3, 21 + f * 3.4)
@@ -581,23 +676,34 @@ GlassWindow {
                 cloudShape(15, 12.5, 22, cloud); drops(true); break
             case "snow":
                 cloudShape(15, 12.5, 22, cloud)
-                ctx.fillStyle = "#ffffff"
-                for (var n = -1; n <= 1; ++n) {
+                ctx.fillStyle = snowInk
+                var sn = s < 0.45 ? 0 : 1
+                var sr = Math.max(1.7, 0.9 / Math.max(s, 0.01))
+                for (var n = -sn; n <= sn; ++n) {
                     ctx.beginPath()
-                    ctx.arc(15 + n * 6, 25.5, 1.7, 0, Math.PI * 2); ctx.fill()
+                    ctx.arc(15 + n * 6, 25.5, sr, 0, Math.PI * 2); ctx.fill()
                 }
                 break
             case "thunder":
                 cloudShape(15, 12.5, 22, cloud)
                 ctx.fillStyle = "#f2b13d"
                 ctx.beginPath()
-                ctx.moveTo(16.5, 20); ctx.lineTo(12, 26.5); ctx.lineTo(15, 26.5)
-                ctx.lineTo(13.5, 30); ctx.lineTo(19, 24); ctx.lineTo(15.8, 24)
+                // Bolt tip at 28.5, not clipped on the 30 edge.
+                ctx.moveTo(16.5, 19.5); ctx.lineTo(12, 25); ctx.lineTo(15, 25)
+                ctx.lineTo(13.5, 28.5); ctx.lineTo(19, 23.5); ctx.lineTo(15.8, 23.5)
                 ctx.closePath(); ctx.fill()
                 break
             default:
-                cloudShape(17, 13, 20, cloudBack)
-                cloudShape(13.5, 17.5, 22, cloud)
+                // Unknown/malformed kind: neutral grey cloud
+                // with "?", matching the "Unknown conditions"
+                // text instead of silently claiming overcast
+                // (batch454 F2).
+                cloudShape(15, 12.5, 22, cloudBack)
+                ctx.fillStyle = cloud
+                ctx.font = "bold 12px " + Theme.font
+                ctx.textAlign = "center"
+                ctx.textBaseline = "middle"
+                ctx.fillText("?", 15, 24.5)
             }
         }
     }
@@ -1970,6 +2076,7 @@ GlassWindow {
                         // means no condition to imply.
                         WeatherGlyph { anchors.horizontalCenter: parent.horizontalCenter
                                        kind: "cloud"; isDay: true
+                                       onSky: false
                                        width: 84; height: 84 }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                text: qsTr("No places yet")

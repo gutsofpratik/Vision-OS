@@ -252,6 +252,33 @@ inline bool clockExeIsHarnessFake(const QString& exe) {
         || exe.startsWith(QStringLiteral("/var/tmp/"))
         || exe.startsWith(QStringLiteral("/dev/shm/"));
 }
+// Security batch496: the RTC wakealarm node the daemon
+// reads and opens WriteOnly|Truncate (clear-then-set).
+// GLASS_ALARMD_WAKEALARM was honoured verbatim with no
+// gate, so a leaked session env pointing at any
+// user-writable file (or a symlink to one) made the
+// autostarted daemon truncate that file to a bare epoch
+// when an alarm armed/cleared a wake. It is a test fake
+// only: honoured solely under GLASS_CLOCK_TEST_HARNESS=1
+// for a canonical regular file under a temp dir (the
+// batch53 helper pattern above, so a temp symlink to a
+// home/system file is refused); every other case is the
+// real RTC node.
+inline QString alarmdWakealarmPath() {
+    const QString fallback =
+        QStringLiteral("/sys/class/rtc/rtc0/wakealarm");
+    if (qEnvironmentVariable("GLASS_CLOCK_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return fallback;
+    const QString env = QString::fromLocal8Bit(
+        qgetenv("GLASS_ALARMD_WAKEALARM"));
+    if (env.isEmpty()) return fallback;
+    const QString canon = QFileInfo(env).canonicalFilePath();
+    if (canon.isEmpty() || !QFileInfo(canon).isFile()
+        || !clockExeIsHarnessFake(canon))
+        return fallback;
+    return canon;
+}
 inline bool clockExeIsTrusted(const QString& exe) {
     for (const char* d : {"/usr/local/sbin/", "/usr/local/bin/",
                           "/usr/sbin/", "/usr/bin/", "/sbin/", "/bin/"})

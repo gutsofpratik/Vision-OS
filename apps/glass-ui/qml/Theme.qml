@@ -176,6 +176,20 @@ QtObject {
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
         : dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62) // shell mirror: 0.55/0.65 under 4.5:1 on bright art
     readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
+    // Disk usage bar + legend share ONE token per segment
+    // (batch482, testing479 F2): the Free legend dot used to be
+    // its own near-invisible grey while the free segment was
+    // Theme.off alpha blended over content, so dot and segment
+    // never matched. Free is now an explicit opaque step a
+    // little stronger than that blend; Increase Contrast firms
+    // all three. Bar segment and legend dot read the same token.
+    readonly property color usageUsed: Qt.rgba(accent.r, accent.g, accent.b, 1)
+    readonly property color usageOther: increaseContrast
+        ? (dark ? "#8e8e98" : "#6e6e78")
+        : (dark ? "#5a5a62" : "#a9a9b2")
+    readonly property color usageFree: increaseContrast
+        ? (dark ? "#8a8a92" : "#a8a8b2")
+        : (dark ? "#5c5c64" : "#c9c9d1")
     // Material law (Pratik Dec 20, video Finder f-0232 light /
     // round2 f-0386 dark): ONLY the left sidebar is transparent.
     // The main content surface is PURE and OPAQUE -- white in

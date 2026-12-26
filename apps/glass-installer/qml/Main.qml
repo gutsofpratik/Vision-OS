@@ -281,45 +281,191 @@ GlassWindow {
         property string label: ""
         property alias text: rowInput.text
         property string placeholder: ""
-        property bool secret: false
-        property bool revealed: false
+        // Strict bools (testing459 F7): a stringly "false" from
+        // any data boundary must never coerce to true and show
+        // Show on a plain row or render a password in plain.
+        property var secret: false
+        property var revealed: false
+        onSecretChanged: if (typeof secret !== "boolean") secret = false
+        onRevealedChanged: if (typeof revealed !== "boolean")
+                               revealed = false
         signal edited()
-        height: win.rowH
+        signal accepted()
+        signal escaped()
+        // Narrow rows stack label over field (F6); the 780px
+        // account card and 480px sheet keep the side-by-side
+        // mac form exactly as before.
+        readonly property bool _stacked: width < 420
+        readonly property real _ancestorOpacity: {
+            var o = 1
+            var p = parent
+            while (p) { o *= p.opacity; p = p.parent }
+            return o
+        }
+        readonly property bool _live: _ancestorOpacity > 0.01
+        property bool _keyEdit: false
+        property bool _cleaning: false
+        height: _stacked ? 72 : win.rowH
+        opacity: enabled ? 1 : Theme.menuDisabledOpacity
+        // A revealed password never survives leaving the row
+        // (F3): hide/show of the step or focus moving on
+        // re-hides it; input<->Show transfer keeps it.
+        onVisibleChanged: revealed = false
+        function _rehideIfLeft() {
+            Qt.callLater(function() {
+                if (!rowInput.activeFocus && !showBtn.activeFocus)
+                    fieldRow.revealed = false
+            })
+        }
         Rectangle { anchors.fill: parent; radius: 16
                     color: rowInput.activeFocus ? Theme.hover
                                                 : "transparent"
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } } }
-        Text { x: win.inset; width: win.labelW
-               anchors.verticalCenter: parent.verticalCenter
+        // Label / row background click focuses the field like
+        // a mac form (F4); right/middle are swallowed (no
+        // invented menu), wheel falls through to the page.
+        MouseArea { anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                     | Qt.MiddleButton
+                    onClicked: function(mouse) {
+                        if (mouse.button === Qt.LeftButton
+                                && fieldRow.enabled && fieldRow._live)
+                            rowInput.forceActiveFocus()
+                    } }
+        Text { x: win.inset
+               y: fieldRow._stacked ? 6 : (parent.height - height) / 2
+               width: fieldRow._stacked
+                          ? Math.max(0, parent.width - win.inset * 2)
+                          : win.labelW
                text: parent.label; color: Theme.text; elide: Text.ElideRight
-               font.family: Theme.font; font.pixelSize: 14 }
-        TextInput { id: rowInput; x: win.fieldX
-                    width: parent.width - win.fieldX - win.inset
-                           - (parent.secret ? 52 : 0)
-                    anchors.verticalCenter: parent.verticalCenter; clip: true
-                    echoMode: parent.secret && !parent.revealed
+               font.family: Theme.font; font.pixelSize: 14
+               Accessible.ignored: true }
+        TextInput { id: rowInput
+                    x: fieldRow._stacked ? win.inset : win.fieldX
+                    y: fieldRow._stacked ? 32
+                                         : (parent.height - height) / 2
+                    width: Math.max(0, parent.width - x - win.inset
+                           - (fieldRow.secret ? 52 : 0))
+                    clip: true
+                    enabled: fieldRow.enabled && fieldRow._live
+                    echoMode: fieldRow.secret && !fieldRow.revealed
                                   ? TextInput.Password
                                   : TextInput.Normal
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: 14; activeFocusOnTab: true
-                    onTextChanged: parent.edited() }
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: fieldRow.label
+                    Accessible.description: fieldRow.secret
+                        ? (fieldRow.revealed
+                               ? qsTr("password, shown")
+                               : qsTr("password, hidden"))
+                        : fieldRow.placeholder
+                    onActiveFocusChanged: {
+                        if (activeFocus) Theme.noteFocusArrival()
+                        else fieldRow._rehideIfLeft()
+                    }
+                    Keys.onPressed: function(event) {
+                        Theme.noteKeyboard()
+                        if (event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter) {
+                            fieldRow.accepted()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                            fieldRow.escaped()
+                            event.accepted = true
+                        } else {
+                            fieldRow._keyEdit = true
+                            Qt.callLater(function() {
+                                fieldRow._keyEdit = false })
+                        }
+                    }
+                    onTextChanged: {
+                        // Single-line account fields (F8): strip
+                        // newline/tab and bidi controls so what
+                        // is shown is what account creation gets.
+                        if (!fieldRow._cleaning) {
+                            var clean = text.replace(
+                                /[\r\n\t\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+                                "")
+                            if (clean !== text) {
+                                fieldRow._cleaning = true
+                                text = clean
+                                fieldRow._cleaning = false
+                            }
+                        }
+                        // edited() is user typing only (F9), so a
+                        // programmatic text: binding write cannot
+                        // re-enter onEdited/suggestUsername.
+                        if (fieldRow._keyEdit && activeFocus) {
+                            fieldRow._keyEdit = false
+                            fieldRow.edited()
+                        }
+                    } }
         Text { visible: rowInput.text.length === 0
-               x: win.fieldX; anchors.verticalCenter: parent.verticalCenter
+               x: rowInput.x; y: rowInput.y
+               width: rowInput.width; elide: Text.ElideRight
                text: parent.placeholder; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: 14 }
+               font.family: Theme.font; font.pixelSize: 14
+               Accessible.ignored: true }
         // Show/hide: a mistyped symbol must be visible before
         // install, not discovered at the login screen
-        // (Pratik, Dec 21 20:03 IST).
-        Text { visible: parent.secret
+        // (Pratik, Dec 21 20:03 IST). Keyboard reachable with
+        // a focus ring and AT name (F1/F2), Space fires on
+        // release and Esc cancels, like a mac button.
+        Item { id: showBtn
+               visible: fieldRow.secret
+               width: showText.implicitWidth + 16; height: 28
                anchors.right: parent.right
-               anchors.rightMargin: win.inset
-               anchors.verticalCenter: parent.verticalCenter
-               text: parent.revealed ? qsTr("Hide") : qsTr("Show")
-               color: Theme.accent; font.family: Theme.font
-               font.pixelSize: 13; font.weight: Font.DemiBold
+               anchors.rightMargin: win.inset - 8
+               y: fieldRow._stacked ? 26
+                                    : (parent.height - height) / 2
+               activeFocusOnTab: fieldRow.secret && fieldRow._live
+               Accessible.role: Accessible.Button
+               Accessible.name: fieldRow.revealed
+                                    ? qsTr("Hide password")
+                                    : qsTr("Show password")
+               Accessible.description: fieldRow.label
+               property bool _spaceHeld: false
+               onActiveFocusChanged: {
+                   if (activeFocus) Theme.noteFocusArrival()
+                   else { _spaceHeld = false
+                          fieldRow._rehideIfLeft() }
+               }
+               Keys.onPressed: function(event) {
+                   Theme.noteKeyboard()
+                   if (event.key === Qt.Key_Space
+                           && !event.isAutoRepeat) {
+                       _spaceHeld = true; event.accepted = true
+                   } else if (event.key === Qt.Key_Return
+                           || event.key === Qt.Key_Enter) {
+                       fieldRow.revealed = !fieldRow.revealed
+                       event.accepted = true
+                   } else if (event.key === Qt.Key_Escape) {
+                       _spaceHeld = false; event.accepted = true
+                   }
+               }
+               Keys.onReleased: function(event) {
+                   if (event.key === Qt.Key_Space && _spaceHeld) {
+                       _spaceHeld = false
+                       fieldRow.revealed = !fieldRow.revealed
+                       event.accepted = true
+                   }
+               }
+               Rectangle { anchors.fill: parent; radius: 8
+                           color: "transparent"
+                           border.width: 2
+                           border.color: Theme.accent
+                           visible: showBtn.activeFocus
+                                    && Theme.keyboardNavigation }
+               Text { id: showText; anchors.centerIn: parent
+                      text: fieldRow.revealed ? qsTr("Hide")
+                                              : qsTr("Show")
+                      color: Theme.accent; font.family: Theme.font
+                      font.pixelSize: 13; font.weight: Font.DemiBold
+                      Accessible.ignored: true }
                MouseArea { anchors.fill: parent
-                           anchors.margins: -8
+                           enabled: fieldRow._live
                            cursorShape: Qt.PointingHandCursor
                            onClicked: fieldRow.revealed
                                           = !fieldRow.revealed } }

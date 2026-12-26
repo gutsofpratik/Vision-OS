@@ -9,13 +9,32 @@ Canvas {
     id: root
     property color color: Theme.text
     width: 18; height: 18
+    // Disabled ancestor fades the glyph with its host
+    // (testing389 F5); fixed-size/inactive mute via the
+    // host colour binding, generic disabled via opacity.
+    opacity: enabled ? 1 : 0.45
     onColorChanged: root.requestPaint()
-    onWidthChanged: root.requestPaint()
-    onHeightChanged: root.requestPaint()
+    // Negative size clamps to 0, never a negative paint
+    // scale (testing389 F6).
+    onWidthChanged: {
+        if (root.width < 0) root.width = 0
+        root.requestPaint()
+    }
+    onHeightChanged: {
+        if (root.height < 0) root.height = 0
+        root.requestPaint()
+    }
     onPaint: {
         const ctx = root.getContext("2d")
         ctx.reset()
-        const s = Math.min(root.width, root.height) / 24
+        const s = Math.max(0,
+            Math.min(root.width, root.height) / 24)
+        if (s <= 0) return
+        // Centre the square glyph in a non-square cell
+        // (testing389 F2): translate in device px BEFORE
+        // scaling, so the offset is not itself scaled.
+        ctx.translate((root.width - 24 * s) / 2,
+                      (root.height - 24 * s) / 2)
         ctx.scale(s, s)
         ctx.strokeStyle = root.color
         ctx.lineWidth = 2

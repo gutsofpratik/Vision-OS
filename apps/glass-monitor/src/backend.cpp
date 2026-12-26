@@ -3,6 +3,8 @@
 #include "gpu.h"
 #include "sample.h"
 #include <QSettings>
+#include <QGuiApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QStorageInfo>
@@ -849,6 +851,14 @@ void MonitorBackend::signalProcess(int pid, const QString& verb) {
     else m_status = QStringLiteral("%1 pid %2").arg(verb == QStringLiteral("stop")
                        ? QStringLiteral("suspended") : QStringLiteral("resumed")).arg(pid);
     emit changed(); refresh();
+}
+bool MonitorBackend::copyText(const QString& text) {
+    if (text.isEmpty() || !QGuiApplication::clipboard())
+        return false;
+    QGuiApplication::clipboard()->setText(text);
+    m_status = tr("Copied.");
+    emit changed();
+    return true;
 }
 QString MonitorBackend::exportCsv() {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);

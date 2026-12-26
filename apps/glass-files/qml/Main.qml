@@ -1255,20 +1255,83 @@ GlassWindow {
             sfInput.select(0, dot > 0 ? dot : sfInput.text.length) }
     }
     // Shared sheet footer: Cancel left of the primary verb, right-aligned
-    // on one baseline (mac sheet grammar), 8px apart.
+    // on one baseline (mac sheet grammar), 8px apart. Small pill
+    // (Theme.buttonHSmall, the sheet-footer token), equal widths
+    // (default button never narrower than Cancel, 64px floor), capped
+    // to the parent width so long/localized labels elide inside the
+    // sheet instead of pushing Cancel off-panel (testing424 F2/F5).
+    // Return/Enter = default (primary) button wherever focus sits in
+    // the footer, Space = focused button (mac sheet grammar, F1).
+    // One fire per burst: rapid double-click/double-Return and the
+    // exit-fade footer cannot re-fire (F3; GlassSheet also disables
+    // its content while fading). The latch re-arms on the next
+    // presentation and after 600ms, so a sheet a handler keeps open
+    // (Go path validation) can still be retried. Field Return goes
+    // through confirm(), never the raw signal, so primaryEnabled
+    // and the latch gate it too. Empty label = no button at all:
+    // hidden, disabled, AT-ignored, not a Tab stop (F4).
     component SheetButtons: Row {
+        id: sb
         property string cancelLabel: qsTr("Cancel")
         property string primaryLabel: ""
         property bool primaryEnabled: true
         signal cancelled()
         signal confirmed()
         spacing: 8
-        GlassButton { label: parent.cancelLabel
-                      onClicked: parent.cancelled() }
-        GlassButton { label: parent.primaryLabel; primary: true
-                      enabled: parent.primaryEnabled
-                      onClicked: if (parent.primaryEnabled)
-                                     parent.confirmed() }
+        readonly property bool _hasCancel: sb.cancelLabel.length > 0
+        readonly property bool _hasPrimary: sb.primaryLabel.length > 0
+        readonly property real _avail: sb.parent && sb.parent.width > 0
+            ? Math.max(0, sb.parent.width - sb.anchors.rightMargin * 2)
+            : 100000
+        readonly property real _btnW: {
+            const n = (sb._hasCancel ? 1 : 0) + (sb._hasPrimary ? 1 : 0)
+            if (n === 0) return 0
+            const cap = Math.max(0, (sb._avail - sb.spacing * (n - 1)) / n)
+            return Math.min(cap, Math.max(64, cancelBtn.implicitWidth,
+                                          primaryBtn.implicitWidth)) }
+        property bool _fired: false
+        Timer { id: rearm; interval: 600
+                onTriggered: sb._fired = false }
+        onVisibleChanged: if (sb.visible) {
+                              sb._fired = false; rearm.stop() }
+        function _live() {
+            if (!sb.enabled || !sb.visible) return false
+            let o = 1, it = sb
+            while (it) { o *= it.opacity
+                         if (o <= 0.01) return false
+                         it = it.parent }
+            return true }
+        function _fire(primary) {
+            if (sb._fired || !sb._live()) return
+            if (primary ? (!sb.primaryEnabled || !sb._hasPrimary)
+                        : !sb._hasCancel) return
+            sb._fired = true; rearm.restart()
+            if (primary) sb.confirmed(); else sb.cancelled() }
+        function confirm() { sb._fire(true) }
+        function cancel() { sb._fire(false) }
+        GlassButton { id: cancelBtn; label: sb.cancelLabel; small: true
+                      width: sb._btnW
+                      visible: sb._hasCancel
+                      enabled: sb._hasCancel && sb.opacity > 0.01
+                      Accessible.ignored: !sb._hasCancel
+                      onClicked: sb.cancel()
+                      // BeforeItem: Return/Enter reaches the default
+                      // button, not GlassButton's own Return handler.
+                      Keys.priority: Keys.BeforeItem
+                      Keys.onReturnPressed: event => {
+                          event.accepted = true
+                          if (!event.isAutoRepeat) sb.confirm() }
+                      Keys.onEnterPressed: event => {
+                          event.accepted = true
+                          if (!event.isAutoRepeat) sb.confirm() } }
+        GlassButton { id: primaryBtn; label: sb.primaryLabel
+                      primary: true; small: true
+                      width: sb._btnW
+                      visible: sb._hasPrimary
+                      enabled: sb.primaryEnabled && sb._hasPrimary
+                               && sb.opacity > 0.01
+                      Accessible.ignored: !sb._hasPrimary
+                      onClicked: sb.confirm() }
     }
     GlassSheet { id: newFolderSheet; title: qsTr("New Folder")
         sheetWidth: 420; sheetHeight: 216
@@ -1281,7 +1344,7 @@ GlassWindow {
                       .arg(win.folderTitle()) }
             SheetField { id: folderName; width: parent.width
                 placeholder: win.activeModel.uniqueName(qsTr("untitled folder"))
-                onAccepted: createFolderBtn.confirmed() }
+                onAccepted: createFolderBtn.confirm() }
             SheetButtons { id: createFolderBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Create")
                 onCancelled: newFolderSheet.close()
@@ -1325,7 +1388,7 @@ GlassWindow {
                         font.pixelSize: Theme.subhead } } }
             SheetField { id: renameField; width: parent.width
                 placeholder: qsTr("Name")
-                onAccepted: renameBtn.confirmed() }
+                onAccepted: renameBtn.confirm() }
             SheetButtons { id: renameBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Rename")
                 primaryEnabled: renameField.text.trim().length > 0
@@ -1347,7 +1410,7 @@ GlassWindow {
                 text: qsTr("Type a path. A file opens its containing folder.") }
             SheetField { id: goToField; width: parent.width
                 placeholder: qsTr("~/Documents or /home/…")
-                onAccepted: goToBtn.confirmed() }
+                onAccepted: goToBtn.confirm() }
             SheetButtons { id: goToBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Go")
                 primaryEnabled: goToField.text.trim().length > 0
@@ -1384,7 +1447,7 @@ GlassWindow {
                       .arg(win.selectedRows.length) }
             SheetField { id: batchField; width: parent.width
                 placeholder: qsTr("New name")
-                onAccepted: batchBtn.confirmed() }
+                onAccepted: batchBtn.confirm() }
             Row { spacing: 8
                 Text { text: qsTr("Start numbering at")
                     anchors.verticalCenter: parent.verticalCenter
@@ -1452,7 +1515,7 @@ GlassWindow {
                 SheetField { id: archiveField
                     width: parent.width - 44
                     placeholder: qsTr("Archive name")
-                    onAccepted: compressBtn.confirmed() }
+                    onAccepted: compressBtn.confirm() }
                 Text { text: ".zip"; anchors.verticalCenter: parent.verticalCenter
                     color: Theme.muted; font.family: Theme.monoFont
                     font.pixelSize: Theme.fontSize } }
@@ -1763,12 +1826,12 @@ GlassWindow {
                 SheetField { id: savedNameField
                     width: parent.width - 138
                     placeholder: qsTr("e.g. Big PDFs")
-                    onAccepted: savedSearchBtn.confirmed() } }
+                    onAccepted: savedSearchBtn.confirm() } }
             CriteriaRow { label: qsTr("Name contains")
                 SheetField { id: savedQueryField
                     width: parent.width - 138
                     placeholder: qsTr("Optional")
-                    onAccepted: savedSearchBtn.confirmed() } }
+                    onAccepted: savedSearchBtn.confirm() } }
             CriteriaRow { label: qsTr("Kind")
                 CriteriaButton { id: savedKindBtn
                     label: savedSearchSheet.kindLabel()
@@ -1797,7 +1860,7 @@ GlassWindow {
                         ? qsTr("Exact tag, e.g. %1")
                               .arg(win.activeModel.allTags[0])
                         : qsTr("Exact tag name (optional)")
-                    onAccepted: savedSearchBtn.confirmed() } }
+                    onAccepted: savedSearchBtn.confirm() } }
             CriteriaRow { label: ""
                 Row { spacing: 10
                     GlassToggle { id: savedRecursiveToggle

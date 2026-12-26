@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include "glassqa.h"
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -395,7 +396,7 @@ public:
                                      const QString& to);
     Q_INVOKABLE void cancelOnline();
     Q_INVOKABLE bool screenshotDemo() const { return !qgetenv("GLASS_DEMO_SEED").isEmpty(); }
-    Q_INVOKABLE bool screenshotMode() const { return !qgetenv("GLASS_SCREENSHOT").isEmpty(); }
+    Q_INVOKABLE bool screenshotMode() const { return glassScreenshotHookArmed(); } // batch481
 signals:
     void changed();
     void onlineChanged();

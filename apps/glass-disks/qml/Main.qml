@@ -300,46 +300,210 @@ GlassWindow {
         Accessible.description: !ta.enabled ? ta.why : ""
         Accessible.onPressAction: if (ta.enabled) ta.clicked()
     }
+    // Usage-bar legend (batch482, testing479 F1-F7). Static
+    // text: the bar's ProgressBar name is the one AT surface,
+    // so the legend and its children are AT-ignored instead of
+    // 12 unnamed stops. Dot colour comes from the same Theme
+    // usage token as its bar segment. Truncated text gets a
+    // hover tooltip with the full label+value; clicks and
+    // wheel still fall through (HoverHandler consumes neither,
+    // wheel keeps scrolling the detail pane).
     component Legend: Item {
-        property color dot: Theme.accent
+        id: lg
+        // var, not color: an invalid/transparent value must be
+        // detectable and fall back to muted instead of coercing
+        // to invisible black/transparent (F6).
+        property var dot: Theme.usageUsed
         property string label: ""
         property string value: ""
-        height: 36
-        Rectangle { width: 8; height: 8; radius: 4; y: 3
-                    color: parent.dot
-                    border.width: 1; border.color: Theme.hairline }
-        Text { x: 14; width: parent.width - 18; elide: Text.ElideRight
-               text: parent.label; color: Theme.text
+        function clean(t) {
+            return String(t === null || t === undefined ? "" : t)
+                .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
+        }
+        readonly property string _label: clean(label)
+        readonly property string _value: clean(value)
+        readonly property bool _empty: _label.length === 0
+                                       && _value.length === 0
+        readonly property bool _single: (_label.length === 0)
+                                        !== (_value.length === 0)
+        readonly property bool _live: visible && opacity > 0.99
+                                      && enabled && !_empty
+        readonly property bool _showDot: width >= 40
+        readonly property bool _rtl: LayoutMirroring.enabled
+        readonly property color _dot: {
+            if (!enabled) return Theme.disabledGlyph
+            try {
+                var c = Qt.color(dot)
+                return c.a < 0.05 ? Theme.muted : c
+            } catch (e) { return Theme.muted }
+        }
+        readonly property real _textW: Math.max(0, width
+            - (_showDot ? 18 : 4))
+        // 38: value line (y19 + 17) stays inside the box (F7);
+        // both-empty collapses instead of a blank band (F4).
+        height: _empty ? 0 : 38
+        visible: !_empty
+        LayoutMirroring.childrenInherit: true
+        Accessible.ignored: true
+        Rectangle { id: dotRect; width: 8; height: 8; radius: 4
+                    visible: lg._showDot
+                    x: lg._rtl ? lg.width - 8 : 0; y: 4
+                    color: lg._dot
+                    border.width: 1; border.color: Theme.hairline
+                    Accessible.ignored: true }
+        Text { id: labelText; elide: Text.ElideRight
+               textFormat: Text.PlainText; maximumLineCount: 1
+               visible: lg._label.length > 0
+               x: lg._rtl ? Math.max(0, lg.width - (lg._showDot ? 14 : 0)
+                                     - lg._textW)
+                          : (lg._showDot ? 14 : 0)
+               y: lg._single ? Math.round((lg.height - height) / 2) : 0
+               width: lg._textW
+               // AlignLeft always: LayoutMirroring flips it to
+               // the trailing side under RTL (AlignRight would
+               // double-mirror back to the left).
+               horizontalAlignment: Text.AlignLeft
+               text: lg._label
+               color: lg.enabled ? Theme.text : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.callout
-               font.weight: Font.DemiBold }
-        Text { x: 14; y: 20; width: parent.width - 18
-               elide: Text.ElideRight
-               text: parent.value; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.callout }
+               font.weight: Font.DemiBold
+               Accessible.ignored: true }
+        Text { id: valueText; elide: Text.ElideRight
+               textFormat: Text.PlainText; maximumLineCount: 1
+               visible: lg._value.length > 0
+               x: labelText.x; width: lg._textW
+               y: lg._single ? Math.round((lg.height - height) / 2) : 19
+               horizontalAlignment: labelText.horizontalAlignment
+               text: lg._value
+               color: lg.enabled ? Theme.muted : Theme.disabledGlyph
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               Accessible.ignored: true }
+        HoverHandler { id: hover; enabled: lg._live }
+        GlassTooltip {
+            text: (labelText.truncated || valueText.truncated)
+                  ? (lg._value.length > 0
+                     ? lg._label + "  " + lg._value : lg._label) : ""
+            shown: hover.hovered && lg._live
+        }
     }
+    // DetailCell (batch467, testing464 F1-F8): backend strings are
+    // plain text, never rich text; the full value is copyable
+    // (double-click / Ctrl+C / right-click Copy, mac Get Info
+    // grammar) and readable whole via tooltip + AT even when
+    // elided; empty shows a muted dash; control/bidi characters
+    // cannot spill across rows; narrow cells stack.
     component DetailCell: Item {
+        id: cell
         property string label: ""
         property string value: ""
         property bool last: false
         property bool middle: false
         property bool mono: false
-        height: 34
-        Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-               width: parent.width * 0.42; elide: Text.ElideRight
-               text: parent.label; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.callout }
-        Text { anchors.right: parent.right
-               anchors.verticalCenter: parent.verticalCenter
-               width: parent.width * 0.56
-               elide: parent.middle ? Text.ElideMiddle : Text.ElideRight
-               horizontalAlignment: Text.AlignRight
-               text: parent.value; color: Theme.text
-               font.family: parent.mono ? Theme.monoFont : Theme.font
-               font.pixelSize: Theme.callout }
-        Rectangle { visible: !parent.last
+        // Pointer/focus gate while the details grid fades (F7):
+        // call sites bind this to grid opacity, so mid-fade clicks
+        // never land on content under an invisible grid.
+        property bool interactive: true
+        signal copyRequested(string value, string label)
+        signal contextRequested(real x, real y, string value,
+                                string label)
+        function clean(s) {
+            return String(s === undefined || s === null ? "" : s)
+                .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]+/g, " ")
+                .replace(/ {2,}/g, " ").trim()
+        }
+        readonly property string _label: clean(label)
+        readonly property string _value: clean(value)
+        readonly property bool _bothEmpty: _label === ""
+                                           && _value === ""
+        readonly property bool _stacked: width < 200
+        visible: !_bothEmpty
+        height: _bothEmpty ? 0 : (_stacked ? 52 : 34)
+        opacity: enabled || !interactive
+                 ? 1 : Theme.menuDisabledOpacity
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+        activeFocusOnTab: interactive && _value !== ""
+        Accessible.role: Accessible.StaticText
+        Accessible.name: _label + ": "
+                         + (_value !== "" ? _value : "\u2014")
+        Accessible.ignored: _bothEmpty
+        onInteractiveChanged: if (!interactive && activeFocus)
+                                  focus = false
+        Keys.onPressed: function(event) {
+            if ((event.modifiers & Qt.ControlModifier
+                    || event.modifiers & Qt.MetaModifier)
+                    && event.key === Qt.Key_C && _value !== "") {
+                copyRequested(_value, _label)
+                event.accepted = true
+            }
+        }
+        Rectangle { anchors.fill: parent; radius: 6; color: "transparent"
+                    border.width: 2; border.color: Theme.accent
+                    visible: cell.activeFocus
+                             && Theme.keyboardNavigation
+                    Accessible.ignored: true }
+        Text { id: labelText
+               x: 0; y: cell._stacked ? 4 : (cell.height - height) / 2
+               width: cell._stacked ? cell.width
+                      : Math.min(implicitWidth, cell.width * 0.42)
+               elide: Text.ElideRight; clip: true; maximumLineCount: 1
+               textFormat: Text.PlainText
+               text: cell._label; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               Accessible.ignored: true }
+        Text { id: valueText
+               x: cell._stacked ? 0
+                  : labelText.width + 12
+               y: cell._stacked ? 26 : (cell.height - height) / 2
+               width: Math.max(0, cell.width - x)
+               elide: cell.middle ? Text.ElideMiddle : Text.ElideRight
+               clip: true; maximumLineCount: 1
+               textFormat: Text.PlainText
+               horizontalAlignment: cell._stacked ? Text.AlignLeft
+                                                  : Text.AlignRight
+               text: cell._value !== "" ? cell._value : "\u2014"
+               color: cell._value !== "" ? Theme.text : Theme.muted
+               font.family: cell.mono ? Theme.monoFont : Theme.font
+               font.pixelSize: Theme.callout
+               Accessible.ignored: true }
+        Rectangle { visible: !cell.last
                     anchors.bottom: parent.bottom; anchors.left: parent.left
                     anchors.right: parent.right
-                    height: 1; color: Theme.separator }
+                    height: 1; color: Theme.separator
+                    Accessible.ignored: true }
+        // Always enabled so clicks are swallowed, never fall
+        // through to content under a fading grid (F7); handlers
+        // ignore input while not interactive.
+        MouseArea { id: area; anchors.fill: parent
+                    acceptedButtons: Qt.AllButtons
+                    hoverEnabled: cell.interactive
+                    cursorShape: cell.interactive && cell._value !== ""
+                                 ? Qt.IBeamCursor : Qt.ArrowCursor
+                    Accessible.ignored: true
+                    onClicked: function(mouse) {
+                        if (!cell.interactive) return
+                        if (cell._value !== "")
+                            cell.forceActiveFocus()
+                        if (mouse.button === Qt.RightButton
+                                && cell._value !== "") {
+                            var p = cell.mapToItem(null, mouse.x,
+                                                   mouse.y)
+                            cell.contextRequested(p.x, p.y,
+                                                  cell._value,
+                                                  cell._label)
+                        }
+                    }
+                    onDoubleClicked: function(mouse) {
+                        if (cell.interactive
+                                && mouse.button === Qt.LeftButton
+                                && cell._value !== "")
+                            cell.copyRequested(cell._value, cell._label)
+                    } }
+        GlassTooltip { text: cell._value
+                       above: cell.last
+                       shown: cell.interactive && valueText.truncated
+                              && (area.containsMouse
+                                  || cell.activeFocus) }
     }
 
     // ---- Toolbar: View · title · Volume/First Aid/…/Info circles ----
@@ -797,7 +961,7 @@ GlassWindow {
                     Column { width: parent.width; spacing: 10
                         Rectangle { width: parent.width; height: 22
                                     radius: height / 2
-                                    color: Theme.off; clip: true
+                                    color: Theme.usageFree; clip: true
                                     border.color: Theme.hairline; border.width: 1
                                     Accessible.role: Accessible.ProgressBar
                                     Accessible.name: win.selected()
@@ -806,7 +970,7 @@ GlassWindow {
                                               .arg(win.selected().otherText)
                                               .arg(win.selected().availText)
                                         : qsTr("Volume usage")
-                            Rectangle { height: parent.height; color: Theme.accent
+                            Rectangle { height: parent.height; color: Theme.usageUsed
                                 radius: height / 2
                                 width: win.selected()
                                        && win.selected().usedFraction > 0
@@ -818,7 +982,7 @@ GlassWindow {
                                     easing.type: Easing.BezierSpline
                                     easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } } }
                             Rectangle { height: parent.height
-                                color: Theme.dark ? "#5a5a62" : "#a9a9b2"
+                                color: Theme.usageOther
                                 x: parent.width * (win.selected()
                                    ? Math.min(1, win.selected().usedFraction) : 0)
                                 width: win.selected()
@@ -835,18 +999,31 @@ GlassWindow {
                                     duration: Theme.reduceMotion ? 0 : 380
                                     easing.type: Easing.BezierSpline
                                     easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } } } }
-                        Row { width: parent.width
-                            Legend { width: parent.width / 3; dot: Theme.accent
+                        // Flow, not Row: under ~160px per legend
+                        // the three stack vertically instead of
+                        // truncating in equal thirds (F5). RTL
+                        // mirrors the order (F6).
+                        Flow { width: parent.width
+                            LayoutMirroring.childrenInherit: true
+                            Legend { width: parent.width < 480
+                                            ? parent.width
+                                            : parent.width / 3
+                                     dot: Theme.usageUsed
                                      label: qsTr("Used")
                                      value: win.selected()
                                             ? win.selected().usedText : "" }
-                            Legend { width: parent.width / 3
-                                     dot: Theme.dark ? "#5a5a62" : "#a9a9b2"
+                            Legend { width: parent.width < 480
+                                            ? parent.width
+                                            : parent.width / 3
+                                     dot: Theme.usageOther
                                      label: qsTr("Other Volumes")
                                      value: win.selected()
                                             ? win.selected().otherText : "" }
-                            Legend { width: parent.width / 3
-                                     dot: Theme.dark ? "#3a3a42" : "#d4d4da"; label: qsTr("Free")
+                            Legend { width: parent.width < 480
+                                            ? parent.width
+                                            : parent.width / 3
+                                     dot: Theme.usageFree
+                                     label: qsTr("Free")
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
                         Text { visible: win.selected() !== null
@@ -856,7 +1033,8 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                text: qsTr("Not mounted — mount it to see used and free space.") } }
                     // Details grid
-                    Column { visible: height > 1; clip: true
+                    Column { id: detailsGrid
+                             visible: height > 1; clip: true
                              opacity: win.infoVisible ? 1 : 0
                              height: win.infoVisible ? implicitHeight : 0
                              Behavior on height { NumberAnimation {
@@ -868,6 +1046,9 @@ GlassWindow {
                              width: parent.width; spacing: 0
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 middle: true; mono: true
                                 label: qsTr("Mount Point")
                                 value: win.selected()
@@ -877,6 +1058,9 @@ GlassWindow {
                                             ? qsTr(" (Read-Only)") : "")
                                        : qsTr("Not mounted")) : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 label: qsTr("Type")
                                 value: win.selected()
                                     ? win.selected().fsType.toUpperCase()
@@ -885,9 +1069,15 @@ GlassWindow {
                                     : "" } }
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 label: qsTr("Capacity")
                                 value: win.selected() ? win.selected().totalText : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 label: qsTr("Owners")
                                 value: win.selected()
                                     ? (win.selected().canUnmount
@@ -895,9 +1085,15 @@ GlassWindow {
                                        : qsTr("System")) : "" } }
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 label: qsTr("Available")
                                 value: win.selected() ? win.selected().availText : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 label: qsTr("Connection")
                                 value: win.selected()
                                     ? (win.selected().transport
@@ -907,11 +1103,17 @@ GlassWindow {
                                           : qsTr("Internal"))) : "" } }
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 last: !(win.selected() !== null
                                         && win.selected().uuid.length > 0)
                                 label: qsTr("Used")
                                 value: win.selected() ? win.selected().usedText : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 middle: true; mono: true
                                 last: !(win.selected() !== null
                                         && win.selected().uuid.length > 0)
@@ -921,10 +1123,16 @@ GlassWindow {
                             visible: win.selected() !== null
                                      && win.selected().uuid.length > 0
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 middle: true; last: true; mono: true
                                 label: qsTr("Volume UUID")
                                 value: win.selected() ? win.selected().uuid : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                interactive: detailsGrid.opacity > 0.99
+                                onCopyRequested: (v, l) => win.detailCopy(v, l)
+                                onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 last: true
                                 label: qsTr("Health")
                                 value: win.selected() !== null
@@ -1034,6 +1242,20 @@ GlassWindow {
                         && win.selected() !== null
                         && win.selected().mounted
                onActivated: Disks.revealVolume(win.selected().device, win.selected().mountPoint) }
+    function detailCopy(v, l) { Disks.copyText(v, l) }
+    function detailContext(x, y, v, l) {
+        detailMenu.copyValue = v; detailMenu.copyLabel = l
+        detailMenu.openAt(x, y)
+    }
+    GlassContextMenu { id: detailMenu
+        property string copyValue: ""
+        property string copyLabel: ""
+        model: [{ label: qsTr("Copy"), id: "copy",
+                  shortcut: "Ctrl+C" }]
+        onTriggered: (index, id) => {
+            if (id === "copy")
+                Disks.copyText(detailMenu.copyValue,
+                               detailMenu.copyLabel) } }
     GlassContextMenu { id: volumeMenu
         property string device: ""
         property string mountPoint: ""

@@ -389,34 +389,103 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Accessible.onPressAction: pk.openMenu()
     }
 
-    // Label + capsule text field for the Proxies editor.
+    // Label + capsule text field for the Proxies/DNS/VPN/802.1X
+    // editors. Same field grammar as GlassTextField (batch402,
+    // testing399 F1-F6): Tab-reachable, AT-named by its visible
+    // label, disabled fades via tokens, label click focuses,
+    // hover step, 2px app-accent focus ring + glow, accent
+    // selection wash, accepted() for Apply-on-Return and
+    // Edit-menu forwarding. Capsule shape/size unchanged.
     component ProxyField: Row {
         id: pf
         property string label: ""
         property string placeholder: ""
         property alias text: pfInput.text
+        signal accepted()
+        // Edit-menu compat: GlassWindow's Edit fallback calls
+        // these on the focused item; forward to the inner input
+        // (same surface as GlassTextField).
+        function copy() { pfInput.copy() }
+        function cut() { pfInput.cut() }
+        function paste() { pfInput.paste() }
+        function selectAll() { pfInput.selectAll() }
+        function undo() { pfInput.undo() }
+        function redo() { pfInput.redo() }
+        function clear() { pfInput.text = "" }
+        // Label takes its 190 slot only when it has text and
+        // the row can spare it; narrower hosts shrink the
+        // label (elided) instead of pushing the capsule out
+        // of the row, and an empty label reserves nothing.
+        readonly property real _labelW: pf.label.length === 0 ? 0
+            : Math.min(190, Math.max(0, pf.width * 0.4))
         width: parent ? parent.width : 520; spacing: 12
-        Text { width: 190; text: pf.label; color: Theme.text
+        Text { width: pf._labelW; visible: pf.label.length > 0
+               text: pf.label
+               color: pf.enabled ? Theme.text : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                anchors.verticalCenter: parent.verticalCenter
-               elide: Text.ElideRight }
-        Rectangle { width: Math.max(200, pf.width - 202); height: 32
-            radius: 16; color: Theme.capsule; border.width: 1
-            border.color: pfInput.activeFocus ? Theme.focusRing
-                                              : Theme.hairline
+               elide: Text.ElideRight
+               MouseArea { anchors.fill: parent
+                   enabled: pf.enabled
+                   cursorShape: Qt.ArrowCursor
+                   onClicked: { Theme.noteMouseFocus()
+                                pfInput.forceActiveFocus() } } }
+        Rectangle { id: pfCapsule
+            width: Math.max(0, pf.width - pf._labelW
+                               - (pf._labelW > 0 ? pf.spacing : 0))
+            height: 32; radius: 16
+            color: !pf.enabled ? Theme.disabledCapsule
+                 : pfInput.activeFocus ? Theme.content
+                 : pfHover.containsMouse ? Theme.capsuleHover
+                                         : Theme.capsule
+            border.width: pfInput.activeFocus && pf.enabled ? 2 : 1
+            border.color: pfInput.activeFocus && pf.enabled
+                              ? Theme.appAccent
+                        : pfHover.containsMouse && pf.enabled
+                              ? Theme.separator : Theme.hairline
+            Behavior on color {
+                ColorAnimation { duration: Theme.hoverMs } }
+            Behavior on border.color {
+                ColorAnimation { duration: Theme.hoverMs } }
+            // Focus glow, same recipe as GlassTextField.
+            Rectangle { anchors.fill: parent; anchors.margins: -3
+                radius: pfCapsule.radius + 3; color: "transparent"
+                border.width: 3
+                border.color: Qt.rgba(Theme.appAccent.r,
+                    Theme.appAccent.g, Theme.appAccent.b, 0.28)
+                visible: pfInput.activeFocus && pf.enabled; z: -1 }
             TextInput { id: pfInput; anchors.fill: parent
                 anchors.leftMargin: 10; anchors.rightMargin: 10
                 verticalAlignment: TextInput.AlignVCenter; clip: true
-                color: Theme.text; font.family: Theme.font
-                font.pixelSize: Theme.fontSize }
+                activeFocusOnTab: pf.enabled
+                color: pf.enabled ? Theme.text : Theme.disabledText
+                font.family: Theme.font
+                font.pixelSize: Theme.fontSize
+                selectionColor: Theme.selection
+                selectedTextColor: Theme.text
+                cursorDelegate: Rectangle { width: 2
+                    color: Theme.appAccent
+                    visible: pfInput.activeFocus }
+                Accessible.role: Accessible.EditableText
+                Accessible.name: pf.label.length > 0 ? pf.label
+                                                     : pf.placeholder
+                onAccepted: pf.accepted() }
             Text { visible: pfInput.text.length === 0
                 anchors.left: parent.left; anchors.leftMargin: 10
                 anchors.right: parent.right; anchors.rightMargin: 10
                 elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
-                text: pf.placeholder; color: Theme.muted
+                text: pf.placeholder
+                color: pf.enabled ? Theme.muted : Theme.disabledText
                 font.family: Theme.font
-                font.pixelSize: Theme.fontSize } } }
+                font.pixelSize: Theme.fontSize }
+            // Hover + I-beam over the whole capsule; press
+            // forwards focus and places the cursor via the
+            // input itself (GlassTextField pattern).
+            MouseArea { id: pfHover; anchors.fill: parent
+                hoverEnabled: true; acceptedButtons: Qt.NoButton
+                cursorShape: pf.enabled ? Qt.IBeamCursor
+                                        : Qt.ArrowCursor } } }
 
     component T1Row: Item {
         id: rw
@@ -2431,10 +2500,11 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     Backend.networkInfo, "manualSearchDomains")
                     || "" }
             ProxyField { id: dnsField; label: qsTr("DNS servers")
-                placeholder: qsTr("1.1.1.1, 9.9.9.9") }
+                placeholder: qsTr("1.1.1.1, 9.9.9.9")
+                onAccepted: if (dnsApply.enabled) dnsApply.clicked() }
             Row { spacing: 10
-                GlassButton { label: qsTr("Apply"); primary: true
-                    enabled: !Backend.networkBusy
+                GlassButton { id: dnsApply; label: qsTr("Apply")
+                    primary: true; enabled: !Backend.networkBusy
                     onClicked: Backend.setDnsServers(dnsField.text) }
                 GlassButton { label: qsTr("Use automatic")
                     enabled: !Backend.networkBusy
@@ -2447,10 +2517,12 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     font.pixelSize: Theme.subhead } }
             ProxyField { id: searchField
                 label: qsTr("Search domains")
-                placeholder: qsTr("example.com, home.lan") }
+                placeholder: qsTr("example.com, home.lan")
+                onAccepted: if (searchApply.enabled)
+                                searchApply.clicked() }
             Row { spacing: 10
-                GlassButton { label: qsTr("Apply"); primary: true
-                    enabled: !Backend.networkBusy
+                GlassButton { id: searchApply; label: qsTr("Apply")
+                    primary: true; enabled: !Backend.networkBusy
                     onClicked: Backend.setDnsSearchDomains(
                         searchField.text) }
                 GlassButton { label: qsTr("Use automatic")
@@ -2486,18 +2558,24 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 pxPac.text = root.mapVal(p, "pacUrl")
                 pxNoProxy.text = root.mapVal(p, "noProxy") }
             ProxyField { id: pxHttp; label: qsTr("HTTP proxy")
-                placeholder: qsTr("proxy.example.com:8080") }
+                placeholder: qsTr("proxy.example.com:8080")
+                onAccepted: proxyApply.clicked() }
             ProxyField { id: pxHttps; label: qsTr("HTTPS proxy")
-                placeholder: qsTr("proxy.example.com:8080") }
+                placeholder: qsTr("proxy.example.com:8080")
+                onAccepted: proxyApply.clicked() }
             ProxyField { id: pxSocks; label: qsTr("SOCKS proxy")
-                placeholder: qsTr("proxy.example.com:1080") }
+                placeholder: qsTr("proxy.example.com:1080")
+                onAccepted: proxyApply.clicked() }
             ProxyField { id: pxPac
                 label: qsTr("Configuration URL")
-                placeholder: qsTr("https://example.com/proxy.pac") }
+                placeholder: qsTr("https://example.com/proxy.pac")
+                onAccepted: proxyApply.clicked() }
             ProxyField { id: pxNoProxy; label: qsTr("Bypass proxy for")
-                placeholder: qsTr("localhost,127.0.0.1,.local") }
+                placeholder: qsTr("localhost,127.0.0.1,.local")
+                onAccepted: proxyApply.clicked() }
             Row { spacing: 10
-                GlassButton { label: qsTr("Apply"); primary: true
+                GlassButton { id: proxyApply; label: qsTr("Apply")
+                    primary: true
                     onClicked: Backend.applyProxy(pxHttp.text,
                         pxHttps.text, pxSocks.text, pxPac.text,
                         pxNoProxy.text) }
@@ -2531,13 +2609,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Column { visible: root.sub === "vpn-add"
                  width: parent.width; spacing: 10
             ProxyField { id: vpnName; label: qsTr("Display name")
-                placeholder: qsTr("Work VPN") }
+                placeholder: qsTr("Work VPN")
+                onAccepted: if (vpnCreate.enabled) vpnCreate.clicked() }
             ProxyField { id: vpnServer; label: qsTr("Server address")
-                placeholder: qsTr("vpn.example.com") }
+                placeholder: qsTr("vpn.example.com")
+                onAccepted: if (vpnCreate.enabled) vpnCreate.clicked() }
             ProxyField { id: vpnAccount; label: qsTr("Account name")
-                placeholder: qsTr("you@example.com") }
+                placeholder: qsTr("you@example.com")
+                onAccepted: if (vpnCreate.enabled) vpnCreate.clicked() }
             Row { spacing: 10
-                GlassButton { label: qsTr("Create"); primary: true
+                GlassButton { id: vpnCreate; label: qsTr("Create")
+                    primary: true
                     enabled: !Backend.networkBusy
                     onClicked: Backend.createVpn(
                         Backend.prefGet("glass-settings-team1",
@@ -2553,9 +2635,11 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     font.pixelSize: Theme.subhead } }
             ProxyField { id: vpnFile
                 label: qsTr("Import file")
-                placeholder: qsTr("~/Downloads/wg0.conf") }
+                placeholder: qsTr("~/Downloads/wg0.conf")
+                onAccepted: if (vpnImport.enabled) vpnImport.clicked() }
             Row { spacing: 10
-                GlassButton { label: qsTr("Import configuration")
+                GlassButton { id: vpnImport
+                    label: qsTr("Import configuration")
                     enabled: !Backend.networkBusy
                     onClicked: Backend.importVpn(
                         Backend.prefGet("glass-settings-team1",
@@ -2587,13 +2671,17 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 dot1xCert.text = root.mapVal(Backend.networkInfo,
                                              "dot1xCaCert") || "" }
             ProxyField { id: dot1xUser; label: qsTr("Username")
-                placeholder: qsTr("you@example.com") }
+                placeholder: qsTr("you@example.com")
+                onAccepted: if (dot1xApply.enabled)
+                                dot1xApply.clicked() }
             ProxyField { id: dot1xCert
                 label: qsTr("CA certificate")
-                placeholder: qsTr("/etc/ssl/certs/ca.pem") }
+                placeholder: qsTr("/etc/ssl/certs/ca.pem")
+                onAccepted: if (dot1xApply.enabled)
+                                dot1xApply.clicked() }
             Row { spacing: 10
-                GlassButton { label: qsTr("Apply"); primary: true
-                    enabled: !Backend.networkBusy
+                GlassButton { id: dot1xApply; label: qsTr("Apply")
+                    primary: true; enabled: !Backend.networkBusy
                     onClicked: Backend.applyDot1xIdentity(
                         dot1xUser.text, dot1xCert.text) }
                 Text { anchors.verticalCenter: parent.verticalCenter

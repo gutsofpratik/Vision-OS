@@ -4727,6 +4727,13 @@ void FilesModel::copyPathText(const QStringList& paths) {
     QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
     emit notice(tr("Path copied."));
 }
+bool FilesModel::copyText(const QString& text) {
+    if (text.isEmpty() || !QGuiApplication::clipboard())
+        return false;
+    QGuiApplication::clipboard()->setText(text);
+    emit notice(tr("Copied."));
+    return true;
+}
 bool FilesModel::makeAlias(const QStringList& paths) {
     QString archiveOf;
     if (anyArchiveEntry(paths, &archiveOf)) {

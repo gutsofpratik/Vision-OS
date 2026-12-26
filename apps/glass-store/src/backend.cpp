@@ -2,6 +2,7 @@
 #include "permedit.h"
 #include "compatroute.h"
 #include "trustedexe.h"
+#include "storeqa.h"
 #include <QSysInfo>
 #include <QDir>
 #include <QFile>
@@ -1845,7 +1846,7 @@ void StoreBackend::refreshFamilyShared() {
     // /var/lib/vision/family/<user>/ (world-readable, daily
     // timer). Other accounts' entries only; malformed files
     // are skipped, never guessed at.
-    QString varRoot = qEnvironmentVariable("GLASS_STORE_VAR_ROOT");
+    QString varRoot = storeQaEnv("GLASS_STORE_VAR_ROOT");
     if (varRoot.isEmpty()) varRoot = QStringLiteral("/var");
     const QString base = varRoot
         + QStringLiteral("/lib/vision/family");
@@ -1899,7 +1900,7 @@ void StoreBackend::refreshFamilyShared() {
 void StoreBackend::readAutoUpdateStatus() {
     // glass-auto-update writes state/time/detail to
     // /var/lib/glassos/auto-update-status on every run.
-    QString path = qEnvironmentVariable("GLASS_AUTO_UPDATE_STATUS");
+    QString path = storeQaEnv("GLASS_AUTO_UPDATE_STATUS");
     if (path.isEmpty())
         path = QStringLiteral("/var/lib/glassos/auto-update-status");
     QFile f(path);
@@ -2929,7 +2930,7 @@ bool StoreBackend::snapshotAvailable() const {
 // the GLASS_STORE_OFFLINE QA override is set, labelled as such);
 // otherwise it stays "unknown" and downloads report their own errors.
 void StoreBackend::initConnectivity() {
-    const QString forced = qEnvironmentVariable("GLASS_STORE_OFFLINE");
+    const QString forced = storeQaEnv("GLASS_STORE_OFFLINE");
     if (!forced.isEmpty()) {
         m_offlineForced = true;
         setOnline(forced == QStringLiteral("0"), true);
@@ -3025,7 +3026,7 @@ void StoreBackend::refreshDownloadPolicy(bool forceMetered,
         m_meteredCheckedAt = now;
         const auto prevState = m_meteredState;
         const QString prevDetail = m_meteredDetail;
-        const QString forced = qEnvironmentVariable("GLASS_STORE_METERED");
+        const QString forced = storeQaEnv("GLASS_STORE_METERED");
         if (!forced.isEmpty()) {
             // QA override, same pattern as GLASS_STORE_OFFLINE.
             m_meteredForced = true;

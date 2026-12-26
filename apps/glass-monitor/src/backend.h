@@ -155,6 +155,9 @@ public:
     Q_INVOKABLE QVariantMap sampleProcess(int pid) const;
     Q_INVOKABLE void signalProcess(int pid, const QString& verb); // stop|continue
     Q_INVOKABLE QString exportCsv(); // ~/Documents, returns path or "" 
+    // Stats-card StatRow click/right-click copy (batch492):
+    // full value verbatim; empty refused, no false status.
+    Q_INVOKABLE bool copyText(const QString& text);
 signals:
     void changed();
     void columnsChanged();

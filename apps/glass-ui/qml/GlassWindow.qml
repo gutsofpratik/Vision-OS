@@ -949,10 +949,40 @@ Window {
         anchors.top: parent.top
         anchors.topMargin: Math.max(4,
             (win.toolbarHeight - height) / 2)
-        color: tileBtnArea.containsMouse && win.resizable
-            ? Theme.hover : "transparent"
+        // Keyboard grammar (testing389 F1/F3/F4): tabbable
+        // when resizable, Space arms on press / fires on
+        // release, Return fires, Ctrl/Alt/Meta ignored,
+        // Esc/focus-loss cancels, auto-repeat never refires;
+        // focus ring only for keyboard navigation; pressed
+        // (mouse or armed Space) paints stronger than hover,
+        // drag-off un-highlights. 18px glyph centres exactly
+        // in the 28 cell (margins 5/5, no half-pixel snap).
+        property bool _spaceArmed: false
+        readonly property bool _live: tileButton.enabled
+            && win.resizable && tileButton.visible
+        readonly property bool _focused: tileButton.activeFocus
+            && tileButton._live && Theme.keyboardNavigation
+        on_LiveChanged: if (!tileButton._live) {
+            tileButton._spaceArmed = false
+            if (tileButton.activeFocus) tileButton.focus = false
+        }
+        function _openTileMenu() {
+            const p = tileButton.mapToItem(null, 0, 32)
+            win.openTileMenu(p.x, p.y)
+        }
+        color: !win.resizable || !tileButton.enabled
+            ? "transparent"
+            : (tileBtnArea.pressed
+                   && tileBtnArea.containsMouse)
+                  || tileButton._spaceArmed
+              ? Theme.sidebarSelectionHover
+              : tileBtnArea.containsMouse
+                ? Theme.hover : "transparent"
+        border.color: tileButton._focused
+            ? Theme.focusRing : "transparent"
+        border.width: tileButton._focused ? 2 : 0
         TileColumnsIcon {
-            anchors.centerIn: parent; width: 17; height: 17
+            anchors.centerIn: parent; width: 18; height: 18
             color: !win.resizable ? Theme.muted
                  : win.active ? Theme.text : Theme.muted
         }
@@ -963,16 +993,55 @@ Window {
             enabled: win.resizable
             cursorShape: Qt.ArrowCursor
             onClicked: {
-                const p = tileButton.mapToItem(null, 0, 32)
-                win.openTileMenu(p.x, p.y)
+                Theme.noteMouseFocus()
+                tileButton._openTileMenu()
+            }
+        }
+        activeFocusOnTab: tileButton._live
+        onActiveFocusChanged: {
+            if (tileButton.activeFocus)
+                Theme.noteFocusArrival()
+            else
+                tileButton._spaceArmed = false
+        }
+        Keys.onPressed: event => {
+            Theme.noteKeyboard()
+            if (!tileButton.enabled || !win.resizable) return
+            if (event.modifiers & (Qt.ControlModifier
+                    | Qt.AltModifier | Qt.MetaModifier)) return
+            if (event.key === Qt.Key_Space) {
+                if (!event.isAutoRepeat)
+                    tileButton._spaceArmed = true
+                event.accepted = true
+            } else if (event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat)
+                    tileButton._openTileMenu()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Escape
+                    && tileButton._spaceArmed) {
+                tileButton._spaceArmed = false
+                event.accepted = true
+            }
+        }
+        Keys.onReleased: event => {
+            if (event.key !== Qt.Key_Space) return
+            const armed = tileButton._spaceArmed
+            tileButton._spaceArmed = false
+            if (armed && tileButton.enabled && win.resizable
+                    && !(event.modifiers
+                         & (Qt.ControlModifier
+                            | Qt.AltModifier
+                            | Qt.MetaModifier))) {
+                tileButton._openTileMenu()
+                event.accepted = true
             }
         }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Tile window")
-        Accessible.onPressAction: if (win.resizable) {
-            const p = tileButton.mapToItem(null, 0, 32)
-            win.openTileMenu(p.x, p.y)
-        }
+        Accessible.onPressAction: if (win.resizable
+                && tileButton.enabled)
+            tileButton._openTileMenu()
     }
 
     // --- Titlebar drag (under toolbar content: empty space only) -------

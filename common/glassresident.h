@@ -24,6 +24,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QTimer>
+#include "glassqa.h"
 #include <cerrno>
 #include <cstring>
 #include <sys/socket.h>
@@ -35,7 +36,7 @@
 namespace GlassResident {
 
 inline bool enabled() {
-    if (!qgetenv("GLASS_SCREENSHOT").isEmpty()) return false;
+    if (glassScreenshotHookArmed()) return false; // batch481: offscreen QA only
     if (qgetenv("GLASS_RESIDENT") == "0") return false;
     static const QStringList optOut = {
         QStringLiteral("glass-installer"),
