@@ -326,6 +326,26 @@ App appForDesktopFile(const QString& path) {
     return app;
 }
 
+bool desktopFileTrusted(const QString& path, const Roots& roots) {
+    const QFileInfo fi(path);
+    if (!fi.isFile()) return false;
+    if (fi.isExecutable()) return true;
+    // Installed launchers: canonical containment, so a symlink
+    // planted in an applications dir pointing back out to a
+    // downloaded file does not inherit the trust.
+    const QString canon = fi.canonicalFilePath();
+    if (canon.isEmpty()) return false;
+    for (const QString& dataDir : roots.dataDirs) {
+        const QString base = QFileInfo(
+            QDir(dataDir).filePath(QStringLiteral("applications")))
+            .canonicalFilePath();
+        if (!base.isEmpty()
+            && canon.startsWith(base + QLatin1Char('/')))
+            return true;
+    }
+    return false;
+}
+
 bool execIsMulti(const App& app) {
     return !hasCode(app.exec, QStringLiteral("fu"));
 }

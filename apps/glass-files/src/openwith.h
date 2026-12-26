@@ -61,6 +61,15 @@ App findApp(const QString& id, const Roots& roots = systemRoots());
 // with empty name when the file is not a usable desktop entry.
 App appForDesktopFile(const QString& path);
 
+// Security batch1055: may this .desktop file present as its app
+// (Name/Icon) and run on open? Only when trusted: marked
+// executable by the user, or installed under an XDG
+// applications dir (packages ship those 0644). A downloaded
+// launcher in Downloads/Desktop is neither, so it must show
+// its real filename and never run its Exec/URL on open.
+bool desktopFileTrusted(const QString& path,
+                        const Roots& roots = systemRoots());
+
 // True when one invocation takes every file (%F/%U, or no file
 // code at all, in which case files are appended). False for
 // %f/%u: launch once per file.

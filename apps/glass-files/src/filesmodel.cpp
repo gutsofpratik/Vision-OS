@@ -344,7 +344,12 @@ OpenWith::App FilesModel::desktopAppFor(const QFileInfo& fi) const {
 }
 QString FilesModel::displayNameFor(const QFileInfo& fi) const {
     const QString name = desktopAppFor(fi).name;
-    return name.isEmpty() ? fi.fileName() : name;
+    // Batch1055: an untrusted launcher shows its real filename,
+    // not the Name it claims ("Invoice.pdf").
+    if (name.isEmpty()
+        || !OpenWith::desktopFileTrusted(fi.absoluteFilePath()))
+        return fi.fileName();
+    return name;
 }
 ContentSniff::Sniffed FilesModel::sniffedFor(
         const QFileInfo& fi) const {
@@ -1529,6 +1534,20 @@ void FilesModel::openPath(const QString& path) {
         }
         const ArchiveBrowse::Entry entry = *found;
         if (entry.isDir) { navigate(path); return; }
+        // Batch1055: a launcher inside an archive is never run
+        // from its temp extraction; extract it first, inspect
+        // it, and mark it executable only if trusted.
+        if (QFileInfo(entry.path).suffix().compare(
+                QStringLiteral("desktop"),
+                Qt::CaseInsensitive) == 0) {
+            emit error(tr("\u201c%1\u201d is an application "
+                          "launcher inside an archive, so it "
+                          "was not run. Extract it first and "
+                          "mark it executable only if you "
+                          "trust it.")
+                           .arg(QFileInfo(entry.path).fileName()));
+            return;
+        }
         QString why;
         const QString temp = extractEntryToTemp(
             archive, entry, 256 * 1024 * 1024, &why);
@@ -1599,6 +1618,20 @@ void FilesModel::openPath(const QString& path) {
         // URL); routing it through the default text editor showed
         // the raw entry instead of running anything.
         const OpenWith::App app = desktopAppFor(fi);
+        // Batch1055: a downloaded launcher (not executable, not
+        // installed) never runs its Exec or opens its URL.
+        if (!app.name.isEmpty()
+            && !OpenWith::desktopFileTrusted(
+                   fi.absoluteFilePath())) {
+            emit error(tr("\u201c%1\u201d is an application "
+                          "launcher that is not marked "
+                          "executable, so it was not run. If you "
+                          "trust it, mark it executable in Get "
+                          "Info; otherwise open it with a text "
+                          "editor to inspect it.")
+                           .arg(fi.fileName()));
+            return;
+        }
         if (!app.name.isEmpty() && !app.url.isEmpty() && app.exec.isEmpty()) {
             recordRecent(fi.absoluteFilePath());
             if (!QDesktopServices::openUrl(QUrl(app.url)))
@@ -2474,7 +2507,10 @@ QString FilesModel::iconUrlForEntry(const QFileInfo& fi) const {
     // A .desktop entry wears its app's icon, not a generic
     // document/mimetype tile.
     const OpenWith::App app = desktopAppFor(fi);
-    if (!app.name.isEmpty()) {
+    // Batch1055: untrusted launchers keep the generic tile, not
+    // the Icon they claim.
+    if (!app.name.isEmpty()
+        && OpenWith::desktopFileTrusted(fi.absoluteFilePath())) {
         const QString url = iconUrlForApp(app);
         if (!url.isEmpty()) return url;
     }
