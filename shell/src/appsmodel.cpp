@@ -57,7 +57,12 @@ AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     connect(m_recentSyncTimer, &QTimer::timeout, this,
             [this]{ m_settings->sync(); });
     refreshTrash();
-    startScan(true);
+    // Startup stagger (Dec 26 2026 compat): even on a
+    // worker thread the .desktop+icon walk saturates
+    // disk/CPU on a VM during first paint and input
+    // bring-up. Dock/Search populate ~1.5 s later;
+    // wallpaper/menubar/Dock plate are already live.
+    QTimer::singleShot(1500, this, [this] { startScan(true); });
 }
 QHash<int,QByteArray> AppsModel::roleNames() const {
     return {{NameRole,"name"},{ExecRole,"exec"},{IconRole,"icon"},{CommentRole,"comment"},

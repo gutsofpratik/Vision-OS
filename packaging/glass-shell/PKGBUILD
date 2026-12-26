@@ -306,6 +306,15 @@ package() {
     || { echo "glass-shell kwinrc mission-control not enabled"; return 1; }
   grep -q '^overviewEnabled=false$' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell kwinrc stock overview not disabled"; return 1; }
+  # ABI stamp for glass-session's compat guard: the
+  # kdecoration major.minor the VisionGlass decoration
+  # plugin was built against (Dec 26 2026 compat).
+  install -dm755 "$pkgdir/usr/share/glassos/compat"
+  _kdeco_abi=$(pacman -Q kdecoration 2>/dev/null | awk '{print $2}')
+  _kdeco_abi=${_kdeco_abi%%-*}; _kdeco_abi=${_kdeco_abi%.*}
+  case "$_kdeco_abi" in [0-9]*.[0-9]*) ;; *) _kdeco_abi=unknown ;; esac
+  printf '%s\n' "$_kdeco_abi" \
+    > "$pkgdir/usr/share/glassos/compat/visionglass-decoration.abi"
   grep -q '^Theme=MacTahoe-dark' "$pkgdir/etc/xdg/kdeglobals" \
     || { echo "glass-shell kdeglobals icon theme missing"; return 1; }
   grep -q '^font=Inter,' "$pkgdir/etc/xdg/kdeglobals" \

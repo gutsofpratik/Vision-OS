@@ -25,6 +25,7 @@
 #endif
 #include "glasswallpaper.h"
 #include "trustedtool.h"
+#include "compatguard.h"
 // Tiny QSettings bridge for QML (widget layout etc.). Qt.labs.settings is
 // not present in every Qt install we compile against, so persistence goes
 // through C++ QSettings like the rest of the shell. Org/app names are set
@@ -621,6 +622,10 @@ public:
         m_lastGlassIc = increaseContrast;
         m_lastGlassDark = darkAppearance;
         m_lastGlassStamp = fileStamp(path);
+        // kwinrc write applies at next login; a live
+        // reconfigure after a core update can make the
+        // old KWin load new plugin code (compatguard.h).
+        if (GlassCompat::coreUpdatePending()) return;
         QProcess proc;
         const QString busctl = GlassTrusted::resolveForSpawn(
             proc, QStringLiteral("busctl"));

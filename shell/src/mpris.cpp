@@ -186,7 +186,12 @@ MprisController::MprisController(QObject* parent) : QObject(parent) {
     bus.connect(QString(), kPath, kPropsIface,
                 QStringLiteral("PropertiesChanged"), this,
                 SLOT(onPropertiesChanged()));
-    refresh();
+    // Startup stagger (Dec 26 2026 compat): the ctor
+    // runs inside engine.load(); a full bus ListNames
+    // there competed with first paint/input. NameOwner
+    // signals above catch players starting meanwhile;
+    // the initial sweep lands after the desktop is live.
+    QTimer::singleShot(4000, this, [this] { refresh(); });
 }
 
 void MprisController::refresh() {

@@ -59,9 +59,16 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY \
   XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME \
   2>/dev/null || true
 systemctl --user daemon-reload 2>/dev/null || true
-# --no-block: a slow/failed autostart unit (installer, polkit
-# agent) must never delay or block the shell itself painting.
-systemctl --user start --no-block glass-session.target 2>/dev/null || true
+# Startup stagger (Dec 26 2026 compat): autostart units
+# (installer, KDE Connect, portals) used to thunder in
+# with the shell's first paint, starving input bring-up
+# on VM/software GL. The shell launches first (below);
+# the session target follows 5 s later. --no-block as
+# before: a slow/failed autostart unit must never delay
+# or block the shell itself painting.
+( sleep 5; systemctl --user start --no-block \
+    glass-session.target 2>/dev/null ) &
+disown 2>/dev/null || true
 # Polkit authentication agent (Dec 23 VM proof): the KDE agent's
 # autostart entry carries X-systemd-skip=true + OnlyShowIn=KDE,
 # so the xdg-autostart generator never creates a unit for it in

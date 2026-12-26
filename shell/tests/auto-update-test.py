@@ -28,7 +28,12 @@ def check(name, cond):
 def make_env(tmp, pacman_body):
     fake = os.path.join(tmp, "pacman")
     with open(fake, "w") as f:
-        f.write("#!/bin/bash\n" + pacman_body)
+        # -Q is the core-version snapshot (compat guard);
+        # answer instantly, the body emulates -Syu only.
+        f.write("#!/bin/bash\n"
+                "if [ \"$1\" = \"-Q\" ]; then "
+                "echo 'kwin 6.8.4-1'; exit 0; fi\n"
+                + pacman_body)
     os.chmod(fake, 0o755)
     env = dict(os.environ)
     env.update({

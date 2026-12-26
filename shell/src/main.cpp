@@ -29,6 +29,10 @@
 #include "systemcontroller.h"
 #include "surfacehost.h"
 #include "paneldata.h"
+#include "compatguard.h"
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QProcess>
 #include "lockstate.h"
 // Watchdog heartbeat (Dec 20 2026, Pratik VMware: shell crash/
 // hang -> black screen, no restart). The supervisor
@@ -101,6 +105,17 @@ static void writeHeartbeat(int phase) {
         f.commit();
     }
 }
+// Degraded-fallback actions (see Main.qml load failure
+// in main): terminal + supervisor restart, nothing else.
+class FallbackActions : public QObject {
+    Q_OBJECT
+public slots:
+    void openTerminal() {
+        QProcess::startDetached(
+            QStringLiteral("/usr/bin/konsole"), {});
+    }
+    void restartShell() { QCoreApplication::exit(1); }
+};
 int main(int argc, char* argv[]) {
     // Lane H Dec 22 gen649 VM measured: llvmpipe threads
     // 36 s CPU + QSGRend 30 s + main 86 s in 5.5 min, RSS
@@ -136,6 +151,12 @@ int main(int argc, char* argv[]) {
         if (vm) qputenv("QT_QUICK_BACKEND", "software");
     }
     QGuiApplication app(argc, argv);
+    // Compat guard epoch: a restart-needed marker newer
+    // than this shell means the core stack changed under
+    // the running session (compatguard.h).
+    qputenv("GLASS_SHELL_START_MS",
+            QByteArray::number(
+                QDateTime::currentMSecsSinceEpoch()));
     glassApplyVisionFont(); // selected font default, never stock
     // The shell owns the session: closing/hiding the last QML
     // window (output unplug in a VM, surface teardown) must
@@ -188,9 +209,75 @@ int main(int argc, char* argv[]) {
     // Load the same module resource by URL (proven on Qt 6.4 + 6.12).
     engine.load(QUrl(QStringLiteral("qrc:/GlassShell/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) {
+        // QML isolation floor (Dec 26 2026 compat): one
+        // broken panel/import after a Qt/KWin bump used
+        // to kill the whole shell (all panels instantiate
+        // directly in Main.qml -- Loader-created panel
+        // windows never presented in the VM, Dec 23, so
+        // per-panel Loaders are not the fix). Degrade to
+        // a minimal inline-QML surface instead: no
+        // GlassShell types, mouse/input alive, terminal
+        // + shell-restart actions, supervisor heartbeat
+        // keeps ticking. While locked it is a plain
+        // black cover (lockguard also covers); it never
+        // exposes the desktop or an unlock path.
+        qWarning() << "glass-shell: Main.qml failed to load;"
+                      " starting degraded fallback surface";
+        const bool locked = GlassLock::markerApplies(
+            GlassLock::readMarker(),
+            GlassLock::currentSession());
+        auto* actions = new FallbackActions;
+        actions->setParent(&app);
+        engine.rootContext()->setContextProperty(
+            QStringLiteral("Fallback"), actions);
+        engine.rootContext()->setContextProperty(
+            QStringLiteral("fallbackLocked"), locked);
+        QQmlComponent fallback(&engine);
+        fallback.setData(QByteArrayLiteral(R"QML(
+import QtQuick
+import QtQuick.Window
+Window {
+    objectName: fallbackLocked ? "systemdialog" : "menubar"
+    visible: true
+    width: 1600; height: fallbackLocked ? 1000 : 64
+    color: fallbackLocked ? "black" : "#1c1c1e"
+    Row {
+        anchors.centerIn: parent
+        spacing: 24
+        visible: !fallbackLocked
+        Text { color: "white"; font.pixelSize: 15
+               text: "Vision shell degraded after an update. "
+                   + "Restart the computer to apply it." }
+        Text { color: "#0a84ff"; font.pixelSize: 15
+               text: "Open Terminal"
+               MouseArea { anchors.fill: parent
+                   onClicked: Fallback.openTerminal() } }
+        Text { color: "#0a84ff"; font.pixelSize: 15
+               text: "Retry Shell"
+               MouseArea { anchors.fill: parent
+                   onClicked: Fallback.restartShell() } }
+    }
+}
+)QML"), QUrl(QStringLiteral("qrc:/GlassShell/qml/Fallback.qml")));
+        QObject* fb = fallback.create();
+        if (!fb) {
+            qWarning() << "glass-shell: fallback surface"
+                          " failed too" << fallback.errors();
+            guiAlive.store(true);
+            startupTicker.join();
+            return 1;
+        }
+        fb->setParent(&app);
+        if (auto* w = qobject_cast<QQuickWindow*>(fb)) {
+            SurfaceHost::configureWindow(w);
+            w->show();
+        }
+        writeHeartbeat(1);
+        writeHeartbeat(2);
+        const int rc = app.exec();
         guiAlive.store(true);
-        startupTicker.join();
-        return 1;
+        if (startupTicker.joinable()) startupTicker.join();
+        return rc;
     }
     writeHeartbeat(1); // loaded: engine.load done, pre-exec
     glassInstallScreenshotHook(engine);

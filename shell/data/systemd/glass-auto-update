@@ -80,6 +80,7 @@ RETRY_SECS="${GLASS_AUTO_UPDATE_RETRY_SECS:-60}"
 MAX_WAIT="${GLASS_AUTO_UPDATE_MAX_WAIT:-7200}"
 MIRRORLIST="${GLASS_MIRRORLIST:-/etc/pacman.d/mirrorlist}"
 REFLECTOR="${GLASS_REFLECTOR:-/usr/bin/reflector}"
+RESTART_MARKER="${GLASS_RESTART_MARKER:-/run/glassos/restart-needed}"
 MIRROR_HEALED=0
 case "$RETRY_SECS" in ''|*[!0-9]*|0|??????*) RETRY_SECS=60 ;; esac
 case "$MAX_WAIT" in ''|*[!0-9]*|??????*) MAX_WAIT=7200 ;; esac
@@ -305,6 +306,22 @@ if [ "$MODE" = "install" ] && [ -x "$SNAPPER" ]; then
     --description 'Vision automatic update' >/dev/null 2>&1 || true
 fi
 
+# Core-stack snapshot (Dec 26 2026 compat): replacing
+# KWin/Qt/Mesa/kernel/layer-shell under a RUNNING
+# session leaves the compositor on old libs while every
+# newly launched app/plugin loads the new ones -- the
+# "click anywhere crashes" shape. The install still
+# lands (updates must not wedge), but a core change
+# drops the restart-needed marker so the running shell
+# banners restart and refuses to load new effect code
+# into the old KWin (shell guard), and glass-session's
+# ABI guard sorts plugins at next login.
+core_versions() {
+  "$PACMAN" -Q kwin qt6-base mesa linux layer-shell-qt \
+    kdecoration libinput 2>/dev/null || true
+}
+CORE_BEFORE=""
+[ "$MODE" = "install" ] && CORE_BEFORE="$(core_versions)"
 if [ "$MODE" = "download" ]; then
   set -- -Syuw --noconfirm
 else
@@ -320,6 +337,20 @@ rc=$?
 clean_stale_lock || true
 
 if [ "$rc" -eq 0 ]; then
+  if [ "$MODE" = "install" ] \
+      && [ "$(core_versions)" != "$CORE_BEFORE" ]; then
+    _rdir="$(dirname "$RESTART_MARKER")"
+    if [ ! -L "$_rdir" ] && [ ! -L "$RESTART_MARKER" ] \
+        && mkdir -p "$_rdir" 2>/dev/null; then
+      printf 'core-update\n' > "$RESTART_MARKER.tmp.$$" \
+        2>/dev/null \
+        && chmod 644 "$RESTART_MARKER.tmp.$$" 2>/dev/null \
+        && mv -f "$RESTART_MARKER.tmp.$$" "$RESTART_MARKER" \
+             2>/dev/null \
+        || rm -f "$RESTART_MARKER.tmp.$$"
+      log "core stack changed; restart needed to apply safely"
+    fi
+  fi
   log "automatic $MODE update finished"
   write_status success "$MODE finished"
   exit 0

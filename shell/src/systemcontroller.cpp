@@ -1,5 +1,6 @@
 #include "systemcontroller.h"
 #include "clipboardconceal.h"
+#include "compatguard.h"
 #include "paneldata.h"
 #include "controlprivacy.h"
 #include "glasswallpaper.h"
@@ -4905,6 +4906,13 @@ bool SystemController::missionControl(){
         reply.type()!=QDBusMessage::ErrorMessage
         && !reply.arguments().isEmpty()
         && reply.arguments().first().toBool();
+    if(!loaded && GlassCompat::coreUpdatePending()){
+        // Loading the effect now would read post-update
+        // code into the pre-update KWin (compatguard.h).
+        qWarning() << "glass-shell: mission control load"
+                      " deferred until restart (core update)";
+        return false;
+    }
     if(!loaded){
         reply=missionDbusCall(
             QStringLiteral("org.kde.KWin"),

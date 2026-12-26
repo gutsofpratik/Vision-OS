@@ -18,7 +18,13 @@ pkgdesc="Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop b
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
-depends=('kwin>=6.8' 'kwin<6.9' 'qt6-base' 'qt6-declarative' 'kcoreaddons' 'kconfig' 'libepoxy')
+# NO upper kwin pin (Dec 26 2026 compat): 'kwin<6.9' made
+# pacman -Syu --noconfirm abort the WHOLE transaction the
+# day KWin 6.9 landed (removal prompt defaults No), wedging
+# kernel/Mesa/Qt updates behind an effect. The effect is
+# optional chrome: let KWin upgrade, glass-session's ABI
+# guard disables this plugin until a rebuild matches.
+depends=('kwin>=6.8' 'qt6-base' 'qt6-declarative' 'kcoreaddons' 'kconfig' 'libepoxy')
 makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'libepoxy' 'qt6-declarative' 'qt6-base' 'kwin' 'kcoreaddons' 'kconfig' 'vulkan-headers')
 optdepends=('glass-shell: shell surfaces that request glass roles')
 source=()
@@ -33,5 +39,14 @@ build() {
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  # ABI stamp for glass-session's compat guard: the KWin
+  # major.minor this plugin was built against. Unknown ->
+  # guard disables the effect (safe floor), never guesses.
+  install -dm755 "$pkgdir/usr/share/glassos/compat"
+  _kwin_abi=$(pacman -Q kwin 2>/dev/null | awk '{print $2}')
+  _kwin_abi=${_kwin_abi%%-*}; _kwin_abi=${_kwin_abi%.*}
+  case "$_kwin_abi" in [0-9]*.[0-9]*) ;; *) _kwin_abi=unknown ;; esac
+  printf '%s\n' "$_kwin_abi" \
+    > "$pkgdir/usr/share/glassos/compat/kwin-effect-glass.abi"
   rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }

@@ -36,6 +36,8 @@ if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
   export -n SHELLOPTS BASHOPTS 2>/dev/null || true
   unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN GLASS_KERNEL_CMDLINE
   unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED
+  unset GLASS_COMPAT_STAMP_DIR GLASS_KWIN_VERSION \
+    GLASS_KDECORATION_VERSION GLASS_EFFECT_SO
   # VM/software-GL stand-down overrides (security batch581):
   # GLASS_VM_EFFECTS=1 / GLASS_CANVAS_BACKDROP=1 were honoured
   # from the leaked session env (environment.d is
@@ -192,6 +194,138 @@ glass_vm_effects_off() {
     rm -f "$tmp"
   fi
 }
+# Upstream-ABI guard (Pratik Dec 26 2026: after a Linux/
+# driver/KWin update "Vision OS is crashing like it's not
+# even compatible... mouse not working, click anywhere
+# crashes"). The glass effect and the VisionGlass
+# decoration are C++ plugins loaded INTO KWin: built
+# against one KWin/kdecoration minor, loaded into the
+# next, they are the classic compositor-crash vector
+# (vtable/symbol drift = dead mouse, click = crash),
+# and no in-effect stand-down can help because the crash
+# is at load/paint inside KWin itself. So BEFORE KWin
+# starts, compare the installed kwin/kdecoration
+# major.minor with the build stamp each plugin package
+# ships (/usr/share/glassos/compat/*.abi, written by the
+# PKGBUILD from the build host's pacman). Mismatch (or
+# a plugin with no stamp = unknown ABI) disables just
+# that plugin in the USER kwinrc: glass off -> stock
+# blur + shell veil floor; decoration -> Breeze with
+# the same XIA buttons. The session always comes up.
+# A marker records what WE disabled; when a rebuilt
+# plugin matches again the guard re-enables exactly
+# that and removes the marker. A KWin MAJOR bump also
+# disables the scripted plugins (org.kde.kwin QML/JS
+# API surface) and re-enables stock Overview so window
+# management still works. Never blocks login: every
+# failure path logs and returns.
+glass_kwinrc_set() { # section key value
+  local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local kwinrc="$cfg_dir/kwinrc" tmp
+  mkdir -p "$cfg_dir" 2>/dev/null || return 0
+  tmp="$(mktemp "$cfg_dir/.kwinrc.XXXXXX" 2>/dev/null)" || return 0
+  if [[ -f "$kwinrc" ]]; then
+    awk -v sec="[$1]" -v key="$2" -v val="$3" '
+      BEGIN { insec=0; seen=0; done=0 }
+      $0 == sec { insec=1; seen=1; print; next }
+      /^\[/ { if (insec && !done) { print key "=" val; done=1 }
+              insec=0; print; next }
+      { if (insec && $0 ~ "^" key "=") {
+            if (!done) { print key "=" val; done=1 }
+            next }
+        print }
+      END { if (insec && !done) print key "=" val
+            else if (!seen) { print sec; print key "=" val } }
+    ' "$kwinrc" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  else
+    printf '[%s]\n%s=%s\n' "$1" "$2" "$3" > "$tmp"
+  fi
+  if cmp -s "$tmp" "$kwinrc" 2>/dev/null; then rm -f "$tmp"
+  else mv -f "$tmp" "$kwinrc" 2>/dev/null || rm -f "$tmp"; fi
+}
+glass_pkg_major_minor() { # pkg -> "6.8" or empty
+  local v
+  v="$(pacman -Q "$1" 2>/dev/null | awk '{print $2}')"
+  v="${v%%-*}"
+  case "$v" in [0-9]*.[0-9]*) echo "${v%.*}" ;; *) echo "" ;; esac
+}
+glass_compat_guard() {
+  local stamp_dir="/usr/share/glassos/compat"
+  local effect_so="/usr/lib/qt6/plugins/kwin/effects/plugins/glass.so"
+  local kwin_ver="" kdeco_ver=""
+  if [[ "${GLASS_SESSION_TEST_HARNESS:-}" == "1" ]]; then
+    stamp_dir="${GLASS_COMPAT_STAMP_DIR:-$stamp_dir}"
+    effect_so="${GLASS_EFFECT_SO:-$effect_so}"
+    kwin_ver="${GLASS_KWIN_VERSION:-}"
+    kdeco_ver="${GLASS_KDECORATION_VERSION:-}"
+  fi
+  [[ -n "$kwin_ver" ]] || kwin_ver="$(glass_pkg_major_minor kwin)"
+  [[ -n "$kdeco_ver" ]] \
+    || kdeco_ver="$(glass_pkg_major_minor kdecoration)"
+  local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
+  local marker="$state_dir/glass-compat-disabled"
+  local disabled=""
+  # Glass effect vs KWin minor.
+  if [[ -e "$effect_so" && -n "$kwin_ver" ]]; then
+    local stamp=""
+    [[ -f "$stamp_dir/kwin-effect-glass.abi" ]] \
+      && stamp="$(cat "$stamp_dir/kwin-effect-glass.abi" 2>/dev/null)"
+    if [[ "$stamp" != "$kwin_ver" ]]; then
+      echo "glass-session: compat guard: glass effect built for KWin ${stamp:-unknown}, installed $kwin_ver; disabling glass effect (blur/veil floor)"
+      glass_kwinrc_set Plugins glassEnabled false
+      disabled="$disabled glass"
+    fi
+  fi
+  # VisionGlass decoration vs kdecoration minor.
+  if [[ -n "$kdeco_ver" ]]; then
+    local dstamp=""
+    [[ -f "$stamp_dir/visionglass-decoration.abi" ]] \
+      && dstamp="$(cat "$stamp_dir/visionglass-decoration.abi" 2>/dev/null)"
+    if [[ "$dstamp" != "$kdeco_ver" ]]; then
+      echo "glass-session: compat guard: decoration built for kdecoration ${dstamp:-unknown}, installed $kdeco_ver; falling back to Breeze decoration"
+      glass_kwinrc_set org.kde.kdecoration2 library org.kde.breeze
+      disabled="$disabled decoration"
+    fi
+  fi
+  # KWin major bump: scripted QML/JS plugins are API
+  # surface too; stock Overview is the functional floor.
+  if [[ -n "$kwin_ver" && "${kwin_ver%%.*}" != "6" ]]; then
+    echo "glass-session: compat guard: KWin major ${kwin_ver%%.*} != 6; disabling scripted plugins, stock Overview on"
+    glass_kwinrc_set Plugins glass-mission-controlEnabled false
+    glass_kwinrc_set Plugins glass-mission-control-edgesEnabled false
+    glass_kwinrc_set Plugins glass-tile-managerEnabled false
+    glass_kwinrc_set Plugins glass-focus-reporterEnabled false
+    glass_kwinrc_set Plugins overviewEnabled true
+    disabled="$disabled scripts"
+  fi
+  if [[ -n "$disabled" ]]; then
+    mkdir -p "$state_dir" 2>/dev/null \
+      && printf '%s\n' "$disabled" > "$marker" 2>/dev/null || true
+    return 0
+  fi
+  # Everything matches: undo only what a previous guard
+  # disabled (marker), never a user's own choices.
+  if [[ -f "$marker" ]]; then
+    local prev; prev="$(cat "$marker" 2>/dev/null)"
+    case " $prev " in *" glass "*)
+      glass_kwinrc_set Plugins glassEnabled true ;; esac
+    case " $prev " in *" decoration "*)
+      glass_kwinrc_set org.kde.kdecoration2 library \
+        org.glassos.visionglass ;; esac
+    case " $prev " in *" scripts "*)
+      glass_kwinrc_set Plugins glass-mission-controlEnabled true
+      glass_kwinrc_set Plugins glass-mission-control-edgesEnabled true
+      glass_kwinrc_set Plugins glass-tile-managerEnabled true
+      glass_kwinrc_set Plugins glass-focus-reporterEnabled true
+      glass_kwinrc_set Plugins overviewEnabled false ;; esac
+    rm -f "$marker" 2>/dev/null || true
+    echo "glass-session: compat guard: plugins match installed KWin again; re-enabled:$prev"
+  fi
+}
+glass_compat_guard
+# VM stand-down runs AFTER the compat guard so its
+# glassEnabled=false wins on VM/software GL even when
+# the guard just restored a matched effect.
 glass_vm_effects_off
 
 # Session services that must exist before the shell paints.
