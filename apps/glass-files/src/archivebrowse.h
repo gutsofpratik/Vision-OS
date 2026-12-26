@@ -71,6 +71,13 @@ struct Listing {
 // listing is complete.
 Listing listArchive(const QString& archivePath, int cap = 20000);
 
+// Same zip listing for zip-container documents whose names are
+// not .zip (OOXML/ODF/EPUB: .docx/.xlsx/.pptx/.odt/.epub).
+// Explicit, so Files browsing semantics (isArchiveName) are
+// unchanged -- a .docx double-click still opens the document,
+// never a folder of XML parts.
+Listing listZipArchive(const QString& archivePath, int cap = 20000);
+
 struct Extracted {
     bool ok = false;
     QString error;

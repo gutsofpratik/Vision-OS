@@ -92,9 +92,13 @@ bool parseDesktop(const QString& path, const QString& id, App* app,
     if (!type.isEmpty() && type != QStringLiteral("Application")
         && !(explicitFile && type == QStringLiteral("Link")))
         return false;
-    if (!explicitFile && kv.value(QStringLiteral("NoDisplay")).compare(
-            QStringLiteral("true"), Qt::CaseInsensitive) == 0)
-        return false;
+    // NoDisplay does NOT disqualify a handler (freedesktop
+    // spec: it only hides the entry from menus). The system
+    // Preview viewer is NoDisplay and must remain the default
+    // for documents; allApps() keeps it out of app lists.
+    app->noDisplay = kv.value(QStringLiteral("NoDisplay")).compare(
+                         QStringLiteral("true"),
+                         Qt::CaseInsensitive) == 0;
     const QStringList only = splitList(kv.value(QStringLiteral("OnlyShowIn")));
     if (!explicitFile && !only.isEmpty() && !desktopMatches(only))
         return false;
@@ -261,7 +265,10 @@ Roots systemRoots() {
     return r;
 }
 
-QList<App> allApps(const Roots& roots) {
+namespace {
+// Full scan including NoDisplay handlers (appsFor/findApp);
+// allApps() below is the listable subset.
+QList<App> scanCached(const Roots& roots) {
     // Cache: scanning /usr/share/applications on every inspector
     // refresh is wasteful; invalidate when any applications dir
     // changes (install/uninstall) or the roots differ (harness).
@@ -281,12 +288,20 @@ QList<App> allApps(const Roots& roots) {
     }
     return cache;
 }
+} // namespace
+
+QList<App> allApps(const Roots& roots) {
+    QList<App> out;
+    for (const App& app : scanCached(roots))
+        if (!app.noDisplay) out.append(app);
+    return out;
+}
 
 QList<App> appsFor(const QString& mime, const QStringList& chain,
                    const Roots& roots) {
     const Associations assoc = associationsFor(chain, roots);
     QList<App> matches;
-    for (App app : allApps(roots)) {
+    for (App app : scanCached(roots)) {
         if (assoc.removed.contains(app.id)) continue;
         if (!declaresMime(app, mime, chain)) continue;
         matches.append(app);
@@ -312,7 +327,7 @@ QList<App> appsFor(const QString& mime, const QStringList& chain,
 }
 
 App findApp(const QString& id, const Roots& roots) {
-    for (const App& a : allApps(roots))
+    for (const App& a : scanCached(roots))
         if (a.id == id) return a;
     return {};
 }

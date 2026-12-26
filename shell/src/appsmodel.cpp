@@ -375,6 +375,8 @@ std::shared_ptr<AppsModel::ScanResult> AppsModel::scanApps(
                     QStringLiteral("org.kde.ksysguard.desktop"),
                     QStringLiteral("org.kde.kcalc.desktop"),
                     QStringLiteral("org.kde.gwenview.desktop"),
+                    QStringLiteral("org.kde.okular.desktop"),
+                    QStringLiteral("org.glassos.Preview.desktop"),
                     QStringLiteral("org.kde.spectacle.desktop"),
                     QStringLiteral("org.kde.kate.desktop"),
                     QStringLiteral("org.kde.ark.desktop"),

@@ -108,8 +108,10 @@ int main(int argc, char** argv) {
     roots.configHome = config;
     roots.configDirs = {};
 
-    // Discovery: shadow wins, hidden/nodisplay/tryexec/onlyshowin/
-    // link excluded, subdir id dashed.
+    // Discovery: shadow wins, hidden/tryexec/onlyshowin/link
+    // excluded, subdir id dashed. NoDisplay is excluded from
+    // allApps (app lists) but stays a valid MIME handler
+    // (system Preview viewer, Dec 26 2026).
     expect("allApps", ids(OpenWith::allApps(roots)),
            "alpha.desktop|sub-delta.desktop|gamma.desktop");
     expect("shadow name", OpenWith::findApp("alpha.desktop", roots).name,
@@ -119,10 +121,12 @@ int main(int argc, char** argv) {
     expect("text/plain", ids(OpenWith::appsFor(
                "text/plain", {"text/plain", "application/octet-stream"},
                roots)),
-           "alpha.desktop");
+           "alpha.desktop|nodisplay.desktop");
+    expectTrue("nodisplay handler flagged",
+               OpenWith::findApp("nodisplay.desktop", roots).noDisplay);
     expect("parent chain", ids(OpenWith::appsFor(
                "text/x-c", {"text/x-c", "text/plain"}, roots)),
-           "alpha.desktop|sub-delta.desktop");
+           "alpha.desktop|sub-delta.desktop|nodisplay.desktop");
     expect("wildcard", ids(OpenWith::appsFor("image/png", {"image/png"},
                                              roots)),
            "gamma.desktop");
@@ -141,7 +145,7 @@ int main(int argc, char** argv) {
               "[X-Custom]\nkeep=me\n");
     const auto forC = OpenWith::appsFor(
         "text/x-c", {"text/x-c", "text/plain"}, roots);
-    expect("default first", ids(forC), "sub-delta.desktop|alpha.desktop");
+    expect("default first", ids(forC), "sub-delta.desktop|alpha.desktop|nodisplay.desktop");
     expectTrue("default flagged", !forC.isEmpty() && forC.first().isDefault);
     expect("removed excluded",
            ids(OpenWith::appsFor("image/png", {"image/png"}, roots)), "");

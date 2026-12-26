@@ -17,6 +17,7 @@ pkgbase = glass-files
 	depends = unzip
 	depends = tar
 	depends = udisks2
+	depends = poppler
 	depends = glass-terminal
 	depends = xdg-utils
 	depends = xdg-terminal-exec

@@ -109,8 +109,9 @@ for the kind, current default marked, filter, arrows/Return,
 double-click, "Show all applications", "Always open this kind
 with …"). Backend (`src/openwith.*`) is real freedesktop: scans
 `$XDG_DATA_HOME`/`$XDG_DATA_DIRS` `applications/` (user shadows
-system, `Hidden` shadows, NoDisplay/OnlyShowIn/NotShowIn/TryExec
-honoured, subdir desktop ids), matches the file's MIME type, its
+system, `Hidden` shadows, OnlyShowIn/NotShowIn/TryExec
+honoured (NoDisplay handlers stay valid defaults/Open With
+recommendations but leave app lists), subdir desktop ids), matches the file's MIME type, its
 parent types and `type/*` declarations, orders by
 `mimeapps.list` ([Default Applications] first, then [Added
 Associations], [Removed Associations] excluded), expands Exec
@@ -519,3 +520,17 @@ mid-chunk); qmllint on Main.qml shows no syntax errors and no
 warnings on the new lines (unresolved-module class
 pre-existing). Still missing: sharing, grouped-grid
 virtualisation.
+
+System document viewer (Dec 26 2026): `glass-preview` ships in
+this package beside `glass-file-portal` as a hidden handler
+(`org.glassos.Preview.desktop`, `NoDisplay=true`, no metainfo),
+never a Launcher/Search/Dock/Store app. It is the mimeapps
+default for PDF, DOCX/PPTX/XLSX, ODT/ODP/ODS, EPUB, RTF and
+CSV; Space Quick Look shows the same `src/docview.*` content.
+Honest scope: PDF pages are real Poppler renders (declared
+`poppler` dependency); Office/ODF/EPUB open in a labelled
+reading view (headings, paragraphs, slides in order, sheet
+grids with saved values) — layout/fonts/animations are not
+reproduced, and legacy binary `.doc/.xls/.ppt` are refused
+with the exact reason. Malformed files show an error card.
+Harness: `tests/run-docview-test.sh` (generated fixtures).

@@ -170,15 +170,21 @@ tesseract-data-mar
 
 # --- KDE helpers the first-party apps still rely on ------------------------
 # konsole: Terminal=true fallback + bare-KWin session fallback.
-# gwenview: TIFF/AVIF/HEIC mime defaults. okular: PDF/EPUB defaults.
+# gwenview: TIFF/AVIF/HEIC mime defaults (hidden from Launcher).
+# okular: hidden Open With fallback only -- PDF/Office/EPUB
+# defaults are the built-in NoDisplay Preview handler in
+# glass-files (Dec 26 2026); remove okular+ebook-tools after
+# the Preview VM verdict. poppler: Preview PDF rendering,
+# declared explicitly so it survives that removal.
 # spectacle: glass-screenshot backend. (dolphin/kate/ark/kcalc/
 # plasma-systemmonitor placeholders removed: Glass apps replaced them.)
 konsole
 gwenview
 okular
+poppler
 spectacle
-# ebook-tools: okular mobi/epub backend (its optdepend); without it
-# the application/epub+zip default in mimeapps.list dead-ends.
+# ebook-tools: okular mobi/epub backend (its optdepend), kept
+# only while okular remains the hidden fallback.
 ebook-tools
 
 # --- Compatibility lanes (see docs/COMPATIBILITY.md) -----------------------

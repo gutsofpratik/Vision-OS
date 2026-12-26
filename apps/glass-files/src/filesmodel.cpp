@@ -10,6 +10,7 @@
 #include "grouping.h"
 #include "mimeicon.h"
 #include "openwith.h"
+#include "docview.h"
 #include "permissions.h"
 #include "savedsearch.h"
 #include "tagscan.h"
@@ -191,6 +192,7 @@ static bool isFirstPartyGlassProgram(const QString& program) {
         QStringLiteral("glass-notes"), QStringLiteral("glass-passwords"),
         QStringLiteral("glass-photos"), QStringLiteral("glass-podcasts"),
         QStringLiteral("glass-presentation"),
+        QStringLiteral("glass-preview"),
         QStringLiteral("glass-recorder"),
         QStringLiteral("glass-reminders"),
         QStringLiteral("glass-screenshot"),
@@ -3895,6 +3897,23 @@ QString FilesModel::previewText(const QString& path) const {
     // Regular files only (see isImageEntry): opening a FIFO/device
     // symlink here blocks the UI thread in open() forever.
     if (!QFileInfo(path).isFile()) return {};
+    // Documents (PDF/Office/ODF/EPUB/archive listing): Space
+    // Quick Look shows the same DocView reading view the
+    // system Preview handler opens full-window; malformed
+    // files show the exact error instead of a bare icon.
+    if (DocView::isDocumentPath(path)) {
+        const QString suffix = QFileInfo(path).suffix().toLower();
+        static const QSet<QString> plain = {
+            QStringLiteral("txt"), QStringLiteral("md"),
+            QStringLiteral("markdown"), QStringLiteral("csv"),
+            QStringLiteral("tsv"), QStringLiteral("json"),
+            QStringLiteral("log")};
+        if (!plain.contains(suffix)) {
+            const DocView::Document doc = DocView::load(path);
+            if (doc.kind == QStringLiteral("image")) return {};
+            return DocView::plainText(doc);
+        }
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     const QByteArray head = f.read(65536);

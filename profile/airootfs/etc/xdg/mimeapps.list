@@ -23,7 +23,21 @@ application/gzip=org.glassos.Archive.desktop
 application/x-xz=org.glassos.Archive.desktop
 application/x-bzip2=org.glassos.Archive.desktop
 application/x-7z-compressed=org.glassos.Archive.desktop
-application/pdf=org.kde.okular.desktop
+# Documents: built-in system Preview handler (NoDisplay, ships
+# in glass-files; never a Launcher/app-list entry). PDF renders
+# real pages (Poppler); Office/ODF/EPUB open in its labelled
+# reading view. Okular stays installed-hidden as an Open With
+# fallback only -- it is no longer any type's default.
+application/pdf=org.glassos.Preview.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=org.glassos.Preview.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=org.glassos.Preview.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=org.glassos.Preview.desktop
+application/vnd.oasis.opendocument.text=org.glassos.Preview.desktop
+application/vnd.oasis.opendocument.presentation=org.glassos.Preview.desktop
+application/vnd.oasis.opendocument.spreadsheet=org.glassos.Preview.desktop
+application/rtf=org.glassos.Preview.desktop
+text/rtf=org.glassos.Preview.desktop
+text/csv=org.glassos.Preview.desktop
 text/calendar=org.glassos.Calendar.desktop
 # Added defaults for types the installed handlers demonstrably support
 # but which had no default, so xdg-open fell back to whatever the
@@ -34,7 +48,7 @@ text/calendar=org.glassos.Calendar.desktop
 # - audio/* + extra video/*: mpv (Music's desktop entry declares no
 #   MimeType and no %f, so it cannot receive a file yet).
 # - rar: Archive isArchivePath includes .rar, unrar is installed.
-# - epub: okular + ebook-tools (packages.x86_64).
+# - epub: Preview reading view (okular hidden fallback).
 image/bmp=org.glassos.Photos.desktop
 image/tiff=org.kde.gwenview.desktop
 image/avif=org.kde.gwenview.desktop
@@ -51,4 +65,4 @@ video/mpeg=mpv.desktop
 video/ogg=mpv.desktop
 application/x-rar-compressed=org.glassos.Archive.desktop
 application/vnd.rar=org.glassos.Archive.desktop
-application/epub+zip=org.kde.okular.desktop
+application/epub+zip=org.glassos.Preview.desktop

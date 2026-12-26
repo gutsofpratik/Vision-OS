@@ -7,7 +7,7 @@
 // specs), no seeded app list. Apps are found in
 // $XDG_DATA_HOME/applications then each $XDG_DATA_DIRS/applications
 // (first desktop id wins, Hidden=true shadows), filtered by
-// Type/NoDisplay/OnlyShowIn/NotShowIn/TryExec, and matched against
+// Type/OnlyShowIn/NotShowIn/TryExec, and matched against
 // the file's MIME type, its parent types, and type/* declarations.
 // The default comes from mimeapps.list ([Default Applications],
 // then [Added Associations] order); choosing "always" writes the
@@ -28,6 +28,12 @@ struct App {
     QStringList mimeTypes;
     bool terminal = false;
     bool isDefault = false;
+    // NoDisplay=true: a system handler (e.g. the Preview
+    // document viewer), never an app-list entry. It stays a
+    // valid MIME handler/default and appears in Open With
+    // recommendations, but allApps() excludes it so app
+    // choosers/Launcher-style lists never show it.
+    bool noDisplay = false;
 };
 
 // Search roots, injectable so the harness runs against fixtures
@@ -39,8 +45,9 @@ struct Roots {
 };
 Roots systemRoots();
 
-// Every launchable application (unfiltered by MIME), name-sorted.
-// Cached against the applications dirs' mtimes.
+// Every listable application (unfiltered by MIME, NoDisplay
+// handlers excluded), name-sorted. Cached against the
+// applications dirs' mtimes.
 QList<App> allApps(const Roots& roots = systemRoots());
 
 // Applications that declare `mime`, a parent in `chain`

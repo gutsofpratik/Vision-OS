@@ -753,6 +753,16 @@ Listing listArchive(const QString& archivePath, int cap) {
     return fail;
 }
 
+Listing listZipArchive(const QString& archivePath, int cap) {
+    Listing fail;
+    if (!QFileInfo(archivePath).isFile()) {
+        fail.error = QStringLiteral("%1 no longer exists.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    return listZip(archivePath, cap);
+}
+
 Extracted extractEntry(const QString& archivePath, const Entry& entry,
                        qint64 maxBytes) {
     Extracted out;
@@ -791,7 +801,15 @@ Extracted extractEntry(const QString& archivePath, const Entry& entry,
                         .arg(entryName, archiveName);
         return out;
     }
-    const Kind kind = kindForName(archivePath);
+    Kind kind = kindForName(archivePath);
+    if (kind == Kind::NotArchive) {
+        // Zip-container document (.docx/.odt/.epub...): the
+        // unzip fallback must still apply when bsdtar is absent.
+        QFile magic(archivePath);
+        if (magic.open(QIODevice::ReadOnly)
+            && magic.read(2) == QByteArrayLiteral("PK"))
+            kind = Kind::Zip;
+    }
     const QString bsdtar =
         trustedExe(QStringLiteral("bsdtar"));
     QString tool;

@@ -113,7 +113,8 @@ inline bool isTrustedTool(const QString& program) {
         QStringLiteral("glass-spreadsheet"), QStringLiteral("glass-stickies"), QStringLiteral("glass-store"),
         QStringLiteral("glass-terminal"), QStringLiteral("glass-text"), QStringLiteral("glass-translate"),
         QStringLiteral("glass-weather"), QStringLiteral("glass-writer"),
-        QStringLiteral("glass-mirror")};
+        QStringLiteral("glass-mirror"),
+        QStringLiteral("glass-preview")};
     if (tools.contains(program)) return true;
     // Absolute form (batch63 .desktop Exec): trusted only when
     // the directory itself is a trusted dir -- /tmp/... or
