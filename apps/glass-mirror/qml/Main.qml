@@ -189,43 +189,222 @@ GlassWindow {
     component DeviceRow: Rectangle {
         id: row
         property var device: null
-        readonly property bool selected: win.device
-            && row.device && win.device.id === row.device.id
+        readonly property bool isDeviceRow: true
+        // A transient model reset can hand a delegate a null or
+        // nameless device: such a row is inert, never tabbable,
+        // fireable or spoken (batch344 F3).
+        readonly property bool _valid: row.device !== null
+            && row.device !== undefined
+            && String(row.device.name || "").trim().length > 0
+            && String(row.device.id || "").length > 0
+        // Selection is the user's choice only: win.device falls
+        // back to devices[0] for the content pane, but no row
+        // paints selected before one is chosen (batch344 F5).
+        readonly property bool selected: row._valid
+            && win.selectedId === row.device.id
+        readonly property bool _unreachable: row._valid
+            && !row.device.reachable
+        // Ancestor visible/enabled walk (batch344 F4): hiding
+        // the sidebar or disabling an ancestor gates focus,
+        // activation, ink and AT, and releases held focus.
+        property bool _live: true
+        property bool _ready: false
+        readonly property bool _usable: row._valid && row._live
+        property bool _tabFlag: true
+        property bool _keyHeld: false
+        property int _heldKey: 0
+        property string _typeBuf: ""
         width: parent ? parent.width : 232; height: 44
+        implicitWidth: 180
         radius: Theme.sidebarRowRadius
-        color: row.selected ? Theme.sidebarSelection
+        readonly property bool _hot: rowArea.containsMouse
+                                     || row._keyHeld
+        color: !row._usable
+             ? (row.selected ? Theme.disabledCapsule
+                             : "transparent")
+             : row.selected
+             ? (row._hot ? Theme.sidebarSelectionHover
+                         : Theme.sidebarSelection)
+             : (row._keyHeld
+                || (rowArea.pressed && rowArea.containsMouse))
+             ? Theme.sidebarSelection
              : rowArea.containsMouse ? Theme.hover
                                      : "transparent"
         Behavior on color {
             ColorAnimation { duration: Theme.hoverMs } }
-        activeFocusOnTab: true
+        // Focus ring only for keyboard navigation; no constant
+        // hairline on unfocused rows (batch344 F1).
+        border.color: row.activeFocus && row._usable
+                      && Theme.keyboardNavigation
+                      ? Theme.focusRing : "transparent"
+        border.width: row.activeFocus && row._usable
+                      && Theme.keyboardNavigation
+                      ? Theme.focusRingWidth : 0
+        activeFocusOnTab: row._tabFlag
+        function _computeLive() {
+            var it = row
+            while (it) {
+                if (!it.visible || !it.enabled) return false
+                it = it.parent
+            }
+            return true
+        }
+        function _refreshLive() { row._live = row._computeLive() }
+        property var _liveWatched: []
+        function _rewireLive() {
+            for (var n = 0; n < row._liveWatched.length; n++) {
+                row._liveWatched[n].visibleChanged
+                    .disconnect(row._refreshLive)
+                row._liveWatched[n].enabledChanged
+                    .disconnect(row._refreshLive)
+            }
+            row._liveWatched = []
+            var it = row
+            while (it) {
+                it.visibleChanged.connect(row._refreshLive)
+                it.enabledChanged.connect(row._refreshLive)
+                row._liveWatched.push(it)
+                it = it.parent
+            }
+            row._refreshLive()
+        }
+        function _syncTab() {
+            if (!row._usable) {
+                row._keyHeld = false; row._heldKey = 0
+                if (row.activeFocus) row.focus = false
+            }
+            row._tabFlag = row._usable
+        }
+        on_UsableChanged: if (row._ready) row._syncTab()
+        onParentChanged: if (row._ready) row._rewireLive()
+        Component.onCompleted: {
+            row._rewireLive(); row._ready = true; row._syncTab()
+        }
+        Component.onDestruction: {
+            for (var n = 0; n < row._liveWatched.length; n++) {
+                row._liveWatched[n].visibleChanged
+                    .disconnect(row._refreshLive)
+                row._liveWatched[n].enabledChanged
+                    .disconnect(row._refreshLive)
+            }
+        }
+        onActiveFocusChanged: {
+            if (row.activeFocus) Theme.noteFocusArrival()
+            else { row._keyHeld = false; row._heldKey = 0 }
+        }
+        function select() {
+            if (row._usable) win.selectedId = row.device.id
+        }
+        // Roving focus (mac sidebar grammar, batch344 F1):
+        // Up/Down/Home/End move focus + selection over usable
+        // sibling rows (both Repeaters share the Column, so
+        // section headers are skipped by the marker), clamped.
+        function _rows() {
+            var out = []
+            if (!row.parent) return out
+            var kids = row.parent.children
+            for (var i = 0; i < kids.length; ++i)
+                if (kids[i].isDeviceRow && kids[i]._valid
+                        && kids[i]._computeLive())
+                    out.push(kids[i])
+            return out
+        }
+        function _go(target) {
+            if (target && target !== row) {
+                target.forceActiveFocus(); target.select()
+            }
+        }
+        function _move(dir) {
+            var rows = row._rows(), idx = rows.indexOf(row)
+            if (idx < 0 || rows.length === 0) return
+            if (dir === 0) row._go(rows[0])
+            else if (dir === 2) row._go(rows[rows.length - 1])
+            else if (dir < 0 && idx > 0) row._go(rows[idx - 1])
+            else if (dir > 0 && idx < rows.length - 1)
+                row._go(rows[idx + 1])
+        }
+        Timer { id: typeTimer; interval: 800
+                onTriggered: row._typeBuf = "" }
+        function _typeAhead(ch) {
+            row._typeBuf += ch.toLowerCase()
+            typeTimer.restart()
+            var rows = row._rows(), idx = rows.indexOf(row)
+            for (var n = 1; n <= rows.length; ++n) {
+                var c = rows[(idx + n) % rows.length]
+                if (String(c.device.name).toLowerCase()
+                        .indexOf(row._typeBuf) === 0) {
+                    row._go(c); return
+                }
+            }
+        }
+        // Space/Return/Enter arm on press, fire once on
+        // release; auto-repeat never, Esc cancels (F1).
+        Keys.onPressed: event => {
+            Theme.noteKeyboard()
+            if (!row._usable) return
+            if (event.key === Qt.Key_Up) row._move(-1)
+            else if (event.key === Qt.Key_Down) row._move(1)
+            else if (event.key === Qt.Key_Home) row._move(0)
+            else if (event.key === Qt.Key_End) row._move(2)
+            else if (event.key === Qt.Key_Escape && row._keyHeld) {
+                row._keyHeld = false; row._heldKey = 0
+            } else if (event.key === Qt.Key_Space
+                    || event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat && !row._keyHeld) {
+                    row._keyHeld = true; row._heldKey = event.key
+                }
+            } else if (event.text.length === 1
+                    && event.text.charCodeAt(0) > 32
+                    && !(event.modifiers
+                         & (Qt.ControlModifier | Qt.AltModifier
+                            | Qt.MetaModifier))) {
+                row._typeAhead(event.text)
+            } else return
+            event.accepted = true
+        }
+        Keys.onReleased: event => {
+            if (row._keyHeld && event.key === row._heldKey) {
+                row._keyHeld = false; row._heldKey = 0
+                event.accepted = true
+                if (!event.isAutoRepeat) row.select()
+            }
+        }
         Accessible.role: Accessible.Button
-        Accessible.name: row.device
+        Accessible.name: row._valid
             ? row.device.name + ", " + win.statusText(row.device)
+              + (win.batteryText(row.device)
+                 ? ", " + win.batteryText(row.device) : "")
             : ""
         Accessible.selected: row.selected
-        Keys.onSpacePressed: win.selectedId = row.device.id
-        Keys.onReturnPressed: win.selectedId = row.device.id
-        Rectangle { // phone chip
+        Accessible.focusable: row._usable
+        Accessible.onPressAction: row.select()
+        Rectangle { // phone chip (collapses on narrow rows, F3)
+            visible: row.width >= 150
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             width: 30; height: 30; radius: 8
             color: row.device && row.device.reachable
+                   && row._usable
                    ? Theme.accent : Theme.disabledFill
             GlassIcon { anchors.centerIn: parent
                         name: "devices"; size: 16
                         color: row.device
                                && row.device.reachable
+                               && row._usable
                                ? "white" : Theme.muted } }
         Column { anchors.left: parent.left
-                 anchors.leftMargin: 46
+                 anchors.leftMargin: row.width >= 150 ? 46 : 8
                  anchors.right: parent.right
                  anchors.rightMargin: 8
                  anchors.verticalCenter: parent.verticalCenter
                  spacing: 1
-            Text { width: parent.width; elide: Text.ElideRight
+            Text { id: nameText
+                   width: parent.width; elide: Text.ElideRight
                    text: row.device ? row.device.name : ""
-                   color: Theme.text
+                   color: !row._usable
+                          || (row.selected && row._unreachable)
+                          ? Theme.disabledText : Theme.text
                    font.family: Theme.font
                    font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold }
@@ -234,17 +413,25 @@ GlassWindow {
                        + (win.batteryText(row.device)
                           ? " · " + win.batteryText(row.device)
                           : "")
-                   color: Theme.muted
+                   color: !row._usable ? Theme.disabledText
+                                       : Theme.muted
                    font.family: Theme.font
                    font.pixelSize: Theme.caption } }
         MouseArea { id: rowArea; anchors.fill: parent
-                    hoverEnabled: true
+                    enabled: row._usable
+                    hoverEnabled: row._usable
+                    cursorShape: row._usable
+                                 ? Qt.PointingHandCursor
+                                 : Qt.ArrowCursor
                     onClicked: {
                         Theme.noteMouseFocus()
                         row.forceActiveFocus()
-                        win.selectedId = row.device.id } }
+                        row.select() } }
+        // Truncated names name themselves on hover (F3).
+        GlassTooltip { text: row._valid ? row.device.name : ""
+                       shown: rowArea.containsMouse
+                              && nameText.truncated }
     }
-
     // ---- Content: pure surface, phone hero + controls ----
     Item { id: content
         x: sidebar.width; y: 0

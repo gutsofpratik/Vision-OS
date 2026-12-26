@@ -73,7 +73,10 @@ check("no fake connected default",
 check("kdeconnect-cli trusted dirs",
       '"/usr/bin"' in cpp and "trustedExe" in cpp)
 check("no PATH fallback for cli",
-      "QStandardPaths::findExecutable" not in cpp)
+      # findExecutable only inside the batch331 harness gate,
+      # canonical temp fake only; never a production fallback
+      cpp.count("QStandardPaths::findExecutable") == 1
+      and "GLASS_MIRROR_TEST_HARNESS" in cpp)
 check("list devices", "--list-devices" in cpp)
 check("list available", "--list-available" in cpp)
 check("pair cli", "--pair" in cpp)
@@ -114,6 +117,10 @@ check("crash/nonzero honest",
 check("harness fixture hooks",
       "GLASS_MIRROR_KDECONNECT_CLI" in cpp
       and "GLASS_MIRROR_CONFIG_DIR" in cpp)
+check("harness hooks gated + child env scrubbed (batch331)",
+      "GLASS_MIRROR_TEST_HARNESS" in cpp
+      and cpp.count("scrubbedEnvironment()") >= 4
+      and "QProcess::startDetached(scrcpy" not in cpp)
 check("singleton Mirror", "QML_NAMED_ELEMENT(Mirror)" in hdr)
 
 # Stock KDE Connect hidden, daemon untouched

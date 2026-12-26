@@ -580,28 +580,16 @@ void WeatherBackend::load() {
         m_mapZoom = weathermap::clampZoom(
             root.value(QStringLiteral("mapZoom"))
                 .toInt(weathermap::kDefaultZoom));
-        QJsonObject notified = root.value(QStringLiteral("notifiedAlerts"))
-                                   .toObject();
-        const qint64 cutoff = QDateTime::currentSecsSinceEpoch()
-            - 14 * 24 * 3600; // prune: old alerts cannot recur
-        for (auto it = notified.begin(); it != notified.end(); ++it)
-            if (it.value().toVariant().toLongLong() >= cutoff)
-                m_notifiedAlerts[it.key()] =
-                    it.value().toVariant().toLongLong();
+        // Drifted ids/timestamps must not suppress alerts forever
+        // (batch348): strict numeric, inside the prune window.
+        m_notifiedAlerts = weatherplaces::normalizeNotifiedAlerts(
+            root.value(QStringLiteral("notifiedAlerts")).toObject(),
+            QDateTime::currentSecsSinceEpoch());
     }
-    for (const QJsonValue& v : arr) {
-        QJsonObject o = v.toObject();
-        if (!o.contains(QStringLiteral("lat")) || !o.contains(QStringLiteral("lon")))
-            continue;
-        QVariantMap p = o.toVariantMap();
-        // A restored snapshot is last-known data until a refresh lands.
-        if (p.value(QStringLiteral("hasData")).toBool())
-            p[QStringLiteral("stale")] = true;
-        // A restored fix is last-known, not current, until re-located.
-        if (p.value(QStringLiteral("isCurrentLocation")).toBool())
-            p[QStringLiteral("locationStale")] = true;
-        m_places << p;
-    }
+    // Never hand raw stored JSON to QML/fetch (batch348): only
+    // places the app itself could have written survive, selection
+    // following its place past dropped rows.
+    m_places = weatherplaces::normalizeStoredPlaces(arr, m_selected);
     // A hand-edited store may interleave pinned/unpinned places;
     // pinned-first is the sidebar invariant (selection follows).
     weatherplaces::applyPinOrder(m_places, m_selected);
@@ -754,6 +742,13 @@ int WeatherBackend::addResolved(const QString& name, const QString& region,
             emit changed();
             return i;
         }
+    }
+    if (m_places.size() >= weatherplaces::kMaxStoredPlaces) {
+        m_error = QStringLiteral(
+            "You already have 100 saved places — remove one before "
+            "adding another.");
+        emit changed();
+        return -1;
     }
     m_places << QVariantMap{
         {QStringLiteral("name"), name},

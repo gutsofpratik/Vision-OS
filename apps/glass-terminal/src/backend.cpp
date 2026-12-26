@@ -56,13 +56,29 @@ QString TerminalBackend::saveTranscript(const QString& text, const QString& labe
     QString stem = label.trimmed();
     stem.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")), QStringLiteral("-"));
     if (stem.isEmpty()) stem = QStringLiteral("terminal");
-    QString path = QDir(dir).filePath(stem + QStringLiteral(".log"));
-    for (int i = 2; QFileInfo::exists(path); ++i)
-        path = QDir(dir).filePath(QStringLiteral("%1-%2.log").arg(stem).arg(i));
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        emit error(-1, QStringLiteral("could not save transcript to %1").arg(path));
-        return QString();
+    // Claim the first free name atomically with NewOnly
+    // (O_CREAT|O_EXCL, security batch316): an exists() probe
+    // follows symlinks, so a planted dangling link at this
+    // predictable <tab-title>.log name read as free and the
+    // WriteOnly open wrote the transcript through it, creating
+    // its target outside Documents. NewOnly refuses any
+    // existing entry — file, dangling link, or one planted
+    // after a probe — and the next suffix is tried instead.
+    QString path;
+    QFile f;
+    for (int i = 1;; ++i) {
+        path = QDir(dir).filePath(
+            i == 1 ? stem + QStringLiteral(".log")
+                   : QStringLiteral("%1-%2.log").arg(stem).arg(i));
+        f.setFileName(path);
+        if (f.open(QIODevice::WriteOnly | QIODevice::NewOnly
+                   | QIODevice::Text))
+            break;
+        const QFileInfo taken(path);
+        if (!taken.exists() && !taken.isSymbolicLink()) {
+            emit error(-1, QStringLiteral("could not save transcript to %1").arg(path));
+            return QString();
+        }
     }
     const QByteArray bytes = text.toUtf8();
     if (f.write(bytes) != bytes.size() || !f.flush()) {

@@ -53,6 +53,18 @@ int langScore(const QString& lang) {
 // is gzip but this build has no zlib (honest gap, counted upstream).
 QByteArray readMaybeGzip(const QString& path, QString* error, bool* skippedGzip) {
     *skippedGzip = false;
+    // Security batch346: regular files only, judged before the
+    // open. A FIFO catalog blocks open() until a writer appears
+    // and a catalog symlinked to a device (e.g. /dev/zero)
+    // reports size 0, so the size check below passed and
+    // readAll() streamed unbounded into memory -- the exact
+    // hang/OOM the caps above promise to prevent. The bounded
+    // read also stops a regular file that grows (or lies about
+    // its size) after the check.
+    if (!QFileInfo(path).isFile()) {
+        *error = QStringLiteral("not a regular file");
+        return {};
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         *error = QStringLiteral("cannot open");
@@ -62,7 +74,11 @@ QByteArray readMaybeGzip(const QString& path, QString* error, bool* skippedGzip)
         *error = QStringLiteral("file too large");
         return {};
     }
-    const QByteArray raw = f.readAll();
+    const QByteArray raw = f.read(kMaxFileBytes * 2 + 1);
+    if (raw.size() > kMaxFileBytes * 2) {
+        *error = QStringLiteral("file too large");
+        return {};
+    }
     if (!path.endsWith(QStringLiteral(".gz"), Qt::CaseInsensitive))
         return raw;
 #ifdef GLASS_HAVE_ZLIB

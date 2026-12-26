@@ -2830,7 +2830,17 @@ bool atomicWriteFile(const QString& path, const QByteArray& data,
                                         | QFileDevice::WriteOwner);
     return true;
 }
+// Sync-folder content is untrusted: an attachment entry may be a
+// symlink to a FIFO (open blocks sync forever), /dev/zero (copy
+// never ends) or a file far past the 25 MB attachment cap. Only a
+// regular file within the stored-attachment bound may be hashed
+// or copied; anything else is a named problem, never opened.
+bool syncAttachmentOk(const QString& path) {
+    const QFileInfo info(path);
+    return info.isFile() && info.size() <= kMaxStoredAttachmentBytes;
+}
 bool atomicCopyFile(const QString& src, const QString& dst) {
+    if (!syncAttachmentOk(src)) return false;
     if (QFileInfo(src).canonicalFilePath()
         == QFileInfo(dst).canonicalFilePath()
         && QFileInfo::exists(dst))
@@ -2841,12 +2851,19 @@ bool atomicCopyFile(const QString& src, const QString& dst) {
     if (!out.open(QIODevice::WriteOnly)) return false;
     char buf[65536];
     qint64 n;
-    while ((n = in.read(buf, sizeof(buf))) > 0)
-        if (out.write(buf, n) != n) { out.cancelWriting(); return false; }
+    qint64 total = 0;
+    while ((n = in.read(buf, sizeof(buf))) > 0) {
+        total += n;
+        if (total > kMaxStoredAttachmentBytes
+            || out.write(buf, n) != n) {
+            out.cancelWriting(); return false;
+        }
+    }
     if (n < 0) { out.cancelWriting(); return false; }
     return out.commit();
 }
 QString fileHash(const QString& path) {
+    if (!syncAttachmentOk(path)) return QString();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return QString();
     QCryptographicHash h(QCryptographicHash::Sha256);
@@ -2978,7 +2995,15 @@ bool copyAttachments(const QString& id, const QStringList& names,
             allOk = false;
             continue;
         }
-        if (QFileInfo::exists(dst)) {
+        if (!syncAttachmentOk(src)) {
+            problems << QStringLiteral(
+                "Attachment %1 of note %2 is not a regular file "
+                "within the size limit; it was not copied.")
+                            .arg(name, id.left(8));
+            allOk = false;
+            continue;
+        }
+        if (QFileInfo::exists(dst) && syncAttachmentOk(dst)) {
             if (fileHash(src) == fileHash(dst)) continue;
             if (!overwrite) {
                 problems << QStringLiteral(
@@ -4113,7 +4138,15 @@ QVariantMap NotesBackend::syncNow() {
                         + QLatin1Char('/') + name;
                     const bool le = QFileInfo::exists(lp);
                     const bool re = QFileInfo::exists(rp);
-                    if (le && re) {
+                    if ((le && !syncAttachmentOk(lp))
+                        || (re && !syncAttachmentOk(rp))) {
+                        problems << QStringLiteral(
+                            "Attachment %1 of note %2 is not a "
+                            "regular file within the size limit; "
+                            "it was not copied.")
+                                        .arg(name, id.left(8));
+                        ok = false;
+                    } else if (le && re) {
                         if (fileHash(lp) != fileHash(rp)) {
                             problems << QStringLiteral(
                                 "Attachment %1 of note %2 differs on "

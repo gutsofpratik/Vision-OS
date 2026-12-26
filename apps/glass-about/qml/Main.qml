@@ -126,31 +126,226 @@ GlassWindow {
         property var flick: null // sidebar scroller, focus reveal
         signal clicked()
         signal chevronClicked()
-        width: parent ? parent.width : 220; height: Theme.sidebarRow
+        readonly property bool _isTreeRow: true
+        readonly property bool _hasLabel: tr.label.trim().length > 0
+        // Ancestor visible/enabled walk (batch337, testing334 F4):
+        // hiding the sidebar or disabling an ancestor must gate
+        // focus, activation, ink and AT focusability, not just
+        // this row's own tabbable flag.
+        property bool _live: true
+        property bool _ready: false
+        readonly property bool _usable: tr.tabbable && tr._live
+                                        && tr._hasLabel
+        // activeFocusOnTab flips through _syncTab(), never by
+        // direct binding: releasing focus first avoids Qt's
+        // "Cannot set activeFocusOnTab to false once item is
+        // the active focus item" warning on collapse/hide.
+        property bool _tabFlag: true
+        implicitWidth: 96
+        width: Math.max(96, parent ? parent.width : 220)
+        height: Theme.sidebarRow
         radius: Theme.sidebarRowRadius
         objectName: "localFocus"
-        activeFocusOnTab: tr.tabbable
-        onActiveFocusChanged: if (tr.activeFocus && tr.flick) {
-            var y = tr.mapToItem(tr.flick.contentItem, 0, 0).y
-            if (y < tr.flick.contentY)
-                tr.flick.contentY = Math.max(0, y - 4)
-            else if (y + tr.height > tr.flick.contentY + tr.flick.height)
-                tr.flick.contentY = y + tr.height - tr.flick.height + 4
+        activeFocusOnTab: tr._tabFlag
+        function _refreshLive() {
+            var it = tr, live = true
+            while (it) {
+                if (!it.visible || !it.enabled) { live = false; break }
+                it = it.parent
+            }
+            tr._live = live
         }
-        Keys.onSpacePressed: if (tr.tabbable) tr.clicked()
-        Keys.onReturnPressed: if (tr.tabbable) tr.clicked()
-        Keys.onEnterPressed: if (tr.tabbable) tr.clicked()
-        Keys.onLeftPressed: if (tr.isCategory && tr.isExpanded)
-                                tr.chevronClicked()
-        Keys.onRightPressed: if (tr.isCategory && !tr.isExpanded)
-                                 tr.chevronClicked()
-        border.width: tr.activeFocus ? 1 : 0
+        property var _liveWatched: []
+        function _rewireLive() {
+            for (var n = 0; n < tr._liveWatched.length; n++) {
+                tr._liveWatched[n].visibleChanged
+                    .disconnect(tr._refreshLive)
+                tr._liveWatched[n].enabledChanged
+                    .disconnect(tr._refreshLive)
+            }
+            tr._liveWatched = []
+            var it = tr
+            while (it) {
+                it.visibleChanged.connect(tr._refreshLive)
+                it.enabledChanged.connect(tr._refreshLive)
+                tr._liveWatched.push(it)
+                it = it.parent
+            }
+            tr._refreshLive()
+        }
+        Component.onCompleted: {
+            tr._ready = true; tr._rewireLive(); tr._syncTab()
+        }
+        onParentChanged: if (tr._ready) tr._rewireLive()
+        Component.onDestruction: {
+            for (var n = 0; n < tr._liveWatched.length; n++) {
+                tr._liveWatched[n].visibleChanged
+                    .disconnect(tr._refreshLive)
+                tr._liveWatched[n].enabledChanged
+                    .disconnect(tr._refreshLive)
+            }
+        }
+        function _syncTab() {
+            if (!tr._usable && tr.activeFocus) {
+                // Collapse of a focused child lands focus on the
+                // nearest usable row above (its category, mac
+                // outline grammar); hide/disable just releases.
+                var rows = tr._live ? tr._rows() : []
+                var root = tr.flick ? tr.flick.contentItem : tr
+                if (!tr.flick)
+                    while (root.parent) root = root.parent
+                var selfY = tr.mapToItem(root, 0, 0).y
+                var target = null
+                for (var i = 0; i < rows.length; ++i)
+                    if (rows[i].mapToItem(root, 0, 0).y < selfY)
+                        target = rows[i]
+                try {
+                    if (target) target.forceActiveFocus()
+                    else tr.focus = false
+                } catch (e) {}
+            }
+            tr._tabFlag = tr._usable
+        }
+        on_UsableChanged: if (tr._ready) tr._syncTab()
+        // Visible usable rows in visual order, found by marker
+        // under the sidebar scroller (or the top ancestor).
+        function _rows() {
+            var root = tr.flick ? tr.flick.contentItem : tr
+            if (!tr.flick)
+                while (root.parent) root = root.parent
+            var out = []
+            function walk(it) {
+                if (it !== tr && it._isTreeRow && it._usable)
+                    out.push(it)
+                var ch = it.children || []
+                for (var i = 0; i < ch.length; ++i) walk(ch[i])
+            }
+            walk(root)
+            if (tr._usable) out.push(tr)
+            out.sort(function(a, b) {
+                var ya = a.mapToItem(root, 0, 0).y
+                var yb = b.mapToItem(root, 0, 0).y
+                return ya !== yb ? ya - yb
+                       : a.mapToItem(root, 0, 0).x
+                         - b.mapToItem(root, 0, 0).x
+            })
+            return out
+        }
+        function _focusRow(row) {
+            if (row && row !== tr) row.forceActiveFocus()
+        }
+        // Up/Down/Home/End roving focus (clamped, no wrap, mac
+        // outline grammar); Right descends into an expanded
+        // category, Left ascends from a child to its category.
+        function _move(dir) {
+            var rows = tr._rows(), i = rows.indexOf(tr)
+            if (i < 0) return
+            var t = dir === 0 ? rows[0]
+                  : dir === 2 ? rows[rows.length - 1]
+                  : rows[i + dir]
+            tr._focusRow(t)
+        }
+        property string _typeBuffer: ""
+        Timer { id: typeTimer; interval: 900
+                onTriggered: tr._typeBuffer = "" }
+        function _typeAhead(text) {
+            tr._typeBuffer += text.toLowerCase()
+            typeTimer.restart()
+            var needle = tr._typeBuffer
+            // Repeated same letter cycles through matches.
+            var same = true
+            for (var n = 1; n < needle.length; ++n)
+                if (needle[n] !== needle[0]) same = false
+            if (same && needle.length > 1) needle = needle[0]
+            var rows = tr._rows(), start = rows.indexOf(tr)
+            for (var k = 1; k <= rows.length; ++k) {
+                var row = rows[(start + k) % rows.length]
+                if (row.label.toLowerCase().indexOf(needle) === 0) {
+                    tr._focusRow(row); return
+                }
+            }
+        }
+        property bool _keyHeld: false
+        onActiveFocusChanged: {
+            if (tr.activeFocus) {
+                Theme.noteFocusArrival()
+                if (tr.flick) {
+                    var y = tr.mapToItem(tr.flick.contentItem, 0, 0).y
+                    if (y < tr.flick.contentY)
+                        tr.flick.contentY = Math.max(0, y - 4)
+                    else if (y + tr.height
+                             > tr.flick.contentY + tr.flick.height)
+                        tr.flick.contentY = y + tr.height
+                                            - tr.flick.height + 4
+                }
+            } else tr._keyHeld = false
+        }
+        Keys.onPressed: event => {
+            Theme.noteKeyboard()
+            if (!tr._usable) return
+            if (event.key === Qt.Key_Up) tr._move(-1)
+            else if (event.key === Qt.Key_Down) tr._move(1)
+            else if (event.key === Qt.Key_Home) tr._move(0)
+            else if (event.key === Qt.Key_End) tr._move(2)
+            else if (event.key === Qt.Key_Left) {
+                if (tr.isCategory && tr.isExpanded)
+                    tr.chevronClicked()
+                else if (!tr.isCategory) {
+                    var rows = tr._rows()
+                    for (var i = rows.indexOf(tr) - 1; i >= 0; --i)
+                        if (rows[i].isCategory) {
+                            tr._focusRow(rows[i]); break
+                        }
+                }
+            } else if (event.key === Qt.Key_Right) {
+                if (tr.isCategory && !tr.isExpanded)
+                    tr.chevronClicked()
+                else if (tr.isCategory) {
+                    var rows2 = tr._rows()
+                    var next = rows2[rows2.indexOf(tr) + 1]
+                    if (next && !next.isCategory) tr._focusRow(next)
+                }
+            }
+            // Space/Return/Enter arm on press, fire on release;
+            // auto-repeat never re-fires (GlassButton grammar).
+            else if (event.key === Qt.Key_Space
+                     || event.key === Qt.Key_Return
+                     || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat) tr._keyHeld = true
+            } else if (event.text.length === 1
+                       && event.text.trim().length === 1
+                       && !(event.modifiers
+                            & (Qt.ControlModifier | Qt.MetaModifier
+                               | Qt.AltModifier)))
+                tr._typeAhead(event.text)
+            else return
+            event.accepted = true
+        }
+        Keys.onReleased: event => {
+            if (event.key !== Qt.Key_Space
+                    && event.key !== Qt.Key_Return
+                    && event.key !== Qt.Key_Enter) return
+            var fire = tr._keyHeld && !event.isAutoRepeat
+                       && tr._usable
+            tr._keyHeld = false
+            if (fire) tr.clicked()
+            event.accepted = true
+        }
+        border.width: tr.activeFocus && Theme.keyboardNavigation
+                      ? Theme.focusRingWidth : 0
         border.color: Theme.focusRing
         // White on a light user accent (yellow/orange) is unreadable;
         // pick the foreground by accent luminance, as Calendar does.
         readonly property color selectedFg: Theme.accentInk
-        color: tr.selected ? Theme.accent
-             : trArea.pressed ? Theme.sidebarSelection
+        readonly property bool _pressed: trArea.pressed
+                                         && trArea.containsMouse
+        color: !tr._live
+             ? (tr.selected ? Theme.disabledFill : "transparent")
+             : tr.selected
+             ? (tr._pressed ? Qt.darker(Theme.accent, 1.25)
+                : trArea.containsMouse ? Qt.darker(Theme.accent, 1.12)
+                : Theme.accent)
+             : tr._pressed ? Theme.sidebarSelection
              : (trArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
         GlassIcon { visible: tr.isCategory
@@ -161,29 +356,53 @@ GlassWindow {
             Behavior on rotation { NumberAnimation { duration: Theme.sidebarAnimMs
                                                      easing.type: Easing.OutCubic } }
             width: 11; height: 11
-            color: tr.selected ? tr.selectedFg : Theme.muted
-            MouseArea { anchors.fill: parent; anchors.margins: -4
-                        onClicked: tr.chevronClicked() } }
-        Text { anchors.left: parent.left
+            color: !tr._live ? Theme.disabledText
+                 : tr.selected ? tr.selectedFg : Theme.muted
+            Rectangle { anchors.centerIn: parent
+                        width: 19; height: 19; radius: 9.5; z: -1
+                        visible: chevronArea.containsMouse
+                        color: tr.selected ? Qt.rgba(1, 1, 1, 0.22)
+                                           : Theme.sidebarSelection }
+            MouseArea { id: chevronArea
+                        anchors.fill: parent; anchors.margins: -4
+                        hoverEnabled: true; enabled: tr._usable
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            Theme.noteMouseFocus()
+                            tr.forceActiveFocus()
+                            tr.chevronClicked()
+                        } } }
+        Text { id: labelText
+               anchors.left: parent.left
                anchors.leftMargin: tr.isCategory ? 24 : 38
                anchors.right: parent.right; anchors.rightMargin: 8
                elide: Text.ElideRight
                anchors.verticalCenter: parent.verticalCenter
                text: tr.label
-               color: tr.selected ? tr.selectedFg : Theme.text
+               color: !tr._live ? Theme.disabledText
+                    : tr.selected ? tr.selectedFg : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.sidebarFontSize
                font.weight: tr.isCategory || tr.selected ? Font.DemiBold : Font.Medium }
         MouseArea { id: trArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: tr._usable
+                    cursorShape: Qt.PointingHandCursor
                     z: -1
-                    onClicked: { tr.forceActiveFocus(); tr.clicked() } }
+                    onClicked: {
+                        Theme.noteMouseFocus()
+                        tr.forceActiveFocus(); tr.clicked()
+                    } }
+        // Truncated labels name themselves on hover (mac help tag).
+        GlassTooltip { text: tr.label
+                       shown: trArea.containsMouse
+                              && labelText.truncated && tr._usable }
         Accessible.role: Accessible.ListItem; Accessible.name: tr.label
-        Accessible.focusable: tr.tabbable
+        Accessible.focusable: tr._usable
         Accessible.description: tr.isCategory
             ? (tr.isExpanded ? qsTr("Expanded. Left arrow collapses.")
                              : qsTr("Collapsed. Right arrow expands."))
             : ""
         Accessible.selected: tr.selected
-        Accessible.onPressAction: if (tr.tabbable) tr.clicked()
+        Accessible.onPressAction: if (tr._usable) tr.clicked()
     }
 
     // Integrated tree sidebar; traffic lights live inside it.

@@ -608,48 +608,235 @@ GlassWindow {
         property string value: "—"
         property string sub: ""
         property string detailKey: ""
+        readonly property bool isDetailCard: true
+        // Ancestor walk (batch322 F4): the details grid hides
+        // with hasData and a disabled ancestor must gate
+        // paint/hover/tooltip/AT/keys/click and release focus,
+        // not just own enabled/visible. Empty label/key tiles
+        // are inert (F3) -- real callers always pass both.
+        readonly property bool _effEnabled: {
+            var p = card.parent
+            while (p) { if (p.enabled === false) return false
+                        p = p.parent }
+            return true }
+        readonly property bool _effVisible: {
+            var p = card.parent
+            while (p) { if (p.visible === false) return false
+                        p = p.parent }
+            return true }
+        readonly property bool _live: card.enabled
+            && card.visible && card.label.length > 0
+            && card.detailKey.length > 0
+            && card._effEnabled && card._effVisible
+        property bool _spaceHeld: false
+        property bool _returnHeld: false
+        property bool _tipDismissed: false
+        property string _typeBuf: ""
+        property double _typeStamp: 0
+        property double _lastMouseOpen: 0
         height: 104; radius: Theme.radiusCard
-        // Static card: no hover brighten -- it implied a click
-        // target the card does not have (pressure/sun cards
-        // beside it never brightened).
-        color: Theme.reduceTransparency ? Theme.glass
-               : Qt.rgba(1, 1, 1, 0.16)
+        // The card IS a click target (opens the detail
+        // popover), so hover/press brighten like the other
+        // clickable tiles (F2); rest fill unchanged, Clear
+        // glass untouched. Reduce Transparency steps through
+        // the solid capsule tokens instead of white alpha.
+        readonly property bool _pressed: card._live
+            && cardHover.pressed && cardHover.containsMouse
+            && (cardHover.pressedButtons & Qt.LeftButton)
+        color: Theme.reduceTransparency
+               ? (card._pressed
+                  ? Qt.darker(Theme.capsuleHover, 1.12)
+                  : card._live && cardHover.containsMouse
+                    ? Theme.capsuleHover : Theme.glass)
+               : Qt.rgba(1, 1, 1, card._pressed ? 0.28
+                         : card._live && cardHover.containsMouse
+                           ? 0.22 : 0.16)
         border.width: 1
-        activeFocusOnTab: true
-        border.color: card.activeFocus ? "white"
+        activeFocusOnTab: card._live
+        // Focus ring is Theme.focusRing and only for keyboard
+        // navigation (F5): hardcoded white was invisible on
+        // the Light reduce-transparency fill and stuck on in
+        // mouse modality.
+        border.color: card.activeFocus
+                      && Theme.keyboardNavigation
+                      ? Theme.focusRing
                       : Theme.reduceTransparency ? Theme.hairline
                       : Qt.rgba(1, 1, 1, 0.22)
-        Keys.onSpacePressed: card.open()
-        Keys.onReturnPressed: card.open()
+        on_LiveChanged: if (!card._live) {
+            card._spaceHeld = false
+            card._returnHeld = false
+            if (card.activeFocus) card.focus = false }
+        onActiveFocusChanged: {
+            if (card.activeFocus) {
+                if (!card._live) { card.focus = false; return }
+                Theme.noteFocusArrival()
+                card._tipDismissed = false
+            } else { card._spaceHeld = false
+                     card._returnHeld = false } }
+        // Live sibling tiles in the same Grid/Row (disabled/
+        // hidden/empty tiles skipped).
+        function _siblings() {
+            var out = []
+            if (!card.parent) return out
+            var kids = card.parent.children
+            for (var n = 0; n < kids.length; n++)
+                if (kids[n].isDetailCard && kids[n]._live)
+                    out.push(kids[n])
+            return out }
+        function _focusTile(tile) {
+            if (!tile || tile === card) return
+            Theme.noteKeyboard()
+            tile.forceActiveFocus() }
+        // Grid arrows (F1): Right/Left step one tile, Down/Up
+        // step a row (the Grid's live column count, 3 or 2),
+        // clamped, no wrap; Home/End jump first/last.
+        function _move(delta) {
+            var sibs = card._siblings()
+            var at = sibs.indexOf(card)
+            if (at < 0) return
+            var next = sibs[at + delta]
+            if (next) card._focusTile(next) }
+        function _jump(end) {
+            var sibs = card._siblings()
+            if (sibs.length)
+                card._focusTile(end ? sibs[sibs.length - 1]
+                                    : sibs[0]) }
+        // Type-ahead (F1): 800 ms buffer carried onto the tile
+        // landed on so "hu" keeps narrowing; a repeated single
+        // char cycles through same-initial tiles.
+        function _typeAhead(ch) {
+            var now = Date.now()
+            card._typeBuf = now - card._typeStamp > 800
+                ? ch : card._typeBuf + ch
+            card._typeStamp = now
+            var sibs = card._siblings(); if (!sibs.length) return
+            var at = sibs.indexOf(card)
+            for (var t = 0; t < 2; t++) {
+                var buf = t === 0 ? card._typeBuf : ch
+                for (var n = 1; n <= sibs.length; n++) {
+                    var tile = sibs[(at + n) % sibs.length]
+                    if (tile.label.toLowerCase().indexOf(buf) === 0) {
+                        tile._typeBuf = buf; tile._typeStamp = now
+                        card._focusTile(tile); return } } } }
+        // Space fires on release, held Space/Return/Enter
+        // never repeat-fire (F1); Esc dismisses a shown
+        // tooltip or cancels a held Space, otherwise it stays
+        // the popover's.
+        Keys.onPressed: function(event) {
+            if (!card._live) return
+            var cols = card.parent && card.parent.columns
+                       ? card.parent.columns : 1
+            switch (event.key) {
+            case Qt.Key_Right: card._move(1); break
+            case Qt.Key_Left: card._move(-1); break
+            case Qt.Key_Down: card._move(cols); break
+            case Qt.Key_Up: card._move(-cols); break
+            case Qt.Key_Home: card._jump(false); break
+            case Qt.Key_End: card._jump(true); break
+            case Qt.Key_Space:
+                if (!event.isAutoRepeat && !card._spaceHeld) {
+                    card._spaceHeld = true
+                    Theme.noteKeyboard() }
+                break
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+                if (!event.isAutoRepeat && !card._returnHeld) {
+                    card._returnHeld = true
+                    Theme.noteKeyboard(); card.open() }
+                break
+            case Qt.Key_Escape:
+                if (card._tipWanted) card._tipDismissed = true
+                else if (card._spaceHeld) card._spaceHeld = false
+                else return
+                break
+            default:
+                if (event.text.length === 1
+                        && !(event.modifiers
+                             & (Qt.ControlModifier | Qt.MetaModifier
+                                | Qt.AltModifier)))
+                    card._typeAhead(event.text.toLowerCase())
+                else return
+            }
+            event.accepted = true }
+        Keys.onReleased: function(event) {
+            if (event.key === Qt.Key_Space) {
+                var fire = card._spaceHeld && card._live
+                           && card.activeFocus
+                card._spaceHeld = false
+                if (fire) card.open()
+                event.accepted = true }
+            else if (event.key === Qt.Key_Return
+                     || event.key === Qt.Key_Enter) {
+                card._returnHeld = false; event.accepted = true } }
         function open() {
+            if (!card._live) return
             win.openDetail(card.detailKey, card.label,
                            card.value, card.sub) }
         Accessible.role: Accessible.Button
-        Accessible.name: card.label + ": " + card.value
-                         + (card.sub.length > 0 ? ". " + card.sub : "")
+        Accessible.name: card._live
+            ? card.label + ": " + card.value
+              + (card.sub.length > 0 ? ". " + card.sub : "")
+            : ""
+        Accessible.focusable: card._live
         Accessible.onPressAction: card.open()
         MouseArea { id: cardHover; anchors.fill: parent
-                    hoverEnabled: true; onClicked: card.open() }
-        Column { anchors.left: parent.left; anchors.leftMargin: 16
-                 anchors.right: parent.right; anchors.rightMargin: 16
-                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            Text { text: card.label; color: Theme.reduceTransparency
-                   ? Theme.muted : Qt.rgba(1,1,1,0.92)
+                    hoverEnabled: true
+                    cursorShape: card._live
+                        ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: {
+                        if (!card._live) return
+                        // Mouse pick takes focus with it (F2),
+                        // so Space cannot re-open the stale
+                        // tile; a double-click opens once.
+                        Theme.noteMouseFocus()
+                        card.forceActiveFocus()
+                        var now = Date.now()
+                        if (now - card._lastMouseOpen < 350) return
+                        card._lastMouseOpen = now
+                        card.open() } }
+        // Narrow tiles drop side margins before the label
+        // squeezes (F3); normal cardW keeps 16.
+        readonly property real _sideMargin: card.width >= 160
+            ? 16 : card.width >= 110 ? 10 : 6
+        Column { anchors.left: parent.left
+                 anchors.leftMargin: card._sideMargin
+                 anchors.right: parent.right
+                 anchors.rightMargin: card._sideMargin
+                 anchors.verticalCenter: parent.verticalCenter
+                 spacing: 4
+            Text { id: labelText; text: card.label
+                   color: !card._live ? Theme.disabledText
+                          : Theme.reduceTransparency
+                            ? Theme.muted : Qt.rgba(1,1,1,0.92)
                    width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
-            Text { text: card.value
-                   color: Theme.reduceTransparency ? Theme.text : "white"
+            Text { id: valueText; text: card.value
+                   color: !card._live ? Theme.disabledText
+                          : Theme.reduceTransparency
+                            ? Theme.text : "white"
                    elide: Text.ElideRight
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: Theme.title1
                    font.weight: Font.Light }
             Text { text: card.sub
-                   color: Theme.reduceTransparency ? Theme.muted
-                                                   : Qt.rgba(1,1,1,0.92)
+                   color: !card._live ? Theme.disabledText
+                          : Theme.reduceTransparency
+                            ? Theme.muted : Qt.rgba(1,1,1,0.92)
                    width: parent.width
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    elide: Text.ElideRight; lineHeight: Theme.lineHeightBody
                    font.family: Theme.font; font.pixelSize: Theme.subhead } }
+        // Elided label/value get the full text on hover/focus
+        // (F3); Esc dismisses it.
+        readonly property bool _tipRaw: card._live
+            && (labelText.truncated || valueText.truncated)
+            && (cardHover.containsMouse || card.activeFocus)
+        readonly property bool _tipWanted: card._tipRaw
+            && !card._tipDismissed
+        on_TipRawChanged: if (!card._tipRaw)
+            card._tipDismissed = false
+        GlassTooltip { text: card.label + ": " + card.value
+                       shown: card._tipWanted; above: false }
     }
 
     // Pure content ground (white light / near-black dark); glass is

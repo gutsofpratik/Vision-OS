@@ -22,28 +22,101 @@ namespace {
 
 // Trusted system dirs only (same rule as Settings/shell): a
 // ~/.local/bin shadow must never impersonate kdeconnect-cli and
-// fake a paired phone. The harness fixture hook mirrors the
-// shell's GLASS_SHELL_KDECONNECT_CLI: inert unless explicitly set.
+// fake a paired phone. Fixture hooks (security batch331) are
+// honoured ONLY under explicit GLASS_MIRROR_TEST_HARNESS=1 and
+// only for a canonical temp path: ungated, a planted
+// GLASS_MIRROR_KDECONNECT_CLI ran an arbitrary executable on
+// open and GLASS_MIRROR_CONFIG_DIR redirected the per-device
+// config reads/writes. A home shadow never is accepted.
+bool harnessGate() {
+    return qEnvironmentVariable("GLASS_MIRROR_TEST_HARNESS")
+        == QStringLiteral("1");
+}
+bool isHarnessFake(const QString& canon) {
+    return canon.startsWith(QStringLiteral("/tmp/"))
+        || canon.startsWith(QStringLiteral("/var/tmp/"))
+        || canon.startsWith(QStringLiteral("/dev/shm/"));
+}
 QString trustedExe(const QString& name) {
-    if (name == QLatin1String("kdeconnect-cli")) {
-        const QString fixture = qEnvironmentVariable(
-            "GLASS_MIRROR_KDECONNECT_CLI");
-        if (!fixture.isEmpty() && QFileInfo(fixture).isExecutable())
-            return fixture;
+    if (harnessGate()) {
+        if (name == QLatin1String("kdeconnect-cli")) {
+            const QString fixture = qEnvironmentVariable(
+                "GLASS_MIRROR_KDECONNECT_CLI");
+            const QString canon =
+                QFileInfo(fixture).canonicalFilePath();
+            if (!canon.isEmpty() && isHarnessFake(canon)
+                && QFileInfo(canon).isExecutable())
+                return canon;
+        }
+        const QString found =
+            QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (isHarnessFake(canon)) return canon;
+        }
     }
-    for (const QString& dir : {QStringLiteral("/usr/bin"),
+    for (const QString& dir : {QStringLiteral("/usr/local/sbin"),
                                QStringLiteral("/usr/local/bin"),
+                               QStringLiteral("/usr/sbin"),
+                               QStringLiteral("/usr/bin"),
+                               QStringLiteral("/sbin"),
                                QStringLiteral("/bin")}) {
         const QString p = dir + QLatin1Char('/') + name;
         if (QFileInfo(p).isExecutable()) return p;
     }
     return QString();
 }
+// Every child (kdeconnect-cli, scrcpy, systemctl) runs scrubbed
+// (batch331): loader/Qt/shell hook env planted in the session
+// must not ride into them; session env is kept, PATH is fixed
+// trusted. Same list as the other apps' scrubbedEnvironment().
+QProcessEnvironment scrubbedEnvironment() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS",
+                            "QT_PLUGIN_PATH", "QML_IMPORT_PATH",
+                            "QML2_IMPORT_PATH",
+                            "QT_QPA_PLATFORM_PLUGIN_PATH",
+                            "GLIBC_TUNABLES",
+                            "OPENSSL_CONF", "OPENSSL_MODULES",
+                            "OPENSSL_ENGINES", "GIO_EXTRA_MODULES",
+                            "GTK_MODULES", "GTK_PATH",
+                            "GST_PLUGIN_PATH",
+                            "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH",
+                            "VK_ICD_FILENAMES", "VK_LAYER_PATH",
+                            "FONTCONFIG_FILE", "FONTCONFIG_PATH",
+                            "SSL_CERT_FILE", "SSL_CERT_DIR"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
 
 QString configRoot() {
-    const QString fixture =
-        qEnvironmentVariable("GLASS_MIRROR_CONFIG_DIR");
-    if (!fixture.isEmpty()) return fixture;
+    if (harnessGate()) {
+        const QString fixture =
+            qEnvironmentVariable("GLASS_MIRROR_CONFIG_DIR");
+        const QString canon =
+            QFileInfo(fixture).canonicalFilePath();
+        if (!canon.isEmpty() && isHarnessFake(canon))
+            return canon;
+    }
     return QStandardPaths::writableLocation(
                QStandardPaths::GenericConfigLocation)
         + QStringLiteral("/kdeconnect");
@@ -123,13 +196,7 @@ void MirrorBackend::runCli(
         return;
     }
     auto* proc = new QProcess(this);
-    QProcessEnvironment env =
-        QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("PATH"),
-               QStringLiteral("/usr/local/bin:/usr/bin:/bin"));
-    env.remove(QStringLiteral("LD_PRELOAD"));
-    env.remove(QStringLiteral("LD_LIBRARY_PATH"));
-    proc->setProcessEnvironment(env);
+    proc->setProcessEnvironment(scrubbedEnvironment());
     auto* timeout = new QTimer(proc);
     timeout->setSingleShot(true);
     connect(timeout, &QTimer::timeout, proc, [proc] {
@@ -463,6 +530,7 @@ void MirrorBackend::setPlugin(const QString& id,
         auto* proc = new QProcess(this);
         connect(proc, &QProcess::finished, proc,
                 &QObject::deleteLater);
+        proc->setProcessEnvironment(scrubbedEnvironment());
         proc->start(systemctl,
                     {QStringLiteral("--user"),
                      QStringLiteral("restart"),
@@ -488,7 +556,10 @@ void MirrorBackend::startMirror(const QString& id) {
                     "an Android phone."));
         return;
     }
-    if (!QProcess::startDetached(scrcpy, {})) {
+    QProcess proc;
+    proc.setProgram(scrcpy);
+    proc.setProcessEnvironment(scrubbedEnvironment());
+    if (!proc.startDetached()) {
         setError(tr("scrcpy could not be started. Connect "
                     "the phone by USB with USB debugging on."));
         return;

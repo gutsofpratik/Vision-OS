@@ -917,24 +917,114 @@ GlassWindow {
         id: pill
         property alias text: pillInput.text
         readonly property bool focused: pillInput.activeFocus
+        // Ancestor visible/enabled walk (batch329 F4): the caller
+        // hides this pill with visible:!win.current, so opening a
+        // photo while searching must release focus and stop
+        // typing into the invisible field; ancestor disable must
+        // fade the ink. Item.visible/enabled are own-property
+        // only, so watch every ancestor for changes.
+        property bool _live: true
+        property bool _ready: false
+        readonly property bool _compact: pill.width < 90
+        readonly property bool _tiny: pill.width < 60
+        function _refreshLive() {
+            var it = pill, live = true
+            while (it) {
+                if (!it.visible || !it.enabled) { live = false; break }
+                it = it.parent
+            }
+            pill._live = live
+            if (!live && pill._ready) {
+                // try: during teardown ids null out before the
+                // parent chain settles; nothing to release then.
+                try {
+                    if (pillInput.activeFocus) pillInput.focus = false
+                    if (clearBtn.activeFocus) clearBtn.focus = false
+                } catch (e) {}
+            }
+        }
+        property var _liveWatched: []
+        function _rewireLive() {
+            for (var n = 0; n < pill._liveWatched.length; n++) {
+                pill._liveWatched[n].visibleChanged
+                    .disconnect(pill._refreshLive)
+                pill._liveWatched[n].enabledChanged
+                    .disconnect(pill._refreshLive)
+            }
+            pill._liveWatched = []
+            var it = pill
+            while (it) {
+                it.visibleChanged.connect(pill._refreshLive)
+                it.enabledChanged.connect(pill._refreshLive)
+                pill._liveWatched.push(it)
+                it = it.parent
+            }
+            pill._refreshLive()
+        }
+        Component.onCompleted: { pill._ready = true; pill._rewireLive() }
+        onParentChanged: pill._rewireLive()
+        Component.onDestruction: {
+            for (var n = 0; n < pill._liveWatched.length; n++) {
+                pill._liveWatched[n].visibleChanged
+                    .disconnect(pill._refreshLive)
+                pill._liveWatched[n].enabledChanged
+                    .disconnect(pill._refreshLive)
+            }
+        }
+        // Edit-menu compat: GlassWindow's Edit fallback calls
+        // these on the focused item; forward to the inner input.
+        function copy() { pillInput.copy() }
+        function cut() { pillInput.cut() }
+        function paste() { pillInput.paste() }
+        function selectAll() { pillInput.selectAll() }
+        function undo() { pillInput.undo() }
+        function redo() { pillInput.redo() }
         implicitWidth: 200; implicitHeight: 32; radius: 16
-        color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.focusRing : Theme.hairline
+        color: !pill._live ? Theme.disabledCapsule
+             : pillHover.hovered ? Theme.capsuleHover : Theme.capsule
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        border.color: pillInput.activeFocus && Theme.keyboardNavigation
+                      ? Theme.focusRing : Theme.hairline
         border.width: 1
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
-        GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+        HoverHandler { id: pillHover; enabled: pill._live }
+        function forceFocus() { pillInput.forceActiveFocus() }
+        GlassIcon { visible: !pill._compact
+            anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             name: "search"; width: 14; height: 14
-            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.78)
+            color: !pill._live ? Theme.disabledText
+                 : Theme.dark ? Qt.rgba(1, 1, 1, 0.78)
                               : Qt.rgba(0, 0, 0, 0.62) }
         TextInput { id: pillInput; anchors.fill: parent
-            anchors.leftMargin: 30
-            anchors.rightMargin: pillInput.text.length > 0 ? 30 : 12
+            anchors.leftMargin: pill._tiny ? 4 : pill._compact ? 10 : 30
+            anchors.rightMargin: pill._tiny ? 4
+                : pillInput.text.length > 0 ? 30 : 12
             verticalAlignment: TextInput.AlignVCenter; clip: true
-            color: Theme.text; font.family: Theme.font
+            enabled: pill._live
+            activeFocusOnTab: pill._live
+            color: pill._live ? Theme.text : Theme.disabledText
+            font.family: Theme.font
             font.pixelSize: Theme.fontSize
+            selectionColor: Theme.selection
+            selectedTextColor: Theme.text
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search")
+            Accessible.focusable: pill._live
+            onActiveFocusChanged: if (pillInput.activeFocus)
+                                      Theme.noteFocusArrival()
+            // Single-line field: strip newlines however the text
+            // arrived (paste / programmatic set).
+            onTextChanged: if (pillInput.text.indexOf("\n") >= 0
+                               || pillInput.text.indexOf("\r") >= 0)
+                pillInput.text = pillInput.text.replace(/[\r\n]+/g, " ")
+            Keys.onEscapePressed: function(event) {
+                if (pillInput.text.length > 0)
+                    pillInput.text = ""
+                else
+                    pillInput.focus = false
+                event.accepted = true
+            }
             }
         // Placeholder shares the input's exact box + vertical
         // alignment (centring its implicit height sat it a
@@ -942,36 +1032,121 @@ GlassWindow {
         // stronger than Theme.muted on the capsule.
         Text { visible: pillInput.text.length === 0
             anchors.fill: parent
-            anchors.leftMargin: 30; anchors.rightMargin: 12
+            anchors.leftMargin: pill._tiny ? 4 : pill._compact ? 10 : 30
+            anchors.rightMargin: pill._tiny ? 4 : 12
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Search")
-            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.78)
+            color: !pill._live ? Theme.disabledText
+                 : Theme.dark ? Qt.rgba(1, 1, 1, 0.78)
                               : Qt.rgba(0, 0, 0, 0.62)
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
-        Rectangle { id: clearBtn; visible: pillInput.text.length > 0
+        // Whole-pill mouse grammar: the icon zone focuses the
+        // field like the text area, right-click anywhere opens
+        // the real edit menu (focus kept, restored on dismiss).
+        MouseArea { anchors.left: parent.left; anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: pill._tiny ? 4 : pill._compact ? 10 : 30
+            enabled: pill._live
+            cursorShape: Qt.IBeamCursor
+            onClicked: { Theme.noteMouseFocus()
+                         pillInput.forceActiveFocus()
+                         pillInput.cursorPosition = 0 } }
+        MouseArea { anchors.fill: parent; z: 1
+            acceptedButtons: Qt.RightButton
+            enabled: pill._live
+            onPressed: function(mouse) {
+                Theme.noteMouseFocus()
+                pillInput.forceActiveFocus()
+                pill._openEditMenu(mouse.x, mouse.y)
+            } }
+        property var _editMenu: null
+        function _openEditMenu(x, y) {
+            if (!pill._editMenu) {
+                var host = pill.Window.window
+                           ? pill.Window.window.contentItem : pill
+                pill._editMenu = editMenuComp.createObject(host)
+            }
+            var hasSel = pillInput.selectedText.length > 0
+            pill._editMenu.model = [
+                { label: qsTr("Cut"), id: "cut", enabled: hasSel,
+                  shortcut: "Ctrl+X" },
+                { label: qsTr("Copy"), id: "copy", enabled: hasSel,
+                  shortcut: "Ctrl+C" },
+                { label: qsTr("Paste"), id: "paste",
+                  enabled: pillInput.canPaste, shortcut: "Ctrl+V" },
+                { separator: true },
+                { label: qsTr("Select All"), id: "selectall",
+                  enabled: pillInput.text.length > 0,
+                  shortcut: "Ctrl+A" } ]
+            var p = pill.mapToItem(pill._editMenu.parent, x, y)
+            pill._editMenu.openAt(p.x, p.y)
+        }
+        Component { id: editMenuComp
+            GlassContextMenu {
+                onTriggered: function(index, id) {
+                    if (id === "cut") pillInput.cut()
+                    else if (id === "copy") pillInput.copy()
+                    else if (id === "paste") pillInput.paste()
+                    else if (id === "selectall") pillInput.selectAll()
+                    pillInput.forceActiveFocus()
+                }
+                onDismissed: if (pill._live)
+                                 pillInput.forceActiveFocus()
+            } }
+        Rectangle { id: clearBtn
+            visible: pillInput.text.length > 0 && !pill._tiny
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
-            width: 18; height: 18; radius: 9
+            width: 18; height: 18; radius: 9; z: 2
             color: clearArea.pressed ? Theme.selection
                  : clearArea.containsMouse ? Theme.capsuleHover
                                            : Theme.off
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-            border.width: clearBtn.activeFocus ? 1 : 0
+            border.width: clearBtn.activeFocus
+                          && Theme.keyboardNavigation ? 1 : 0
             border.color: Theme.focusRing
-            activeFocusOnTab: clearBtn.visible
-            Keys.onSpacePressed: clearBtn.clear()
-            Keys.onReturnPressed: clearBtn.clear()
-            Keys.onEnterPressed: clearBtn.clear()
+            // Constant tab flag while text exists: flipping it
+            // off under focus warned and stranded the repeat
+            // stream; visibility already gates Tab reach.
+            activeFocusOnTab: pill._live
+            onActiveFocusChanged: if (clearBtn.activeFocus)
+                                      Theme.noteFocusArrival()
+            // Fire on release (mac button grammar): a held Space
+            // must not clear on press, refocus the input, then
+            // type its auto-repeat into the cleared query.
+            property bool _keyHeld: false
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Space
+                        || event.key === Qt.Key_Return
+                        || event.key === Qt.Key_Enter) {
+                    if (!event.isAutoRepeat) clearBtn._keyHeld = true
+                    event.accepted = true
+                }
+            }
+            Keys.onReleased: function(event) {
+                if (clearBtn._keyHeld
+                        && (event.key === Qt.Key_Space
+                            || event.key === Qt.Key_Return
+                            || event.key === Qt.Key_Enter)) {
+                    clearBtn._keyHeld = false
+                    event.accepted = true
+                    clearBtn.clear()
+                }
+            }
+            Keys.onEscapePressed: clearBtn._keyHeld = false
             function clear() { pillInput.text = ""
                                pillInput.forceActiveFocus() }
             Icon { anchors.centerIn: parent; kind: "x"; width: 11; height: 11
-                   stroke: Theme.text }
+                   stroke: pill._live ? Theme.text : Theme.disabledText }
             MouseArea { id: clearArea; anchors.fill: parent
                         anchors.margins: -6; hoverEnabled: true
+                        enabled: pill._live
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: clearBtn.clear() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear search")
+            Accessible.focusable: pill._live
             Accessible.onPressAction: clearBtn.clear() }
     }
     // ---- integrated sidebar (flush, lights inside) -------------------
@@ -1037,6 +1212,12 @@ GlassWindow {
                 width: Math.min(200, Math.max(140, toolbar.width - 470))
                 anchors.verticalCenter: parent.verticalCenter
                 onTextChanged: win.query = text }
+            // macOS Find: Cmd/Ctrl+F lands in search from
+            // anywhere in the window (grid only, like the pill).
+            Shortcut { sequence: "Ctrl+F"; enabled: !win.current
+                       onActivated: searchPill.forceFocus() }
+            Shortcut { sequence: "Meta+F"; enabled: !win.current
+                       onActivated: searchPill.forceFocus() }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
                 IconBtn { kind: win.slideshow ? "pause" : "play"; checkable: true
                           label: win.slideshow ? qsTr("Pause slideshow")

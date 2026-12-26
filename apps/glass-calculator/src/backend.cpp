@@ -1708,19 +1708,57 @@ DateExpr parseDateExpr(const QString& raw) {
 }
 } // namespace
 
+namespace {
+// Stored-state normalization (batch343): QSettings is user-editable
+// and version-drifted values must not invent state. A stored
+// number counts only when it parses as a finite double (junk must
+// not become ans=0, "inf"/"nan" must not poison memory/ans).
+bool storedFinite(const QVariant& v, double& out) {
+    if (!v.isValid()
+            || v.typeId() == QMetaType::Bool
+            || v.typeId() == QMetaType::QStringList
+            || v.typeId() == QMetaType::QVariantList
+            || v.typeId() == QMetaType::QVariantMap)
+        return false;
+    bool ok = false;
+    const double d = v.typeId() == QMetaType::QString
+        ? v.toString().trimmed().toDouble(&ok) : v.toDouble(&ok);
+    if (!ok || !std::isfinite(d)) return false;
+    out = d;
+    return true;
+}
+constexpr int kMaxTape = 60; // pushTape's cap, applied on load too
+} // namespace
+
 CalcBackend::CalcBackend(QObject* parent) : QObject(parent) {
     QSettings st;
-    m_memory = st.value(QStringLiteral("memory"), 0.0).toDouble();
-    m_ans = st.value(QStringLiteral("ans"), 0.0).toDouble();
-    m_hasAns = st.contains(QStringLiteral("ans"));
+    double stored = 0;
+    m_memory = storedFinite(st.value(QStringLiteral("memory")), stored)
+        ? stored : 0.0;
+    m_hasAns = storedFinite(st.value(QStringLiteral("ans")), stored);
+    m_ans = m_hasAns ? stored : 0.0;
     QJsonDocument doc = QJsonDocument::fromJson(
         st.value(QStringLiteral("tape")).toString().toUtf8());
     m_notes = st.value(QStringLiteral("notes")).toString();
     for (const QJsonValue& v : doc.array()) {
-        QJsonObject o = v.toObject();
-        m_entries << QVariantMap{{QStringLiteral("expr"), o.value("expr").toString()},
-            {QStringLiteral("result"), o.value("result").toString()},
-            {QStringLiteral("kind"), o.value("kind").toString()}};
+        if (m_entries.size() >= kMaxTape) break;
+        if (!v.isObject()) continue;
+        const QJsonObject o = v.toObject();
+        if (!o.value("expr").isString() || !o.value("result").isString())
+            continue;
+        const QString expr = o.value("expr").toString().trimmed();
+        const QString result = o.value("result").toString().trimmed();
+        // evaluateEx caps expressions at 4096 chars; a longer stored
+        // row cannot be one this app produced.
+        if (expr.isEmpty() || result.isEmpty()
+                || expr.size() > 4096 || result.size() > 4096)
+            continue;
+        const QString kind = o.value("kind").toString()
+                == QStringLiteral("convert")
+            ? QStringLiteral("convert") : QStringLiteral("calc");
+        m_entries << QVariantMap{{QStringLiteral("expr"), expr},
+            {QStringLiteral("result"), result},
+            {QStringLiteral("kind"), kind}};
     }
 }
 void CalcBackend::setNotes(const QString& text) {
@@ -1771,7 +1809,7 @@ void CalcBackend::pushTape(const QString& expr, const QString& result, const QSt
     }
     m_entries.prepend(QVariantMap{{QStringLiteral("expr"), expr},
         {QStringLiteral("result"), result}, {QStringLiteral("kind"), kind}});
-    while (m_entries.size() > 60) m_entries.removeLast();
+    while (m_entries.size() > kMaxTape) m_entries.removeLast();
 }
 QString CalcBackend::format(double v) const {
     if (!std::isfinite(v)) return QStringLiteral("—");
@@ -2174,9 +2212,20 @@ double CalcBackend::evaluate(const QString& e) {
     return r.value("ok").toBool() ? r.value("value").toDouble() : 0.0;
 }
 void CalcBackend::memoryClear() { m_memory = 0; save(); emit changed(); }
-void CalcBackend::memoryStore(double v) { m_memory = v; save(); emit changed(); }
-void CalcBackend::memoryAdd(double v) { m_memory += v; save(); emit changed(); }
-void CalcBackend::memorySubtract(double v) { m_memory -= v; save(); emit changed(); }
+// Non-finite intake/result is refused and the old memory kept:
+// a poisoned memory would persist and survive every relaunch.
+void CalcBackend::memoryStore(double v) {
+    if (!std::isfinite(v)) return;
+    m_memory = v; save(); emit changed();
+}
+void CalcBackend::memoryAdd(double v) {
+    if (!std::isfinite(v) || !std::isfinite(m_memory + v)) return;
+    m_memory += v; save(); emit changed();
+}
+void CalcBackend::memorySubtract(double v) {
+    if (!std::isfinite(v) || !std::isfinite(m_memory - v)) return;
+    m_memory -= v; save(); emit changed();
+}
 void CalcBackend::clearTape() { m_entries.clear(); save(); emit changed(); }
 void CalcBackend::removeTape(int index) {
     if (index >= 0 && index < m_entries.size()) {

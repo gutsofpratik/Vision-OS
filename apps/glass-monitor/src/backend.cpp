@@ -853,17 +853,33 @@ void MonitorBackend::signalProcess(int pid, const QString& verb) {
 QString MonitorBackend::exportCsv() {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     if (dir.isEmpty() || !QDir(dir).exists()) dir = QDir::homePath();
-    QString path = QDir(dir).filePath(QStringLiteral("activity-monitor-")
-        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
-        + QStringLiteral(".csv"));
-    for (int i = 2; QFileInfo::exists(path); ++i)
+    // Claim the first free name atomically with NewOnly
+    // (O_CREAT|O_EXCL, security batch311): an exists() probe
+    // follows symlinks, so a planted dangling link at this
+    // predictable name read as free and the WriteOnly open
+    // wrote the CSV through it, creating its target outside
+    // Documents. NewOnly refuses any existing entry — file,
+    // dangling link, or one planted after a probe — and the
+    // next suffix is tried instead.
+    const QString stamp = QDateTime::currentDateTime()
+        .toString(QStringLiteral("yyyyMMdd-HHmmss"));
+    QString path;
+    QFile f;
+    for (int i = 1;; ++i) {
         path = QDir(dir).filePath(QStringLiteral("activity-monitor-")
-            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
-            + QStringLiteral("-%1.csv").arg(i));
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        m_status = QStringLiteral("could not write %1").arg(path); emit changed();
-        return QString();
+            + stamp
+            + (i == 1 ? QStringLiteral(".csv")
+                      : QStringLiteral("-%1.csv").arg(i)));
+        f.setFileName(path);
+        if (f.open(QIODevice::WriteOnly | QIODevice::NewOnly
+                   | QIODevice::Text))
+            break;
+        const QFileInfo taken(path);
+        if (!taken.exists() && !taken.isSymLink()) {
+            m_status = QStringLiteral("could not write %1").arg(path);
+            emit changed();
+            return QString();
+        }
     }
     auto esc = [](QString v) {
         // Spreadsheet formula injection: a process named "=cmd|…"

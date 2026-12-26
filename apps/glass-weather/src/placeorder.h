@@ -1,4 +1,7 @@
 #pragma once
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -43,5 +46,28 @@ bool setPinned(QVariantList& places, int& selected, int index,
 // Re-apply pinned-first order (e.g. after a hand-edited store);
 // selection follows its place. Returns true when order changed.
 bool applyPinOrder(QVariantList& places, int& selected);
+
+// Stored-state load normalization (backend batch348): places.json
+// is hand-editable and drift-prone, and load() used to hand the raw
+// JSON to QML/fetch — a string/null/out-of-range lat/lon invented a
+// place refreshAll then fetched, QVariant toBool() coerced
+// pinned:"true" / isCurrentLocation:1 into real pin/current flags,
+// duplicates shadowed each other, and the list/snapshots were
+// unbounded. Only rows the app itself could have written survive:
+// numeric in-range coordinates, a real name, strict JSON booleans,
+// addResolved's 0.01-degree dedupe (a saved place may still share
+// coordinates with the one current-location place), caps mirroring
+// the write paths (nickname 40, note 200). `selected` is a raw
+// stored index on entry and follows its place (or clamps) on exit.
+inline constexpr int kMaxStoredPlaces = 100;
+QVariantList normalizeStoredPlaces(const QJsonArray& stored,
+                                   int& selected);
+
+// notifiedAlerts (alert id -> epoch seconds): a drifted string or
+// far-future timestamp used to suppress that alert forever. Only
+// numeric integer timestamps inside the 14-day prune window (plus
+// a day of clock skew) survive, capped like the write side grows.
+QHash<QString, qint64> normalizeNotifiedAlerts(const QJsonObject& stored,
+                                               qint64 nowSecs);
 
 } // namespace weatherplaces

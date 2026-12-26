@@ -1140,7 +1140,21 @@ QVariant TextBackend::findMatchRangeEx(QObject* quickDocument,
 #include <QPdfWriter>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QTemporaryFile>
+#include <cstdio>
 namespace {
+// Security batch336: a markdown document is untrusted input.
+// QTextDocument's default loadResource() reads image files
+// named by the document (file://…, relative paths) and embeds
+// them, so exporting or printing a shared .md silently leaked
+// local images into the PDF/printout. Export/print documents
+// load no external resources at all; the text still renders.
+class ExportDocument : public QTextDocument {
+public:
+    QVariant loadResource(int, const QUrl&) override {
+        return QVariant();
+    }
+};
 QVariant depthResult(const textdepth::EditResult& r) {
     return QVariant(QVariantMap{
         {QStringLiteral("ok"), r.ok},
@@ -1544,20 +1558,37 @@ QVariant TextBackend::exportPdf(const QString& path, const QString& text,
     if (full.isEmpty()) return fail(QStringLiteral("no path given"));
     if (!QDir().mkpath(QFileInfo(full).absolutePath()))
         return fail(QStringLiteral("could not create folder"));
-    QPdfWriter writer(full);
+    // Security batch336: QPdfWriter(path) truncates in place and
+    // follows a planted symlink at the chosen destination, so
+    // exporting to report.pdf overwrote whatever the link
+    // pointed at (QSaveFile follows links too — verified). Build
+    // the PDF in a temp file in the same folder and rename(2)
+    // it over the chosen name: the rename replaces a link
+    // itself, never its target, and a failed export leaves any
+    // existing file byte-exact.
+    QTemporaryFile out(QFileInfo(full).absolutePath()
+                       + QStringLiteral("/.glass-export-XXXXXX"));
+    out.setAutoRemove(false);
+    if (!out.open())
+        return fail(QStringLiteral("could not open the PDF for writing"));
+    const QString tempPath = out.fileName();
+    QPdfWriter writer(&out);
     writer.setPageSize(QPageSize(QPageSize::A4));
     writer.setPageMargins(QMarginsF(18, 18, 18, 18),
                           QPageLayout::Millimeter);
     writer.setTitle(title);
     writer.setCreator(QStringLiteral("Vision OS Text Editor"));
-    QTextDocument doc;
+    ExportDocument doc;
     if (markdown) doc.setMarkdown(text);
     else doc.setPlainText(text);
     doc.setPageSize(writer.pageLayout().paintRectPixels(
                         writer.resolution()).size());
     QPainter painter(&writer);
-    if (!painter.isActive())
+    if (!painter.isActive()) {
+        out.close();
+        QFile::remove(tempPath);
         return fail(QStringLiteral("could not open the PDF for writing"));
+    }
     // drawContents alone would clip everything past page one:
     // paint page by page with a translated clip.
     const QSizeF pageSize = doc.pageSize();
@@ -1572,8 +1603,23 @@ QVariant TextBackend::exportPdf(const QString& path, const QString& text,
         painter.restore();
     }
     painter.end();
-    if (!QFileInfo::exists(full) || QFileInfo(full).size() == 0)
+    const bool flushed = out.flush();
+    const qint64 written = out.size();
+    out.close();
+    // Keep an existing regular file's permissions; a fresh
+    // export (or one replacing a link) gets ordinary 0644.
+    const QFileInfo destInfo(full);
+    QFile::setPermissions(tempPath,
+        destInfo.isFile() && !destInfo.isSymLink()
+            ? QFile::permissions(full)
+            : QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                  | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+    if (!flushed || written == 0
+            || std::rename(tempPath.toLocal8Bit().constData(),
+                           full.toLocal8Bit().constData()) != 0) {
+        QFile::remove(tempPath);
         return fail(QStringLiteral("PDF was not written"));
+    }
     return QVariant(QVariantMap{
         {QStringLiteral("ok"), true},
         {QStringLiteral("error"), QString()},
@@ -1766,7 +1812,7 @@ QVariant TextBackend::printDocument(const QString& text,
             {QStringLiteral("ok"), false},
             {QStringLiteral("cancelled"), true},
             {QStringLiteral("error"), QString()}});
-    QTextDocument doc;
+    ExportDocument doc; // batch336: no local-image embed
     if (markdown) doc.setMarkdown(text);
     else doc.setPlainText(text);
     doc.setPageSize(printer.pageRect(QPrinter::DevicePixel).size());
@@ -1805,7 +1851,7 @@ QVariant TextBackend::printToPrinter(const QString& printerName,
     printer.setDocName(title);
     printer.setCreator(QStringLiteral("Vision OS Text Editor"));
     printer.setCopyCount(qBound(1, copies, 99));
-    QTextDocument doc;
+    ExportDocument doc; // batch336: no local-image embed
     if (markdown) doc.setMarkdown(text);
     else doc.setPlainText(text);
     doc.setPageSize(printer.pageRect(QPrinter::DevicePixel).size());

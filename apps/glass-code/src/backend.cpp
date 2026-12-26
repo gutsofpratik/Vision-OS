@@ -8,19 +8,51 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 
 static QString recentPath() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
         + QStringLiteral("/recent.json");
 }
-CodeBackend::CodeBackend(QObject* parent) : QObject(parent) {
-    QFile f(recentPath());
-    if (f.open(QIODevice::ReadOnly)) {
-        QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-        if (doc.isObject())
-            for (const QJsonValue& v : doc.object().value(QStringLiteral("recent")).toArray())
-                m_recent << v.toString();
+// Backend batch353: recent.json is user-editable/corruptible, so
+// its load must keep only what remember() itself can write: at
+// most kMaxStoredRecent distinct non-empty path strings. The old
+// load appended QJsonValue::toString() for every entry, so a
+// drifted 123/null/true/[]/{} invented a blank Recent row, exact
+// and padded duplicates shadowed each other, and a 40-entry (or
+// 40,000-entry) list ignored the 12 cap the QML Repeater then
+// built rows for -- and the next open/save persisted the junk
+// canonically. A planted FIFO/device at the store path also
+// blocked/streamed the constructor's unbounded readAll().
+constexpr int kMaxStoredRecent = 12;
+constexpr qint64 kMaxStoredRecentBytes = 256 * 1024;
+static QStringList normalizeStoredRecent(const QJsonValue& value) {
+    QStringList out;
+    if (!value.isArray()) return out;
+    for (const QJsonValue& v : value.toArray()) {
+        if (!v.isString()) continue;
+        const QString path = v.toString().trimmed();
+        if (path.isEmpty() || path.size() > 4096
+                || out.contains(path))
+            continue;
+        out << path;
+        if (out.size() >= kMaxStoredRecent) break;
     }
+    return out;
+}
+CodeBackend::CodeBackend(QObject* parent) : QObject(parent) {
+    const QFileInfo fi(recentPath());
+    if (!fi.isFile() || fi.size() > kMaxStoredRecentBytes) return;
+    QFile f(recentPath());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonParseError error;
+    const QJsonDocument doc =
+        QJsonDocument::fromJson(f.read(kMaxStoredRecentBytes + 1),
+                                &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject())
+        return;
+    m_recent = normalizeStoredRecent(
+        doc.object().value(QStringLiteral("recent")));
 }
 QString CodeBackend::expand(const QString& path) const {
     QString p = path.trimmed();
@@ -31,7 +63,7 @@ QString CodeBackend::expand(const QString& path) const {
 }
 void CodeBackend::remember(const QString& path) {
     m_recent.removeAll(path); m_recent.prepend(path);
-    while (m_recent.size() > 12) m_recent.removeLast();
+    while (m_recent.size() > kMaxStoredRecent) m_recent.removeLast();
     QDir().mkpath(QFileInfo(recentPath()).absolutePath());
     QJsonArray arr; for (const QString& r : m_recent) arr << r;
     QSaveFile f(recentPath());
@@ -103,29 +135,44 @@ QVariant CodeBackend::runBuffer(const QString& language, const QString& text) co
                     + language + QStringLiteral(" here. Nothing was executed.")}};
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dir);
-    QString tmp = dir + QStringLiteral("/run-buffer.")
-        + (language == QStringLiteral("python") ? QStringLiteral("py") : QStringLiteral("js"));
-    QFile f(tmp);
-    if (!f.open(QIODevice::WriteOnly))
+    // Security batch356: never write the buffer to a fixed
+    // run-buffer.py/.js path. QFile WriteOnly follows a planted
+    // symlink there (overwriting/creating its target) and blocks
+    // forever opening a FIFO, before the run timeout starts.
+    // QTemporaryFile creates a fresh O_EXCL regular file with an
+    // unpredictable name; it is removed on every exit below.
+    QTemporaryFile f(dir + QStringLiteral("/run-buffer-XXXXXX.")
+        + (language == QStringLiteral("python") ? QStringLiteral("py") : QStringLiteral("js")));
+    f.setAutoRemove(false);
+    const QByteArray bytes = text.toUtf8();
+    if (!f.open() || f.write(bytes) != bytes.size() || !f.flush()) {
+        const QString tmp = f.fileName();
+        f.close();
+        if (!tmp.isEmpty()) QFile::remove(tmp);
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("exitCode"), -1},
                 {QStringLiteral("output"), QString()},
                 {QStringLiteral("error"), QStringLiteral("Could not write temp file ") + tmp}};
-    f.write(text.toUtf8()); f.close();
+    }
+    const QString tmp = f.fileName();
+    f.close();
     QProcess proc;
     proc.setProgram(interp);
     proc.setArguments({tmp});
     proc.setWorkingDirectory(QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
     proc.start();
-    if (!proc.waitForStarted(3000))
+    if (!proc.waitForStarted(3000)) {
+        QFile::remove(tmp);
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("exitCode"), -1},
                 {QStringLiteral("output"), QString()},
                 {QStringLiteral("error"), QStringLiteral("Could not start ") + interp}};
+    }
     bool finished = proc.waitForFinished(5000);
     if (!finished) { proc.kill(); proc.waitForFinished(1000); }
     QString out = QString::fromUtf8(proc.readAllStandardOutput());
     QString errOut = QString::fromUtf8(proc.readAllStandardError());
     QString combined = out + (errOut.isEmpty() ? QString()
         : (out.isEmpty() ? errOut : QStringLiteral("\n[stderr]\n") + errOut));
+    QFile::remove(tmp);
     if (!finished)
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("exitCode"), -1},
                 {QStringLiteral("output"), combined},

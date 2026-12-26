@@ -378,6 +378,34 @@ struct Alarm {
     bool isValid() const { return !id.isEmpty() && time.isValid(); }
 };
 
+// Stored-state discipline (batch328): the writer only stores a
+// real bool for enabled, and glass-alarmd reads it strictly
+// (QJsonValue::toBool in loadAlarms). QVariant::toBool coerces
+// "true"/1/"1"/2 to true, so a hand-edited or foreign
+// alarms.json read as ON in the app (toggle, nextAlarm, in-app
+// due check) while the daemon read it OFF and never rang with
+// Clock closed. Only a real bool true is on, everywhere.
+inline bool alarmEnabledValue(const QVariant& v) {
+    return v.metaType().id() == QMetaType::Bool && v.toBool();
+}
+// Canonicalise stored alarm rows for the app: enabled becomes a
+// real bool (wrong-typed reads off, matching the daemon), every
+// other field -- including unknown extras -- is preserved.
+inline QVariantList normalizeStoredAlarms(const QVariantList& alarms) {
+    QVariantList out;
+    for (const QVariant& v : alarms) {
+        if (v.metaType().id() != QMetaType::QVariantMap) {
+            out << v;
+            continue;
+        }
+        QVariantMap m = v.toMap();
+        m[QStringLiteral("enabled")] =
+            alarmEnabledValue(m.value(QStringLiteral("enabled")));
+        out << m;
+    }
+    return out;
+}
+
 inline bool alarmOnDay(const QString& days, int weekday) { // 1=Mon..7=Sun
     if (days.isEmpty() || days == QStringLiteral("never")) return true;
     return days.split(QLatin1Char(',')).contains(QString::number(weekday));
@@ -397,7 +425,8 @@ inline QStringList dueAlarmIds(const QVariantList& alarms,
     for (const QVariant& v : alarms) {
         const QVariantMap m = v.toMap();
         const QString id = m.value(QStringLiteral("id")).toString();
-        if (id.isEmpty() || !m.value(QStringLiteral("enabled")).toBool())
+        if (id.isEmpty()
+            || !alarmEnabledValue(m.value(QStringLiteral("enabled"))))
             continue;
         if (m.value(QStringLiteral("time")).toString() != hhmm) continue;
         if (!alarmOnDay(m.value(QStringLiteral("days")).toString(),

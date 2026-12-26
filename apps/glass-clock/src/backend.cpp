@@ -130,7 +130,10 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
     // delay first paint; daemon state lands right after.
     QTimer::singleShot(0, this,
                        &ClockBackend::refreshDaemonStatus);
-    m_alarms = loadList(QStringLiteral("alarms.json"));
+    // Wrong-typed stored enabled reads off, as glass-alarmd
+    // reads it (batch328); persist() then writes it canonically.
+    m_alarms = GlassAlarm::normalizeStoredAlarms(
+        loadList(QStringLiteral("alarms.json")));
     for (const QVariant& v : loadList(QStringLiteral("zones.json"))) {
         const QString id = v.toMap().value(QStringLiteral("id")).toString();
         // Drifted ids addZone() would refuse never become rows.

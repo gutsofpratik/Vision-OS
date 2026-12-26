@@ -2235,7 +2235,15 @@ QVariant CalendarBackend::exportIcs(const QString& path) {
             : stem + QStringLiteral(" %1.ics").arg(n);
         QFile f(candidate);
         if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-            if (QFileInfo::exists(candidate)) continue;
+            // batch321 icslink: a dangling symlink occupies its
+            // name but exists() follows it and reads free, so a
+            // planted link at the export name (default
+            // Vision-Calendar.ics) failed the export outright
+            // instead of taking the next name. NewOnly already
+            // refuses to write through it; skip it like any
+            // other taken name, target never created.
+            const QFileInfo taken(candidate);
+            if (taken.exists() || taken.isSymLink()) continue;
             return fail(QStringLiteral("Could not write %1: %2")
                             .arg(candidate, f.errorString()));
         }

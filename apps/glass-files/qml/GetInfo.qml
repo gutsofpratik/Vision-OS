@@ -52,17 +52,27 @@ GlassPanel {
         property string who: ""      // owner | group | everyone
         property string cap: ""      // Owner | Group | Everyone
         property string label: ""
+        // An empty who/cap/label row is inert (batch359 F7): no
+        // caller passes one today, but it must never chmod "::read".
+        readonly property bool valid: who.length > 0 && cap.length > 0
+                                     && label.length > 0
+        readonly property bool editable: valid
+            && root.info.canEditPermissions === true
         width: parent ? parent.width : 232; spacing: 4
         Row { width: parent.width; spacing: 8
             Text { width: 74; text: permRow.label
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
-                   horizontalAlignment: Text.AlignRight }
-            Text { width: parent.width - 82
+                   horizontalAlignment: Text.AlignRight
+                   elide: Text.ElideRight }
+            Text { width: Math.max(0, parent.width - 82)
                    text: root.info["perm" + permRow.cap + "Label"] || "—"
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.subhead; elide: Text.ElideRight } }
-        Flow { x: 82; width: parent.width - 82; spacing: 6
+        // Narrow panel: drop the label-column indent so chips wrap
+        // inside the row instead of overflowing it (batch359 F7).
+        Flow { x: parent.width >= 200 ? 82 : 0
+               width: parent.width - x; spacing: 6
             Repeater { model: [["read", qsTr("Read")],
                                ["write", qsTr("Write")],
                                ["execute", qsTr("Execute")]]
@@ -72,33 +82,163 @@ GlassPanel {
                         root.info["perm" + permRow.cap
                                   + permChip.modelData[0].charAt(0).toUpperCase()
                                   + permChip.modelData[0].slice(1)] === true
+                    property bool _permChip: true
+                    property bool _spaceHeld: false
+                    // Last value sent but not yet reflected in
+                    // root.info; a fast second toggle flips from
+                    // this, never re-sends the same chmod (F3).
+                    property var _pending: null
+                    property int _pendingRow: -1
                     objectName: "localFocus"
-                    activeFocusOnTab: root.info.canEditPermissions === true
-                    Keys.onSpacePressed: permChip.toggle()
-                    Keys.onReturnPressed: permChip.toggle()
-                    Keys.onEnterPressed: permChip.toggle()
+                    activeFocusOnTab: permRow.editable
+                    // Hidden/disabled ancestor: focus can outlive
+                    // visibility, so every activation route checks
+                    // the whole chain (batch359 F2).
+                    function live() {
+                        var it = permChip
+                        while (it) {
+                            if (it.visible === false
+                                    || it.enabled === false)
+                                return false
+                            it = it.parent
+                        }
+                        return true
+                    }
                     function toggle() {
-                        if (root.info.canEditPermissions === true)
-                            root.model.setPermissionForRow(
-                                root.row, permRow.who,
-                                permChip.modelData[0], !permChip.on) }
+                        if (!permRow.editable || !permChip.live())
+                            return
+                        var base = (permChip._pending !== null
+                                    && permChip._pendingRow === root.row)
+                                   ? permChip._pending : permChip.on
+                        var next = !base
+                        permChip._pending = next
+                        permChip._pendingRow = root.row
+                        pendingClear.restart()
+                        root.model.setPermissionForRow(
+                            root.row, permRow.who,
+                            permChip.modelData[0], next) }
+                    onOnChanged: if (permChip._pending === permChip.on)
+                                     permChip._pending = null
+                    Timer { id: pendingClear; interval: 800
+                        // Refused/lagging write: forget the pending
+                        // value so a later click can retry.
+                        onTriggered: permChip._pending = null }
+                    // Roving focus over the existing permission
+                    // chips only (batch359 F5) — no new controls.
+                    function _chips() {
+                        var out = []
+                        function walk(it) {
+                            if (!it) return
+                            if (it._permChip === true
+                                    && it.activeFocusOnTab
+                                    && it.live())
+                                out.push(it)
+                            var ch = it.children || []
+                            for (var i = 0; i < ch.length; i++)
+                                walk(ch[i])
+                        }
+                        walk(root.contentItem || root)
+                        out.sort(function(a, b) {
+                            var pa = a.mapToItem(null, 0, 0)
+                            var pb = b.mapToItem(null, 0, 0)
+                            return Math.abs(pa.y - pb.y) > 4
+                                   ? pa.y - pb.y : pa.x - pb.x })
+                        return out
+                    }
+                    function _rove(step) {
+                        var all = permChip._chips()
+                        var i = all.indexOf(permChip)
+                        if (i < 0 || all.length === 0) return
+                        all[(i + step + all.length) % all.length]
+                            .forceActiveFocus()
+                    }
+                    function _typeAhead(ch) {
+                        var all = permChip._chips()
+                        var i = all.indexOf(permChip)
+                        for (var n = 1; n <= all.length; n++) {
+                            var c = all[(i + n) % all.length]
+                            if (c.modelData[1].charAt(0).toLowerCase()
+                                    === ch) {
+                                c.forceActiveFocus(); return }
+                        }
+                    }
+                    function _escapeFocus() {
+                        // Panel/content takes focus back (F5); the
+                        // Flickable in app, the panel root otherwise.
+                        if (root.flick) { root.flick.forceActiveFocus(); return }
+                        if (root.forceActiveFocus
+                                && root.contentItem === undefined) {
+                            root.forceActiveFocus(); return }
+                        permChip.focus = false
+                    }
+                    onActiveFocusChanged: {
+                        if (permChip.activeFocus)
+                            Theme.noteFocusArrival()
+                        else permChip._spaceHeld = false }
+                    // Mac checkbox grammar (batch359 F1, GlassButton
+                    // precedent): Space arms on down, fires once on
+                    // up, auto-repeat never, Esc cancels while held;
+                    // Return/Enter fire on down without repeat.
+                    Keys.onPressed: event => {
+                        Theme.noteKeyboard()
+                        if (event.key === Qt.Key_Escape) {
+                            if (permChip._spaceHeld)
+                                permChip._spaceHeld = false
+                            else permChip._escapeFocus()
+                            event.accepted = true; return }
+                        if (!permRow.editable) return
+                        if (event.key === Qt.Key_Space) {
+                            if (!event.isAutoRepeat)
+                                permChip._spaceHeld = true
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter) {
+                            if (!event.isAutoRepeat) permChip.toggle()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Right
+                                || event.key === Qt.Key_Down) {
+                            permChip._rove(1); event.accepted = true
+                        } else if (event.key === Qt.Key_Left
+                                || event.key === Qt.Key_Up) {
+                            permChip._rove(-1); event.accepted = true
+                        } else if (event.text.length === 1
+                                && /[a-z]/i.test(event.text)) {
+                            permChip._typeAhead(
+                                event.text.toLowerCase())
+                            event.accepted = true }
+                    }
+                    Keys.onReleased: event => {
+                        if (event.key !== Qt.Key_Space
+                                || event.isAutoRepeat) return
+                        if (permChip._spaceHeld) permChip.toggle()
+                        permChip._spaceHeld = false
+                        event.accepted = true }
                     width: permText.implicitWidth + 18; height: 22
                     radius: 11
-                    color: root.info.canEditPermissions !== true
+                    // Pressed-off must not paint as ON, and drag-off
+                    // un-highlights (batch359 F4): selection only
+                    // for a truly-on chip; press/arm is hover ink.
+                    color: !permRow.editable
                            ? Theme.disabledCapsule
-                           : permArea.pressed ? Theme.selection
                            : permChip.on ? Theme.selection
+                           : (permArea.pressed && permArea.containsMouse)
+                                     || permChip._spaceHeld
+                                 ? Theme.capsuleHover
                            : permArea.containsMouse ? Theme.capsuleHover
                                          : Theme.capsule
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
-                    border.width: permChip.activeFocus ? 1 : 1
-                    border.color: permChip.activeFocus ? Theme.focusRing
+                    border.width: 1
+                    // Ring for keyboard modality only; a mouse click
+                    // focuses without the stuck ring (batch359 F3).
+                    border.color: permChip.activeFocus
+                                  && Theme.keyboardNavigation
+                                  ? Theme.focusRing
                                   : permChip.on ? Theme.accentText
                                                 : Theme.hairline
                     Text { id: permText; anchors.centerIn: parent
                            text: permChip.modelData[1]
-                           color: root.info.canEditPermissions === true
+                           color: permRow.editable
                                   ? Theme.text : Theme.disabledText
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
@@ -106,13 +246,22 @@ GlassPanel {
                                                     : Font.Normal }
                     MouseArea { id: permArea; anchors.fill: parent
                                 hoverEnabled: true
-                                enabled: root.info.canEditPermissions === true
+                                preventStealing: true
+                                enabled: permRow.editable
+                                onPressed: {
+                                    Theme.noteMouseFocus()
+                                    permChip.forceActiveFocus() }
                                 onClicked: permChip.toggle() }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: qsTr("%1 %2")
                         .arg(permRow.label)
                         .arg(permChip.modelData[1])
                     Accessible.checked: permChip.on
+                    // Read-only chips are not AT-focusable and carry
+                    // the reason (batch359 F6).
+                    Accessible.focusable: permRow.editable
+                    Accessible.description: permRow.editable ? ""
+                        : (root.info.permEditWhy || qsTr("Read-only"))
                     Accessible.onToggleAction: permChip.toggle() } } } }
     // One editable ACL entry (named user/group, owning group or
     // mask): label + effective perms when the mask caps it, then

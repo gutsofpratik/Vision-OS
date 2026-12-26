@@ -1,5 +1,6 @@
 #include "placeorder.h"
 #include <algorithm>
+#include <cmath>
 
 namespace weatherplaces {
 
@@ -94,6 +95,193 @@ bool setPinned(QVariantList& places, int& selected, int index,
     places[index] = place;
     applyPinOrder(places, selected);
     return true;
+}
+
+namespace {
+// One stored scalar the app could have written, or nothing:
+// strings capped, numbers finite, booleans only where the key is a
+// real flag (strict JSON bool — "true"/1 never coerce). Nested
+// objects never occur in a place snapshot and are dropped.
+bool storedScalar(const QString& key, const QJsonValue& v, QVariant& out) {
+    static const QStringList boolKeys{
+        QStringLiteral("pinned"), QStringLiteral("hasData"),
+        QStringLiteral("stale"), QStringLiteral("isCurrentLocation"),
+        QStringLiteral("locationStale"), QStringLiteral("isDay"),
+        QStringLiteral("official")};
+    if (boolKeys.contains(key)) {
+        if (!v.isBool()) return false; // "true"/1 never coerce
+        out = v.toBool();
+        return true;
+    }
+    if (v.isBool()) return false;
+    if (v.isDouble()) {
+        if (!std::isfinite(v.toDouble())) return false;
+        out = v.toDouble();
+        return true;
+    }
+    if (v.isString()) {
+        out = v.toString().left(2000);
+        return true;
+    }
+    return false;
+}
+// Snapshot lists (hourly/daily/alerts): object rows of scalars,
+// capped well above what a fetch writes (24 h / 7 d / ~10 alerts).
+QVariantList storedRows(const QJsonArray& arr, int cap) {
+    QVariantList rows;
+    for (const QJsonValue& v : arr) {
+        if (rows.size() >= cap) break;
+        if (!v.isObject()) continue;
+        QVariantMap row;
+        const QJsonObject o = v.toObject();
+        for (auto it = o.begin(); it != o.end(); ++it) {
+            QVariant scalar;
+            if (storedScalar(it.key(), it.value(), scalar))
+                row[it.key()] = scalar;
+        }
+        if (!row.isEmpty()) rows << row;
+    }
+    return rows;
+}
+} // namespace
+
+QVariantList normalizeStoredPlaces(const QJsonArray& stored,
+                                   int& selected) {
+    QVariantList places;
+    int nextSelected = 0;
+    bool haveCurrent = false;
+    for (int i = 0; i < stored.size(); ++i) {
+        if (places.size() >= kMaxStoredPlaces) break;
+        if (!stored.at(i).isObject()) continue;
+        const QJsonObject o = stored.at(i).toObject();
+        const QJsonValue latV = o.value(QStringLiteral("lat"));
+        const QJsonValue lonV = o.value(QStringLiteral("lon"));
+        if (!latV.isDouble() || !lonV.isDouble()) continue;
+        const double lat = latV.toDouble(), lon = lonV.toDouble();
+        if (!std::isfinite(lat) || !std::isfinite(lon) || lat < -90.0
+            || lat > 90.0 || lon < -180.0 || lon > 180.0)
+            continue;
+        const QJsonValue nameV = o.value(QStringLiteral("name"));
+        if (!nameV.isString()) continue;
+        const QString name = nameV.toString().trimmed().left(200);
+        if (name.isEmpty()) continue;
+        const bool current =
+            o.value(QStringLiteral("isCurrentLocation")).toBool()
+            && o.value(QStringLiteral("isCurrentLocation")).isBool();
+        if (current && haveCurrent) continue; // shadowed second fix
+        bool duplicate = false;
+        if (!current) {
+            for (const QVariant& v : places) {
+                const QVariantMap p = v.toMap();
+                if (p.value(QStringLiteral("isCurrentLocation")).toBool())
+                    continue; // saved twin of the current place is real
+                if (std::abs(p.value(QStringLiteral("lat")).toDouble()
+                             - lat)
+                        < 0.01
+                    && std::abs(p.value(QStringLiteral("lon")).toDouble()
+                                - lon)
+                           < 0.01)
+                    duplicate = true;
+            }
+        }
+        if (duplicate) continue;
+        QVariantMap place;
+        for (auto it = o.begin(); it != o.end(); ++it) {
+            const QString key = it.key();
+            if (it.value().isArray()) {
+                const int cap = key == QStringLiteral("hourly") ? 48
+                    : key == QStringLiteral("daily")          ? 32
+                    : key == QStringLiteral("alerts")         ? 20
+                                                              : 64;
+                QVariantList rows = storedRows(it.value().toArray(), cap);
+                if (!rows.isEmpty()) place[key] = rows;
+                continue;
+            }
+            QVariant scalar;
+            if (storedScalar(key, it.value(), scalar)) place[key] = scalar;
+        }
+        place[QStringLiteral("name")] = name;
+        place[QStringLiteral("lat")] = lat;
+        place[QStringLiteral("lon")] = lon;
+        const QJsonValue regionV = o.value(QStringLiteral("region"));
+        place[QStringLiteral("region")] =
+            regionV.isString() ? regionV.toString().left(200) : QString();
+        // Write-path caps: renamePlace 40, setPlaceNote 200.
+        const QString nick =
+            o.value(QStringLiteral("nickname")).toString().trimmed();
+        if (o.value(QStringLiteral("nickname")).isString()
+            && !nick.isEmpty())
+            place[QStringLiteral("nickname")] = nick.left(40);
+        else
+            place.remove(QStringLiteral("nickname"));
+        const QString note =
+            o.value(QStringLiteral("note")).toString().trimmed();
+        if (o.value(QStringLiteral("note")).isString() && !note.isEmpty())
+            place[QStringLiteral("note")] = note.left(200);
+        else
+            place.remove(QStringLiteral("note"));
+        if (!place.value(QStringLiteral("pinned")).toBool())
+            place.remove(QStringLiteral("pinned"));
+        if (current) {
+            place[QStringLiteral("isCurrentLocation")] = true;
+            // A restored fix is last-known until re-located.
+            place[QStringLiteral("locationStale")] = true;
+            haveCurrent = true;
+            const QString src =
+                o.value(QStringLiteral("locationSource")).toString();
+            if (src != QStringLiteral("system")
+                && src != QStringLiteral("ip"))
+                place.remove(QStringLiteral("locationSource"));
+            const QJsonValue acc =
+                o.value(QStringLiteral("locationAccuracy"));
+            if (!acc.isDouble() || acc.toDouble() < 0)
+                place.remove(QStringLiteral("locationAccuracy"));
+        } else {
+            place.remove(QStringLiteral("isCurrentLocation"));
+            place.remove(QStringLiteral("locationStale"));
+        }
+        // A snapshot claim needs a real temperature behind it; a
+        // restored snapshot is stale until a refresh lands.
+        const bool hasData =
+            place.value(QStringLiteral("hasData")).toBool()
+            && o.value(QStringLiteral("temp")).isDouble()
+            && std::isfinite(o.value(QStringLiteral("temp")).toDouble());
+        place[QStringLiteral("hasData")] = hasData;
+        place[QStringLiteral("stale")] = hasData;
+        const QJsonValue fetched =
+            o.value(QStringLiteral("fetchedAt"));
+        if (!fetched.isDouble() || fetched.toDouble() < 0)
+            place.remove(QStringLiteral("fetchedAt"));
+        if (i == selected) nextSelected = int(places.size());
+        places << place;
+    }
+    selected = places.isEmpty()
+        ? 0
+        : std::clamp(nextSelected, 0, int(places.size()) - 1);
+    return places;
+}
+
+QHash<QString, qint64> normalizeNotifiedAlerts(const QJsonObject& stored,
+                                               qint64 nowSecs) {
+    const qint64 cutoff = nowSecs - 14 * 24 * 3600;
+    QVector<QPair<qint64, QString>> kept;
+    for (auto it = stored.begin(); it != stored.end(); ++it) {
+        if (it.key().isEmpty() || it.key().size() > 200) continue;
+        if (!it.value().isDouble()) continue;
+        const double ts = it.value().toDouble();
+        if (!std::isfinite(ts) || ts != std::floor(ts)) continue;
+        const qint64 secs = qint64(ts);
+        if (secs < cutoff || secs > nowSecs + 24 * 3600) continue;
+        kept << qMakePair(secs, it.key());
+    }
+    std::sort(kept.begin(), kept.end(),
+              [](const auto& a, const auto& b) { return a.first > b.first; });
+    QHash<QString, qint64> out;
+    for (const auto& kv : kept) {
+        if (out.size() >= 500) break;
+        out[kv.second] = kv.first;
+    }
+    return out;
 }
 
 } // namespace weatherplaces

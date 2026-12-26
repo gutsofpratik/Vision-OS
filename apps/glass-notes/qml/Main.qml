@@ -714,33 +714,285 @@ GlassWindow {
     component TagChips: Column {
         id: tagChips
         spacing: 6
+        // Live-chip/suggestion registries for flow arrows,
+        // type-ahead and focus hand-off after a removal destroys
+        // the focused delegate (testing batch324 F1).
+        property var _chips: []
+        property var _suggs: []
+        property int _pendingIndex: -1
+        property string _typeBuf: ""
+        property double _typeStamp: 0
+        property double _lastMouseOpen: 0
+        property string _lastMouseTag: ""
+        property bool _suggLatch: false
+        readonly property bool _inputLive: tagChips._chainLive(tagInput)
+        // Counted, not bound to delegate activeFocus: a binding
+        // there loops Flow.visible -> _live -> activeFocusOnTab.
+        property int _suggFocusCount: 0
+        on_InputLiveChanged: if (!tagChips._inputLive
+                                 && tagInput.activeFocus)
+                                 tagChips._focusFallback(tagInput)
+        Timer { id: pendingTimer; interval: 50
+                onTriggered: tagChips._applyPending() }
+        // Deferred: releasing suggestion focus inside the
+        // Flow.visible propagation loops that binding (it reads
+        // focus state), so hand focus back a tick later.
+        Timer { id: suggFocusTimer; interval: 1
+                onTriggered: {
+                    var ss = tagChips._suggs
+                    for (var n = 0; n < ss.length; n++)
+                        if (ss[n] && ss[n].activeFocus && !ss[n]._live) {
+                            tagChips._focusInput(); return
+                        }
+                } }
+        // Ancestor visible/enabled walk (F4): the editor instance
+        // is visible:false and the locked column hides on unlock,
+        // so own visible/enabled alone never gates anything.
+        function _chainLive(item) {
+            var it = item
+            while (it) {
+                if (!it.visible || !it.enabled) return false
+                it = it.parent
+            }
+            return true
+        }
+        function _register(list, item) {
+            var a = list.slice(); a.push(item); return a
+        }
+        function _unregister(list, item) {
+            var a = list.slice(); var n = a.indexOf(item)
+            if (n >= 0) a.splice(n, 1)
+            return a
+        }
+        function _sorted(list) {
+            var r = []
+            for (var n = 0; n < list.length; n++)
+                if (list[n] && list[n]._live) r.push(list[n])
+            r.sort(function(a, b) {
+                var pa = a.mapToItem(tagChips, 0, 0)
+                var pb = b.mapToItem(tagChips, 0, 0)
+                return Math.abs(pa.y - pb.y) > 4 ? pa.y - pb.y
+                                                  : pa.x - pb.x })
+            return r
+        }
+        function _liveChips() { return tagChips._sorted(tagChips._chips) }
+        function _liveSuggs() { return tagChips._sorted(tagChips._suggs) }
+        function _focusInput() {
+            if (tagChips._chainLive(tagInput))
+                tagInput.forceActiveFocus()
+        }
+        function _clearInput() { tagInput.text = "" }
+        // Root-scope pick: adding the tag recomputes the
+        // suggestion model and destroys the delegate mid-call,
+        // so delegate-scope ids die before the clear (F3).
+        function _pickSuggestion(name) {
+            if (win.addTagFromField(name)) tagChips._clearInput()
+            tagChips._focusInput()
+        }
+        function _focusFallback(exclude) {
+            var cs = tagChips._liveChips()
+            for (var n = 0; n < cs.length; n++)
+                if (cs[n] !== exclude) {
+                    cs[n].forceActiveFocus(); return
+                }
+            if (tagChips._chainLive(tagInput)) {
+                tagInput.forceActiveFocus(); return
+            }
+            if (exclude) exclude.focus = false
+        }
+        function _applyPending() {
+            if (tagChips._pendingIndex < 0) return
+            var idx = tagChips._pendingIndex
+            tagChips._pendingIndex = -1
+            var cs = tagChips._liveChips()
+            if (cs.length > 0)
+                cs[Math.min(idx, cs.length - 1)].forceActiveFocus()
+            else
+                tagChips._focusInput()
+        }
+        function _open(tag, viaMouse) {
+            if (!tag || tag.length === 0) return
+            if (viaMouse) {
+                var now = Date.now()
+                // Double-click opens once (F2).
+                if (tag === tagChips._lastMouseTag
+                        && now - tagChips._lastMouseOpen < 400)
+                    return
+                tagChips._lastMouseTag = tag
+                tagChips._lastMouseOpen = now
+            }
+            win.folder = "tag:" + tag
+        }
+        function _remove(chip, hadFocus) {
+            var idx = tagChips._liveChips().indexOf(chip)
+            var r = Notes.removeTag(win.selectedId, chip.modelData)
+            if (!r.ok) { win.showToast(r.error); return }
+            if (hadFocus && idx >= 0) {
+                tagChips._pendingIndex = idx
+                pendingTimer.restart()
+            }
+        }
+        function _move(from, dir) {
+            var cs = tagChips._liveChips()
+            var n = cs.indexOf(from) + dir
+            if (n >= cs.length) { tagChips._focusInput(); return }
+            if (n >= 0) cs[n].forceActiveFocus()
+        }
+        function _moveVertical(from, dir) {
+            var cs = tagChips._liveChips()
+            var fp = from.mapToItem(tagChips, 0, 0)
+            var best = null, bestScore = 1e9
+            for (var n = 0; n < cs.length; n++) {
+                if (cs[n] === from) continue
+                var p = cs[n].mapToItem(tagChips, 0, 0)
+                if (dir > 0 ? p.y <= fp.y + 4 : p.y >= fp.y - 4)
+                    continue
+                var score = Math.abs(p.y - fp.y) * 4
+                            + Math.abs(p.x - fp.x)
+                if (score < bestScore) { bestScore = score; best = cs[n] }
+            }
+            if (best) best.forceActiveFocus()
+            else if (dir > 0) tagChips._focusInput()
+        }
+        function _typeAhead(ch, from) {
+            var now = Date.now()
+            if (now - tagChips._typeStamp > 800) tagChips._typeBuf = ""
+            tagChips._typeStamp = now
+            var cs = tagChips._liveChips()
+            if (cs.length === 0) return
+            var start = cs.indexOf(from)
+            function find(prefix) {
+                for (var n = 1; n <= cs.length; n++) {
+                    var c = cs[(start + n) % cs.length]
+                    if (c.modelData.toLowerCase().indexOf(prefix) === 0)
+                        return c
+                }
+                return null
+            }
+            var buf = tagChips._typeBuf + ch.toLowerCase()
+            var hit = find(buf)
+            if (!hit && buf.length > 1) {
+                buf = ch.toLowerCase(); hit = find(buf)
+            }
+            tagChips._typeBuf = buf
+            if (hit) hit.forceActiveFocus()
+        }
+        function _chipKey(chip, event) {
+            if (event.key === Qt.Key_Right) {
+                tagChips._move(chip, 1); event.accepted = true
+            } else if (event.key === Qt.Key_Left) {
+                tagChips._move(chip, -1); event.accepted = true
+            } else if (event.key === Qt.Key_Down) {
+                tagChips._moveVertical(chip, 1); event.accepted = true
+            } else if (event.key === Qt.Key_Up) {
+                tagChips._moveVertical(chip, -1); event.accepted = true
+            } else if (event.key === Qt.Key_Home) {
+                var cs = tagChips._liveChips()
+                if (cs.length > 0) cs[0].forceActiveFocus()
+                event.accepted = true
+            } else if (event.key === Qt.Key_End) {
+                tagChips._focusInput(); event.accepted = true
+            } else if (event.text && event.text.length === 1
+                       && event.text.charCodeAt(0) > 32
+                       && !(event.modifiers & (Qt.ControlModifier
+                                               | Qt.AltModifier
+                                               | Qt.MetaModifier))) {
+                tagChips._typeAhead(event.text, chip)
+                event.accepted = true
+            }
+        }
         Flow { width: parent.width; spacing: 6
             Repeater { model: win.selectedNote(win.rev).tags || []
                 Rectangle { id: tChip; required property string modelData
                     readonly property string tagHex: {
                         var t = win.rev; return Notes.tagColor(tChip.modelData) }
+                    readonly property bool _live:
+                        tChip.modelData.length > 0
+                        && tagChips._chainLive(tChip)
+                    property bool _spaceArmed: false
+                    property bool _returnArmed: false
+                    // Empty stored tag: no phantom "#" chip (F4).
+                    visible: tChip.modelData.length > 0
                     height: 26; radius: 13
                     width: Math.min(tChipText.implicitWidth
                                     + (tChip.tagHex.length > 0 ? 56 : 42),
                                     tagChips.width)
-                    color: tChipArea.pressed ? Theme.selection
-                         : tChipArea.containsMouse ? Theme.capsuleHover
+                    color: !tChip._live ? Theme.disabledFill
+                         : (tChipArea.pressed && tChipArea.containsMouse)
+                           || tChip._spaceArmed ? Theme.selection
+                         : tChipArea.containsMouse
+                           || tChipXArea.containsMouse ? Theme.capsuleHover
                                                    : Theme.hover
-                    border.width: tChip.activeFocus ? 1 : 0
+                    border.width: tChip.activeFocus
+                                  && Theme.keyboardNavigation ? 2 : 0
                     border.color: Theme.focusRing
-                    activeFocusOnTab: true
-                    Keys.onSpacePressed:
-                        win.folder = "tag:" + tChip.modelData
-                    Keys.onReturnPressed:
-                        win.folder = "tag:" + tChip.modelData
-                    Keys.onEnterPressed:
-                        win.folder = "tag:" + tChip.modelData
+                    activeFocusOnTab: tChip._live || tChip.activeFocus
+                    Component.onCompleted: {
+                        tagChips._chips = tagChips._register(
+                            tagChips._chips, tChip)
+                        if (tagChips._pendingIndex >= 0)
+                            pendingTimer.restart()
+                    }
+                    Component.onDestruction: {
+                        if ((tChip.activeFocus || tChipX.activeFocus)
+                                && tagChips._pendingIndex < 0) {
+                            var idx = tagChips._liveChips().indexOf(tChip)
+                            if (idx >= 0) {
+                                tagChips._pendingIndex = idx
+                                pendingTimer.restart()
+                            }
+                        }
+                        tagChips._chips = tagChips._unregister(
+                            tagChips._chips, tChip)
+                    }
+                    onActiveFocusChanged: {
+                        if (tChip.activeFocus) Theme.noteFocusArrival()
+                        else {
+                            tChip._spaceArmed = false
+                            tChip._returnArmed = false
+                        }
+                    }
+                    on_LiveChanged: if (!tChip._live && tChip.activeFocus)
+                                        tagChips._focusFallback(tChip)
+                    Keys.onPressed: function(event) {
+                        if (!tChip._live) { event.accepted = true; return }
+                        if (event.key === Qt.Key_Space) {
+                            if (!event.isAutoRepeat)
+                                tChip._spaceArmed = true
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Return
+                                   || event.key === Qt.Key_Enter) {
+                            if (!event.isAutoRepeat
+                                    && !tChip._returnArmed) {
+                                tChip._returnArmed = true
+                                tagChips._open(tChip.modelData, false)
+                            }
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                            tChip.focus = false; event.accepted = true
+                        } else {
+                            tagChips._chipKey(tChip, event)
+                        }
+                    }
+                    Keys.onReleased: function(event) {
+                        if (event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter)
+                            tChip._returnArmed = false
+                        if (event.key === Qt.Key_Space) {
+                            var armed = tChip._spaceArmed
+                            tChip._spaceArmed = false
+                            if (armed && tChip._live)
+                                tagChips._open(tChip.modelData, false)
+                            event.accepted = true
+                        }
+                    }
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     Rectangle { visible: tChip.tagHex.length > 0
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         width: 9; height: 9; radius: 4.5
+                        opacity: tChip._live ? 1 : 0.45
                         color: tChip.tagHex }
                     Text { id: tChipText; anchors.left: parent.left
                            anchors.leftMargin: tChip.tagHex.length > 0
@@ -749,7 +1001,8 @@ GlassWindow {
                            text: "#" + tChip.modelData
                            // Tag colour lives on the dot: as text
                            // a yellow tag vanished on the light body.
-                           color: Theme.text
+                           color: tChip._live ? Theme.text
+                                              : Theme.disabledText
                            font.family: Theme.font
                            font.pixelSize: Theme.callout
                            font.weight: Font.DemiBold
@@ -758,38 +1011,125 @@ GlassWindow {
                                            - (tChip.tagHex.length > 0
                                               ? 56 : 42))
                            elide: Text.ElideRight }
+                    GlassTooltip { text: "#" + tChip.modelData
+                        shown: tChip._live && tChipArea.containsMouse
+                               && tChipText.truncated }
                     MouseArea { id: tChipArea; anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: win.folder = "tag:" + tChip.modelData }
-                    GlassIcon { id: tChipX
+                        cursorShape: tChip._live
+                                     ? Qt.PointingHandCursor
+                                     : Qt.ArrowCursor
+                        onClicked: {
+                            if (!tChip._live) return
+                            Theme.noteMouseFocus()
+                            tChip.forceActiveFocus()
+                            tagChips._open(tChip.modelData, true)
+                        } }
+                    Item { id: tChipX
                            anchors.right: parent.right
-                           anchors.rightMargin: 9
+                           anchors.rightMargin: 3
                            anchors.verticalCenter: parent.verticalCenter
-                           name: "x"; width: 11; height: 11
-                           color: tChipX.activeFocus ? Theme.accentText
-                                                     : Theme.muted
-                           activeFocusOnTab: true
-                           Keys.onSpacePressed: tChipX.removeTag()
-                           Keys.onReturnPressed: tChipX.removeTag()
-                           Keys.onEnterPressed: tChipX.removeTag()
-                           function removeTag() {
-                               var r = Notes.removeTag(win.selectedId,
-                                                       tChip.modelData)
-                               if (!r.ok) win.showToast(r.error) }
-                           MouseArea { anchors.fill: parent
-                                       anchors.margins: -6
+                           width: 23; height: 23
+                           readonly property bool _live: tChip._live
+                           property bool _spaceArmed: false
+                           property bool _returnArmed: false
+                           activeFocusOnTab: tChipX._live || tChipX.activeFocus
+                           onActiveFocusChanged: {
+                               if (tChipX.activeFocus)
+                                   Theme.noteFocusArrival()
+                               else {
+                                   tChipX._spaceArmed = false
+                                   tChipX._returnArmed = false
+                               }
+                           }
+                           on_LiveChanged:
+                               if (!tChipX._live && tChipX.activeFocus)
+                                   tagChips._focusFallback(tChip)
+                           Keys.onPressed: function(event) {
+                               if (!tChipX._live) {
+                                   event.accepted = true; return
+                               }
+                               if (event.key === Qt.Key_Space) {
+                                   if (!event.isAutoRepeat)
+                                       tChipX._spaceArmed = true
+                                   event.accepted = true
+                               } else if (event.key === Qt.Key_Return
+                                          || event.key === Qt.Key_Enter) {
+                                   if (!event.isAutoRepeat
+                                       && !tChipX._returnArmed) {
+                                       tChipX._returnArmed = true
+                                       tagChips._remove(tChip, true)
+                                   }
+                                   event.accepted = true
+                               } else if (event.key === Qt.Key_Escape) {
+                                   tChipX.focus = false
+                                   event.accepted = true
+                               } else {
+                                   tagChips._chipKey(tChip, event)
+                               }
+                           }
+                           Keys.onReleased: function(event) {
+                               if (event.key === Qt.Key_Return
+                                       || event.key === Qt.Key_Enter)
+                                   tChip._returnArmed = false
+                               if (event.key === Qt.Key_Space) {
+                                   var armed = tChipX._spaceArmed
+                                   tChipX._spaceArmed = false
+                                   if (armed && tChipX._live)
+                                       tagChips._remove(tChip, true)
+                                   event.accepted = true
+                               }
+                           }
+                           Rectangle { anchors.fill: parent; radius: 11.5
+                               color: (tChipXArea.pressed
+                                       && tChipXArea.containsMouse)
+                                      || tChipX._spaceArmed
+                                      ? Theme.selection
+                                      : tChipXArea.containsMouse
+                                        ? Theme.capsuleHover
+                                        : "transparent"
+                               border.width: tChipX.activeFocus
+                                             && Theme.keyboardNavigation
+                                             ? 2 : 0
+                               border.color: Theme.focusRing
+                               Behavior on color { ColorAnimation {
+                                   duration: Theme.fadeMs } } }
+                           GlassIcon {
+                               anchors.centerIn: parent
+                               name: "x"; width: 11; height: 11
+                               color: !tChipX._live ? Theme.disabledText
+                                    : tChipX.activeFocus
+                                      ? Theme.accentText
+                                      : tChipXArea.containsMouse
+                                        ? Theme.text : Theme.muted }
+                           MouseArea { id: tChipXArea
+                                       anchors.fill: parent
                                        hoverEnabled: true
-                               onClicked: tChipX.removeTag() }
+                               cursorShape: tChipX._live
+                                            ? Qt.PointingHandCursor
+                                            : Qt.ArrowCursor
+                               onClicked: {
+                                   if (!tChipX._live) return
+                                   Theme.noteMouseFocus()
+                                   tagChips._remove(
+                                       tChip,
+                                       tChipX.activeFocus
+                                       || tChip.activeFocus)
+                               } }
                            Accessible.role: Accessible.Button
-                           Accessible.focusable: true
+                           Accessible.focusable: tChipX._live
                            Accessible.name: qsTr("Remove tag %1")
                                .arg(tChip.modelData)
-                           Accessible.onPressAction: tChipX.removeTag() }
+                           Accessible.onPressAction:
+                               if (tChipX._live)
+                                   tagChips._remove(
+                                       tChip, tChipX.activeFocus) }
                     Accessible.role: Accessible.Button
-                    Accessible.focusable: true
+                    Accessible.focusable: tChip._live
                     Accessible.name: qsTr("Tag %1").arg(tChip.modelData)
                     Accessible.onPressAction:
-                        win.folder = "tag:" + tChip.modelData } }
+                        if (tChip._live)
+                            tagChips._open(tChip.modelData, false) } }
             Rectangle { width: 122; height: 26; radius: 13
                 color: Theme.capsule
                 border.width: 1
@@ -798,19 +1138,53 @@ GlassWindow {
                 TextInput { id: tagInput; anchors.fill: parent
                     anchors.leftMargin: 11; anchors.rightMargin: 8
                     verticalAlignment: TextInput.AlignVCenter; clip: true
-                    color: Theme.text; font.family: Theme.font
+                    color: tagChips._inputLive ? Theme.text
+                                               : Theme.disabledText
+                    font.family: Theme.font
                     font.pixelSize: Theme.callout
+                    activeFocusOnTab: tagChips._inputLive || tagInput.activeFocus
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Add tag")
+                    Accessible.focusable: tagChips._inputLive
+                    onActiveFocusChanged:
+                        if (tagInput.activeFocus)
+                            Theme.noteFocusArrival()
+                    Keys.onPressed: function(event) {
+                        if ((event.key === Qt.Key_Return
+                                 || event.key === Qt.Key_Enter)
+                                && event.isAutoRepeat) {
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape) {
+                            if (tagInput.text.length > 0)
+                                tagInput.text = ""
+                            else
+                                tagInput.focus = false
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Down) {
+                            var ss = tagChips._liveSuggs()
+                            if (ss.length > 0) {
+                                ss[0].forceActiveFocus()
+                                event.accepted = true
+                            }
+                        }
+                    }
                     onAccepted: if (win.addTagFromField(text)) text = "" }
                 Text { visible: tagInput.text.length === 0
                        anchors.left: parent.left; anchors.leftMargin: 11
                        anchors.verticalCenter: parent.verticalCenter
-                       text: qsTr("Add tag…"); color: Theme.muted
+                       text: qsTr("Add tag…")
+                       color: tagChips._inputLive ? Theme.muted
+                                                  : Theme.disabledText
                        font.family: Theme.font
                        font.pixelSize: Theme.callout } } }
         // Suggestions: existing tags matching what's typed, minus the
         // ones already on this note. Real tags only, never invented.
+        // Visible while focus is anywhere inside TagChips (field or
+        // a suggestion), so Tab can actually reach a suggestion.
         Flow { width: parent.width; spacing: 6
-            visible: tagInput.activeFocus && tagInput.text.trim().length > 0
+            visible: (tagInput.activeFocus || tagChips._suggFocusCount > 0
+                      || tagChips._suggLatch)
+                     && tagInput.text.trim().length > 0
             Repeater { model: {
                     var t = win.rev
                     var q = tagInput.text.trim().replace(/^#+/, "")
@@ -822,34 +1196,138 @@ GlassWindow {
                             && mine.indexOf(e.name.toLowerCase()) < 0 })
                         .slice(0, 6) }
                 Rectangle { id: sChip; required property var modelData
+                    readonly property bool _live:
+                        sChip.modelData.name.length > 0
+                        && tagChips._chainLive(sChip)
+                    property bool _spaceArmed: false
+                    property bool _returnArmed: false
                     height: 24; radius: 12
-                    color: sChipArea.pressed ? Theme.selection
+                    color: !sChip._live ? Theme.disabledFill
+                         : (sChipArea.pressed && sChipArea.containsMouse)
+                           || sChip._spaceArmed ? Theme.selection
                          : sChipArea.containsMouse ? Theme.hover
                                                    : "transparent"
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
-                    border.width: sChip.activeFocus ? 1 : 1
-                    border.color: sChip.activeFocus ? Theme.focusRing
-                                                    : Theme.hairline
-                    activeFocusOnTab: true
-                    Keys.onSpacePressed: sChip.pick()
-                    Keys.onReturnPressed: sChip.pick()
-                    Keys.onEnterPressed: sChip.pick()
+                    border.width: sChip.activeFocus
+                                  && Theme.keyboardNavigation ? 2 : 1
+                    border.color: sChip.activeFocus
+                                  && Theme.keyboardNavigation
+                                  ? Theme.focusRing : Theme.hairline
+                    activeFocusOnTab: sChip._live || sChip.activeFocus
+                    Component.onCompleted:
+                        tagChips._suggs = tagChips._register(
+                            tagChips._suggs, sChip)
+                    Component.onDestruction: {
+                        if (sChip.activeFocus)
+                            tagChips._suggFocusCount--
+                        tagChips._suggs = tagChips._unregister(
+                            tagChips._suggs, sChip)
+                    }
+                    onActiveFocusChanged: {
+                        if (sChip.activeFocus) {
+                            tagChips._suggFocusCount++
+                            Theme.noteFocusArrival()
+                        } else {
+                            tagChips._suggFocusCount--
+                            sChip._spaceArmed = false
+                            sChip._returnArmed = false
+                        }
+                    }
+                    on_LiveChanged: if (!sChip._live && sChip.activeFocus)
+                                        suggFocusTimer.restart()
+                    Keys.onPressed: function(event) {
+                        if (!sChip._live) { event.accepted = true; return }
+                        if (event.key === Qt.Key_Space) {
+                            if (!event.isAutoRepeat)
+                                sChip._spaceArmed = true
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Return
+                                   || event.key === Qt.Key_Enter) {
+                            if (!event.isAutoRepeat
+                                    && !sChip._returnArmed) {
+                                sChip._returnArmed = true
+                                sChip.pick()
+                            }
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Escape
+                                   || event.key === Qt.Key_Up) {
+                            tagChips._focusInput()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Right
+                                   || event.key === Qt.Key_Down) {
+                            var ss = tagChips._liveSuggs()
+                            var n = ss.indexOf(sChip) + 1
+                            if (n < ss.length) ss[n].forceActiveFocus()
+                            event.accepted = true
+                        } else if (event.key === Qt.Key_Left) {
+                            var ls = tagChips._liveSuggs()
+                            var m = ls.indexOf(sChip) - 1
+                            if (m >= 0) ls[m].forceActiveFocus()
+                            else tagChips._focusInput()
+                            event.accepted = true
+                        }
+                    }
+                    Keys.onReleased: function(event) {
+                        if (event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter)
+                            tChip._returnArmed = false
+                        if (event.key === Qt.Key_Space) {
+                            var armed = sChip._spaceArmed
+                            sChip._spaceArmed = false
+                            if (armed && sChip._live) sChip.pick()
+                            event.accepted = true
+                        }
+                    }
                     function pick() {
-                        if (win.addTagFromField(sChip.modelData.name))
-                            tagInput.text = "" }
-                    width: sChipText.implicitWidth + 22
-                    Text { id: sChipText; anchors.centerIn: parent
+                        if (sChip._live)
+                            tagChips._pickSuggestion(sChip.modelData.name)
+                    }
+                    width: Math.min(sChipText.implicitWidth
+                                    + (sChip.modelData.color ? 40 : 22),
+                                    tagChips.width)
+                    Rectangle { visible: !!sChip.modelData.color
+                        anchors.left: parent.left; anchors.leftMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 8; height: 8; radius: 4
+                        opacity: sChip._live ? 1 : 0.45
+                        color: sChip.modelData.color
+                               ? sChip.modelData.color : "transparent" }
+                    Text { id: sChipText
+                           anchors.left: parent.left
+                           anchors.leftMargin: sChip.modelData.color
+                                               ? 22 : 11
+                           anchors.verticalCenter: parent.verticalCenter
                            text: "#" + sChip.modelData.name
-                           color: sChip.modelData.color
-                                  ? sChip.modelData.color : Theme.muted
+                           // Colour on the dot, text stays readable
+                           // (same rule as chips; yellow vanished
+                           // on the light body as suggestion text).
+                           color: sChip._live ? Theme.text
+                                              : Theme.disabledText
                            font.family: Theme.font
-                           font.pixelSize: Theme.callout }
+                           font.pixelSize: Theme.callout
+                           width: Math.min(implicitWidth,
+                                           tagChips.width
+                                           - (sChip.modelData.color
+                                              ? 40 : 22))
+                           elide: Text.ElideRight }
+                    GlassTooltip { text: "#" + sChip.modelData.name
+                        shown: sChip._live && sChipArea.containsMouse
+                               && sChipText.truncated }
                     MouseArea { id: sChipArea; anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: sChip.pick() }
+                        cursorShape: sChip._live
+                                     ? Qt.PointingHandCursor
+                                     : Qt.ArrowCursor
+                        onPressed: tagChips._suggLatch = true
+                        onReleased: tagChips._suggLatch = false
+                        onCanceled: tagChips._suggLatch = false
+                        onClicked: {
+                            Theme.noteMouseFocus()
+                            sChip.pick()
+                        } }
                     Accessible.role: Accessible.Button
-                    Accessible.focusable: true
+                    Accessible.focusable: sChip._live
                     Accessible.name: qsTr("Add tag %1")
                         .arg(sChip.modelData.name)
                     Accessible.onPressAction: sChip.pick() } } }

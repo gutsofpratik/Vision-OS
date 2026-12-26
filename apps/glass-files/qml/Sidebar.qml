@@ -60,38 +60,236 @@ GlassSidebar {
         property var destModel: null
         property var handler: null
         signal clicked()
+        readonly property bool isDropRow: true
+        // An empty label (e.g. a standardPath-derived name gone
+        // blank) is inert: never tabbable, fireable or spoken
+        // (batch349 F3).
+        readonly property bool _valid:
+            dropRow.label.trim().length > 0
+        // Ancestor visible/enabled walk (batch349 F4): closing
+        // the sidebar or disabling an ancestor gates focus,
+        // activation, drop, ink and AT, releases held focus.
+        property bool _live: true
+        property bool _ready: false
+        readonly property bool _usable: dropRow._valid
+                                        && dropRow._live
+        property bool _tabFlag: true
+        property bool _keyHeld: false
+        property int _heldKey: 0
+        property string _typeBuf: ""
         width: parent ? parent.width : 200
         height: Theme.sidebarRow
+        function _computeLive() {
+            var it = dropRow
+            while (it) {
+                if (!it.visible || !it.enabled) return false
+                it = it.parent
+            }
+            return true
+        }
+        function _refreshLive() {
+            dropRow._live = dropRow._computeLive()
+        }
+        property var _liveWatched: []
+        function _rewireLive() {
+            for (var n = 0; n < dropRow._liveWatched.length; n++) {
+                dropRow._liveWatched[n].visibleChanged
+                    .disconnect(dropRow._refreshLive)
+                dropRow._liveWatched[n].enabledChanged
+                    .disconnect(dropRow._refreshLive)
+            }
+            dropRow._liveWatched = []
+            var it = dropRow
+            while (it) {
+                it.visibleChanged.connect(dropRow._refreshLive)
+                it.enabledChanged.connect(dropRow._refreshLive)
+                dropRow._liveWatched.push(it)
+                it = it.parent
+            }
+            dropRow._refreshLive()
+        }
+        function _syncTab() {
+            if (!dropRow._usable) {
+                dropRow._keyHeld = false; dropRow._heldKey = 0
+                if (dropRow.activeFocus) dropRow.focus = false
+            }
+            dropRow._tabFlag = dropRow._usable
+        }
+        on_UsableChanged: if (dropRow._ready) dropRow._syncTab()
+        onParentChanged: if (dropRow._ready) dropRow._rewireLive()
+        Component.onCompleted: {
+            dropRow._rewireLive(); dropRow._ready = true
+            dropRow._syncTab()
+        }
+        Component.onDestruction: {
+            for (var n = 0; n < dropRow._liveWatched.length; n++) {
+                dropRow._liveWatched[n].visibleChanged
+                    .disconnect(dropRow._refreshLive)
+                dropRow._liveWatched[n].enabledChanged
+                    .disconnect(dropRow._refreshLive)
+            }
+        }
+        onActiveFocusChanged: {
+            if (dropRow.activeFocus) Theme.noteFocusArrival()
+            else { dropRow._keyHeld = false; dropRow._heldKey = 0 }
+        }
+        function activate() {
+            if (dropRow._usable) dropRow.clicked()
+        }
+        // Roving focus (mac sidebar grammar, batch349 F1):
+        // Up/Down/Home/End over visible usable sidebar rows
+        // (DropRows plus the volume/tag/saved-search rows in
+        // the same Column), clamped, selection follows focus
+        // on DropRows; other rows keep their own Space/Return.
+        function _rows() {
+            var out = []
+            if (!dropRow.parent) return out
+            var kids = dropRow.parent.children
+            for (var i = 0; i < kids.length; ++i) {
+                var c = kids[i]
+                if (c.isDropRow) {
+                    if (c._valid && c._computeLive()) out.push(c)
+                } else if (c.activeFocusOnTab && c.visible
+                           && c.enabled && c.height > 0)
+                    out.push(c)
+            }
+            return out
+        }
+        function _go(target) {
+            if (target && target !== dropRow) {
+                target.forceActiveFocus()
+                if (target.isDropRow) target.activate()
+            }
+        }
+        function _move(dir) {
+            var rows = dropRow._rows()
+            var idx = rows.indexOf(dropRow)
+            if (idx < 0 || rows.length === 0) return
+            if (dir === 0) dropRow._go(rows[0])
+            else if (dir === 2) dropRow._go(rows[rows.length - 1])
+            else if (dir < 0 && idx > 0) dropRow._go(rows[idx - 1])
+            else if (dir > 0 && idx < rows.length - 1)
+                dropRow._go(rows[idx + 1])
+        }
+        Timer { id: typeTimer; interval: 800
+                onTriggered: dropRow._typeBuf = "" }
+        function _typeAhead(ch) {
+            dropRow._typeBuf += ch.toLowerCase()
+            typeTimer.restart()
+            var rows = dropRow._rows()
+            var idx = rows.indexOf(dropRow)
+            for (var n = 1; n <= rows.length; ++n) {
+                var c = rows[(idx + n) % rows.length]
+                if (c.isDropRow && c.label.toLowerCase()
+                        .indexOf(dropRow._typeBuf) === 0) {
+                    dropRow._go(c); return
+                }
+            }
+        }
+        // Space/Return/Enter arm on press, fire once on
+        // release; auto-repeat never, Esc cancels (F1).
+        activeFocusOnTab: dropRow._tabFlag
+        Keys.onPressed: event => {
+            Theme.noteKeyboard()
+            if (!dropRow._usable) return
+            if (event.key === Qt.Key_Up) dropRow._move(-1)
+            else if (event.key === Qt.Key_Down) dropRow._move(1)
+            else if (event.key === Qt.Key_Home) dropRow._move(0)
+            else if (event.key === Qt.Key_End) dropRow._move(2)
+            else if (event.key === Qt.Key_Escape
+                     && dropRow._keyHeld) {
+                dropRow._keyHeld = false; dropRow._heldKey = 0
+            } else if (event.key === Qt.Key_Space
+                    || event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                if (!event.isAutoRepeat && !dropRow._keyHeld) {
+                    dropRow._keyHeld = true
+                    dropRow._heldKey = event.key
+                }
+            } else if (event.text.length === 1
+                    && event.text.charCodeAt(0) > 32
+                    && !(event.modifiers
+                         & (Qt.ControlModifier | Qt.AltModifier
+                            | Qt.MetaModifier))) {
+                dropRow._typeAhead(event.text)
+            } else return
+            event.accepted = true
+        }
+        Keys.onReleased: event => {
+            if (dropRow._keyHeld && event.key === dropRow._heldKey) {
+                dropRow._keyHeld = false; dropRow._heldKey = 0
+                event.accepted = true
+                if (!event.isAutoRepeat) dropRow.activate()
+            }
+        }
         // Finder selection grammar (video 03:51): pale pill +
-        // blue glyph + blue semibold label. Local row because the
-        // shared SidebarItem greys the selected label.
-        Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
-            color: dropRow.selected ? Theme.sidebarSelection
-                 : rowArea.pressed ? Theme.sidebarSelection
-                 : rowArea.containsMouse ? Theme.hover : "transparent"
-            Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
+        // blue glyph + blue semibold label. Local row because
+        // the shared SidebarItem greys the selected label.
+        // Selected hover/press deepens like volume/tag rows;
+        // drag-off drops the pressed paint (batch349 F2).
+        Rectangle { id: pill; anchors.fill: parent
+            radius: Theme.sidebarRowRadius
+            readonly property bool _hot: rowArea.containsMouse
+                                         || dropRow._keyHeld
+            color: !dropRow._usable
+                 ? (dropRow.selected ? Theme.disabledCapsule
+                                     : "transparent")
+                 : dropRow.selected
+                 ? (pill._hot ? Theme.sidebarSelectionHover
+                              : Theme.sidebarSelection)
+                 : (dropRow._keyHeld
+                    || (rowArea.pressed && rowArea.containsMouse))
+                 ? Theme.sidebarSelection
+                 : rowArea.containsMouse ? Theme.hover
+                                         : "transparent"
+            // Focus ring only for keyboard navigation; no
+            // constant black hairline (batch349 F1).
+            border.width: dropRow.activeFocus && dropRow._usable
+                          && Theme.keyboardNavigation
+                          ? Theme.focusRingWidth : 0
+            border.color: Theme.focusRing
+            Behavior on color {
+                ColorAnimation { duration: Theme.sidebarFadeMs } }
             GlassIcon { anchors.left: parent.left
+                // Glyph collapses on narrow rows so the label
+                // keeps usable width (batch349 F3).
+                visible: dropRow.width >= 90
                 anchors.leftMargin: Theme.sidebarPad
                 anchors.verticalCenter: parent.verticalCenter
                 name: dropRow.icon; width: Theme.sidebarGlyph
                 height: Theme.sidebarGlyph
-                color: dropRow.selected ? Theme.accent : Theme.muted }
-            Text { anchors.left: parent.left
-                anchors.leftMargin: Theme.sidebarLabelX
+                color: !dropRow._usable ? Theme.disabledGlyph
+                     : dropRow.selected ? Theme.accent
+                                        : Theme.muted }
+            Text { id: labelText; anchors.left: parent.left
+                anchors.leftMargin: dropRow.width >= 90
+                                    ? Theme.sidebarLabelX
+                                    : Theme.sidebarPad
                 anchors.right: parent.right; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight; text: dropRow.label
-                color: dropRow.selected ? Theme.accent : Theme.text
-                font.family: Theme.font; font.pixelSize: Theme.fontSize
+                color: !dropRow._usable ? Theme.disabledText
+                     : dropRow.selected ? Theme.accent : Theme.text
+                font.family: Theme.font
+                font.pixelSize: Theme.fontSize
                 font.weight: dropRow.selected ? Font.DemiBold
                                               : Font.Medium }
             MouseArea { id: rowArea; anchors.fill: parent
-                hoverEnabled: true; onClicked: dropRow.clicked() }
-            Accessible.role: Accessible.ListItem
-            Accessible.name: dropRow.label
-            Accessible.selected: dropRow.selected
-            Accessible.onPressAction: dropRow.clicked() }
-        Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
+                enabled: dropRow._usable
+                hoverEnabled: dropRow._usable
+                cursorShape: Qt.ArrowCursor // mac sidebar arrow
+                onClicked: {
+                    Theme.noteMouseFocus()
+                    if (!dropRow.activeFocus)
+                        dropRow.forceActiveFocus()
+                    dropRow.activate()
+                } } }
+        // Truncated labels name themselves on hover (F3).
+        GlassTooltip { text: dropRow.label
+                       shown: rowArea.containsMouse
+                              && labelText.truncated }
+        Rectangle { anchors.fill: parent
+            radius: Theme.sidebarRowRadius
             color: "transparent"
             visible: rowDrop.containsDrag
             border.width: 2; border.color: Theme.focusRing }
@@ -105,8 +303,16 @@ GlassSidebar {
                     && root.springLoader.pendingPath === dropRow.dest
                     && root.springLoader.pendingModel
                        === dropRow.destModel }
+        // performDrop can return "mixed" (some copy, some
+        // move): promise both, never plain Copy (batch349 F5).
+        function _dropAction(a) {
+            return a === "move" ? Qt.MoveAction
+                 : a === "mixed" ? (Qt.CopyAction | Qt.MoveAction)
+                                 : Qt.CopyAction
+        }
         DropArea { id: rowDrop; anchors.fill: parent
-            enabled: dropRow.dest.length > 0; keys: ["text/uri-list"]
+            enabled: dropRow.dest.length > 0 && dropRow._usable
+            keys: ["text/uri-list"]
             onExited: if (root.springLoader)
                           root.springLoader.disarm(dropRow.dest,
                                                   dropRow.destModel)
@@ -115,7 +321,7 @@ GlassSidebar {
                     ? dropRow.handler("probe", drag, dropRow.dest,
                                       dropRow.destModel) : ""
                 if (a.length > 0) {
-                    drag.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
+                    drag.accept(dropRow._dropAction(a))
                     if (root.springLoader)
                         root.springLoader.arm(dropRow.dest,
                                               dropRow.destModel)
@@ -126,8 +332,14 @@ GlassSidebar {
                     ? dropRow.handler("drop", drop, dropRow.dest,
                                       dropRow.destModel) : ""
                 if (a.length > 0)
-                    drop.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
+                    drop.accept(dropRow._dropAction(a))
                 else drop.accepted = false } }
+        Accessible.role: Accessible.ListItem
+        Accessible.name: dropRow._valid ? dropRow.label : ""
+        Accessible.description: dropRow.dest
+        Accessible.selected: dropRow.selected
+        Accessible.focusable: dropRow._usable
+        Accessible.onPressAction: dropRow.activate()
     }
     Flickable { id: sideFlick; anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 64

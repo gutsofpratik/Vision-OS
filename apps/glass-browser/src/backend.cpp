@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -19,12 +20,70 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
-QVariantList loadList(const QString& name) {
+QJsonArray loadArray(const QString& name) {
     QFile f(dataFile(name));
     if (!f.open(QIODevice::ReadOnly)) return {};
     QJsonParseError e; auto doc = QJsonDocument::fromJson(f.readAll(), &e);
     if (e.error != QJsonParseError::NoError || !doc.isArray()) return {};
-    return doc.array().toVariantList();
+    return doc.array();
+}
+QString newId(); // defined below saveList
+// Stored-state normalisation (backend batch338): loadList used to
+// hand the raw JSON array to QML, so drifted entries (non-object,
+// missing/blank/wrong-typed url or title, duplicate or non-string
+// ids) showed as blank rows, Remove deleted the first row sharing
+// a duplicated id instead of the clicked one, history ignored the
+// 200 cap openInput enforces, and the next persist() wrote every
+// invented row back canonically. Only rows the app itself could
+// have written load now: object with a non-empty string url
+// (trimmed); title/input fall back to the url like addBookmark;
+// ids are regenerated when missing, wrong-typed or duplicated so
+// removeBookmark always hits the exact row.
+constexpr int kMaxBookmarks = 10000;
+constexpr int kMaxHistory = 200;
+QString storedId(const QJsonObject& obj, QSet<QString>& seen) {
+    QString id = obj.value(QStringLiteral("id")).toString().trimmed();
+    if (id.isEmpty() || seen.contains(id)) id = newId();
+    seen.insert(id);
+    return id;
+}
+QString storedText(const QJsonObject& obj, const QString& key) {
+    const QJsonValue v = obj.value(key);
+    return v.isString() ? v.toString().trimmed() : QString();
+}
+QVariantList loadBookmarks() {
+    QVariantList out;
+    QSet<QString> seen;
+    for (const QJsonValue& v : loadArray(QStringLiteral("bookmarks.json"))) {
+        if (out.size() >= kMaxBookmarks) break;
+        if (!v.isObject()) continue;
+        const QJsonObject obj = v.toObject();
+        const QString url = storedText(obj, QStringLiteral("url"));
+        if (url.isEmpty()) continue;
+        const QString title = storedText(obj, QStringLiteral("title"));
+        out << QVariantMap{{QStringLiteral("id"), storedId(obj, seen)},
+            {QStringLiteral("title"), title.isEmpty() ? url : title},
+            {QStringLiteral("url"), url}};
+    }
+    return out;
+}
+QVariantList loadHistory() {
+    QVariantList out;
+    QSet<QString> seen;
+    for (const QJsonValue& v : loadArray(QStringLiteral("history.json"))) {
+        if (out.size() >= kMaxHistory) break;
+        if (!v.isObject()) continue;
+        const QJsonObject obj = v.toObject();
+        const QString url = storedText(obj, QStringLiteral("url"));
+        if (url.isEmpty()) continue;
+        const QString input = storedText(obj, QStringLiteral("input"));
+        out << QVariantMap{{QStringLiteral("id"), storedId(obj, seen)},
+            {QStringLiteral("input"), input.isEmpty() ? url : input},
+            {QStringLiteral("url"), url},
+            {QStringLiteral("when"),
+             storedText(obj, QStringLiteral("when"))}};
+    }
+    return out;
 }
 bool saveList(const QString& name, const QVariantList& list) {
     QFile f(dataFile(name));
@@ -159,8 +218,8 @@ bool openUrlTrustedHandler(const QUrl& url) {
 } // namespace
 
 BrowserBackend::BrowserBackend(QObject* parent) : QObject(parent) {
-    m_bookmarks = loadList(QStringLiteral("bookmarks.json"));
-    m_history = loadList(QStringLiteral("history.json"));
+    m_bookmarks = loadBookmarks();
+    m_history = loadHistory();
     const bool historyTrimmed = m_history.size() > kMaxHistory;
     while (m_history.size() > kMaxHistory) m_history.removeLast();
     // Share-sheet / x-scheme-handler intake: a URL argument is
@@ -176,6 +235,7 @@ BrowserBackend::BrowserBackend(QObject* parent) : QObject(parent) {
                 {QStringLiteral("input"), cleaned},
                 {QStringLiteral("url"), cleaned},
                 {QStringLiteral("when"),
+            while (m_history.size() > kMaxHistory) m_history.removeLast();
                  QDateTime::currentDateTime().toString(Qt::ISODate)}});
             while (m_history.size() > kMaxHistory) m_history.removeLast();
             persist();
@@ -242,6 +302,10 @@ void BrowserBackend::addBookmark(const QString& title, const QString& url) {
     }
     if (cleaned.isEmpty()) {
         m_error = QStringLiteral("A bookmark needs an http, https or file address.");
+        emit changed(); return;
+    }
+    if (m_bookmarks.size() >= kMaxBookmarks) {
+        m_error = QStringLiteral("Bookmarks are full (10000). Remove one first.");
         emit changed(); return;
     }
     m_bookmarks << QVariantMap{{QStringLiteral("id"), newId()},

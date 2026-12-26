@@ -26,7 +26,7 @@ mirror when `scrcpy` is installed (Android over USB).
 No daemon / no device states say exactly that; nothing is
 ever shown fake-connected.
 
-Harness hooks (inert unless set, same pattern as the shell):
+Harness hooks (only under `GLASS_MIRROR_TEST_HARNESS=1`, temp paths only):
 `GLASS_MIRROR_KDECONNECT_CLI`, `GLASS_MIRROR_CONFIG_DIR`.
 
 Tests: `tests/mirror-test.py` (guard, 50+ checks).

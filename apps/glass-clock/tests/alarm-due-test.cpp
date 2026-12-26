@@ -3,6 +3,9 @@
 // minute both fire, fired/disabled/wrong-day alarms do not.
 #include "alarmstore.h"
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <cstdio>
 
 static int checks = 0, failures = 0;
@@ -59,6 +62,67 @@ int main(int argc, char** argv) {
     expect(GlassAlarm::dueAlarmIds(nearTerm, soon, {})
                == QStringList({QStringLiteral("n")}),
            "near-term alarm due now");
+
+    // Stored-state coercion (backend328): the writer only stores a
+    // real bool for enabled, and glass-alarmd reads it strictly
+    // (QJsonValue::toBool). A hand-edited / foreign alarms.json
+    // with enabled "true"/1/"1"/2 must not read as on in the app
+    // (toggle, nextAlarm, in-app due check) while the daemon
+    // reads it off and never rings with Clock closed.
+    QVariantList coerced;
+    const QVariant wrong[] = {QStringLiteral("true"), 1,
+                              QStringLiteral("1"), 2, true, false,
+                              QStringLiteral("false"), 0};
+    const char* wrongIds[] = {"s1", "n1", "s2", "n2",
+                              "real-on", "real-off", "s3", "n0"};
+    for (int i = 0; i < 8; ++i) {
+        QVariantMap m = alarm(wrongIds[i], "07:30", false, "");
+        m[QStringLiteral("enabled")] = wrong[i];
+        coerced << m;
+    }
+    expect(GlassAlarm::dueAlarmIds(coerced, now, {})
+               == QStringList({QStringLiteral("real-on")}),
+           "only real-bool enabled is due, wrong-typed reads off");
+
+    // App/daemon agreement on the same stored file: loadAlarms
+    // (daemon) and the app-side normalization must agree row by
+    // row, extra fields preserved, canonical bool persisted.
+    QTemporaryDir tmp;
+    expect(tmp.isValid(), "temp dir for stored alarms");
+    const QString path = tmp.path() + QStringLiteral("/alarms.json");
+    QFile seed(path);
+    expect(seed.open(QIODevice::WriteOnly | QIODevice::Truncate),
+           "seed alarms.json written");
+    seed.write(R"([
+      {"id":"s1","time":"07:30","label":"str","enabled":"true","days":"","extra":9},
+      {"id":"n1","time":"07:30","label":"num","enabled":1,"days":""},
+      {"id":"real-on","time":"07:30","label":"on","enabled":true,"days":""},
+      {"id":"real-off","time":"07:30","label":"off","enabled":false,"days":""}
+    ])");
+    seed.close();
+    QList<GlassAlarm::Alarm> daemon;
+    expect(GlassAlarm::loadAlarms(path, daemon) && daemon.size() == 4,
+           "daemon loads stored alarms");
+    QFile raw(path);
+    raw.open(QIODevice::ReadOnly);
+    const QVariantList stored = QJsonDocument::fromJson(raw.readAll())
+                                    .array().toVariantList();
+    const QVariantList normalized =
+        GlassAlarm::normalizeStoredAlarms(stored);
+    bool agree = normalized.size() == daemon.size();
+    for (int i = 0; agree && i < daemon.size(); ++i) {
+        const QVariant en = normalized.at(i).toMap()
+                                .value(QStringLiteral("enabled"));
+        agree = en.metaType().id() == QMetaType::Bool
+            && en.toBool() == daemon.at(i).enabled;
+    }
+    expect(agree, "app normalization agrees with daemon enabled");
+    expect(normalized.at(0).toMap().value(QStringLiteral("extra")).toInt()
+               == 9,
+           "unknown extra field preserved");
+    expect(GlassAlarm::dueAlarmIds(normalized, now, {})
+               == QStringList({QStringLiteral("real-on")}),
+           "normalized stored alarms due only when real-on");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

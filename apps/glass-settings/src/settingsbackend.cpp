@@ -8881,10 +8881,34 @@ void SettingsBackend::exportSettings() {
     QSettings shared(QStringLiteral("GlassOS"),
                      QStringLiteral("glass-ui"));
     dump(tr("Shared personalisation (shell + lock screen)"), shared);
-    QString error;
-    if (!writeTextFile(path, out, error)) {
+    // Security batch341: the export name is fixed and
+    // predictable in Documents, where shared/downloaded files
+    // land. A planted symlink there was written through
+    // (Truncate follows the link, overwriting its target with
+    // the settings dump; a dangling link created its target),
+    // and a FIFO blocked the export in open() forever. Refuse
+    // anything that is not a regular file, link itself left in
+    // place, and write a regular export atomically via
+    // QSaveFile (size-checked; its rename also cannot follow a
+    // link swapped in after the check).
+    const QFileInfo existing(path);
+    if (existing.isSymLink()
+        || (existing.exists() && !existing.isFile())) {
         m_exportStatus.clear();
-        wiredFail(error);
+        wiredFail(tr("Writing %1 failed: that name is not a "
+                     "regular file, so no settings were "
+                     "exported. Move it aside and try again.")
+                      .arg(path));
+        return;
+    }
+    const QByteArray bytes = out.toUtf8();
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)
+        || f.write(bytes) != bytes.size() || !f.commit()) {
+        f.cancelWriting();
+        m_exportStatus.clear();
+        wiredFail(tr("Writing %1 failed: %2")
+                      .arg(path, f.errorString()));
         return;
     }
     m_exportStatus = path;

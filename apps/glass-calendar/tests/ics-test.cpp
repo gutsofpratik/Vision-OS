@@ -8,6 +8,7 @@
 #include "backend.h"
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <cstdio>
@@ -73,6 +74,30 @@ int main(int argc, char* argv[]) {
                      == dir + "/cal 2.ics"
               && readAll(dir + "/cal.ics") == body,
           "second export takes the next name, never overwrites");
+
+    // batch321 icslink: planted DANGLING symlinks at the export
+    // name and its " 2" successor occupy those names. NewOnly
+    // rightly refuses to write through them, but exists()
+    // follows the link and reads them as free, so the export
+    // used to fail outright instead of taking the next name.
+    const QString outside1 = dir + "/outside1.ics";
+    const QString outside2 = dir + "/outside2.ics";
+    check(QFile::link(outside1, dir + "/link.ics")
+              && QFile::link(outside2, dir + "/link 2.ics"),
+          "batch321 dangling export-name symlinks planted");
+    const QVariantMap expLink = b.exportIcs(dir + "/link.ics").toMap();
+    check(expLink.value(QStringLiteral("ok")).toBool()
+              && expLink.value(QStringLiteral("path")).toString()
+                     == dir + "/link 3.ics"
+              && readAll(dir + "/link 3.ics").contains(
+                     QStringLiteral("BEGIN:VCALENDAR")),
+          "batch321 export skips dangling symlinks to next name: "
+              + expLink.value(QStringLiteral("error")).toString());
+    check(!QFileInfo::exists(outside1)
+              && !QFileInfo::exists(outside2)
+              && QFileInfo(dir + "/link.ics").isSymLink()
+              && QFileInfo(dir + "/link 2.ics").isSymLink(),
+          "batch321 link targets never created, links untouched");
 
     // Wipe and restore from the file.
     QStringList ids;

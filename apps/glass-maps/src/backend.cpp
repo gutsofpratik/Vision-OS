@@ -11,6 +11,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVariantMap>
+#include <cmath>
 
 namespace {
 // Handler opens (security batch66): QDesktopServices openUrl
@@ -99,13 +100,39 @@ void MapsBackend::load() {
     QFile f(storePath());
     if (!f.open(QIODevice::ReadOnly)) return; // first run: no pins yet
     QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    // Backend batch333: load applies the same rules validate()/
+    // addPin() apply. toString()/toDouble() on drifted values
+    // invented pins the UI could never create (non-object, empty
+    // or non-string name, string/bool/null/missing coordinates
+    // -> empty name at 0,0; out-of-range kept verbatim), showed
+    // and opened them, then save() persisted them canonically.
+    // Only a real stored pin loads: object, non-empty string
+    // name, finite in-range JSON-number coordinates. A
+    // wrong-typed note loads empty (same as absent), pin kept.
+    // The sidebar Repeater instantiates every pin, so the
+    // stored list is capped like other stored lists.
+    constexpr int kMaxStoredPins = 10000;
     for (const QJsonValue& v : arr) {
-        QJsonObject o = v.toObject();
+        if (m_pins.size() >= kMaxStoredPins) break;
+        if (!v.isObject()) continue;
+        const QJsonObject o = v.toObject();
+        const QJsonValue name = o.value(QStringLiteral("name"));
+        const QJsonValue lat = o.value(QStringLiteral("lat"));
+        const QJsonValue lon = o.value(QStringLiteral("lon"));
+        const QJsonValue note = o.value(QStringLiteral("note"));
+        if (!name.isString() || name.toString().trimmed().isEmpty())
+            continue;
+        if (!lat.isDouble() || !lon.isDouble()) continue;
+        const double la = lat.toDouble();
+        const double lo = lon.toDouble();
+        if (!std::isfinite(la) || la < -90.0 || la > 90.0) continue;
+        if (!std::isfinite(lo) || lo < -180.0 || lo > 180.0) continue;
         m_pins << QVariantMap{
-            {QStringLiteral("name"), o.value(QStringLiteral("name")).toString()},
-            {QStringLiteral("lat"), o.value(QStringLiteral("lat")).toDouble()},
-            {QStringLiteral("lon"), o.value(QStringLiteral("lon")).toDouble()},
-            {QStringLiteral("note"), o.value(QStringLiteral("note")).toString()}};
+            {QStringLiteral("name"), name.toString().trimmed()},
+            {QStringLiteral("lat"), la},
+            {QStringLiteral("lon"), lo},
+            {QStringLiteral("note"),
+             note.isString() ? note.toString().trimmed() : QString()}};
     }
 }
 
