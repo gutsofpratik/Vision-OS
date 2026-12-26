@@ -273,6 +273,29 @@ int main(int argc, char** argv) {
                   .replacement
               == pipeTsv,
           "escaped pipe cells round-trip");
+    // Quoted CSV fields (batch1053): a comma or doubled quote
+    // inside quotes is cell text, not a separator/quote pair,
+    // and quoted edge spaces survive; naive split tore these.
+    check(op(QStringLiteral("name,note\n\"Smith, John\",\"said \"\"hi\"\"\""),
+             QStringLiteral("table-convert"))
+                  .replacement
+              == QStringLiteral("| name | note |\n| --- | --- |\n"
+                                "| Smith, John | said \"hi\" |"),
+          "quoted csv comma and doubled quotes");
+    check(op(QStringLiteral("a,b\n\" x \",2"),
+             QStringLiteral("table-convert"))
+                  .replacement
+                  .contains(QStringLiteral("|  x  | 2 |")),
+          "quoted csv edge spaces kept");
+    check(op(QStringLiteral("a,b\n\"one\ntwo\",2"),
+             QStringLiteral("table-convert"))
+                  .replacement
+                  .contains(QStringLiteral("| one<br>two | 2 |")),
+          "quoted csv embedded newline");
+    check(!op(QStringLiteral("a,b\n\"unterminated,2"),
+              QStringLiteral("table-convert"))
+               .ok,
+          "unterminated csv quote refused");
 
     // Epoch <-> ISO (seconds, milliseconds, naive as UTC).
     check(op(QStringLiteral("1700000000"),

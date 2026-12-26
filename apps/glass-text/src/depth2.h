@@ -610,9 +610,108 @@ inline EditResult tableConvert(const QString& text, int selStart,
             ? QLatin1Char('\t') : QLatin1Char(',');
         QList<QStringList> rows;
         int cols = 0;
-        for (const QString& line : lines) {
-            rows.append(cellsOf(line, sep));
-            cols = std::max(cols, int(rows.last().size()));
+        if (sep == QLatin1Char(',')) {
+            // Backend batch1053: CSV was split on every comma,
+            // so a quoted field ("Smith, John", "said ""hi""",
+            // a field spanning lines) tore into extra cells
+            // and shifted every later column. Parse quoted
+            // fields properly: commas/newlines inside quotes
+            // are cell text, "" is one quote, quoted edge
+            // spaces survive; unquoted cells trim as before.
+            // An unterminated quote refuses instead of
+            // silently mangling the table.
+            QStringList row;
+            QString cell;
+            bool quotedCell = false;
+            auto endCell = [&]() {
+                row.append(quotedCell ? cell : cell.trimmed());
+                cell.clear();
+                quotedCell = false;
+            };
+            int i = 0;
+            while (i < in.size()) {
+                // Field start: optional spaces, then a quote
+                // opens a quoted field.
+                int j = i;
+                while (j < in.size()
+                       && (in[j] == QLatin1Char(' ')
+                           || in[j] == QLatin1Char('\t')))
+                    j++;
+                if (j < in.size() && in[j] == QLatin1Char('"')) {
+                    quotedCell = true;
+                    j++;
+                    bool closed = false;
+                    while (j < in.size()) {
+                        if (in[j] == QLatin1Char('"')) {
+                            if (j + 1 < in.size()
+                                && in[j + 1] == QLatin1Char('"')) {
+                                cell += QLatin1Char('"');
+                                j += 2;
+                            } else {
+                                closed = true;
+                                j++;
+                                break;
+                            }
+                        } else if (in[j] == QLatin1Char('\r')
+                                   && j + 1 < in.size()
+                                   && in[j + 1]
+                                          == QLatin1Char('\n')) {
+                            cell += QLatin1Char('\n');
+                            j += 2;
+                        } else {
+                            cell += in[j++];
+                        }
+                    }
+                    if (!closed) {
+                        r.ok = false;
+                        r.error = QStringLiteral(
+                            "unterminated quoted CSV field — "
+                            "close the quote and try again");
+                        return r;
+                    }
+                    i = j;
+                    // Lenient tail after the closing quote
+                    // (spaces, then anything up to the
+                    // separator is kept, not dropped).
+                    while (i < in.size()
+                           && in[i] != QLatin1Char(',')
+                           && in[i] != QLatin1Char('\n')) {
+                        if (in[i] != QLatin1Char(' ')
+                            && in[i] != QLatin1Char('\t')
+                            && in[i] != QLatin1Char('\r'))
+                            cell += in[i];
+                        i++;
+                    }
+                } else {
+                    while (i < in.size()
+                           && in[i] != QLatin1Char(',')
+                           && in[i] != QLatin1Char('\n')) {
+                        if (in[i] != QLatin1Char('\r'))
+                            cell += in[i];
+                        i++;
+                    }
+                }
+                if (i < in.size() && in[i] == QLatin1Char(',')) {
+                    endCell();
+                    i++;
+                    if (i == in.size()) endCell(); // trailing ,
+                } else {
+                    endCell();
+                    if (i < in.size()) i++; // the newline
+                    rows.append(row);
+                    row.clear();
+                }
+            }
+            if (!row.isEmpty()) rows.append(row);
+            r.lineCount = int(rows.size());
+            r.affected = r.lineCount;
+            for (const QStringList& rw : rows)
+                cols = std::max(cols, int(rw.size()));
+        } else {
+            for (const QString& line : lines) {
+                rows.append(cellsOf(line, sep));
+                cols = std::max(cols, int(rows.last().size()));
+            }
         }
         if (cols < 2) {
             r.ok = false;
@@ -633,6 +732,11 @@ inline EditResult tableConvert(const QString& text, int selStart,
                           QStringLiteral("\\\\"));
                 c.replace(QLatin1Char('|'),
                           QStringLiteral("\\|"));
+                // A quoted CSV field may span lines; a
+                // Markdown row cannot, so the break shows
+                // as <br> instead of tearing the row.
+                c.replace(QLatin1Char('\n'),
+                          QStringLiteral("<br>"));
             }
             out.append(QStringLiteral("| ")
                        + cells.join(QStringLiteral(" | "))
