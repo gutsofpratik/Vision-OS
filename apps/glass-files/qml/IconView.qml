@@ -124,13 +124,20 @@ Item {
     function ensureVisible(row) {
         if (groupedGrid.grouped) groupedGrid.ensureVisible(row)
         else grid.positionViewAtIndex(row, GridView.Contain) }
+    readonly property bool groupedActive: groupedGrid.grouped
+    // Visual vertical step in grouped mode (batch704 F4):
+    // same column across section boundaries, not +stride.
+    function groupedVerticalTarget(row, dir) {
+        return groupedGrid.verticalTarget(row, dir) }
     readonly property bool scrolledTop:
         grid.contentY > 2 || groupedGrid.scrolledTop
     function stride() {
-        return groupedGrid.grouped ? groupedGrid.perRow()
+        return groupedGrid.grouped ? groupedGrid.perRow
             : Math.max(1, Math.floor(grid.width / grid.cellWidth)) }
     GridView {
-        id: grid; anchors.fill: parent; anchors.margins: 20; clip: true
+        id: grid; anchors.fill: parent; anchors.margins: 20
+        anchors.topMargin: groupedGrid.cappedOut ? 48 : 20
+        clip: true
         visible: !groupedGrid.grouped
         // Cell shrinks at narrow pane widths instead of clipping
         // (F9); background drag is marquee, not flick (F3) --
@@ -148,7 +155,8 @@ Item {
     // (GridView has no section delegates). Same cells, same
     // selection/drag/drop grammar through this view.
     GroupedGrid { id: groupedGrid; anchors.fill: parent
-        view: root; flickInteractive: false
+        view: root; fallbackGrid: grid
+        flickInteractive: false
         itemWidth: Math.min(104, Math.max(64, root.width - 48)) }
     // Background: left click clears, left drag marquees,
     // right click is the background menu (F3). Behind cells,

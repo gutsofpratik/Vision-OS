@@ -126,17 +126,14 @@ Rectangle {
                                             : Theme.sidebarLabelX
            anchors.right: parent.right
            anchors.rightMargin: (root._hasBadge
-           textFormat: Text.PlainText
                                 ? badgeText.width
                                   + Theme.space10 + Theme.space8
                                 : Theme.space10)
                                 + root.labelRightInset
            elide: Text.ElideRight
-           textFormat: Text.PlainText
            anchors.verticalCenter: parent.verticalCenter
            // Labels are names, never markup (testing574 F13: a
            // file named "<b>bold</b> note.md" rendered bold).
-           textFormat: Text.PlainText
            text: root.label
            color: !root.enabled ? Theme.disabledText
                 : root.selected && root._slab ? Theme.accentInk
@@ -153,7 +150,6 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, 64); elide: Text.ElideRight
         horizontalAlignment: Text.AlignRight
-        textFormat: Text.PlainText
         text: root._hasBadge ? root.badge : ""
         color: root.selected && root._slab ? Theme.accentInk
                                              : Theme.muted

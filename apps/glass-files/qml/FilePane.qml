@@ -76,17 +76,6 @@ Item {
         selectedRows = rows
         selectionPathsCache = model.viewMode === "columns"
                               ? [] : selectedPaths()
-        // Grouped grids step visually (batch704 F4): Down
-        // from an incomplete last row lands in the same
-        // column of the next group, not a blind +stride.
-        if (!horizontal && cur >= 0
-                && (model.viewMode === "icons"
-                    || model.viewMode === "gallery")) {
-            const gv = model.viewMode === "icons" ? iconView
-                                                  : gallery
-            if (gv.groupedActive)
-                next = gv.groupedVerticalTarget(cur, dir)
-        }
         fileList.selectedRows = rows
         iconView.selectedRows = rows
         gallery.selectedRows = rows
@@ -116,7 +105,6 @@ Item {
     // Keyboard grammar (batch697 testing694 F7): Shift+arrow
     // extends from an anchor, Home/End/Page jump, type-select
     // by first letters (Finder), shared by every view.
-    property int anchorRow: -1
     property string typeBuffer: ""
     property double typeStamp: 0
     function ensureRowVisible(row) {
@@ -126,16 +114,6 @@ Item {
     function selectRange(to, extend) {
         if (model.count === 0) return
         const next = Math.max(0, Math.min(model.count - 1, to))
-        // batch702 F7: horizontal stops at the visual row edge
-        // (Finder), never wraps to the next row.
-        if (horizontal && cur >= 0
-                && (model.viewMode === "icons"
-                    || model.viewMode === "gallery")) {
-            const stride = model.viewMode === "icons"
-                           ? iconView.stride() : gallery.stride()
-            if ((dir > 0 && cur % stride === stride - 1)
-                    || (dir < 0 && cur % stride === 0)) return
-        }
         if (extend && anchorRow >= 0) {
             let rows = []
             for (let i = Math.min(anchorRow, next);
@@ -144,7 +122,12 @@ Item {
         } else { anchorRow = next; setSelection([next]) }
         ensureRowVisible(next) }
     function jumpSelection(where, extend) {
-        if (model.viewMode === "columns" || model.count === 0) return
+        if (model.viewMode === "columns") {
+            columnView.jumpSelection(
+                where === "pageUp" ? "pageup"
+                : where === "pageDown" ? "pagedown" : where)
+            return }
+        if (model.count === 0) return
         const page = model.viewMode === "icons" ? iconView.stride() * 4
                    : model.viewMode === "gallery" ? gallery.stride() * 4
                    : 10
@@ -154,7 +137,9 @@ Item {
                     : where === "pageUp" ? cur - page
                     : cur + page, extend) }
     function typeSelect(ch) {
-        if (model.viewMode === "columns" || model.count === 0) return
+        if (model.viewMode === "columns") {
+            columnView.typeAhead(ch); return }
+        if (model.count === 0) return
         const now = Date.now()
         typeBuffer = now - typeStamp > 900 ? ch : typeBuffer + ch
         typeStamp = now
@@ -168,7 +153,9 @@ Item {
                 selectRange(i, false); return } } }
     function moveSelection(dir, horizontal, extend) {
         if (model.viewMode === "columns") {
-            if (horizontal) columnView.moveColumn(dir)
+            if (extend && !horizontal) columnView.extendSelection(dir)
+            else if (horizontal) columnView.moveColumn(
+                LayoutMirroring.enabled ? -dir : dir)
             else columnView.moveSelection(dir)
             return
         }
@@ -187,7 +174,39 @@ Item {
                           : selectedRows[0]
         var next = cur < 0 ? (dir > 0 ? 0 : model.count - 1)
                    : Math.max(0, Math.min(model.count - 1, cur + step))
+        // batch702 F7: horizontal stops at the visual row edge
+        // (Finder), never wraps to the next row.
+        if (horizontal && cur >= 0
+                && (model.viewMode === "icons"
+                    || model.viewMode === "gallery")) {
+            const stride = model.viewMode === "icons"
+                           ? iconView.stride() : gallery.stride()
+            if ((dir > 0 && cur % stride === stride - 1)
+                    || (dir < 0 && cur % stride === 0)) return
+        }
+        // Grouped grids step visually (batch704 F4): Down
+        // from an incomplete last row lands in the same
+        // column of the next group, not a blind +stride.
+        if (!horizontal && cur >= 0
+                && (model.viewMode === "icons"
+                    || model.viewMode === "gallery")) {
+            const gv = model.viewMode === "icons" ? iconView
+                                                  : gallery
+            if (gv.groupedActive)
+                next = gv.groupedVerticalTarget(cur, dir)
+        }
         selectRange(next, extend === true)
+    }
+    // batch962: middle-click opens a folder in a new tab
+    // (Main handles middleRequested); rows report by index.
+    function middleRow(row) {
+        const m = model.infoMap(row)
+        if (m.path) middleRequested(m.path, m.isDir === true)
+    }
+    function typeAhead(ch) {
+        if (model.viewMode === "columns")
+            return columnView.typeAhead(ch)
+        typeSelect(ch); return true
     }
     // Return/Enter on the selection, every view: columns keep
     // theirs as paths (selectedRows is empty there, so the old
@@ -361,7 +380,8 @@ Item {
             onSelectionChanged: paths => root.columnPaths = paths
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
-            onNewFolderRequested: root.newFolderRequested() }
+            onNewFolderRequested: root.newFolderRequested()
+            onMiddleRequested: (path, isDir) => root.middleRequested(path, isDir) }
         GalleryView { id: gallery; anchors.fill: parent
             // batch702 F8: outgoing view stays visible while
             // it fades; only the current view takes input.

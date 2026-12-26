@@ -382,23 +382,52 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                : qsTr("Not portal-mediated on Vision — this choice is saved to shared settings, but there is no per-app ledger to enforce yet"))
             : (rw.row[1] || "").split("{app}").join(rw.ctx)
         readonly property string kind: rw.row[2] || "info"
-        readonly property string key: (rw.row[3] || "").split("{app}").join(
-            rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
+        readonly property string key: (rw.row[3] || "").split("{app}").join(rw.ctxSlug())
         readonly property var def: rw.row[4]
         readonly property string target: rw.row[5] || ""
+        // batch832 (Testing829 F3/F7/F8/F10): RTL mirror, empty/
+        // unknown fallback, double-activation dedupe, {app} slug
+        // hash so non-ASCII app names never share one pref key.
+        readonly property bool rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property bool emptyRow: rw.row.length === 0
+                                         || rw.label.length === 0
+        readonly property bool knownKind: ["nav", "action", "toggle",
+            "realToggle", "sharedToggle", "focusToggle",
+            "privacyMaster", "picker", "realPicker", "sharedPicker",
+            "focusPicker", "defaultApp", "slider", "realSlider",
+            "check", "realCheck", "info", "realInfo", "text",
+            "realText", "formText"].indexOf(rw.kind) >= 0
+        property real _lastNav: 0
+        function ctxSlug() {
+            var s = rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+            if (/[a-z0-9]/.test(s)) return s
+            var h = 0
+            for (var i = 0; i < rw.ctx.length; ++i)
+                h = (h * 31 + rw.ctx.charCodeAt(i)) >>> 0
+            return rw.ctx.length > 0 ? "app-" + h.toString(36) : s }
+        function activateNav() {
+            var now = Date.now()
+            if (now - rw._lastNav < 350) return
+            rw._lastNav = now
+            rw.navClicked(rw.label, rw.target) }
         width: parent ? parent.width : 520
-        implicitHeight: Math.max(44, rwText.implicitHeight + 16)
+        visible: !rw.emptyRow
+        LayoutMirroring.enabled: rw.rtl
+        LayoutMirroring.childrenInherit: true
+        implicitHeight: rw.emptyRow ? 0
+            : Math.max(44, rwText.implicitHeight + 16)
         readonly property bool navRow: rw.kind === "nav"
                                        || rw.kind === "action"
         activeFocusOnTab: rw.navRow
-        Keys.onSpacePressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
-        Keys.onReturnPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
-        Keys.onEnterPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Keys.onSpacePressed: (event) => { if (!event.isAutoRepeat && rw.navRow) rw.activateNav() }
+        Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat && rw.navRow) rw.activateNav() }
+        Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat && rw.navRow) rw.activateNav() }
         Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                    color: rwArea.pressed ? Theme.selection
+                    color: rwArea.pressed && rwArea.containsMouse ? Theme.selection
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
-                    border.width: rw.activeFocus ? 1 : 0
+                    border.width: rw.activeFocus ? Theme.focusRingWidth : 0
                     border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
@@ -1004,7 +1033,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         signal navClicked(string title, string target)
         width: parent ? parent.width : 520
         spacing: Theme.sectionHeaderGap
-        Text { visible: sec.title.length > 0
+        Text { textFormat: Text.PlainText; visible: sec.title.length > 0
                // split/join: replace() substitutes only the
                // first {app} and expands $-patterns in ctx
                // (batch507 F3).

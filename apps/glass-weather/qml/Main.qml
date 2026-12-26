@@ -800,11 +800,15 @@ GlassWindow {
                   ? Qt.darker(Theme.capsuleHover, 1.12)
                   : card._live && cardHover.containsMouse
                     ? Theme.capsuleHover : Theme.glass)
-               : Qt.rgba(1, 1, 1, card._pressed ? 0.28
-                         : card._live && cardHover.containsMouse
-                           ? 0.22 : 0.16)
-        border.width: 1
+               : card._pressed ? Qt.rgba(1, 1, 1, 0.28)
+                 : card._live && cardHover.containsMouse
+                   ? Qt.rgba(1, 1, 1, 0.22) : win.panelGlass
+        border.width: card.activeFocus && Theme.increaseContrast ? 2 : 1
+        // batch932 roving grid: one Tab stop for the detail grid.
+        property int gridPos: -1
+        Component.onCompleted: win.registerDetail(card)
         activeFocusOnTab: card._live
+                          && card.gridPos === win.detailFocusPos
         // Focus ring is Theme.focusRing and only for keyboard
         // navigation (F5): hardcoded white was invisible on
         // the Light reduce-transparency fill and stuck on in
@@ -822,6 +826,9 @@ GlassWindow {
             if (card.activeFocus) {
                 if (!card._live) { card.focus = false; return }
                 Theme.noteFocusArrival()
+                if (card.gridPos >= 0)
+                    win.detailFocusPos = card.gridPos
+                win.ensureVisible(detailFlick, card)
                 card._tipDismissed = false
             } else { card._spaceHeld = false
                      card._returnHeld = false } }
@@ -957,12 +964,14 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter
                  spacing: 4
             Text { id: labelText; text: card.label
+                   textFormat: Text.PlainText
                    color: !card._live ? Theme.disabledText
                           : Theme.reduceTransparency
                             ? Theme.muted : Qt.rgba(1,1,1,0.92)
                    width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
             Text { id: valueText; text: card.value
+                   textFormat: Text.PlainText
                    color: !card._live ? Theme.disabledText
                           : Theme.reduceTransparency
                             ? Theme.text : "white"
@@ -971,6 +980,7 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.title1
                    font.weight: Font.Light }
             Text { text: card.sub
+                   textFormat: Text.PlainText
                    color: !card._live ? Theme.disabledText
                           : Theme.reduceTransparency
                             ? Theme.muted : Qt.rgba(1,1,1,0.92)
@@ -1245,12 +1255,16 @@ GlassWindow {
         Column { id: searchCol; width: parent.width
                  spacing: 2
             Text { visible: Weather.searching
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    text: qsTr("Searching…"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    leftPadding: 8; topPadding: 6; bottomPadding: 6 }
             Text { visible: !Weather.searching
                    textFormat: Text.PlainText
                            && Weather.searchNote.length > 0
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: Weather.searchNote
                    text: Weather.searchNote; color: Theme.muted
                    wrapMode: Text.Wrap; width: parent.width - 16
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -4264,45 +4278,57 @@ GlassWindow {
                             - (win.sidebarOpen ? Theme.sidebarWidth + 48 : 48))
             height: Math.min(popCol.implicitHeight + 36, parent.height - 48)
             radius: 18; clip: true
-            color: Qt.rgba(0.04, 0.20, 0.30, 0.94)
-            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
-            scale: visible && !Theme.reduceMotion ? 1 : 1
-            Column { id: popCol; x: 20; y: 18; spacing: 8
-                     width: parent.width - 40
+            color: Theme.glassStrong
+            border.width: 1; border.color: Theme.hairline
+            Accessible.role: Accessible.Dialog
+            Accessible.name: win.popTitle + ": " + win.popValue
+                + (win.popSub.length > 0 ? ". " + win.popSub : "")
+            Flickable { id: popFlick; anchors.fill: parent
+                        anchors.margins: 4; clip: true
+                        contentWidth: width
+                        contentHeight: popCol.implicitHeight + 32
+                        boundsBehavior: Flickable.StopAtBounds
+            Column { id: popCol; x: 16; y: 14; spacing: 8
+                     width: popFlick.width - 32
                 Row { width: parent.width
-                    Text { text: win.popTitle; color: Qt.rgba(1,1,1,0.75)
+                    Text { text: win.popTitle; color: Theme.muted
                            textFormat: Text.PlainText
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            width: parent.width - 36; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter }
-                    Rectangle { width: 28; height: 28; radius: 14
+                    Rectangle { id: popClose; width: 28; height: 28; radius: 14
+                        Keys.onTabPressed: event => event.accepted = true
+                        Keys.onBacktabPressed: event => event.accepted = true
                         color: Qt.rgba(1, 1, 1, 0.16)
                         anchors.verticalCenter: parent.verticalCenter
                         activeFocusOnTab: true
-                        Keys.onSpacePressed: win.popKey = ""
-                        Keys.onReturnPressed: win.popKey = ""
+                        Keys.onSpacePressed: win.closeDetail()
+                        Keys.onReturnPressed: win.closeDetail()
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Close")
-                        Accessible.onPressAction: win.popKey = ""
+                        Accessible.onPressAction: win.closeDetail()
                         GlassIcon { anchors.centerIn: parent; name: "x"
                                     width: 12; height: 12; color: "white" }
                         MouseArea { anchors.fill: parent
-                                    onClicked: win.popKey = "" } } }
-                Text { text: win.popValue; color: "white"
+                                    onClicked: win.closeDetail() } } }
+                Text { text: win.popValue; color: Theme.text
                        textFormat: Text.PlainText
                        width: parent.width; elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: 34
                        font.weight: Font.Light }
                 Text { visible: win.popSub.length > 0
                        textFormat: Text.PlainText
-                       text: win.popSub; color: Qt.rgba(1,1,1,0.88)
+                       text: win.popSub; color: Theme.text
                        width: parent.width; wrapMode: Text.Wrap
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize
                        lineHeight: Theme.lineHeightBody }
                 Canvas { id: popChart; width: parent.width; height: 130
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: win.popTitle + " " + win.popValue
+                        + (win.popSub.length > 0 ? ". " + win.popSub : "")
                     property string key: win.popKey
                     onKeyChanged: requestPaint()
                     onWidthChanged: requestPaint()

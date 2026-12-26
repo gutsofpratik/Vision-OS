@@ -953,7 +953,9 @@ Window {
         }
         }
         GlassScrollBar { target: stageFlick
-            anchors.right: parent.right; anchors.rightMargin: 0
+            surfaceName: qsTr("Stage Manager scroll bar")
+            anchors.right: Qt.application.layoutDirection === Qt.RightToLeft ? undefined : parent.right; anchors.rightMargin: 0
+            anchors.left: Qt.application.layoutDirection === Qt.RightToLeft ? parent.left : undefined; anchors.leftMargin: 0
             anchors.top: parent.top; anchors.topMargin: 12
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 12 }

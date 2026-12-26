@@ -883,15 +883,18 @@ GlassWindow {
     Shortcut { sequence: "Escape"
                enabled: win.inspectorOpen && !win.ctxOpen && !editor.visible
                         && win.fieldEditCount === 0
-               onActivated: { win.inspectorOpen = false
-                              viewSeg.forceActiveFocus() } }
+               onActivated: { win.requestCloseEditor()
+                              if (!win.inspectorOpen)
+                                  viewSeg.forceActiveFocus() } }
     Shortcut { sequence: "Escape"
                enabled: (win.query.length > 0 || win.searchOpen)
                         && !win.inspectorOpen && !win.ctxOpen
                         && !editor.visible && win.fieldEditCount === 0
-               onActivated: { win.query = ""; searchField.text = ""
-                              win.searchOpen = false
-                              searchBtn.forceActiveFocus() } }
+               onActivated: { if (win.query.length > 0) {
+                                  win.query = ""; searchField.text = ""
+                                  searchField.forceFocus() }
+                              else { win.searchOpen = false
+                                     searchBtn.forceActiveFocus() } } }
 
     // ---- small components --------------------------------------------
     // Calendar text field (batch812, Testing batch809 F1-F8):
@@ -4293,6 +4296,30 @@ GlassWindow {
             else if (id === "paste") f.paste()
             else if (id === "selectAll") f.selectAll()
         } }
+    GlassDialog {
+        id: discardDialog
+        title: qsTr("Discard unsaved changes?")
+        message: qsTr("This event has unsaved changes.")
+        confirmLabel: qsTr("Discard"); cancelLabel: qsTr("Keep Editing")
+        onConfirmed: win.runPending() }
+    // Event menu: existing Edit/Duplicate/Delete only (F5)
+    MouseArea { anchors.fill: parent; z: 210; visible: win.eventMenuOpen
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: win.eventMenuOpen = false }
+    GlassPanel { visible: win.eventMenuOpen; z: 211
+        x: Math.max(6, Math.min(win.eventMenuX, win.width - 196))
+        y: Math.max(6, Math.min(win.eventMenuY, win.height - 130))
+        width: 188; height: 118; radius: Theme.radiusMenu
+        color: Theme.panelColor
+        Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
+            GlassButton { width: parent.width; label: qsTr("Edit")
+                onClicked: { win.eventMenuOpen = false; win.openEdit(win.eventMenuEv) } }
+            GlassButton { width: parent.width; label: qsTr("Duplicate")
+                onClicked: { win.eventMenuOpen = false
+                    win.openEdit(win.eventMenuEv); win.duplicateInspector() } }
+            GlassButton { width: parent.width; label: qsTr("Delete"); danger: true
+                onClicked: { win.eventMenuOpen = false
+                    win.openEdit(win.eventMenuEv); win.askDelete() } } } }
     GlassDialog {
         id: deleteDialog
         destructive: true

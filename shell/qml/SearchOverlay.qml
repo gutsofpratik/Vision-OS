@@ -1815,17 +1815,51 @@ Window {
                         styleColor: win.searchHalo
                         font.family: Theme.font; font.pixelSize: 11
                         font.weight: win.searchMutedWeight }
-                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                    Rectangle { id: continueBtn
+                        anchors.horizontalCenter: parent.horizontalCenter
                         width: 104; height: 30; radius: 15
                         color: Theme.accent
+                        opacity: continueHover.hovered ? 0.88 : 1
+                        border.color: Theme.focusRing
+                        border.width: activeFocus ? 2 : 0
+                        // batch897 F5
+                        activeFocusOnTab: Theme.keyboardNavigation
                         Accessible.role: Accessible.Button
                         Accessible.name: "Continue"
                         Accessible.onPressAction: win.dismissIntro()
+                        Keys.onSpacePressed: win.dismissIntro()
+                        Keys.onReturnPressed: win.dismissIntro()
+                        Keys.onEnterPressed: win.dismissIntro()
+                        HoverHandler { id: continueHover }
+                    property real dwellProgress: 0
+                    property bool dwellDone: false
+                    property real dwellX: 0; property real dwellY: 0
+                    NumberAnimation { id: continueBtnDwellAnim
+                        target: continueBtn; property: "dwellProgress"
+                        from: 0; to: 1; duration: Theme.dwellMs
+                        onFinished: { continueBtn.dwellDone = true
+                            if (Theme.dwellControl && win.open) win.dismissIntro() } }
+                    function dwellStart(x, y) { continueBtn.dwellX = x; continueBtn.dwellY = y
+                        if (Theme.dwellControl && !continueBtn.dwellDone) continueBtnDwellAnim.restart() }
+                    function dwellCancel() { continueBtnDwellAnim.stop()
+                        continueBtn.dwellProgress = 0; continueBtn.dwellDone = false }
+                    Rectangle { height: 2; radius: 1; color: Theme.accent
+                        anchors.left: parent.left; anchors.leftMargin: 6
+                        anchors.right: parent.right; anchors.rightMargin: 6
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                        visible: continueBtn.dwellProgress > 0 && !continueBtn.dwellDone }
                         Text { textFormat: Text.PlainText; anchors.centerIn: parent
                             text: "Continue"; color: "white"
                             font.family: Theme.font
                             font.pixelSize: 13; font.bold: true }
                         MouseArea { anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton
+                            hoverEnabled: true
+                            onEntered: continueBtn.dwellStart(mouseX, mouseY)
+                            onExited: continueBtn.dwellCancel()
+                            onPositionChanged: mouse => {
+                                if (Math.abs(mouse.x-continueBtn.dwellX)>8 || Math.abs(mouse.y-continueBtn.dwellY)>8)
+                                    continueBtn.dwellStart(mouse.x, mouse.y) }
                             onClicked: win.dismissIntro() } } } }
             Rectangle { id: resultsCard; width: parent.width
                    // Batch106: height was instant, so results

@@ -1,7 +1,10 @@
 #include "backend.h"
+#include <algorithm>
+#include <QCollator>
 #include <QTimer>
 #include <QFileInfo>
 #include <QHash>
+#include <QLocale>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
@@ -242,7 +245,28 @@ void FontsBackend::finishRun(int exitCode, int exitStatus) {
             if (!name.isEmpty()) counts[name]++;
         }
         QStringList names = counts.keys();
-        names.sort(Qt::CaseInsensitive);
+        // Backend batch988 (fontSort988): reading order, not
+        // codepoint order. QStringList::sort(CaseInsensitive) put
+        // every accented family (Álvarez, Émile, Åsa, Øyvind)
+        // after Zebra and numbered families read 10 before 2.
+        // Collate in the user's locale with numeric runs by
+        // value; a C/POSIX locale has no collation rules at all
+        // (Qt falls back to codepoints, numeric mode included),
+        // so fall back to en_US there rather than silently
+        // keeping codepoint order. Exact collation ties break
+        // by codepoint so the list is deterministic.
+        QLocale locale = QLocale::system();
+        if (locale.language() == QLocale::C)
+            locale = QLocale(QStringLiteral("en_US"));
+        QCollator collator(locale);
+        collator.setNumericMode(true);
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        std::stable_sort(names.begin(), names.end(),
+            [&collator](const QString& a, const QString& b) {
+                const int byName = collator.compare(a, b);
+                if (byName != 0) return byName < 0;
+                return a < b;
+            });
         m_families.clear();
         for (const QString& n : names)
             m_families << QVariantMap{{QStringLiteral("family"), n},

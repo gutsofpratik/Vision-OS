@@ -116,7 +116,6 @@ Item {
             // Title may embed untrusted names (batch706,
             // e.g. Join "<SSID>"): PlainText, never AutoText.
             Text { textFormat: Text.PlainText; id: sheetTitle; visible: root._hasTitle
-                   textFormat: Text.PlainText
                    width: parent.width; elide: Text.ElideRight
                    text: root._hasTitle ? root.title : ""
                    color: Theme.text; font.family: Theme.font

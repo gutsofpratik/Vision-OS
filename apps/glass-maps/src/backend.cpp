@@ -98,9 +98,10 @@ QString MapsBackend::storePath() const {
 }
 
 void MapsBackend::load() {
-    QFile f(storePath());
-    if (!f.open(QIODevice::ReadOnly)) return; // first run: no pins yet
-    QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    // Security batch351: pins.json is a local file that can be
+    // hand-edited, corrupted, or planted. Opening any path and
+    // readAll()ing it blocks forever on a FIFO and streams
+    // unbounded from a device. Regular file only, bounded read.
     // Backend batch333: load applies the same rules validate()/
     // addPin() apply. toString()/toDouble() on drifted values
     // invented pins the UI could never create (non-object, empty
@@ -112,8 +113,18 @@ void MapsBackend::load() {
     // wrong-typed note loads empty (same as absent), pin kept.
     // The sidebar Repeater instantiates every pin, so the
     // stored list is capped like other stored lists.
+    constexpr qint64 kMaxPinsBytes = 4 * 1024 * 1024;
     constexpr int kMaxStoredPins = 10000;
-    for (const QJsonValue& v : arr) {
+    const QString path = storePath();
+    if (!QFileInfo(path).isFile()) return; // first run / not regular
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QByteArray raw = f.read(kMaxPinsBytes + 1);
+    if (raw.size() > kMaxPinsBytes) return;
+    QJsonParseError e;
+    const QJsonDocument doc = QJsonDocument::fromJson(raw, &e);
+    if (e.error != QJsonParseError::NoError || !doc.isArray()) return;
+    for (const QJsonValue& v : doc.array()) {
         if (m_pins.size() >= kMaxStoredPins) break;
         if (!v.isObject()) continue;
         const QJsonObject o = v.toObject();
@@ -156,6 +167,8 @@ bool MapsBackend::validate(const QString& name, double lat, double lon) {
     if (name.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the pin a name first.");
     } else if (!std::isfinite(lat) || lat < -90.0 || lat > 90.0) {
+        // QML parseFloat("") / parseFloat("abc") is NaN, and NaN
+        // fails every range comparison (security batch351).
         m_error = QStringLiteral("Latitude must be between -90 and 90.");
     } else if (!std::isfinite(lon) || lon < -180.0 || lon > 180.0) {
         m_error = QStringLiteral("Longitude must be between -180 and 180.");

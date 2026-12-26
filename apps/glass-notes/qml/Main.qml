@@ -94,12 +94,40 @@ GlassWindow {
             Math.max(12, win.width - win.menuWidth(win.menuOpen) - 12))
     }
     function toggleMenu(id, anchor) {
-        if (win.menuOpen === id) { win.closeMenu(); return }
+        if (win.menuOpen === id) { win.closeMenu(true); return }
         if (anchor) win.menuAnchor = anchor
         win.menuOpen = id
         win.repositionMenu()
     }
-    function closeMenu() { win.menuOpen = "" }
+    function closeMenu(restore) {
+        win.menuOpen = ""
+        if (restore && win.menuAnchor
+                && win.menuAnchor.forceActiveFocus)
+            win.menuAnchor.forceActiveFocus()
+    }
+    // batch942 F5: Esc peels ONE layer: menu, colour palette,
+    // rename, search query, then search field itself.
+    function escapeLayer() {
+        if (win.menuOpen.length > 0) { win.closeMenu(true); return }
+        if (win.colorTag.length > 0) { win.colorTag = ""; return }
+        if (win.renamingTag.length > 0) {
+            win.renamingTag = ""; tagField.text = ""; return }
+        if (win.renamingFolder.length > 0) {
+            win.renamingFolder = ""; folderField.text = ""; return }
+        if (win.query.length > 0) { win.clearSearch(); return }
+        if (win.searchOpen) win.searchOpen = false
+    }
+    function menuStep(row, delta) {
+        var p = row.parent; if (!p) return
+        var sibs = []
+        for (var i = 0; i < p.children.length; ++i)
+            if (p.children[i].visible && p.children[i].activeFocusOnTab)
+                sibs.push(p.children[i])
+        var idx = sibs.indexOf(row)
+        if (idx < 0 || sibs.length === 0) return
+        sibs[(idx + delta + sibs.length) % sibs.length].forceActiveFocus() }
+    function clearSearch() {
+        win.query = ""; searchField.text = "" }
     onWidthChanged: if (win.menuOpen.length > 0) win.repositionMenu()
     onSidebarOpenChanged: menuReposTimer.restart()
     onSearchOpenChanged: menuReposTimer.restart()
@@ -886,8 +914,6 @@ GlassWindow {
             var idx = tagChips._pendingIndex
             tagChips._pendingIndex = -1
             var cs = tagChips._liveChips()
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: qsTr("Add tag")
             if (cs.length > 0)
                 cs[Math.min(idx, cs.length - 1)].forceActiveFocus()
             else
@@ -1377,6 +1403,7 @@ GlassWindow {
                         color: sChip.modelData.color
                                ? sChip.modelData.color : "transparent" }
                     Text { id: sChipText
+                           textFormat: Text.PlainText
                            anchors.left: parent.left
                            anchors.leftMargin: sChip.modelData.color
                                                ? 22 : 11
@@ -1513,12 +1540,6 @@ GlassWindow {
                     : pop.shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation {
-        onVisibleChanged: if (visible) {
-            for (var i = 0; i < popCol.children.length; ++i) {
-                var c = popCol.children[i]
-                if (c.visible && c.activeFocusOnTab) {
-                    c.forceActiveFocus(); break } } }
-        Keys.onEscapePressed: win.closeMenu(true)
             duration: Theme.reduceMotion ? 0
                     : pop.shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
@@ -1861,7 +1882,7 @@ GlassWindow {
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                elide: Text.ElideRight; maximumLineCount: 1 }
-        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+        Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                rightPadding: 10; bottomPadding: 6
                visible: win.selectedShut()
                text: qsTr("This note is locked. Unlock it to share or export.")
@@ -2536,6 +2557,8 @@ GlassWindow {
                                             win.folder = folderField.text.trim()
                                             folderField.text = "" } } } } }
                         Text { textFormat: Text.PlainText; visible: Notes.error.length > 0
+                               Accessible.role: Accessible.AlertMessage
+                               Accessible.name: Notes.error
                                text: Notes.error; color: Theme.dangerText
                                Accessible.role: Accessible.AlertMessage
                                Accessible.name: Notes.error
@@ -2831,14 +2854,14 @@ GlassWindow {
                     border.color: Theme.hairline; border.width: 1
                     GlassIcon { anchors.centerIn: parent; name: "lock"
                                 width: 30; height: 30; color: Theme.accentText } }
-                Text { anchors.horizontalCenter: parent.horizontalCenter
+                Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(implicitWidth, editorPane.width - 80)
                     elide: Text.ElideRight
                     text: win.selectedNote(win.rev).title || qsTr("Untitled")
                     textFormat: Text.PlainText
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
-                Text { anchors.horizontalCenter: parent.horizontalCenter
+                Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter
                     text: qsTr("This note is locked.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.fontSize }

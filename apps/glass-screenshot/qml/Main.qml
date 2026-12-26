@@ -1543,6 +1543,7 @@ GlassWindow {
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             Text { visible: !Shot.onClick
+                   textFormat: Text.PlainText
                    text: qsTr("Timer"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }

@@ -1155,8 +1155,9 @@ int main(int argc, char* argv[]) {
                     "under GLASS_CLOCK_TEST_HARNESS=1 only),\n"
                     "GLASS_ALARMD_SYSTEMD_RUN / _SYSTEMCTL / _RTCWAKE\n"
                     "(data/sound overrides: harness+temp only, batch521;\n"
+                    "timing + \"off\" hooks: GLASS_CLOCK_TEST_HARNESS=1 only;\n"
                     "helper path overrides: trusted-dir only, or temp fake\n"
-                    "under GLASS_CLOCK_TEST_HARNESS=1; \"off\" disables).\n"
+                    "under the same opt-in).\n"
                     "  --check      print alarms/sound/RTC state and exit\n"
                     "  --wake-ping  run by the WakeSystem timer after a\n"
                     "               wake: ping the daemon, or start it\n",

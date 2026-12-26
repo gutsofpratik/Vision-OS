@@ -2520,6 +2520,12 @@ bool FilesModel::duplicateIndex(int row) {
     if (row < 0 || row >= m_entries.size()) return false;
     return duplicatePaths({m_entries.at(row).absoluteFilePath()});
 }
+bool FilesModel::duplicatePath(const QString& path) {
+    // batch962 path form (columns selection); plural is the
+    // batch702 implementation.
+    if (path.isEmpty()) return false;
+    return duplicatePaths({path});
+}
 bool FilesModel::duplicatePaths(const QStringList& paths) {
     if (refuseInArchive(tr("duplicate its contents")))
         return false;

@@ -6,7 +6,7 @@
 // scheme and the visible button silently did nothing; non-http
 // absolute URLs likewise showed a dead button. An RSS <image><title>
 // before the channel <title> hijacked the feed title, and an Atom
-// <updated> before <published> won the date.
+// <updated> before <published> won the date. Harness NOT VM.
 // Backend batch1003: enclosure type was ignored -- an image
 // (cover) enclosure became the episode "audio" (RSS last-wins,
 // Atom first-wins), so Open audio opened the cover and the real
@@ -96,15 +96,75 @@ int main(int argc, char** argv) {
         "<description></description>"
         "<description>Real summary</description></item>"
         "</channel></rss>");
+    const QByteArray contentFeed = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?>"
+        "<rss version=\"2.0\" "
+        "xmlns:content=\"http://purl.org/rss/1.0/modules/content/\" "
+        "xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\">"
+        "<channel><title>Content Show</title>"
+        "<item><title>Empty Desc</title><description></description>"
+        "<content:encoded><![CDATA[<p>Full notes here</p>]]>"
+        "</content:encoded></item>"
+        "<item><title>Content First</title>"
+        "<content:encoded><![CDATA[<p>Long body</p>]]></content:encoded>"
+        "<description>Short desc</description></item>"
+        "<item><title>Subtitle Only</title>"
+        "<itunes:subtitle>A short subtitle</itunes:subtitle></item>"
+        "<item><title>Subtitle First</title>"
+        "<itunes:subtitle>Sub loses</itunes:subtitle>"
+        "<description>Desc wins</description></item>"
+        "<item><title>All Empty</title><description>   </description>"
+        "<content:encoded><![CDATA[<p> </p>]]></content:encoded></item>"
+        "</channel></rss>");
+    const QByteArray typed = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel>"
+        "<title>Typed Show</title>"
+        "<item><title>Audio Then Cover</title>"
+        "<enclosure url=\"a1.mp3\" type=\"audio/mpeg\"/>"
+        "<enclosure url=\"cover1.jpg\" type=\"image/jpeg\"/></item>"
+        "<item><title>Cover Then Audio</title>"
+        "<enclosure url=\"cover2.jpg\" type=\"image/jpeg\"/>"
+        "<enclosure url=\"a2.mp3\" type=\"audio/mpeg\"/></item>"
+        "<item><title>Cover Only</title>"
+        "<enclosure url=\"cover3.jpg\" type=\"image/jpeg\"/></item>"
+        "<item><title>Untyped Then Typed</title>"
+        "<enclosure url=\"guess.bin\"/>"
+        "<enclosure url=\"a4.mp3\" type=\"audio/mpeg\"/></item>"
+        "<item><title>Typed Then Untyped</title>"
+        "<enclosure url=\"a5.mp3\" type=\"Audio/MPEG; codecs=mp3\"/>"
+        "<enclosure url=\"guess5.bin\"/></item>"
+        "<item><title>Two Audios</title>"
+        "<enclosure url=\"a6.mp3\" type=\"audio/mpeg\"/>"
+        "<enclosure url=\"a6-alt.m4a\" type=\"audio/x-m4a\"/></item>"
+        "<item><title>Video Only</title>"
+        "<enclosure url=\"v7.mp4\" type=\"video/mp4\"/></item>"
+        "<item><title>Video Then Audio</title>"
+        "<enclosure url=\"v8.mp4\" type=\"video/mp4\"/>"
+        "<enclosure url=\"a8.mp3\" type=\"audio/mpeg\"/></item>"
+        "</channel></rss>");
+    const QByteArray typedAtom = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?>"
+        "<feed xmlns=\"http://www.w3.org/2005/Atom\">"
+        "<title>Typed Atom</title>"
+        "<entry><title>Cover Link First</title>"
+        "<link rel=\"enclosure\" href=\"cover.jpg\" type=\"image/jpeg\"/>"
+        "<link rel=\"enclosure\" href=\"ep.mp3\" type=\"audio/mpeg\"/>"
+        "</entry></feed>");
 
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost, 0)) return 2;
     QObject::connect(&server, &QTcpServer::newConnection, [&] {
         QTcpSocket* s = server.nextPendingConnection();
-        QObject::connect(s, &QTcpSocket::readyRead, [s, atom, rss, ns] {
+        QObject::connect(s, &QTcpSocket::readyRead,
+                         [s, atom, rss, ns, contentFeed, typed,
+                          typedAtom] {
             const QByteArray req = s->readAll();
             if (!req.contains("\r\n\r\n")) return;
-            const QByteArray& body = req.contains("/ns") ? ns
+            const QByteArray& body = req.contains("/typedatom")
+                ? typedAtom
+                : req.contains("/typed") ? typed
+                : req.contains("/content") ? contentFeed
+                : req.contains("/ns") ? ns
                 : req.contains("/rss") ? rss : atom;
             s->write("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\n"
                      "Content-Length: " + QByteArray::number(body.size())
@@ -190,6 +250,28 @@ int main(int argc, char** argv) {
               "empty first description does not block real one");
     }
 
+    b.openFeed(base + QStringLiteral("/content/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "batch868 content fetch finishes");
+    check(b.episodes().size() == 5, "batch868 content five episodes");
+    if (b.episodes().size() == 5) {
+        auto summary = [&](int i) {
+            return b.episodes().at(i).toMap()
+                .value(QStringLiteral("summary")).toString();
+        };
+        check(summary(0) == QStringLiteral("Full notes here"),
+              "batch868 empty description falls back to content:encoded");
+        check(summary(1) == QStringLiteral("Short desc"),
+              "batch868 description wins over earlier content:encoded");
+        check(summary(2) == QStringLiteral("A short subtitle"),
+              "batch868 itunes subtitle is summary fallback");
+        check(summary(3) == QStringLiteral("Desc wins"),
+              "batch868 description wins over earlier subtitle");
+        check(!b.episodes().at(4).toMap()
+                   .contains(QStringLiteral("summary")),
+              "batch868 all-empty notes carry no summary key");
+    }
+
     // Security batch821: feed fields are server-controlled. Titles
     // were stored/displayed verbatim (bidi spoof, unbounded: a
     // >1 MiB channel title saved to subscriptions.json makes the
@@ -255,28 +337,6 @@ int main(int argc, char** argv) {
         PodcastsBackend reopened;
         check(reopened.subscriptions().size() == 1,
               "subscriptions survive reopen after hostile title");
-    }
-
-    b.openFeed(base + QStringLiteral("/content/feed.xml"));
-    check(waitUntil([&] { return !b.busy(); }, 10000),
-          "batch868 content fetch finishes");
-    check(b.episodes().size() == 5, "batch868 content five episodes");
-    if (b.episodes().size() == 5) {
-        auto summary = [&](int i) {
-            return b.episodes().at(i).toMap()
-                .value(QStringLiteral("summary")).toString();
-        };
-        check(summary(0) == QStringLiteral("Full notes here"),
-              "batch868 empty description falls back to content:encoded");
-        check(summary(1) == QStringLiteral("Short desc"),
-              "batch868 description wins over earlier content:encoded");
-        check(summary(2) == QStringLiteral("A short subtitle"),
-              "batch868 itunes subtitle is summary fallback");
-        check(summary(3) == QStringLiteral("Desc wins"),
-              "batch868 description wins over earlier subtitle");
-        check(!b.episodes().at(4).toMap()
-                   .contains(QStringLiteral("summary")),
-              "batch868 all-empty notes carry no summary key");
     }
 
     b.openFeed(base + QStringLiteral("/typed/feed.xml"));

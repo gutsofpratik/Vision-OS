@@ -404,11 +404,14 @@ Window {
         target: System
         function onAuthFinished(ok, message) {
             if (ok) {
-                win.attempts = 0; win.error = ""
+                ShellState.lockAttempts = 0; ShellState.lockError = ""
                 ShellState.forceUnlock()
             } else {
-                win.attempts += 1
-                win.error = message !== "" ? message : "Incorrect password"
+                ShellState.lockAttempts += 1
+                if (ShellState.lockAttempts >= 3)
+                    win.retryAt = Date.now() + Math.min(30,
+                        5 * Math.pow(2, ShellState.lockAttempts - 3)) * 1000
+                ShellState.lockError = message !== "" ? message : "Incorrect password"
                 if (!win.reduceMotion) shake.restart()
                 password.forceActiveFocus()
             }
@@ -881,7 +884,10 @@ Window {
                radius: Theme.radiusCard
                color: win.panelGlass; border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
                anchors.horizontalCenter: parent.horizontalCenter
-               Text { textFormat: Text.PlainText; id: errText; anchors.centerIn: parent; text: win.error
+               LockGlassSheen {}
+               Text { textFormat: Text.PlainText; id: errText; anchors.centerIn: parent; text: ShellState.lockError
+                      width: Math.min(implicitWidth, win.width - 60)
+                      wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                       Accessible.role: Accessible.StaticText
                       Accessible.name: text
                       color: win.light ? Theme.warningOnLight : Theme.warning
@@ -924,10 +930,12 @@ Window {
                       color: win.light ? Theme.warningOnLight : Theme.warning
                       style: win.floatStyle; styleColor: win.floatHalo
                       font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: win.floatWeight } }
-        Text { textFormat: Text.PlainText; visible: win.showHints && win.attempts > 0
+        Text { textFormat: Text.PlainText; visible: win.showHints && ShellState.lockAttempts > 0
                Accessible.role: Accessible.StaticText
                Accessible.name: text
                         && System.passwordHint !== ""
+               width: Math.min(implicitWidth, win.width - 32)
+               wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                text: "Hint: " + System.passwordHint
                color: win.floatInk; font.family: Theme.font
                style: win.floatStyle; styleColor: win.floatHalo
@@ -985,17 +993,19 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                anchors.horizontalCenter: parent.horizontalCenter }
     }
     Shortcut { sequence: "Escape"
-               enabled: win.visible && win.moreOpen
-               onActivated: {
-                   if (win.moreOpen) { win.moreOpen = false; win.a11yOpen = false
-                                       win.confirmAction = ""
-                                       win.focusAuth() }
-                   } }
+               enabled: win.visible && ShellState.locked && win.isPrimary
+               onActivated: { // batch887 F6 layered Esc
+                   if (ShellState.lockConfirmAction !== "") ShellState.lockConfirmAction = ""
+                   else if (ShellState.lockA11yOpen) ShellState.lockA11yOpen = false
+                   else if (ShellState.lockMoreOpen) { ShellState.lockMoreOpen = false; win.focusAuth() }
+                   else { password.text = ""; win.focusAuth() }
+               } }
     // Notifications bottom-left, bodies hidden while locked.
     // batch886: app/summary (and every Text here) PlainText --
     // stripMarkup un-escapes &lt;img&gt; to a literal tag and
     // appName is verbatim; AutoText would fetch it pre-auth.
-    Column { anchors.left: parent.left; anchors.leftMargin: 20
+    Column { visible: win.width >= 860 && win.height >= 600 // batch887 F3 yield on narrow/short
+             anchors.left: parent.left; anchors.leftMargin: 20
              anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
         Repeater { model: win.topNotifs
             Rectangle { id: notifItem; required property var modelData
@@ -1027,7 +1037,10 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                            Accessible.ignored: true
                            width: 256; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
-                    Text { textFormat: Text.PlainText; text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; text: notifItem.modelData.summary
+                                 + (notifItem.modelData.count > 1
+                                    ? " (" + notifItem.modelData.count + ")" : "")
+                           color: win.ink; elide: Text.ElideRight
                            Accessible.ignored: true
                            width: 256; font.family: Theme.font; font.pixelSize: Theme.fontSize } } } } }
     // Power/accessibility pills, summoned only by keyboard
@@ -1071,38 +1084,43 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 // navigation -- the lock is where that user may
                 // first need it. One activate() for mouse, keys
                 // and Accessible press, confirm step included.
-                activeFocusOnTab: true
+                activeFocusOnTab: ShellState.locked
+                opacity: win.authBusy ? 0.45 : 1 // batch887 F4
+                Keys.onDownPressed: nextItemInFocusChain().forceActiveFocus()
+                Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
                 function activate() {
+                    if (win.authBusy) return // batch887 F4 never mid-PAM/session
                     if (moreItem.modelData === "Accessibility") {
-                        win.a11yOpen = !win.a11yOpen
+                        ShellState.lockA11yOpen = !ShellState.lockA11yOpen
                     } else if (moreItem.modelData === "Sleep") {
                         // Checked path (batch25 P1-A): failure
                         // surfaces on this lock, never silent.
                         System.sessionAction("sleep")
-                    } else if (win.confirmAction !== moreItem.modelData) {
-                        win.confirmAction = moreItem.modelData
+                    } else if (ShellState.lockConfirmAction !== moreItem.modelData) {
+                        ShellState.lockConfirmAction = moreItem.modelData
                     } else {
-                        win.confirmAction = ""
+                        ShellState.lockConfirmAction = ""
                         System.sessionAction(
                             moreItem.modelData === "Restart"
                             ? "restart" : "shutdown")
                     }
                 }
                 Accessible.role: Accessible.Button
-                Accessible.name: win.confirmAction === moreItem.modelData
+                Accessible.name: ShellState.lockConfirmAction === moreItem.modelData
                     ? "Confirm " + moreItem.modelData
                     : moreItem.modelData
                 Accessible.onPressAction: moreItem.activate()
                 Keys.onSpacePressed: moreItem.activate()
                 Keys.onReturnPressed: moreItem.activate()
                 Keys.onEnterPressed: moreItem.activate() // keypad
+                LockGlassSheen {}
                 Text { textFormat: Text.PlainText; anchors.centerIn: parent; color: win.ink
-                       text: win.confirmAction === moreItem.modelData
+                       text: ShellState.lockConfirmAction === moreItem.modelData
                              ? "Confirm " + moreItem.modelData + "?" : moreItem.modelData
                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
                 MouseArea { id: moreArea; anchors.fill: parent
                     onClicked: moreItem.activate() } } }
-        Repeater { model: (win.moreOpen && win.a11yOpen)
+        Repeater { model: (ShellState.lockMoreOpen && ShellState.lockA11yOpen)
                           ? ["Reduce Motion", "Reduce Transparency"] : []
             Rectangle { id: a11yItem; required property string modelData
                 required property int index

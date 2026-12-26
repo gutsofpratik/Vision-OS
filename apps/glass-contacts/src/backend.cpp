@@ -138,13 +138,33 @@ QVariantList loadList(const QString& name) {
     return contacts;
 }
 bool saveList(const QString& name, const QVariantList& list) {
-    QFile f(dataFile(name));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    const QByteArray raw =
+    // Security batch1030: contacts.json is private address-book
+    // data (emails, phone numbers, notes). A bare QFile
+    // WriteOnly|Truncate follows a planted symlink at the store
+    // path, overwriting its target outside AppData, and lands
+    // default-umask (0644), readable by other local accounts
+    // wherever the home directory is traversable; Passwords,
+    // Notes and Messages (batch1025) already save 0600. Drop
+    // the link first, save atomically via QSaveFile, and set
+    // owner-only permissions on the open temp file so the
+    // renamed store is 0600 from birth (a pre-existing loose
+    // store tightens on this save).
+    const QString path = dataFile(name);
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
         QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
-    // Backend batch708: a short/failed write (disk full) used to
-    // report success over a truncated store.
-    return f.write(raw) == raw.size() && f.flush();
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
 }
 qint64 serializedSize(QVariantList list) {
     sortContacts(list);
@@ -248,12 +268,23 @@ void ContactsBackend::persist() {
 QVariantList ContactsBackend::search(const QString& query) const {
     if (!contactsMasterOn() || !ensureLoaded()) return {};
     if (query.trimmed().isEmpty()) return m_contacts;
-    QVariantList out; QString q = query.trimmed();
+    QVariantList out; const QString q = contactSearchKey(query);
+    // A query of only combining marks folds to nothing; it must
+    // match nothing, not everything (contains("") is always true).
+    if (q.isEmpty()) return out;
+    QString qDigits;
+    const bool phoneQuery =
+        phoneShapedQuery(query.trimmed(), qDigits);
     for (const QVariant& v : m_contacts) { QVariantMap m = v.toMap();
+        bool hit = false;
         for (const QString& k : {QStringLiteral("name"), QStringLiteral("email"),
                                  QStringLiteral("phone"), QStringLiteral("org"),
                                  QStringLiteral("notes")})
-            if (m.value(k).toString().contains(q, Qt::CaseInsensitive)) { out << v; break; } }
+            if (contactSearchKey(m.value(k).toString()).contains(q)) { hit = true; break; }
+        if (!hit && phoneQuery)
+            hit = phoneDigits(m.value(QStringLiteral("phone")).toString())
+                      .contains(qDigits);
+        if (hit) out << v; }
     return out;
 }
 QString ContactsBackend::saveContact(const QString& id, const QString& name,

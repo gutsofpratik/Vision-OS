@@ -255,13 +255,8 @@ GlassWindow {
     // focus) owns Ctrl+A/C/X/V/Z/... -- window Shortcuts win
     // over the focused item, so ungated they acted on the
     // files behind the sheet instead of the text in it.
-    readonly property bool sheetOpen:
-        newFolderSheet.visible || renameSheet.visible
-        || goToSheet.visible || batchSheet.visible
-        || compressSheet.visible || archiveSheet.visible
-        || checksumSheet.visible || openWithSheet.visible
-        || savedSearchSheet.visible
-        || emptyTrashAlert.shown || deleteSavedAlert.shown
+    // (sheetOpen itself is the batch962 union above, which
+    // also covers quickLook; one definition only.)
     readonly property bool editingText:
         win.roleOf(win.activeFocusItem) === Accessible.EditableText
     readonly property bool fileKeysLive:
@@ -660,7 +655,12 @@ GlassWindow {
                                               easing.type: Easing.OutCubic } }
         model: win.activeModel; dropHandler: win.performDrop
         springLoader: springLoader
-        onOpenInNewTab: path => win.openInNewTab(path)
+        onOpenInNewTab: (kind, value) => {
+            if (kind === "path") win.openInNewTab(value)
+            else { win.newTab()
+                   if (kind === "tag") win.activeModel.showTag(value)
+                   else if (kind === "saved")
+                       win.activeModel.showSavedSearch(value) } }
         onEditSavedSearch: name => savedSearchSheet.openEdit(name)
         onDeleteSavedSearch: name => {
             win.pendingDeleteSaved = name
@@ -1398,70 +1398,241 @@ GlassContextMenu { id: tabMenu
             else if (id === "emptytrash") emptyTrashAlert.open() } }
     function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
-        if (!win.hasSelection) return
+        // batch962 F4: act on selectedPaths() so Columns (paths,
+        // no rows) verbs work like every other view.
+        const paths = win.selectedPaths()
+        if (paths.length === 0) return
         if (id.indexOf("openwithapp:") === 0)
-            win.activeModel.openWithPaths(selectedPaths(),
+            win.activeModel.openWithPaths(paths,
                                           id.substring(12), false)
         else if (id.indexOf("wallpaper:") === 0)
-            win.activeModel.setAsWallpaper(selectedPaths()[0],
+            win.activeModel.setAsWallpaper(paths[0],
                                            id.substring(10))
         else if (id === "open") win.activePaneItem.openSelected()
         else if (id === "openwith") openWithSheet.openForSelection()
         else if (id === "quicklook") quickLook.open()
-        else if (id === "duplicate") win.activeModel.duplicatePaths(selectedPaths())
-        else if (id === "copy") win.activeModel.copyPaths(selectedPaths(), false)
-        else if (id === "cut") win.activeModel.copyPaths(selectedPaths(), true)
+        else if (id === "duplicate") win.activeModel.duplicatePaths(paths)
+        else if (id === "copy") win.activeModel.copyPaths(paths, false)
+        else if (id === "cut") win.activeModel.copyPaths(paths, true)
         else if (id === "rename") renameSheet.open()
         else if (id === "info") inspectorOn = true
         else if (id === "compress") compressSheet.open()
-        else if (id === "extract") win.activeModel.extractPath(selectedPaths()[0])
+        else if (id === "extract") win.activeModel.extractPath(paths[0])
         else if (id === "browsearchive") archiveSheet.openFor(win.singleArchivePath())
-        else if (id === "alias") win.activeModel.makeAlias(selectedPaths())
-        else if (id === "copypath") win.activeModel.copyPathText(selectedPaths())
-        else if (id === "checksum") { win.checksum = win.activeModel.checksumPath(selectedPaths()[0]); checksumSheet.open() }
+        else if (id === "alias") win.activeModel.makeAlias(paths)
+        else if (id === "copypath") win.activeModel.copyPathText(paths)
+        else if (id === "checksum") { win.checksum = win.activeModel.checksumPath(paths[0]); checksumSheet.open() }
         else if (id === "batchrename") batchSheet.open()
-        else if (id === "putback") win.activeModel.putBackPaths(selectedPaths())
-        else if (id === "trash") win.activeModel.trashPaths(selectedPaths())
+        else if (id === "putback") win.activeModel.putBackPaths(paths)
+        else if (id === "trash") win.activeModel.trashPaths(paths)
         if (id === "duplicate" || id === "extract" || id === "alias"
                 || id === "putback" || id === "trash")
             win.refreshOtherPane()
     }
     // ---- Sheets ----
-    // Sheet field with real focus + base-name selection (Finder rename
-    // grammar: the extension stays unselected). Local because the
-    // shared GlassTextField exposes no focus/selection API.
-    component SheetField: Rectangle {
+    // Sheet field (batch742, Testing batch739 F2-F10): shared
+    // GlassTextField paint grammar copied exactly (radiusField
+    // soft rect, 2px appAccent ring + glow, content fill on
+    // focus, hover step, disabled tokens, space10 margins) --
+    // local only for the focus/selection/key-forward API the
+    // shared field does not expose. Same sheets/fields, no
+    // invented options (jo hai wahi kro).
+    component SheetField: Item {
         id: sf
         property alias text: sfInput.text
         property string placeholder: ""
+        property string label: "" // AT name; placeholder is visual
+        property string invalidText: ""
+        property alias maximumLength: sfInput.maximumLength
+        property var keyTarget: null // list Up/Down/Page move (F6)
+        property bool attempted: false
+        readonly property bool showInvalid:
+            sf.invalidText.length > 0
+            && (sf.attempted || sf.text.includes("/"))
+        readonly property bool hasSelection:
+            sfInput.selectionEnd > sfInput.selectionStart
+        readonly property bool allSelected: sfInput.text.length > 0
+            && sfInput.selectionStart === 0
+            && sfInput.selectionEnd === sfInput.text.length
+        readonly property bool canPaste: sfInput.canPaste
         signal accepted()
-        implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
-        color: Theme.capsule
-        border.width: sfInput.activeFocus ? 1 : 1
-        border.color: sfInput.activeFocus ? Theme.focusRing : Theme.hairline
-        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
-        TextInput { id: sfInput; anchors.fill: parent
-            anchors.leftMargin: 14; anchors.rightMargin: 14
-            verticalAlignment: TextInput.AlignVCenter; clip: true
-            color: Theme.text; font.family: Theme.font
-            font.pixelSize: Theme.fontSize
-            selectionColor: Theme.selection; selectedTextColor: Theme.text
-            Accessible.role: Accessible.EditableText
-            Accessible.name: sf.placeholder
-            onAccepted: sf.accepted() }
-        Text { visible: sfInput.text.length === 0
-            anchors.left: parent.left; anchors.leftMargin: 14
-            anchors.right: parent.right; anchors.rightMargin: 14
-            elide: Text.ElideRight
-            anchors.verticalCenter: parent.verticalCenter
-            text: sf.placeholder; color: Theme.muted
-            font.family: Theme.font; font.pixelSize: Theme.fontSize }
-        function focusField() { sfInput.forceActiveFocus()
-                                sfInput.cursorPosition = sfInput.text.length }
-        function focusBaseName() {
+        signal contextRequested(var field, real x, real y)
+        signal wheelRequested(real deltaY)
+        implicitHeight: Theme.fieldH + (sf.showInvalid ? 18 : 0)
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+        activeFocusOnTab: sf.enabled
+        onActiveFocusChanged: if (activeFocus && sf.enabled)
+                                  sfInput.forceActiveFocus()
+        transform: Translate { id: shakeT; x: 0 }
+        SequentialAnimation {
+            id: shakeAnim
+            PropertyAnimation { target: shakeT; property: "x"
+                                to: -6; duration: 40 }
+            PropertyAnimation { target: shakeT; property: "x"
+                                to: 6; duration: 60 }
+            PropertyAnimation { target: shakeT; property: "x"
+                                to: 0; duration: 40 }
+        }
+        function shake() {
+            sf.attempted = true
+            if (!Theme.reduceMotion) shakeAnim.restart()
+        }
+        function focusField() {
+            sf.attempted = false
             sfInput.forceActiveFocus()
-            const dot = sfInput.text.lastIndexOf(".")
-            sfInput.select(0, dot > 0 ? dot : sfInput.text.length) }
+            sfInput.selectAll()
+        }
+        function focusCursor() { sfInput.forceActiveFocus() }
+        function focusBaseName(isDir) {
+            sf.attempted = false
+            sfInput.forceActiveFocus()
+            const t = sfInput.text
+            if (isDir) { sfInput.selectAll(); return }
+            const dot = t.lastIndexOf(".")
+            if (t.charAt(0) === ".")
+                // Dotfile: keep the leading dot unselected so
+                // typing never un-hides it (F3).
+                sfInput.select(1, dot > 1 ? dot : t.length)
+            else
+                sfInput.select(0, dot > 0 ? dot : t.length)
+        }
+        function cut() { sfInput.cut() }
+        function copy() { sfInput.copy() }
+        function paste() { sfInput.paste() }
+        function selectAll() { sfInput.selectAll() }
+        function moveKeyTarget(delta) {
+            const list = sf.keyTarget
+            if (!list || list.count === 0) return
+            const next = Math.max(0, Math.min(list.count - 1,
+                (list.currentIndex < 0 ? 0 : list.currentIndex)
+                + delta))
+            list.currentIndex = next
+            list.positionViewAtIndex(next, ListView.Contain)
+        }
+        Rectangle {
+            id: fieldRect
+            width: parent.width; height: Theme.fieldH
+            radius: Theme.radiusField
+            color: !sf.enabled ? Theme.disabledCapsule
+                 : sfInput.activeFocus ? Theme.content
+                 : hoverArea.containsMouse ? Theme.capsuleHover
+                                           : Theme.capsule
+            border.color: sf.showInvalid ? Theme.dangerText
+                : sfInput.activeFocus && sf.enabled
+                  ? Theme.appAccent
+                  : hoverArea.containsMouse && sf.enabled
+                    ? Theme.separator : Theme.hairline
+            border.width: sfInput.activeFocus && sf.enabled ? 2 : 1
+            // Fill + border snap together at hoverMs (0, instant
+            // hover; no RM-longer fade, F10).
+            Behavior on color {
+                ColorAnimation { duration: Theme.hoverMs } }
+            Behavior on border.color {
+                ColorAnimation { duration: Theme.hoverMs } }
+            Rectangle {
+                anchors.fill: parent; anchors.margins: -3
+                radius: parent.radius + 3; color: "transparent"
+                border.width: 3
+                border.color: Qt.rgba(Theme.appAccent.r,
+                    Theme.appAccent.g, Theme.appAccent.b, 0.28)
+                visible: sfInput.activeFocus && sf.enabled
+                    && !sf.showInvalid
+                z: -1
+            }
+            TextInput { id: sfInput; anchors.fill: parent
+                anchors.leftMargin: Theme.space10
+                anchors.rightMargin: Theme.space10
+                verticalAlignment: TextInput.AlignVCenter
+                horizontalAlignment: TextInput.AlignLeft
+                clip: true; enabled: sf.enabled
+                activeFocusOnTab: false
+                color: sf.enabled ? Theme.text : Theme.disabledText
+                font.family: Theme.font
+                font.pixelSize: Theme.fontSize
+                selectionColor: Theme.selection
+                selectedTextColor: Theme.text
+                cursorDelegate: Rectangle {
+                    width: 2; color: Theme.appAccent
+                    visible: sfInput.activeFocus }
+                Accessible.role: Accessible.EditableText
+                Accessible.name: sf.label.length > 0 ? sf.label
+                                                     : sf.placeholder
+                Accessible.description: sf.showInvalid
+                    ? sf.invalidText : ""
+                Accessible.focusable: sf.enabled
+                onAccepted: sf.accepted()
+                Keys.onDownPressed: event => {
+                    if (sf.keyTarget) { sf.moveKeyTarget(1)
+                                        event.accepted = true } }
+                Keys.onUpPressed: event => {
+                    if (sf.keyTarget) { sf.moveKeyTarget(-1)
+                                        event.accepted = true } }
+                Keys.onPageDownPressed: event => {
+                    if (sf.keyTarget) { sf.moveKeyTarget(10)
+                                        event.accepted = true } }
+                Keys.onPageUpPressed: event => {
+                    if (sf.keyTarget) { sf.moveKeyTarget(-10)
+                                        event.accepted = true } }
+            }
+            Text { id: phText
+                visible: sfInput.text.length === 0
+                anchors.left: parent.left
+                anchors.leftMargin: Theme.space10
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.space10
+                horizontalAlignment: Text.AlignLeft
+                elide: Text.ElideRight
+                anchors.verticalCenter: parent.verticalCenter
+                text: sf.placeholder
+                color: sf.enabled ? Theme.muted : Theme.disabledText
+                font.family: Theme.font
+                font.pixelSize: Theme.fontSize }
+            // Hover + I-beam over the whole field; right-click
+            // Edit menu, middle-click swallowed (no stock
+            // primary-selection paste), wheel forwarded to the
+            // sheet list where one exists (F8). Left press falls
+            // through to the TextInput (click/drag/double-word).
+            MouseArea { id: hoverArea; anchors.fill: parent
+                hoverEnabled: true
+                acceptedButtons: Qt.RightButton | Qt.MiddleButton
+                cursorShape: sf.enabled ? Qt.IBeamCursor
+                                        : Qt.ArrowCursor
+                onPressed: mouse => {
+                    mouse.accepted = true
+                    if (mouse.button === Qt.RightButton
+                            && sf.enabled) {
+                        sf.focusCursor()
+                        const p = sf.mapToItem(null, mouse.x,
+                                               mouse.y)
+                        sf.contextRequested(sf, p.x, p.y)
+                    }
+                }
+                onWheel: wheel => {
+                    wheel.accepted = true
+                    sf.wheelRequested(wheel.angleDelta.y)
+                } }
+            GlassTooltip {
+                text: sf.showInvalid ? sf.invalidText
+                    : sfInput.text.length > 0 ? sfInput.text
+                                              : sf.placeholder
+                shown: hoverArea.containsMouse
+                    && (sf.showInvalid || phText.truncated
+                        || sfInput.contentWidth
+                           > sf.width - 2 * Theme.space10) }
+        }
+        Text {
+            visible: sf.showInvalid
+            anchors.top: fieldRect.bottom; anchors.topMargin: 2
+            anchors.left: parent.left
+            anchors.leftMargin: Theme.space10
+            anchors.right: parent.right
+            horizontalAlignment: Text.AlignLeft
+            elide: Text.ElideRight
+            text: sf.invalidText; color: Theme.dangerText
+            font.family: Theme.font; font.pixelSize: Theme.subhead
+        }
     }
     // Shared sheet footer: Cancel left of the primary verb, right-aligned
     // on one baseline (mac sheet grammar), 8px apart. Small pill
@@ -1486,7 +1657,14 @@ GlassContextMenu { id: tabMenu
         property bool primaryEnabled: true
         signal cancelled()
         signal confirmed()
+        signal invalidAttempt()
+        // batch962 F3 tryConfirm == confirm(): primaryEnabled
+        // check + invalid feedback + one-fire latch (below).
+        function tryConfirm() { confirm() }
         spacing: 8
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         readonly property bool _hasCancel: sb.cancelLabel.length > 0
         readonly property bool _hasPrimary: sb.primaryLabel.length > 0
         readonly property real _avail: sb.parent && sb.parent.width > 0
@@ -1513,10 +1691,14 @@ GlassContextMenu { id: tabMenu
         function _fire(primary) {
             if (sb._fired || !sb._live()) return
             if (primary ? (!sb.primaryEnabled || !sb._hasPrimary)
-                        : !sb._hasCancel) return
+                        : !sb._hasCancel) {
+                if (primary && sb._hasPrimary) sb.invalidAttempt()
+                return }
             sb._fired = true; rearm.restart()
-            if (primary) sb.confirmed(); else sb.cancelled() }
-        function confirm() { sb._fire(true) }
+            if (primary) confirmed(); else cancelled() }
+        function confirm() {
+            if (primaryEnabled) sb._fire(true)
+            else if (sb._hasPrimary) invalidAttempt() }
         function cancel() { sb._fire(false) }
         GlassButton { id: cancelBtn; label: sb.cancelLabel; small: true
                       width: sb._btnW
@@ -1543,8 +1725,10 @@ GlassContextMenu { id: tabMenu
                       onClicked: sb.confirm() }
     }
     GlassSheet { id: newFolderSheet; title: qsTr("New Folder")
-        sheetWidth: 420; sheetHeight: 216
-        onVisibleChanged: if (visible) folderName.focusField()
+        sheetWidth: 420
+        sheetHeight: 216 + (folderName.showInvalid ? 18 : 0)
+        onVisibleChanged: if (visible) { folderName.text = ""
+                                         folderName.focusField() }
         Column { spacing: 14; width: parent.width
             Text { width: parent.width; wrapMode: Text.Wrap
                 color: Theme.muted; font.family: Theme.font
@@ -1552,10 +1736,17 @@ GlassContextMenu { id: tabMenu
                 text: qsTr("In “%1”. Leave empty for “untitled folder”.")
                       .arg(win.folderTitle()) }
             SheetField { id: folderName; width: parent.width
+                label: qsTr("Folder name"); maximumLength: 255
                 placeholder: win.activeModel.uniqueName(qsTr("untitled folder"))
+                invalidText: folderName.text.includes("/")
+                    ? qsTr("Folder names can't contain “/”.") : ""
+                onContextRequested: (field, x, y) =>
+                    win.openSheetEditMenu(field, x, y)
                 onAccepted: createFolderBtn.confirm() }
             SheetButtons { id: createFolderBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Create")
+                primaryEnabled: !folderName.text.includes("/")
+                onInvalidAttempt: folderName.shake()
                 onCancelled: newFolderSheet.close()
                 onConfirmed: {
                     win.activeModel.createFolder(folderName.text.trim().length > 0
@@ -1569,9 +1760,13 @@ GlassContextMenu { id: tabMenu
         property string meta: ""
         property string kind: ""
         property bool isDir: false
+        property string targetPath: ""
         onVisibleChanged: if (visible && win.hasSelection) {
+            const paths = win.selectedPaths()
+            renameSheet.targetPath = paths.length > 0 ? paths[0] : ""
             const m = win.primaryInfo()
-            renameSheet.original = m.name ? String(m.name) : ""
+            renameSheet.original = m.name ? String(m.name)
+                : renameSheet.targetPath.split("/").pop()
             renameSheet.kind = m.kind || ""
             renameSheet.isDir = m.isDir === true
             renameSheet.meta = (m.kind || "") + " · " + (m.size || "")
@@ -1597,13 +1792,23 @@ GlassContextMenu { id: tabMenu
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead } } }
             SheetField { id: renameField; width: parent.width
+                label: qsTr("Name"); maximumLength: 255
                 placeholder: qsTr("Name")
+                invalidText: renameField.text.includes("/")
+                    ? qsTr("Names can't contain “/”.")
+                    : renameField.text.trim().length === 0
+                      ? qsTr("Enter a name.")
+                      : renameField.text.trim() === renameSheet.original
+                        ? qsTr("The name is unchanged.") : ""
+                onContextRequested: (field, x, y) =>
+                    win.openSheetEditMenu(field, x, y)
                 onAccepted: renameBtn.confirm() }
             SheetButtons { id: renameBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Rename")
                 primaryEnabled: renameField.text.trim().length > 0
                     && renameField.text.trim() !== renameSheet.original
                     && !renameField.text.includes("/")
+                onInvalidAttempt: renameField.shake()
                 onCancelled: renameSheet.close()
                 onConfirmed: {
                     win.activeModel.renamePath(
@@ -1612,52 +1817,74 @@ GlassContextMenu { id: tabMenu
                     win.refreshOtherPane()
                     renameSheet.close() } } } }
     GlassSheet { id: goToSheet; title: qsTr("Go to Folder")
-        sheetWidth: 460; sheetHeight: 216
-        onVisibleChanged: if (visible) goToField.focusField()
+        sheetWidth: 460
+        sheetHeight: 216 + (goToField.showInvalid ? 18 : 0)
+        onVisibleChanged: if (visible) { goToField.text = ""
+                                         goToField.focusField() }
         Column { spacing: 14; width: parent.width
             Text { width: parent.width; wrapMode: Text.Wrap
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.callout; lineHeight: 1.35
                 text: qsTr("Type a path. A file opens its containing folder.") }
             SheetField { id: goToField; width: parent.width
+                label: qsTr("Path")
                 placeholder: qsTr("~/Documents or /home/…")
+                invalidText: goToField.text.trim().length === 0
+                    ? qsTr("Enter a path.") : ""
+                onContextRequested: (field, x, y) =>
+                    win.openSheetEditMenu(field, x, y)
                 onAccepted: goToBtn.confirm() }
             SheetButtons { id: goToBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Go")
                 primaryEnabled: goToField.text.trim().length > 0
+                onInvalidAttempt: goToField.shake()
                 onCancelled: goToSheet.close()
                 onConfirmed: { if (win.activeModel.goToPath(goToField.text))
                                    goToSheet.close() } } } }
     GlassSheet { id: batchSheet; title: qsTr("Rename Items")
-        sheetWidth: 480; sheetHeight: 364
+        sheetWidth: 480
+        sheetHeight: 364 + (batchField.showInvalid ? 18 : 0)
         property int startAt: 1
         onVisibleChanged: if (visible) { batchSheet.startAt = 1
+                                         batchField.text = ""
                                          batchField.focusField() }
         function preview() {
             const base = batchField.text.trim() || qsTr("Name")
             let lines = []
-            const n = Math.min(3, win.selectedRows.length)
+            const n = Math.min(3, win.selectedPaths().length)
+            const paths = win.selectedPaths()
             for (let i = 0; i < n; ++i) {
-                const m = win.activeModel.infoMap(win.selectedRows[i])
-                const ext = (!m.isDir && m.suffix) ? "." + m.suffix : ""
-                lines.push((m.name || "") + "  →  " + base + " "
+                const m = i < win.selectedRows.length
+                    ? win.activeModel.infoMap(win.selectedRows[i]) : ({})
+                const nm = m.name || String(paths[i] || "").split("/").pop()
+                const dot = nm.lastIndexOf(".")
+                const ext = (!m.isDir && m.suffix) ? "." + m.suffix
+                    : (dot > 0 ? nm.substring(dot) : "")
+                lines.push(nm + "  →  " + base + " "
                            + (batchSheet.startAt + i) + ext)
             }
-            if (win.selectedRows.length > 3)
+            if (win.selectedPaths().length > 3)
                 lines.push(qsTr("…and %1 more")
-                           .arg(win.selectedRows.length - 3))
+                           .arg(win.selectedPaths().length - 3))
             return lines.join("\n")
         }
         Column { spacing: 12; width: parent.width
             Text { width: parent.width; wrapMode: Text.Wrap
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.callout; lineHeight: 1.35
-                text: win.selectedRows.length === 1
+                text: win.selectedPaths().length === 1
                     ? qsTr("Renames 1 selected item, keeping its extension. Undo works.")
                     : qsTr("Renames %1 selected items, keeping extensions. Undo works.")
-                      .arg(win.selectedRows.length) }
+                      .arg(win.selectedPaths().length) }
             SheetField { id: batchField; width: parent.width
+                label: qsTr("Name"); maximumLength: 255
                 placeholder: qsTr("New name")
+                invalidText: batchField.text.includes("/")
+                    ? qsTr("Names can't contain “/”.")
+                    : batchField.text.trim().length === 0
+                      ? qsTr("Enter a name.") : ""
+                onContextRequested: (field, x, y) =>
+                    win.openSheetEditMenu(field, x, y)
                 onAccepted: batchBtn.confirm() }
             Row { spacing: 8
                 Text { text: qsTr("Start numbering at")
@@ -1728,9 +1955,19 @@ GlassContextMenu { id: tabMenu
                            + "much smaller. Undo works.")
                       .arg(win.folderTitle()) }
             Row { width: parent.width; spacing: 8
+                LayoutMirroring.enabled:
+                    Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                 SheetField { id: archiveField
                     width: parent.width - 44
+                    label: qsTr("Archive name"); maximumLength: 255
                     placeholder: qsTr("Archive name")
+                    invalidText: archiveField.text.includes("/")
+                        ? qsTr("Names can't contain “/”.")
+                        : archiveField.text.trim().length === 0
+                          ? qsTr("Enter a name.") : ""
+                    onContextRequested: (field, x, y) =>
+                        win.openSheetEditMenu(field, x, y)
                     onAccepted: compressBtn.confirm() }
                 Text { text: ".zip"; anchors.verticalCenter: parent.verticalCenter
                     color: Theme.muted; font.family: Theme.monoFont
@@ -2047,12 +2284,25 @@ GlassContextMenu { id: tabMenu
             CriteriaRow { label: qsTr("Name")
                 SheetField { id: savedNameField
                     width: parent.width - 138
+                    label: qsTr("Name"); maximumLength: 255
                     placeholder: qsTr("e.g. Big PDFs")
+                    invalidText: savedNameField.text.includes("/")
+                        ? qsTr("Names can't contain “/”.")
+                        : savedNameField.text.trim().length === 0
+                          ? qsTr("Enter a name.")
+                          : !savedSearchSheet.hasCriterion
+                            ? qsTr("Add at least one criterion.")
+                            : ""
+                    onContextRequested: (field, x, y) =>
+                        win.openSheetEditMenu(field, x, y)
                     onAccepted: savedSearchBtn.confirm() } }
             CriteriaRow { label: qsTr("Name contains")
                 SheetField { id: savedQueryField
                     width: parent.width - 138
+                    label: qsTr("Name contains")
                     placeholder: qsTr("Optional")
+                    onContextRequested: (field, x, y) =>
+                        win.openSheetEditMenu(field, x, y)
                     onAccepted: savedSearchBtn.confirm() } }
             CriteriaRow { label: qsTr("Kind")
                 CriteriaButton { id: savedKindBtn
@@ -2078,10 +2328,13 @@ GlassContextMenu { id: tabMenu
             CriteriaRow { label: qsTr("Tag")
                 SheetField { id: savedTagField
                     width: parent.width - 138
+                    label: qsTr("Tag")
                     placeholder: win.activeModel.allTags.length > 0
                         ? qsTr("Exact tag, e.g. %1")
                               .arg(win.activeModel.allTags[0])
                         : qsTr("Exact tag name (optional)")
+                    onContextRequested: (field, x, y) =>
+                        win.openSheetEditMenu(field, x, y)
                     onAccepted: savedSearchBtn.confirm() } }
             CriteriaRow { label: ""
                 Row { spacing: 10
@@ -2474,18 +2727,49 @@ GlassContextMenu { id: tabMenu
     Item { id: quickLook; anchors.fill: parent; visible: false; z: 5000
         property var info: ({})
         property string textPreview: ""
-        function open() {
-            if (!win.hasSelection) return
-            info = win.primaryInfo()
+        // batch962 F9/F4: step through the whole selection
+        // (Columns paths included), Return opens.
+        property var qlPaths: []
+        property int qlIndex: 0
+        function showAt(index) {
+            if (qlPaths.length === 0) return
+            qlIndex = Math.max(0, Math.min(qlPaths.length - 1, index))
+            const path = String(qlPaths[qlIndex])
+            const row = win.activeModel.rowForPath(path)
+            info = row >= 0 ? win.activeModel.infoMap(row)
+                : (win.primaryInfo().path === path ? win.primaryInfo()
+                : ({ name: path.split("/").pop(), path: path,
+                     kind: "", size: "", isDir: false,
+                     isImage: /\.(png|jpe?g|gif|webp|bmp|svg)$/i
+                                  .test(path),
+                     suffix: path.split(".").pop(), iconUrl: "" }))
             textPreview = info.isImage || info.isDir ? ""
-                          : win.activeModel.previewText(info.path)
+                          : win.activeModel.previewText(path)
+        }
+        function step(dir) { showAt(qlIndex + dir) }
+        function open() {
+            qlPaths = win.selectedPaths()
+            if (qlPaths.length === 0) return
+            showAt(0)
             visible = true; forceActiveFocus()
         }
         function close() { visible = false
                            win.contentItem.forceActiveFocus() }
         focus: visible
         Keys.onEscapePressed: close()
-        Keys.onSpacePressed: close()
+        // Space closes only when QL itself holds focus, not when
+        // Open/Close buttons do (they own Space).
+        Keys.onSpacePressed: event => {
+            if (win.activeFocusItem === quickLook) close()
+            else event.accepted = false }
+        Keys.onLeftPressed: step(LayoutMirroring.enabled ? 1 : -1)
+        Keys.onRightPressed: step(LayoutMirroring.enabled ? -1 : 1)
+        Keys.onReturnPressed: {
+            win.activeModel.openPath(String(qlPaths[qlIndex]))
+            close() }
+        Keys.onEnterPressed: {
+            win.activeModel.openPath(String(qlPaths[qlIndex]))
+            close() }
         opacity: visible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
         Rectangle { anchors.fill: parent; color: Theme.backdrop
@@ -2507,13 +2791,21 @@ GlassContextMenu { id: tabMenu
                             width: parent.width }
                         Text { text: (quickLook.info.kind || "") + " · "
                                      + (quickLook.info.size || "")
+                                     + (quickLook.qlPaths.length > 1
+                                        ? qsTr(" · %1 of %2")
+                                              .arg(quickLook.qlIndex + 1)
+                                              .arg(quickLook.qlPaths.length)
+                                        : "")
                             width: parent.width; elide: Text.ElideRight
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: Theme.subhead } }
                     GlassButton { id: qlOpenBtn
                         label: qsTr("Open"); primary: true
-                        onClicked: { win.activeModel.openPath(quickLook.info.path)
-                                     quickLook.close() } }
+                        onClicked: {
+                            win.activeModel.openPath(
+                                String(quickLook.qlPaths[
+                                           quickLook.qlIndex]))
+                            quickLook.close() } }
                     GlassGroup { id: qlCloseGroup
                         GlassIconButton { icon: "x"
                         label: qsTr("Close"); onClicked: quickLook.close() } } }
@@ -2537,38 +2829,87 @@ GlassContextMenu { id: tabMenu
                         kind: quickLook.info.kind || ""
                         isDir: quickLook.info.isDir === true
                         iconSource: quickLook.info.iconUrl || "" }
-                    Flickable { anchors.fill: parent; clip: true
+                    Flickable { id: qlFlick
+                        anchors.fill: parent; clip: true
                         visible: quickLook.textPreview.length > 0
                         contentHeight: previewTextItem.implicitHeight
-                        Text { id: previewTextItem; width: parent.width
+                        // batch962 F9 selectable/copyable preview
+                        // with a scrollbar + Page keys.
+                        TextEdit { id: previewTextItem; width: parent.width
                             text: quickLook.textPreview; color: Theme.text
                             font.family: Theme.monoFont; font.pixelSize: Theme.callout
-                            wrapMode: Text.Wrap } } } } } }
-    // Error banner (exact backend errors)
-    GlassPanel { visible: win.errorText.length > 0; z: 10
+                            wrapMode: TextEdit.Wrap
+                            readOnly: true; selectByMouse: true
+                            selectionColor: Theme.selection
+                            selectedTextColor: Theme.text } }
+                    GlassScrollBar { target: qlFlick; mode: "always"
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        visible: quickLook.textPreview.length > 0 } } } } }
+    // Error/notice banners (batch962 F9: stacked, dismissible,
+    // AT alert role; notice no longer suppressed by an error).
+    GlassPanel { id: errorBanner
+        visible: win.errorText.length > 0; z: 10
         anchors.bottom: pathBar.top; anchors.bottomMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
-        width: errorLabel.width + 28; height: errorLabel.implicitHeight + 18
+        width: errorLabel.width + 56
+        height: errorLabel.implicitHeight + 18
         radius: Theme.radiusMedia; color: Theme.panelColor
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: win.errorText
         Text { id: errorLabel; anchors.centerIn: parent
-            width: Math.min(implicitWidth, win.width - 68, 520)
+            anchors.horizontalCenterOffset: -14
+            width: Math.min(implicitWidth, win.width - 96, 520)
             text: win.errorText
             color: Theme.dangerText
             font.family: Theme.font; font.pixelSize: Theme.fontSize
-            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
-    GlassPanel { visible: win.noticeText.length > 0 && win.errorText.length === 0; z: 10
-        anchors.bottom: pathBar.top; anchors.bottomMargin: 16
+            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+        Text { anchors.right: parent.right; anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: "\u00d7"; color: Theme.muted
+            font.family: Theme.font; font.pixelSize: 15
+            activeFocusOnTab: errorBanner.visible
+            Keys.onSpacePressed: win.dismissError()
+            Keys.onReturnPressed: win.dismissError()
+            MouseArea { anchors.fill: parent; anchors.margins: -6
+                onClicked: win.dismissError() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Dismiss error")
+            Accessible.onPressAction: win.dismissError() } }
+    GlassPanel { id: noticeBanner
+        visible: win.noticeText.length > 0; z: 10
+        anchors.bottom: errorBanner.visible ? errorBanner.top
+                                            : pathBar.top
+        anchors.bottomMargin: errorBanner.visible ? 8 : 16
         anchors.horizontalCenter: parent.horizontalCenter
-        width: noticeLabel.width + 28; height: noticeLabel.implicitHeight + 18
+        width: noticeLabel.width + 56
+        height: noticeLabel.implicitHeight + 18
         radius: Theme.radiusMedia; color: Theme.panelColor
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: win.noticeText
         Text { id: noticeLabel; anchors.centerIn: parent
-            width: Math.min(implicitWidth, win.width - 68, 520)
+            anchors.horizontalCenterOffset: -14
+            width: Math.min(implicitWidth, win.width - 96, 520)
             text: win.noticeText; color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.fontSize
-            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
+            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
+        Text { anchors.right: parent.right; anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: "\u00d7"; color: Theme.muted
+            font.family: Theme.font; font.pixelSize: 15
+            activeFocusOnTab: noticeBanner.visible
+            Keys.onSpacePressed: win.dismissNotice()
+            Keys.onReturnPressed: win.dismissNotice()
+            MouseArea { anchors.fill: parent; anchors.margins: -6
+                onClicked: win.dismissNotice() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Dismiss notice")
+            Accessible.onPressAction: win.dismissNotice() } }
     // ---- Shortcuts ----
+    // batch962 F1/F2: Tab traverses focus (F6 swaps panes); every
+    // Ctrl file verb is gated on ctrlKeysLive so text fields and
+    // sheets keep Ctrl+A/C/X/V/Z/1-4/T/W for themselves.
     Shortcut { sequence: "Ctrl+Shift+N"
                enabled: win.fileKeysLive
                    && !win.activeModel.inArchive
@@ -2577,72 +2918,74 @@ GlassContextMenu { id: tabMenu
                onActivated: win.toggleDualPane() }
     Shortcut { sequence: "Ctrl+T"; enabled: win.fileKeysLive
                onActivated: win.newTab() }
-    Shortcut { sequence: "Ctrl+W"
-               enabled: win.fileKeysLive && win.tabs.length > 1
-               onActivated: win.closeTab(win.activeTab) }
+    Shortcut { sequence: "Ctrl+W"; enabled: win.fileKeysLive
+               onActivated: win.tabs.length > 1 ? win.closeTab(win.activeTab) : win.close() }
     Shortcut { sequence: "Ctrl+Tab"; enabled: win.fileKeysLive
                onActivated: win.cycleTab(1) }
     Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: win.fileKeysLive
                onActivated: win.cycleTab(-1) }
-    Shortcut { sequence: "Tab"; enabled: win.dualPane
-        && !searchField.inputFocus && !quickLook.visible
-        && !newFolderSheet.visible && !renameSheet.visible
-        && !goToSheet.visible && !batchSheet.visible
-        && !compressSheet.visible && !archiveSheet.visible
-        && !checksumSheet.visible
-        && !openWithSheet.visible && !savedSearchSheet.visible
-        && !emptyTrashAlert.shown && !deleteSavedAlert.shown
+    Shortcut { sequence: "F6"
+               enabled: win.dualPane && !win.sheetOpen
         onActivated: win.switchPane() }
-    Shortcut { sequence: "F6"; enabled: win.dualPane
-        onActivated: win.switchPane() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.activeModel.viewMode = "icons" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.activeModel.viewMode = "list" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: { win.activeModel.clearTag(); win.activeModel.viewMode = "columns" } }
-    Shortcut { sequence: "Ctrl+4"; onActivated: win.activeModel.viewMode = "gallery" }
-    Shortcut { sequence: "Ctrl+A"; onActivated: win.selectAll() }
-    Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
-    Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
-    Shortcut { sequence: "Ctrl+V"; onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
-    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.hasSelection) { win.activeModel.duplicatePaths(win.selectedPaths()); win.refreshOtherPane() } }
-    Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
-    Shortcut { sequence: "Ctrl+Alt+P"
+    Shortcut { sequence: "Ctrl+1"; enabled: win.fileKeysLive
+               onActivated: win.activeModel.viewMode = "icons" }
+    Shortcut { sequence: "Ctrl+2"; enabled: win.fileKeysLive
+               onActivated: win.activeModel.viewMode = "list" }
+    Shortcut { sequence: "Ctrl+3"; enabled: win.fileKeysLive
+               onActivated: { win.activeModel.clearTag(); win.activeModel.viewMode = "columns" } }
+    Shortcut { sequence: "Ctrl+4"; enabled: win.fileKeysLive
+               onActivated: win.activeModel.viewMode = "gallery" }
+    Shortcut { sequence: "Ctrl+A"; enabled: win.fileKeysLive
+               onActivated: win.selectAll() }
+    Shortcut { sequence: "Ctrl+C"; enabled: win.fileKeysLive
+               onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
+    Shortcut { sequence: "Ctrl+X"; enabled: win.fileKeysLive
+               onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
+    Shortcut { sequence: "Ctrl+V"; enabled: win.fileKeysLive
+               onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
+    Shortcut { sequence: "Ctrl+D"; enabled: win.fileKeysLive
+               onActivated: if (win.hasSelection) { win.activeModel.duplicatePaths(win.selectedPaths()); win.refreshOtherPane() } }
+    Shortcut { sequence: "Ctrl+I"; enabled: win.fileKeysLive
+               onActivated: win.inspectorOn = !win.inspectorOn }
+    Shortcut { sequence: "Ctrl+Alt+P"; enabled: win.fileKeysLive
                onActivated: win.pathBarOn = !win.pathBarOn }
-    Shortcut { sequence: "Ctrl+H"; onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
+    Shortcut { sequence: "Ctrl+H"; enabled: win.fileKeysLive
+               onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
     // Bare keys yield to a focused control (Space/Return activate
     // it, arrows belong to it) and to any open sheet/dialog/Quick
     // Look — Shortcut otherwise wins over the focused item's Keys.
     Shortcut { sequence: "Delete"; enabled: win.bareKeysLive
                onActivated: if (win.selectedPaths().length > 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
-    // Space mid-drag springs the hovered folder open at once
-    // (Finder); otherwise it is Quick Look, as before.
     Shortcut { sequence: "Space"; enabled: win.bareKeysLive
                onActivated: {
                    if (springLoader.armed) springLoader.fireNow()
                    else if (win.hasSelection && !quickLook.visible)
                        quickLook.open() } }
-    // Escape cancels a pending spring. Enabled only while armed,
-    // so sheets/Quick Look keep their own Escape; during a native
-    // drag the compositor may swallow Escape to cancel the drag
-    // itself, which also ends the spring via drag-leave.
     Shortcut { sequence: "Escape"; enabled: springLoader.armed
                onActivated: springLoader.cancel() }
     Shortcut { sequence: "Return"; enabled: win.bareKeysLive
                onActivated: win.activePaneItem.openSelected() }
-    // Keypad Enter is a distinct key from Return in Qt.
     Shortcut { sequence: "Enter"; enabled: win.bareKeysLive
                onActivated: win.activePaneItem.openSelected() }
     Shortcut { sequence: "Backspace"; enabled: win.bareKeysLive
                onActivated: win.activeModel.goUp() }
-    Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
+    Shortcut { sequence: "Ctrl+F"; enabled: win.fileKeysLive
+               onActivated: searchField.focusInput() }
     // batch642 F1: Cmd-[/] grammar (Ctrl on this keyboard),
     // works from the search field too, gated on real history.
     Shortcut { sequence: "Ctrl+["; enabled: win.activeModel.canGoBack
                onActivated: win.activeModel.goBack() }
     Shortcut { sequence: "Ctrl+]"; enabled: win.activeModel.canGoForward
                onActivated: win.activeModel.goForward() }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: { win.activeModel.undoLast(); win.refreshOtherPane() } }
-    Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
-    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPathText(win.selectedPaths()) }
+    Shortcut { sequence: "Ctrl+Z"; enabled: win.fileKeysLive
+               onActivated: { win.activeModel.undoLast(); win.refreshOtherPane() } }
+    Shortcut { sequence: "Ctrl+Shift+G"; enabled: win.fileKeysLive
+               onActivated: goToSheet.open() }
+    Shortcut { sequence: "Ctrl+Shift+C"; enabled: win.fileKeysLive
+               onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPathText(win.selectedPaths()) }
+    Shortcut { sequence: "F2"; enabled: win.bareKeysLive
+               onActivated: if (win.hasSelection) renameSheet.open() }
+    // batch962 F5 selection keyboard: extend, paging, context key.
     Shortcut { sequence: "Down"; enabled: win.bareKeysLive
                onActivated: win.activePaneItem.moveSelection(1, false) }
     Shortcut { sequence: "Up"; enabled: win.bareKeysLive
@@ -2692,5 +3035,15 @@ GlassContextMenu { id: tabMenu
     Instantiator { model: "abcdefghijklmnopqrstuvwxyz0123456789".split("")
         Shortcut { required property string modelData
                    sequence: modelData; enabled: win.bareKeysLive
-                   onActivated: win.activePaneItem.typeSelect(modelData) } }
+                   onActivated: win.activePaneItem.typeAhead(modelData) } }
+    function openContextAtSelection() {
+        const p = win.activePaneItem.mapToItem(
+            null, win.activePaneItem.width / 2, 120)
+        if (win.hasSelection) win.openFileMenu(p.x, p.y)
+        else win.openBgMenu(p.x, p.y)
+    }
+    Shortcut { sequence: "Menu"; enabled: win.bareKeysLive
+               onActivated: win.openContextAtSelection() }
+    Shortcut { sequence: "Shift+F10"; enabled: win.bareKeysLive
+               onActivated: win.openContextAtSelection() }
 }

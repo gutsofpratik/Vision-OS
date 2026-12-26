@@ -103,7 +103,6 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+R"; onActivated: win.doRefresh() }
     // F9 right-click selects; only applicable action kept (Preview
     // no-op removed, never faded), anchored to clicked row.
-                   textFormat: Text.PlainText
     GlassContextMenu { id: fontMenu
         model: [{ label: qsTr("Specimen Popover"), id: "specimen" }]
         onTriggered: (index, id) => {
@@ -115,7 +114,7 @@ GlassWindow {
             Text { width: parent.width; elide: Text.ElideRight
                    text: win.hasSelection ? win.selected : qsTr("No family selected")
                    color: Theme.text; font.family: Theme.font
-                       textFormat: Text.PlainText
+                   textFormat: Text.PlainText
                    font.pixelSize: 15; font.bold: true
                    Accessible.role: Accessible.StaticText; Accessible.name: text }
             Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.text
@@ -259,6 +258,7 @@ GlassWindow {
                 Column { id: previewCol; width: contentPane.width; spacing: 12
                     Item { width: 1; height: 8 }
                     Text { id: heading; x: 16; width: parent.width - 32
+                           textFormat: Text.PlainText
                            elide: Text.ElideRight; color: Theme.text
                            font.family: Theme.font; font.pixelSize: 15; font.bold: true
                            text: win.hasSelection ? win.selected : qsTr("Pick a font family")
@@ -279,6 +279,7 @@ GlassWindow {
                                    font.pixelSize: 11
                                    text: qsTr("%1 pt").arg(parent.modelData) }
                             Text { width: parent.width - 46; wrapMode: Text.Wrap
+                                   textFormat: Text.PlainText
                                    color: Theme.text; font.pixelSize: parent.modelData
                                    font.family: win.selected
                                    text: previewField.text.length > 0 ? previewField.text

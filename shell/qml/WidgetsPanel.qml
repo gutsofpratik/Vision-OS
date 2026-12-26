@@ -853,7 +853,7 @@ Window {
                                                name: win.weatherIconName
                                                width: 30; height: 30
                                                color: Theme.text }
-                                        Text { id: weatherTempLabel
+                                        Text { textFormat: Text.PlainText; id: weatherTempLabel
                                                Accessible.ignored: true
                                                text: win.weatherTempText
                                                color: Theme.text
@@ -871,7 +871,9 @@ Window {
                                                      - weatherTempLabel.implicitWidth
                                                      - 10)
                                                  spacing: 1
-                                            Text { Accessible.ignored: true
+                                            Text { textFormat: Text.PlainText; Accessible.ignored: true
+                                                   // batch895: weather name/condition are remote feed strings
+                                                   // verbatim from places.json — PlainText, never AutoText markup.
                                                    text: win.weatherText(win.weather.name)
                                                    color: Theme.text
                                                    font.family: Theme.font
@@ -879,7 +881,7 @@ Window {
                                                    font.pixelSize: Theme.fontSize
                                                    elide: Text.ElideRight
                                                    width: parent.width }
-                                            Text { Accessible.ignored: true
+                                            Text { textFormat: Text.PlainText; Accessible.ignored: true
                                                    text: win.weatherText(win.weather.condition)
                                                    color: win.floatMuted
                                                    style: win.floatTextStyle
@@ -1288,7 +1290,7 @@ Window {
                                 // wallpaper, not in a card -- the
                                 // in-card wash read white-on-pale
                                 // in Dark (batch42 proof).
-                                PillButton { id: addPill; label: "Add"
+                                PillButton { id: addPill; label: qsTr("Add")
                                     floating: true; compact: true
                                     backdropSurface: "widgets"
                                     accessibleName: "Add "

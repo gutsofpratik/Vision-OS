@@ -233,16 +233,6 @@ Window {
             flick.contentY = Math.min(
                 maxY, p.y + target.height - flick.height + 8)
     }
-    // batch862 F4: arrows move focus between controls.
-    function moveFocus(dir) {
-        var targets = win.scanTargets()
-        if (targets.length === 0) return
-        var i = targets.indexOf(win.activeFocusItem)
-        var next = i < 0 ? (dir > 0 ? 0 : targets.length - 1)
-                         : (i + dir + targets.length)
-                           % targets.length
-        win.focusControl(targets[next])
-    }
     // Switch-control scan targets, in panel order; only visible
     // controls take part. The Listen pill and the type-to-speak
     // row hide via their parent Row/Column, so their own
@@ -278,8 +268,7 @@ Window {
         // Capped height: the scanned control may sit below
         // the fold; scroll it into view before focusing, or
         // switch control highlighted an invisible tile.
-        win.scrollTargetIntoView(target)
-        target.forceActiveFocus()
+        win.focusControl(target)
     }
     function scrollTargetIntoView(target) {
         var p = target.mapToItem(mainCol, 0, 0)
@@ -311,20 +300,32 @@ Window {
             if (all[i].enabled !== false) out.push(all[i])
         return out
     }
+    // batch862 F4 + batch657: moveFocus(dir) wraps through
+    // scan targets from the active item; moveFocus(from,
+    // delta) clamps from a tile (arrow chain, no wrap).
     function moveFocus(from, delta) {
+        if (delta === undefined) {
+            var dir = from
+            var all = win.scanTargets()
+            if (all.length === 0) return
+            var cur = all.indexOf(win.activeFocusItem)
+            var next = cur < 0 ? (dir > 0 ? 0 : all.length - 1)
+                               : (cur + dir + all.length)
+                                 % all.length
+            win.focusControl(all[next])
+            return
+        }
         var targets = win.focusTargets()
         var i = targets.indexOf(from)
         if (i < 0) return
         var j = Math.max(0, Math.min(targets.length - 1, i + delta))
-        win.scrollTargetIntoView(targets[j])
-        targets[j].forceActiveFocus()
+        win.focusControl(targets[j])
     }
     function focusEdge(last) {
         var targets = win.focusTargets()
         if (targets.length === 0) return
         var target = last ? targets[targets.length - 1] : targets[0]
-        win.scrollTargetIntoView(target)
-        target.forceActiveFocus()
+        win.focusControl(target)
     }
     function typeAheadTo(from, text) {
         var tiles = [screenReaderTile, zoomTile, colourTile,
@@ -335,28 +336,45 @@ Window {
             if (tile.visible && tile.enabled
                     && tile.label.toLowerCase().indexOf(
                            text.toLowerCase()) === 0) {
-                win.scrollTargetIntoView(tile)
-                tile.forceActiveFocus(); return }
+                win.focusControl(tile); return }
         }
     }
-    Timer { id: scanTimer; interval: 1600; repeat: true
+    // batch862 F9: Reduce Flashing slows the scan cadence.
+    Timer { id: scanTimer
+            interval: Theme.reduceFlashing ? 3200 : 1600
+            repeat: true
             running: win.open && win.switchControl
-                     && !win.scanHold
+                     && !win.scanHold && !win.scanPaused
             onTriggered: win.scanStep() }
-    onSwitchControlChanged: if (!switchControl) {
-        scanIndex = -1; scanHold = false }
-    onOpenChanged: { if (!open) scanHold = false
-                      }
+    onSwitchControlChanged: if (!switchControl) win.resetScan()
+    onOpenChanged: if (!open) {
+        win.resetScan()
+        // batch862 F6: typed text does not persist across
+        // opens (privacy / stray Speak replay).
+        field.text = ""
+    }
     // Height springs as rows appear (Type to speak, status,
     // shortcut checks) and under the screen cap; rects were
     // only tracked on open/close, so the bend sat at the old
     // height for the whole resize (Search/CC grammar).
     function speak() {
-        if (field.text.trim() === "") return
-        win.status = System.speakTyped(field.text) ? ""
-            : "Couldn't speak — no speech tool (spd-say/espeak) "
-              + "is installed"
+        // batch862 F6: empty is stated, re-entry guarded,
+        // 500-char backend cap stated instead of silent cut.
+        if (win.speaking) return
+        if (field.text.trim() === "") {
+            win.status = qsTr("Type something to speak first")
+            return
+        }
+        win.speaking = true; speakTimer.restart()
+        var ok = System.speakTyped(field.text)
+        win.status = !ok
+            ? qsTr("Couldn't speak — no speech tool "
+                   + "(spd-say/espeak) is installed")
+            : field.text.length > 500
+              ? qsTr("Spoke the first 500 characters") : ""
     }
+    Timer { id: speakTimer; interval: 800
+            onTriggered: win.speaking = false }
 
     // Click-away (mac grammar): a click on the panel surface
     // outside its content closes it. Without this a mapped but
@@ -446,12 +464,12 @@ Window {
                 onNavigateEdge: last => win.focusEdge(last)
                 onTypeAhead: text => win.typeAheadTo(screenReaderTile, text)
                 visible: win.showScreenReader
-                label: "Screen reader"; subtitle: "Orca"
+                label: qsTr("Screen reader"); subtitle: qsTr("Orca")
                 icon: "sound"; on: win.screenReaderOn
                 onToggled: value => {
                     if (!System.setScreenReader(value))
-                        win.status = "Screen reader couldn't change "
-                            + "— Orca may not be installed"
+                        win.status = qsTr("Screen reader couldn't change "
+                            + "— Orca may not be installed")
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { id: zoomTile; width: parent.width
@@ -459,12 +477,12 @@ Window {
                 onNavigateEdge: last => win.focusEdge(last)
                 onTypeAhead: text => win.typeAheadTo(zoomTile, text)
                 visible: win.showZoom
-                label: "Zoom"
-                subtitle: "Meta + = / Meta + −"
+                label: qsTr("Zoom")
+                subtitle: qsTr("Meta + = / Meta + −")
                 icon: "expand"; on: win.zoomOn
                 onToggled: value => {
                     if (!System.setZoomEffect(value))
-                        win.status = "Zoom couldn't change"
+                        win.status = qsTr("Zoom couldn't change")
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { id: colourTile; width: parent.width
@@ -472,12 +490,12 @@ Window {
                 onNavigateEdge: last => win.focusEdge(last)
                 onTypeAhead: text => win.typeAheadTo(colourTile, text)
                 visible: win.showColourFilters
-                label: "Colour filters"
-                subtitle: "KWin colour-blindness correction"
+                label: qsTr("Colour filters")
+                subtitle: qsTr("KWin colour-blindness correction")
                 icon: "eye"; on: win.colourFiltersOn
                 onToggled: value => {
                     if (!System.setColourFilters(value))
-                        win.status = "Colour filters couldn't change"
+                        win.status = qsTr("Colour filters couldn't change")
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { id: reduceMotionTile; width: parent.width
@@ -485,8 +503,8 @@ Window {
                 onNavigateEdge: last => win.focusEdge(last)
                 onTypeAhead: text => win.typeAheadTo(reduceMotionTile, text)
                 visible: win.showReduceMotion
-                label: "Reduce motion"
-                subtitle: "Calmer shell animations"
+                label: qsTr("Reduce motion")
+                subtitle: qsTr("Calmer shell animations")
                 icon: "focus"; on: Theme.reduceMotion
                 onToggled: value => {
                     ShellPrefs.sharedSet("a11y/reduceMotion", value)
@@ -498,16 +516,22 @@ Window {
                 onNavigateEdge: last => win.focusEdge(last)
                 onTypeAhead: text => win.typeAheadTo(voiceTile, text)
                 visible: win.showVoiceControl
-                label: "Voice control"
-                subtitle: "Say lock, show desktop, mute, open…"
-                icon: "sound"; on: win.voiceControlOn
+                label: qsTr("Voice control")
+                subtitle: qsTr("Say lock, show desktop, mute, open…")
+                icon: "mic"; on: win.voiceControlOn
                 onToggled: value => {
+                    // batch862 F2: stop capture before the
+                    // pref hides the Stop row.
+                    if (!value
+                            && System.dictationState === "recording")
+                        System.voiceControlToggle()
                     ShellPrefs.sharedSet(
                         "a11y/accessibility-voice-control", value)
                     win.refreshPrefs() } }
-            Row { width: parent.width; spacing: 8
-                visible: win.showVoiceControl
-                    && win.voiceControlOn
+            Row { id: listenRow; width: parent.width; spacing: 8
+                visible: (win.showVoiceControl
+                    && win.voiceControlOn)
+                    || System.dictationState === "recording"
                 PillButton { id: listenPill
                     label: System.dictationState === "recording"
                         ? qsTr("Stop & run") : qsTr("Listen for a command")
@@ -516,8 +540,9 @@ Window {
                     primary: true
                     onClicked: System.voiceControlToggle() }
                 Text { anchors.verticalCenter: parent.verticalCenter
-                    Accessible.role: Accessible.StaticText
+                    Accessible.role: Accessible.AlertMessage
                     Accessible.name: text
+                    Accessible.ignored: System.dictationStatus === ""
                     width: parent.width - listenPill.width - 8
                     wrapMode: Text.WordWrap
                     text: System.dictationStatus
@@ -566,26 +591,48 @@ Window {
                         // no-op there.
                         onFieldFocusedChanged:
                             if (!fieldFocused && win.scanHold)
-                                win.scanHold = false }
+                                win.scanHold = false
+                        // batch862 F5: single Esc owner in the
+                        // field (Launcher grammar); the window
+                        // Shortcut covers non-field focus.
+                        onEscapePressed:
+                            ShellState.closeTopmost()
+                        // batch862 F10: horizontal wheel over
+                        // the field must not page panels.
+                        WheelHandler {
+                            onWheel: function(event) {
+                                event.accepted =
+                                    Math.abs(event.angleDelta.x)
+                                    > Math.abs(event.angleDelta.y)
+                            }
+                        } }
                     PillButton { id: speakPill; label: qsTr("Speak")
                                  primary: true
+                                 enabled: field.text.trim() !== ""
+                                          && !win.speaking
                                  anchors.verticalCenter:
                                      parent.verticalCenter
                                  onClicked: win.speak() } } }
             Text { width: parent.width; wrapMode: Text.WordWrap
-                   Accessible.role: Accessible.StaticText
+                   Accessible.role: Accessible.AlertMessage
                    Accessible.name: text
                    visible: win.status !== ""; text: win.status
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.panelDanger; font.family: Theme.font
                    style: win.panelTextStyle
                    styleColor: win.panelHalo
                    font.weight: win.panelMutedWeight
                    font.pixelSize: Theme.callout }
             PillButton { id: settingsButton; label: qsTr("Accessibility Settings…")
                 onClicked: {
-                    ShellState.closePanel("accessibility")
-                    Apps.launchExec(
-                        "glass-settings --pane=Accessibility") } }
+                    // batch862 F10: launch first; a failed
+                    // launch keeps the panel + states why.
+                    if (Apps.launchExec(
+                            "glass-settings --pane=Accessibility"))
+                        ShellState.closePanel("accessibility")
+                    else
+                        win.status = qsTr(
+                            "Couldn't open Accessibility Settings")
+                } }
         }
         }
         GlassScrollBar { target: flick
@@ -610,11 +657,11 @@ Window {
     Shortcut { sequence: "Down"
                enabled: win.open && !field.fieldFocused
                        && !win.anyTileFocused
-               onActivated: win.scrollBy(56) }
+               onActivated: win.moveFocus(1) }
     Shortcut { sequence: "Up"
                enabled: win.open && !field.fieldFocused
                        && !win.anyTileFocused
-               onActivated: win.scrollBy(-56) }
+               onActivated: win.moveFocus(-1) }
     Shortcut { sequence: "PgDown"
                enabled: win.open && !field.fieldFocused
                        && !win.anyTileFocused

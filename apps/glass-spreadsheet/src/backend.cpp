@@ -43,6 +43,16 @@ struct Grid {
                     // Keep consuming the whole reference so a
                     // huge one still parses as one #REF.
                     skip(); int save = pos; qint64 col = 0; bool any = false;
+                    // Backend batch909: absolute/mixed refs ($A$1,
+                    // $A1, A$1) are the standard spelling other
+                    // spreadsheets write; anchors only matter when
+                    // filling/copying, which this grid does not do,
+                    // so accept and ignore one $ before the column
+                    // and one before the row. A second $ or a $
+                    // with no column/row still fails below and the
+                    // caller reports #ERR, never a guessed cell.
+                    if (pos < s.size() && s[pos] == QLatin1Char('$'))
+                        ++pos;
                     while (pos < s.size()
                            && ((s[pos] >= QLatin1Char('A')
                                 && s[pos] <= QLatin1Char('Z'))
@@ -53,6 +63,8 @@ struct Grid {
                                 + (s[pos].toUpper().unicode() - 'A' + 1);
                         ++pos; any = true;
                     }
+                    if (pos < s.size() && s[pos] == QLatin1Char('$'))
+                        ++pos;
                     qint64 row = 0; bool digits = false;
                     while (pos < s.size() && s[pos] >= QLatin1Char('0')
                            && s[pos] <= QLatin1Char('9')) {
@@ -107,43 +119,48 @@ struct Grid {
                          || up == QStringLiteral("COUNT")
                          || up == QStringLiteral("COUNTA")) && eat(QLatin1Char('('))) {
                         QVector<double> vals;
-                        int a = -1, b = -1; int save2 = pos;
-                        if (cellRef(a) && eat(QLatin1Char(':')) && cellRef(b)) {
-                            if (!err.isEmpty()) return 0;
-                            int r1 = a / g.cols, c1 = a % g.cols;
-                            int r2 = b / g.cols, c2 = b % g.cols;
-                            for (int r = qMin(r1, r2); r <= qMax(r1, r2); ++r)
-                                for (int c = qMin(c1, c2); c <= qMax(c1, c2); ++c) {
-                                    int i = r * g.cols + c; QString ce;
-                                    double cv = g.cellValue(i, ce);
-                                    if (!ce.isEmpty()) { err = ce; return 0; }
-                                    // Frontend batch592 (F8): COUNT counts
-                                    // numbers only (text was counted --
-                                    // that is COUNTA); COUNTA counts
-                                    // non-empty; SUM/AVERAGE/MIN/MAX
-                                    // aggregate numeric cells only.
-                                    if (up == QStringLiteral("COUNTA")) {
-                                        if (!g.raw[i].trimmed().isEmpty()) vals << 1;
-                                    } else if (g.numeric[i]) vals << cv;
+                        // Backend batch899: each argument may be a
+                        // range or an expression, mixed freely --
+                        // SUM(A1:B2,C1), SUM(C1,A1:B2) and
+                        // SUM(A1:A2,B1:B2) are standard spreadsheet
+                        // grammar, but the old either/or shape (one
+                        // range XOR a comma list) made every mixed
+                        // form #ERR. Single-range and scalar-list
+                        // semantics below are unchanged.
+                        bool moreArgs = true;
+                        while (moreArgs) {
+                            int a = -1, b = -1; int save2 = pos;
+                            if (cellRef(a) && eat(QLatin1Char(':'))) {
+                                if (!cellRef(b)) {
+                                    if (err.isEmpty())
+                                        err = QStringLiteral("#ERR");
+                                    return 0;
                                 }
-                        } else {
-                            pos = save2; err.clear();
-                    // Backend batch763: plain cells parse scientific
-                    // notation (1e3) and formatNum emits it (5e+307),
-                    // but this scanner stopped at 'e', so =1e3 was
-                    // #ERR. Consume an exponent part when present;
-                    // an incomplete one (1e, 1e+) is consumed too so
-                    // toDouble rejects it instead of reading plain 1.
-                    // E3 never reaches here: cellRef claimed it above.
-                    if (pos > start && pos < s.size()
-                        && (s[pos] == QLatin1Char('e') || s[pos] == QLatin1Char('E'))) {
-                        ++pos;
-                        if (pos < s.size() && (s[pos] == QLatin1Char('+')
-                                               || s[pos] == QLatin1Char('-'))) ++pos;
-                        while (pos < s.size() && s[pos].isDigit()) ++pos;
-                    }
-                            vals << expr();
-                            while (eat(QLatin1Char(',')) || eat(QLatin1Char(';'))) vals << expr();
+                                if (!err.isEmpty()) return 0;
+                                int r1 = a / g.cols, c1 = a % g.cols;
+                                int r2 = b / g.cols, c2 = b % g.cols;
+                                for (int r = qMin(r1, r2); r <= qMax(r1, r2); ++r)
+                                    for (int c = qMin(c1, c2); c <= qMax(c1, c2); ++c) {
+                                        int i = r * g.cols + c; QString ce;
+                                        double cv = g.cellValue(i, ce);
+                                        if (!ce.isEmpty()) { err = ce; return 0; }
+                                        // Frontend batch592 (F8): COUNT
+                                        // counts numbers only (text was
+                                        // counted -- that is COUNTA);
+                                        // COUNTA counts non-empty;
+                                        // SUM/AVERAGE/MIN/MAX aggregate
+                                        // numeric cells only.
+                                        if (up == QStringLiteral("COUNTA")) {
+                                            if (!g.raw[i].trimmed().isEmpty()) vals << 1;
+                                        } else if (g.numeric[i]) vals << cv;
+                                    }
+                            } else {
+                                pos = save2; err.clear();
+                                vals << expr();
+                                if (!err.isEmpty()) return 0;
+                            }
+                            moreArgs = eat(QLatin1Char(','))
+                                || eat(QLatin1Char(';'));
                         }
                         if (!eat(QLatin1Char(')'))) { err = QStringLiteral("#ERR"); return 0; }
                         if (up == QStringLiteral("COUNT")

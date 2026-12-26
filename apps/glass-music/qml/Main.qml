@@ -682,22 +682,14 @@ GlassWindow {
         var at = -1
         for (var i = 0; i < list.length; i++)
             if (list[i].path === target) at = i
-        if (at >= 0 && trackFlick.contentHeight > trackFlick.height) {
-            var y = at * 50
-            if (y < trackFlick.contentY
-                    || y + 50 > trackFlick.contentY + trackFlick.height)
-                trackFlick.contentY = Math.max(0, Math.min(
-                    trackFlick.contentHeight - trackFlick.height,
-                    y - trackFlick.height / 2 + 25))
-        }
+        if (at >= 0)
+            trackList.positionViewAtIndex(at, ListView.Contain)
         if (win._sortFocusPath.length > 0
                 && win.roleOf(win.activeFocusItem)
                    === Accessible.NoRole) {
-            var kids = trackCol.children
-            for (var j = 0; j < kids.length; j++)
-                if (kids[j].modelData
-                        && kids[j].modelData.path === win._sortFocusPath) {
-                    kids[j].forceActiveFocus(); break
+            for (var j = 0; j < list.length; j++)
+                if (list[j].path === win._sortFocusPath) {
+                    trackList.focusTrack(j); break
                 }
         }
     }
@@ -1077,11 +1069,7 @@ GlassWindow {
                 event.accepted = true; return
             }
             if (event.key === Qt.Key_Down) {
-                var rows = trackCol.children
-                for (var i = 0; i < rows.length; i++)
-                    if (rows[i].modelData) {
-                        rows[i].forceActiveFocus(); break
-                    }
+                trackList.focusTrack(trackList.focusIndex)
                 event.accepted = true; return
             }
             if (event.text && event.text.length === 1
@@ -1168,10 +1156,10 @@ GlassWindow {
                     // on the header, never fall through.
                     onWheel: wheel => {
                         var maxY = Math.max(0,
-                            trackFlick.contentHeight
-                            - trackFlick.height)
-                        trackFlick.contentY = Math.max(0, Math.min(
-                            maxY, trackFlick.contentY
+                            trackList.contentHeight
+                            - trackList.height)
+                        trackList.contentY = Math.max(0, Math.min(
+                            maxY, trackList.contentY
                                   - wheel.angleDelta.y))
                         wheel.accepted = true
                     }
@@ -1970,25 +1958,42 @@ GlassWindow {
                                     anchors.right: parent.right; anchors.rightMargin: 20
                                     height: 1; color: Theme.separator }
                     }
-                    Flickable {
-                        id: trackFlick
+                    // batch953 F8: virtualized ListView (was
+                    // Flickable+Column+Repeater over every track)
+                    // with one roving Tab stop for the table.
+                    ListView {
+                        id: trackList
                         width: parent.width; height: parent.height - 34
-                        clip: true
-                        contentHeight: trackCol.implicitHeight + 16
-                        Column {
-                            id: trackCol
-                            width: parent.width; spacing: 0
-                            Repeater {
-                                model: win.currentTracks
-                                delegate: Rectangle {
+                        clip: true; spacing: 0
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: win.currentTracks
+                        cacheBuffer: 500
+                        property int focusIndex: 0
+                        function focusTrack(i) {
+                            if (count === 0) return
+                            focusIndex = Math.max(0, Math.min(count - 1, i))
+                            positionViewAtIndex(focusIndex, ListView.Contain)
+                            var it = itemAtIndex(focusIndex)
+                            if (it) it.forceActiveFocus()
+                        }
+                        delegate: Rectangle {
                                     id: trackRow
                                     required property var modelData
                                     required property int index
-                                    x: 12; width: trackCol.width - 24; height: 50
+                                    readonly property string dragPath: modelData.path
+                                    property bool dragArmed: false
+                                    Drag.active: rowArea.drag.active
+                                    Drag.keys: ["music-track"]
+                                    Drag.hotSpot.x: width / 2
+                                    Drag.hotSpot.y: height / 2
+                                    x: 12; width: trackList.width - 24; height: 50
                                     radius: Theme.radiusRow
-                                    activeFocusOnTab: true
+                                    activeFocusOnTab: trackRow.index
+                                        === Math.min(trackList.focusIndex,
+                                                     Math.max(0, trackList.count - 1))
                                     onActiveFocusChanged:
                                         if (activeFocus) {
+                                            trackList.focusIndex = trackRow.index
                                             win.selected = modelData.path
                                             win._sortFocusPath
                                                 = modelData.path
@@ -3027,7 +3032,7 @@ GlassWindow {
                 opacity: win.nowPath ? 1 : 0.45
                 button: true; gate: !!win.nowPath
                 Accessible.name: qsTr("Open Now Playing")
-                onActivated: win.nowPlaying = true
+                onActivated: win.openNowPlaying()
                 GlassIcon { anchors.centerIn: parent; name: "expand"
                     width: 16; height: 16; color: "white"
                     Accessible.ignored: true
@@ -3284,52 +3289,94 @@ GlassWindow {
                           : win.trackByPath(win.nowPath)
                           ? (Music.metaArtist || win.trackByPath(win.nowPath).artist)
                             + " — " + (Music.metaAlbum || win.trackByPath(win.nowPath).album) : ""
-                    color: Qt.rgba(1,1,1,0.66); font.family: Theme.font
+                    color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.fontSize } }
-            Item { width: parent.width; height: 18
+            Item { id: npSeek; width: parent.width; height: 18
+                activeFocusOnTab: Music.seekable
+                Keys.onLeftPressed: Music.seek(Math.max(0, Music.positionMs - 5000))
+                Keys.onRightPressed: Music.seek(Math.min(Music.durationMs, Music.positionMs + 5000))
+                Keys.onDownPressed: Music.seek(Math.max(0, Music.positionMs - 5000))
+                Keys.onUpPressed: Music.seek(Math.min(Music.durationMs, Music.positionMs + 5000))
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Home) { Music.seek(0); event.accepted = true }
+                    else if (event.key === Qt.Key_End) { Music.seek(Music.durationMs); event.accepted = true } }
+                Accessible.role: Accessible.Slider
+                Accessible.name: qsTr("Seek")
+                Accessible.focusable: Music.seekable
+                Accessible.description: qsTr("%1 of %2").arg(win.fmtTime(Music.positionMs)).arg(win.fmtTime(Music.durationMs))
+                Accessible.onIncreaseAction: Music.seek(Math.min(Music.durationMs, Music.positionMs + 5000))
+                Accessible.onDecreaseAction: Music.seek(Math.max(0, Music.positionMs - 5000))
+                Rectangle { anchors.fill: parent; radius: 6; color: "transparent"
+                    visible: npSeek.activeFocus; border.width: 1; border.color: Theme.focusRing }
                 Rectangle { anchors.verticalCenter: parent.verticalCenter
                     width: parent.width; height: 3; radius: 1.5
-                    color: Qt.rgba(1,1,1,0.28)
-                    Rectangle { height: parent.height; radius: 1.5; color: "white"
-                        width: parent.width * (Music.durationMs > 0
+                    color: Theme.separator
+                    Rectangle { height: parent.height; radius: 1.5; color: Theme.text
+                        width: parent.width * (win.seekDrag >= 0 ? win.seekDrag
+                            : Music.durationMs > 0
                             ? Math.max(0, Math.min(1, Music.positionMs / Music.durationMs)) : 0) } }
+                MouseArea { anchors.fill: parent; anchors.topMargin: -8; anchors.bottomMargin: -8
+                    enabled: Music.seekable
+                    onPressed: mouse => win.seekDrag = Math.max(0, Math.min(1, mouse.x / parent.width))
+                    onPositionChanged: mouse => { if (pressed) win.seekDrag = Math.max(0, Math.min(1, mouse.x / parent.width)) }
+                    onReleased: { if (win.seekDrag >= 0) Music.seek(win.seekDrag * Music.durationMs); win.seekDrag = -1 }
+                    onCanceled: win.seekDrag = -1 }
                 Text { anchors.left: parent.left; anchors.top: parent.bottom
                     textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     text: win.fmtTime(Music.positionMs)
-                    color: Qt.rgba(1,1,1,0.66); font.family: Theme.monoFont
+                    color: Theme.muted; font.family: Theme.monoFont
                     font.pixelSize: Theme.caption }
                 Text { anchors.right: parent.right; anchors.top: parent.bottom
                     textFormat: Text.PlainText // batch756: file/remote text, never AutoText markup
                     text: Music.durationMs > 0
                           ? "-" + win.fmtTime(Music.durationMs - Music.positionMs) : ""
-                    color: Qt.rgba(1,1,1,0.66); font.family: Theme.monoFont
+                    color: Theme.muted; font.family: Theme.monoFont
                     font.pixelSize: Theme.caption } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
-                IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); btnEnabled: !Music.isRadio; ink: "white"
+                IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); btnEnabled: !Music.isRadio; ink: Theme.text
                     toggle: true; active: win.shuffle
                     onClicked: Music.setShuffle(!win.shuffle) }
-                IconBtn { icon: "prev"; label: qsTr("Previous track"); ink: "white"
+                IconBtn { icon: "prev"; label: qsTr("Previous track"); ink: Theme.text
                     btnEnabled: !!win.nowPath && !Music.isRadio; onClicked: Music.previous() }
                 IconBtn { icon: Music.isRadio && Music.playing ? "stop"
                           : Music.playing ? "pause" : "play"
                     label: Music.isRadio && Music.playing ? qsTr("Stop")
                              : Music.playing ? qsTr("Pause") : qsTr("Play")
-                    ink: "white"; width: 48
+                    ink: Theme.text; width: 48
                     onClicked: win.togglePlay() }
-                IconBtn { icon: "next"; label: qsTr("Next track"); ink: "white"
+                IconBtn { icon: "next"; label: qsTr("Next track"); ink: Theme.text
                     btnEnabled: !Music.isRadio
                     onClicked: win.nextTrack() }
-                IconBtn { icon: "repeat"; label: qsTr("Repeat"); btnEnabled: !Music.isRadio; ink: "white"
+                IconBtn { icon: "repeat"; label: qsTr("Repeat"); btnEnabled: !Music.isRadio; ink: Theme.text
                     toggle: true; active: win.repeat
-                    onClicked: Music.setRepeatOne(!win.repeat) } } }
+                    onClicked: Music.setRepeatOne(!win.repeat) } }
+            Row { width: parent.width; spacing: 8
+                IconBtn { icon: Music.muted || Music.volume === 0 ? "mute" : "sound"
+                          label: Music.muted ? qsTr("Unmute") : qsTr("Mute"); ink: Theme.text
+                          onClicked: Music.setMuted(!Music.muted) }
+                GlassSlider { width: parent.width - 130; label: qsTr("Volume")
+                    anchors.verticalCenter: parent.verticalCenter
+                    value: Music.muted ? 0 : Music.volume
+                    onMoved: value => { Music.setVolume(value)
+                                        if (value > 0) Music.setMuted(false) } }
+                IconBtn { toggle: true; icon: "lyrics"; label: qsTr("Lyrics"); ink: Theme.text
+                          btnEnabled: !!win.nowPath && !Music.isRadio; active: win.showLyrics
+                          onClicked: { win.showLyrics = !win.showLyrics
+                                       if (win.showLyrics) { win.showQueue = false
+                                           win.lyricsFollow = true; Music.reloadLyrics() } } }
+                IconBtn { toggle: true; icon: "queue"; label: qsTr("Continue Playing"); ink: Theme.text
+                          active: win.showQueue
+                          onClicked: { win.showQueue = !win.showQueue
+                                       if (win.showQueue) win.showLyrics = false } } } }
         Column { anchors.right: parent.right; anchors.rightMargin: 56
                  anchors.verticalCenter: parent.verticalCenter
                  width: Math.max(220, parent.width * 0.38); spacing: 10
-                 visible: parent.width > 860
+                 visible: parent.width > 640
             Text { width: parent.width; wrapMode: Text.Wrap
                 visible: Music.lyricsLines.length === 0
-                text: qsTr("Play a song to see lyrics here.")
-                color: Qt.rgba(1,1,1,0.66); font.family: Theme.font
+                text: win.nowPath ? qsTr("No lyrics for this track.")
+                                  : qsTr("Play a song to see lyrics here.")
+                color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
             Repeater { model: Music.lyricsLines.slice(
                             Math.max(0, win.lyricsActive - 2),

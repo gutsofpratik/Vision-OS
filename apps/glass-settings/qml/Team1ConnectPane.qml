@@ -433,7 +433,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         readonly property real _labelW: pf.label.length === 0 ? 0
             : Math.min(190, Math.max(0, pf.width * 0.4))
         width: parent ? parent.width : 520; spacing: 12
-        Text { width: pf._labelW; visible: pf.label.length > 0
+        Text { textFormat: Text.PlainText; width: pf._labelW; visible: pf.label.length > 0
                text: pf.label
                color: pf.enabled ? Theme.text : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -610,10 +610,35 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     : qsTr(" · CUPS not installed or not read yet"))
                : "")
         readonly property string kind: rw.row[2] || "info"
-        readonly property string key: (rw.row[3] || "").split("{app}").join(
-            rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
+        readonly property string key: (rw.row[3] || "").split("{app}").join(rw.ctxSlug())
         readonly property var def: rw.row[4]
         readonly property string target: rw.row[5] || ""
+        // batch832 (Testing829 F3/F7/F8/F10): RTL mirror, empty/
+        // unknown fallback, double-activation dedupe, {app} slug
+        // hash so non-ASCII app names never share one pref key.
+        readonly property bool rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property bool emptyRow: rw.row.length === 0
+                                         || rw.label.length === 0
+        readonly property bool knownKind: ["nav", "action", "toggle",
+            "realToggle", "sharedToggle", "focusToggle",
+            "privacyMaster", "picker", "realPicker", "sharedPicker",
+            "focusPicker", "defaultApp", "slider", "realSlider",
+            "check", "realCheck", "info", "realInfo", "text",
+            "realText", "formText"].indexOf(rw.kind) >= 0
+        property real _lastNav: 0
+        function ctxSlug() {
+            var s = rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+            if (/[a-z0-9]/.test(s)) return s
+            var h = 0
+            for (var i = 0; i < rw.ctx.length; ++i)
+                h = (h * 31 + rw.ctx.charCodeAt(i)) >>> 0
+            return rw.ctx.length > 0 ? "app-" + h.toString(36) : s }
+        function activateNav() {
+            var now = Date.now()
+            if (now - rw._lastNav < 350) return
+            rw._lastNav = now
+            rw.navClicked(rw.label, rw.target) }
         // Rows the shell consumes live in the shared store under a
         // different key (MenuBar.qml reads menu-bar-bluetooth).
         // Duplicate rows unify onto one shared key: firewall-*
@@ -1835,7 +1860,6 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     // SSID is radio-untrusted
                                     // (batch706): PlainText.
                                     Text { textFormat: Text.PlainText; width: parent.width
-                                        textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         text: net.modelData.ssid.length > 0
                                             ? net.modelData.ssid
@@ -2042,7 +2066,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                             color: Theme.text
                                             font.family: Theme.font
                                             font.pixelSize: Theme.fontSize }
-                                        Text { width: parent.width
+                                        Text { textFormat: Text.PlainText; width: parent.width
                                             elide: Text.ElideRight
                                             text: dev.modelData.address
                                                 + (dev.modelData.connected
@@ -2310,7 +2334,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
-                                Text { text: qsTr("Auto-join")
+                                Text { textFormat: Text.PlainText; text: qsTr("Auto-join")
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.subhead
@@ -2326,6 +2350,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                             known.modelData.uuid, v) }
                                 GlassButton {
                                     label: qsTr("Copy password")
+                                    accessibleName: qsTr("Copy password for %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
                                     enabled: !Backend.knownWifiBusy
                                     anchors.verticalCenter: parent.verticalCenter
                                     onClicked: Backend.copyKnownWifiPassword(
@@ -2334,6 +2359,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                             ? known.modelData.ssid
                                             : known.modelData.name) }
                                 GlassButton { label: qsTr("Forget…")
+                                    accessibleName: qsTr("Forget %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
                                     enabled: !Backend.knownWifiBusy
                                     anchors.verticalCenter: parent.verticalCenter
                                     onClicked: {
@@ -2351,7 +2377,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 color: Theme.separator
                                 visible: known.index
                                     < Backend.knownWifiNetworks.length - 1 } } } } }
-            Text { visible: Backend.knownWifiPasswordStatus.length > 0
+            Text { textFormat: Text.PlainText; visible: Backend.knownWifiPasswordStatus.length > 0
                    width: parent.width; leftPadding: 14
                    rightPadding: 14; wrapMode: Text.WordWrap
                    text: Backend.knownWifiPasswordStatus
@@ -2363,13 +2389,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // Lazy section (Dec 23 open-lag round 2): created
         // on first show, then kept; not at pane load.
         Loader { width: parent.width
-                 visible: root.pane === "Energy"
+                 visible: root.pane === "Energy" && root.sub.length === 0
                  asynchronous: true
                  property bool keep: false
                  active: visible || keep
                  onLoaded: keep = true
                  sourceComponent: Component {
-        Column { visible: root.pane === "Energy"
+        Column { visible: root.pane === "Energy" && root.sub.length === 0
                  width: parent.width; spacing: 10
             BackendError { messages: [Backend.powerError,
                                       Backend.wiredError,
@@ -2414,22 +2440,22 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // Lazy section (Dec 23 open-lag round 2): created
         // on first show, then kept; not at pane load.
         Loader { width: parent.width
-                 visible: root.pane === "VPN" || root.sub === "vpn-main"
+                 visible: (root.pane === "VPN" && root.sub.length === 0) || root.sub === "vpn-main"
                  asynchronous: true
                  property bool keep: false
                  active: visible || keep
                  onLoaded: keep = true
                  sourceComponent: Component {
-        Column { visible: root.pane === "VPN" || root.sub === "vpn-main"
+        Column { visible: (root.pane === "VPN" && root.sub.length === 0) || root.sub === "vpn-main"
                  width: parent.width; spacing: 6
-            Text { text: qsTr("Configurations"); color: Theme.muted
+            Text { textFormat: Text.PlainText; text: qsTr("Configurations"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14 }
             Rectangle { width: parent.width; radius: 12
                 color: Theme.grouped; border.color: Theme.separator
                 border.width: 1; implicitHeight: vpnCol.implicitHeight
                 Column { id: vpnCol; width: parent.width
-                    Text { visible: Backend.vpnConnections.length === 0
+                    Text { textFormat: Text.PlainText; visible: Backend.vpnConnections.length === 0
                         width: parent.width; leftPadding: 14
                         topPadding: 14; bottomPadding: 14
                         text: qsTr("No VPN configurations. Import a WireGuard or OpenVPN profile with nmcli connection import and it will appear here.")
@@ -2448,7 +2474,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                     elide: Text.ElideRight
                                     text: vpn.modelData.name
                                     color: Theme.text
@@ -2456,7 +2482,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     font.pixelSize: Theme.fontSize
                                     font.weight: vpn.modelData.active
                                         ? Font.DemiBold : Font.Normal }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                     elide: Text.ElideRight
                                     text: vpn.modelData.type
                                         + (vpn.modelData.active
@@ -2544,7 +2570,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Column { visible: root.sub === "fw-apps"
                  width: parent.width; spacing: 6
             Row { width: parent.width
-                Text { text: qsTr("Listening Apps"); color: Theme.muted
+                Text { textFormat: Text.PlainText; text: qsTr("Listening Apps"); color: Theme.muted
                        width: parent.width - fwRefresh.width
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead
@@ -2559,7 +2585,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 color: Theme.grouped; border.color: Theme.separator
                 border.width: 1; implicitHeight: fwCol.implicitHeight
                 Column { id: fwCol; width: parent.width
-                    Text { visible: Backend.firewallAppRules.length === 0
+                    Text { textFormat: Text.PlainText; visible: Backend.firewallAppRules.length === 0
                         width: parent.width; leftPadding: 14
                         rightPadding: 14; topPadding: 14
                         bottomPadding: 14; wrapMode: Text.WordWrap
@@ -2603,7 +2629,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
-                                Text { text: qsTr("Allow")
+                                Text { textFormat: Text.PlainText; text: qsTr("Allow")
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.subhead
@@ -2627,6 +2653,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     < Backend.firewallAppRules.length - 1 } } } } }
             BackendError { message: Backend.firewallError } }
                  } }
+        Repeater { model: root.sections
+            delegate: T1Section { id: s
+                enabled: !(root.sub === "net-iface" && !root.ifaceIsPrimary)
+                required property var modelData
+                title: s.modelData[0]; rows: s.modelData[1]
+                ctx: root.subTitle
+                onNavClicked: (t, tg) => root.goSub(t, tg) } }
         // Manual DNS editor: prefilled from the active profile's
                                     accessibleName: qsTr("Copy password for %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
         // ipv4.dns each time the subpage opens; Apply writes the
@@ -2652,7 +2685,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             ProxyField { id: dnsField; label: qsTr("DNS servers")
                 placeholder: qsTr("1.1.1.1, 9.9.9.9")
                 onAccepted: if (dnsApply.enabled) dnsApply.clicked() }
-            Row { spacing: 10
+            Row { width: parent.width; spacing: 10
                 GlassButton { id: dnsApply; label: qsTr("Apply")
                     primary: true; enabled: !Backend.networkBusy
                     onClicked: Backend.setDnsServers(dnsField.text) }
@@ -2660,8 +2693,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     enabled: !Backend.networkBusy
                     onClicked: { dnsField.text = ""
                                  Backend.setDnsServers("") } }
-                Text { anchors.verticalCenter: parent.verticalCenter
-                    width: 340; wrapMode: Text.WordWrap
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(340, Math.max(160, parent.width - 230)); wrapMode: Text.WordWrap
                     text: qsTr("Manual servers replace the router's DNS on this connection only.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } }
@@ -2670,7 +2703,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 placeholder: qsTr("example.com, home.lan")
                 onAccepted: if (searchApply.enabled)
                                 searchApply.clicked() }
-            Row { spacing: 10
+            Row { width: parent.width; spacing: 10
                 GlassButton { id: searchApply; label: qsTr("Apply")
                     primary: true; enabled: !Backend.networkBusy
                     onClicked: Backend.setDnsSearchDomains(
@@ -2679,8 +2712,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     enabled: !Backend.networkBusy
                     onClicked: { searchField.text = ""
                                  Backend.setDnsSearchDomains("") } }
-                Text { anchors.verticalCenter: parent.verticalCenter
-                    width: 340; wrapMode: Text.WordWrap
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(340, Math.max(160, parent.width - 230)); wrapMode: Text.WordWrap
                     text: qsTr("Short hostnames are tried under these domains on this connection only.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } } }
@@ -2723,25 +2756,19 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             ProxyField { id: pxNoProxy; label: qsTr("Bypass proxy for")
                 placeholder: qsTr("localhost,127.0.0.1,.local")
                 onAccepted: proxyApply.clicked() }
-            Row { spacing: 10
+            Row { width: parent.width; spacing: 10
                 GlassButton { id: proxyApply; label: qsTr("Apply")
                     primary: true
                     onClicked: Backend.applyProxy(pxHttp.text,
                         pxHttps.text, pxSocks.text, pxPac.text,
                         pxNoProxy.text) }
-                Text { anchors.verticalCenter: parent.verticalCenter
-                    width: 360; wrapMode: Text.WordWrap
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(360, Math.max(160, parent.width - 130)); wrapMode: Text.WordWrap
                     text: qsTr("Servers are host:port; empty clears. Applying servers selects Manual mode, a URL alone selects Automatic.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } }
             BackendError { message: Backend.proxyError } }
                  } }
-        Repeater { model: root.sections
-            delegate: T1Section { id: s
-                required property var modelData
-                title: s.modelData[0]; rows: s.modelData[1]
-                ctx: root.subTitle
-                onNavClicked: (t, tg) => root.goSub(t, tg) } }
         // VPN create/import editor: type + authentication come
         // from the picker rows above; the profile is created or
         // imported through NetworkManager and confirmed in the
@@ -2778,7 +2805,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         vpnAccount.text,
                         Backend.prefGet("glass-settings-team1",
                             "vpn-add-authentication", "Password")) }
-                Text { anchors.verticalCenter: parent.verticalCenter
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                     width: 340; wrapMode: Text.WordWrap
                     text: qsTr("Created profiles do not auto-connect. Passwords are asked when you connect.")
                     color: Theme.muted; font.family: Theme.font
@@ -2795,7 +2822,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         Backend.prefGet("glass-settings-team1",
                             "vpn-add-type", "WireGuard"),
                         vpnFile.text) }
-                Text { anchors.verticalCenter: parent.verticalCenter
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                     width: 340; wrapMode: Text.WordWrap
                     text: qsTr("WireGuard .conf or OpenVPN .ovpn, matching the Type above. Imported profiles do not auto-connect.")
                     color: Theme.muted; font.family: Theme.font
@@ -2834,13 +2861,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     primary: true; enabled: !Backend.networkBusy
                     onClicked: Backend.applyDot1xIdentity(
                         dot1xUser.text, dot1xCert.text) }
-                Text { anchors.verticalCenter: parent.verticalCenter
+                Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                     width: 340; wrapMode: Text.WordWrap
                     text: qsTr("Empty fields clear the saved value. Applies to the joined Wi-Fi network; reconnect to use it.")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } } }
                  } }
-        Text { width: parent.width; wrapMode: Text.WordWrap
+        Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap
             text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
             color: Theme.muted; font.family: Theme.font
             font.pixelSize: Theme.subhead; leftPadding: 14 }
@@ -2876,20 +2903,34 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 GlassButton { primary: true; label: qsTr("Done")
                               onClicked: genericSheet.close() } } } }
     GlassSheet { id: joinSheet
+        // Batch1027 F7: stay open until the backend settles; a
+        // wrong-password error must land in this sheet, not behind it.
+        property bool joinPending: false
+        property bool joinSawBusy: false
+        onShownChanged: if (shown && root.joinSecured) joinPw.forceActiveFocus()
+        Connections { target: Backend
+            function onWifiChanged() {
+                if (!joinSheet.joinPending) return
+                if (Backend.wifiBusy) { joinSheet.joinSawBusy = true; return }
+                if (!joinSheet.joinSawBusy) return
+                joinSheet.joinPending = false; joinSheet.joinSawBusy = false
+                if (Backend.wifiError.length === 0) {
+                    joinPw.text = ""; joinSheet.close() }
+                else joinPw.forceActiveFocus() } }
         title: qsTr("Join “%1”").arg(root.joinSsid)
         sheetWidth: 420; sheetHeight: 252
         Component.onCompleted: {
             joinSheet.parent = root.Window.contentItem
             joinSheet.anchors.fill = joinSheet.parent }
         Column { anchors.fill: parent; spacing: 14
-            Text { width: parent.width; wrapMode: Text.WordWrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap
                    text: root.joinSecured
                        ? qsTr("Enter the password for this network.")
                        : qsTr("This is an open network — no password needed.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.18 }
             Row { spacing: 12; visible: root.joinSecured
-                Text { text: qsTr("Password"); color: Theme.text
+                Text { textFormat: Text.PlainText; text: qsTr("Password"); color: Theme.text
                        width: 86; horizontalAlignment: Text.AlignRight
                        anchors.verticalCenter: parent.verticalCenter
                        font.family: Theme.font
@@ -2904,20 +2945,32 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         anchors.leftMargin: 12; anchors.rightMargin: 12
                         verticalAlignment: TextInput.AlignVCenter
                         clip: true; echoMode: TextInput.Password
+                        activeFocusOnTab: true
+                        Accessible.name: qsTr("Password for %1").arg(root.joinSsid)
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
-                        onAccepted: joinConfirm.clicked() } } }
+                        onAccepted: if (joinConfirm.enabled) joinConfirm.clicked() } } }
             BackendError { message: Backend.wifiError
                            width: parent.width }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
                               onClicked: { joinPw.text = ""
+                                           joinSheet.joinPending = false
                                            joinSheet.close() } }
                 GlassButton { id: joinConfirm; label: qsTr("Join")
-                    primary: true; enabled: !Backend.wifiBusy
+                    primary: true
+                    enabled: !Backend.wifiBusy && !joinSheet.joinPending
+                             && (!root.joinSecured || joinPw.text.length > 0)
                     onClicked: {
+                        joinSheet.joinPending = true
+                        joinSheet.joinSawBusy = false
                         Backend.connectWifi(root.joinSsid, joinPw.text)
-                        joinPw.text = ""; joinSheet.close() } } } } }
+                        // Synchronous refusal (e.g. line break): no
+                        // busy phase will follow; stay open on error.
+                        if (!Backend.wifiBusy) {
+                            joinSheet.joinPending = false
+                            if (Backend.wifiError.length === 0) {
+                                joinPw.text = ""; joinSheet.close() } } } } } } }
     // Destructive + live: confirm before forgetting a device.
     GlassDialog { id: forgetDialog; destructive: true
         title: qsTr("Forget “%1”?").arg(root.forgetName)

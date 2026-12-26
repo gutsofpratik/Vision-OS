@@ -519,10 +519,35 @@ Flickable {
         readonly property string label: (rw.row[0] || "").split("{app}").join(rw.ctx)
         readonly property string detail: (rw.row[1] || "").split("{app}").join(rw.ctx)
         readonly property string kind: rw.row[2] || "info"
-        readonly property string key: (rw.row[3] || "").split("{app}").join(
-            rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
+        readonly property string key: (rw.row[3] || "").split("{app}").join(rw.ctxSlug())
         readonly property var def: rw.row[4]
         readonly property string target: rw.row[5] || ""
+        // batch832 (Testing829 F3/F7/F8/F10): RTL mirror, empty/
+        // unknown fallback, double-activation dedupe, {app} slug
+        // hash so non-ASCII app names never share one pref key.
+        readonly property bool rtl:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        readonly property bool emptyRow: rw.row.length === 0
+                                         || rw.label.length === 0
+        readonly property bool knownKind: ["nav", "action", "toggle",
+            "realToggle", "sharedToggle", "focusToggle",
+            "privacyMaster", "picker", "realPicker", "sharedPicker",
+            "focusPicker", "defaultApp", "slider", "realSlider",
+            "check", "realCheck", "info", "realInfo", "text",
+            "realText", "formText"].indexOf(rw.kind) >= 0
+        property real _lastNav: 0
+        function ctxSlug() {
+            var s = rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+            if (/[a-z0-9]/.test(s)) return s
+            var h = 0
+            for (var i = 0; i < rw.ctx.length; ++i)
+                h = (h * 31 + rw.ctx.charCodeAt(i)) >>> 0
+            return rw.ctx.length > 0 ? "app-" + h.toString(36) : s }
+        function activateNav() {
+            var now = Date.now()
+            if (now - rw._lastNav < 350) return
+            rw._lastNav = now
+            rw.navClicked(rw.label, rw.target) }
         readonly property string icon: rw.row[6] || ""
         readonly property string chip: rw.row[7] || "#8e8e93"
         // Rows the shell actually consumes live in the shared store
@@ -1359,7 +1384,7 @@ Flickable {
         Timer { id: loginRefreshLatch; interval: 600
                 onTriggered: loginSec._refreshBusy = false }
         Row { width: parent.width
-            Text { text: qsTr("Open at Login")
+            Text { textFormat: Text.PlainText; text: qsTr("Open at Login")
                    color: loginSec._live ? Theme.muted
                                          : Theme.disabledText
                    width: parent.width - loginRefresh.width
@@ -1381,7 +1406,7 @@ Flickable {
             border.color: Theme.separator; border.width: 1
             implicitHeight: loginCol.implicitHeight
             Column { id: loginCol; width: parent.width
-                Text { visible: (Backend.loginItems || []).length === 0
+                Text { textFormat: Text.PlainText; visible: (Backend.loginItems || []).length === 0
                     width: parent.width; leftPadding: 14; rightPadding: 14
                     topPadding: 14; bottomPadding: 14
                     wrapMode: Text.WordWrap
@@ -1444,7 +1469,7 @@ Flickable {
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 1
-                            Text { id: liName; width: parent.width
+                            Text { textFormat: Text.PlainText; id: liName; width: parent.width
                                    elide: Text.ElideRight
                                    text: li.itemName
                                    color: loginSec._live ? Theme.text
@@ -1461,7 +1486,7 @@ Flickable {
                                        shown: liNameHover.containsMouse
                                            && liName.truncated } }
                             // No raw exec/path subtitle (F6).
-                            Text { width: parent.width; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    text: (li.itemEnabled
                                           ? qsTr("Opens at login")
                                           : qsTr("Disabled"))
@@ -1477,7 +1502,7 @@ Flickable {
                             anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
-                            Text { visible: !li.isUser
+                            Text { textFormat: Text.PlainText; visible: !li.isUser
                                    text: li.isSystem ? qsTr("System")
                                                      : qsTr("Unknown")
                                    color: loginSec._live ? Theme.muted
@@ -1579,7 +1604,7 @@ Flickable {
         signal navClicked(string title, string target)
         width: parent ? parent.width : 520
         spacing: Theme.sectionHeaderGap
-        Text { visible: sec.title.length > 0
+        Text { textFormat: Text.PlainText; visible: sec.title.length > 0
                // split/join: replace() substitutes only the
                // first {app} and expands $-patterns in ctx
                // (batch507 F3).
@@ -4348,4 +4373,3 @@ Flickable {
             font.pixelSize: Theme.subhead; leftPadding: 14
             rightPadding: 14; lineHeight: Theme.lineHeightBody }
     }
-}

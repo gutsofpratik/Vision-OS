@@ -373,51 +373,181 @@ GlassWindow {
         Accessible.role: Accessible.Grouping
         Accessible.name: label
         signal changed(string value)
-        width: dsegRow.implicitWidth + 8; height: 32; radius: 16
+        readonly property int _index: {
+            for (var i = 0; i < dseg.options.length; i++)
+                if (dseg.options[i].value === dseg.value) return i
+            return -1
+        }
+        property real _cellW: 64
+        property int _hoverIndex: -1
+        property int _dragIndex: -1
+        function _syncCellW() {
+            var w = 44
+            for (var i = 0; i < dsegRepeater.count; i++) {
+                var it = dsegRepeater.itemAt(i)
+                if (it) w = Math.max(w, it.implicitCellW)
+            }
+            dseg._cellW = Math.min(120, w)
+        }
+        function _select(index) {
+            if (!dseg.enabled || index < 0
+                    || index >= dseg.options.length) return
+            var v = dseg.options[index].value
+            if (v === dseg.value) return
+            dseg.changed(v)
+        }
+        function _step(dir) {
+            if (dseg.options.length === 0) return
+            if (dseg._index < 0)
+                dseg._select(dir > 0 ? 0 : dseg.options.length - 1)
+            else
+                dseg._select(Math.max(0, Math.min(
+                    dseg.options.length - 1, dseg._index + dir)))
+        }
+        function _indexAt(mx) {
+            if (dseg._cellW <= 0) return -1
+            var idx = Math.floor((mx - 4) / dseg._cellW)
+            return idx >= 0 && idx < dseg.options.length ? idx : -1
+        }
+        onOptionsChanged: Qt.callLater(dseg._syncCellW)
+        Component.onCompleted: Qt.callLater(dseg._syncCellW)
+        width: Math.max(8, dseg.options.length * dseg._cellW + 8)
+        height: 32; radius: 16
         implicitWidth: width; implicitHeight: 32
-        opacity: dseg.enabled ? 1 : 0.4
-        color: Theme.dark ? Qt.rgba(1, 1, 1, 0.12)
-                          : Qt.rgba(0, 0, 0, 0.06)
-        border.color: Theme.hairline; border.width: 1
-        Row { id: dsegRow; anchors.centerIn: parent; spacing: 2
-            Repeater { model: dseg.options
+        // batch912 whole-surface: track/pill/label follow Theme
+        // (842 grammar kept); capsule slab is light in light mode.
+        color: Theme.dark
+               ? (Theme.solidGlass ? Qt.rgba(1, 1, 1, 0.22)
+                  : Qt.rgba(1, 1, 1, 0.08 + Theme.glassAlpha * 0.12))
+               : (Theme.solidGlass ? Qt.rgba(0, 0, 0, 0.10)
+                  : Qt.rgba(0, 0, 0, 0.04 + Theme.glassAlpha * 0.06))
+        border.color: Theme.increaseContrast
+                      ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.65)
+                                    : Qt.rgba(0, 0, 0, 0.45))
+                      : Theme.hairline
+        border.width: 1
+        activeFocusOnTab: dseg.enabled && dseg.options.length > 0
+        onActiveFocusChanged: if (dseg.activeFocus)
+                                  Theme.noteFocusArrival()
+        Keys.onPressed: event => {
+            Theme.noteKeyboard()
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
+                dseg._step(-1)
+            else if (event.key === Qt.Key_Right
+                     || event.key === Qt.Key_Down)
+                dseg._step(1)
+            else if (event.key === Qt.Key_Home)
+                dseg._select(0)
+            else if (event.key === Qt.Key_End)
+                dseg._select(dseg.options.length - 1)
+            else
+                return
+            event.accepted = true
+        }
+        Rectangle { // selected pill, springs between equal cells
+            visible: dseg._index >= 0
+            x: 4 + Math.max(0, dseg._index) * dseg._cellW
+            width: dseg._cellW; height: 26; radius: 13
+            anchors.verticalCenter: parent.verticalCenter
+            color: dseg.enabled ? (Theme.dark ? "white" : "#1c1c20")
+                   : Theme.dark ? Qt.rgba(1, 1, 1, 0.55)
+                                : Qt.rgba(0, 0, 0, 0.35)
+            Behavior on x { NumberAnimation {
+                duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation {
+                duration: Theme.springMs; easing.type: Easing.OutCubic } }
+        }
+        Row { id: dsegRow; anchors.centerIn: parent; spacing: 0
+            Repeater { id: dsegRepeater; model: dseg.options
+                onItemAdded: Qt.callLater(dseg._syncCellW)
                 delegate: Rectangle { required property var modelData
+                    required property int index
                     readonly property bool sel:
                         dseg.value === modelData.value
-                    width: dsegLabel.implicitWidth + 24; height: 26
-                    radius: 13
-                    color: sel ? "white" : "transparent"
-                    Text {
-                        textFormat: Text.PlainText
-                        id: dsegLabel; anchors.centerIn: parent
+                    // DemiBold metrics always: selection weight
+                    // never resizes the cell (batch839 F5).
+                    readonly property real implicitCellW:
+                        dsegMetrics.width + 24
+                    TextMetrics { id: dsegMetrics
+                        text: modelData.label
+                        font.family: Theme.font
+                        font.pixelSize: Theme.callout
+                        font.weight: Font.DemiBold }
+                    width: dseg._cellW; height: 26; radius: 13
+                    color: !sel && dseg.enabled
+                           && dseg._dragIndex === index
+                           ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.28)
+                                         : Qt.rgba(0, 0, 0, 0.14))
+                           : !sel && dseg.enabled
+                             && dseg._hoverIndex === index
+                             ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.18)
+                                           : Qt.rgba(0, 0, 0, 0.08))
+                             : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } }
+                    Rectangle { // hairline separator (mac grammar)
+                        width: 1; height: 14
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.dark ? Qt.rgba(1, 1, 1, 0.28)
+                                          : Qt.rgba(0, 0, 0, 0.18)
+                        visible: index > 0 && !sel
+                                 && dseg._index !== index - 1 }
+                    Text { id: dsegLabel; anchors.centerIn: parent
+                           textFormat: Text.PlainText
+                           width: Math.max(0, parent.width - 16)
+                           horizontalAlignment: Text.AlignHCenter
+                           elide: Text.ElideRight
                            text: modelData.label
-                           color: sel ? "#1c1c20" : "white"
+                           color: sel ? (dseg.enabled
+                                         ? (Theme.dark ? "#1c1c20" : "white")
+                                         : Theme.dark ? "#3a3a40" : "#d8d8de")
+                                  : dseg.enabled ? Theme.text
+                                                 : Theme.disabledText
                            font.family: Theme.font
                            font.pixelSize: Theme.callout
                            font.weight: sel ? Font.DemiBold
                                             : Font.Normal }
-                    MouseArea { anchors.fill: parent
-                                enabled: dseg.enabled
-                                onClicked: dseg.changed(
-                                    modelData.value) }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.label
-                    Accessible.checked: sel } } }
-    }
-
-    component FormatChip: Rectangle {
-        id: chip
-        property string label: ""
-        property bool good: false
-        width: chipText.implicitWidth + 20; height: 24; radius: 12
-        color: chip.good ? Qt.rgba(0.2, 0.75, 0.4, 0.20)
-                         : Qt.rgba(1, 1, 1, 0.10)
-        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
-        Text {
-            textFormat: Text.PlainText
-            id: chipText; anchors.centerIn: parent; text: chip.label
-               color: "white"; font.family: Theme.monoFont
-               font.pixelSize: Theme.subhead }
+                    Accessible.checked: sel
+                    Accessible.focusable: true
+                    Accessible.checkable: true
+                    Accessible.onPressAction: dseg._select(index) } } }
+        Rectangle { // focus ring, GlassSegmented grammar
+            anchors.fill: parent; anchors.margins: -3
+            visible: dseg.activeFocus && dseg.enabled
+                     && Theme.keyboardNavigation
+            radius: 19; color: "transparent"
+            border.width: 2; border.color: Theme.focusRing
+        }
+        MouseArea { // whole track: gaps/padding/border included
+            anchors.fill: parent
+            enabled: dseg.enabled
+            hoverEnabled: dseg.enabled
+            preventStealing: true
+            onEntered: dseg._hoverIndex = dseg._indexAt(mouseX)
+            onExited: { dseg._hoverIndex = -1; dseg._dragIndex = -1 }
+            onPressed: mouse => {
+                Theme.noteMouseFocus()
+                dseg.forceActiveFocus()
+                dseg._dragIndex = dseg._indexAt(mouse.x)
+                dseg._hoverIndex = dseg._dragIndex
+            }
+            onPositionChanged: mouse => {
+                var idx = dseg._indexAt(mouse.x)
+                dseg._hoverIndex = idx
+                if (pressed) dseg._dragIndex = idx
+            }
+            onReleased: mouse => {
+                var inside = mouse.x >= 0 && mouse.x <= dseg.width
+                             && mouse.y >= 0 && mouse.y <= dseg.height
+                var idx = dseg._dragIndex
+                dseg._dragIndex = -1
+                if (inside) dseg._select(idx)
+            }
+            onCanceled: dseg._dragIndex = -1
+        }
     }
 
     Text { width: 1; height: 1; opacity: 0
@@ -458,7 +588,7 @@ GlassWindow {
         Column {
             anchors.centerIn: parent; spacing: Theme.space12
             visible: win.countdown === 0 && !Camera.previewActive
-            width: Math.min(460, stage.width - 80)
+            width: Math.max(0, Math.min(460, stage.width - 80))
             GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                         name: "camera"; width: 48; height: 48
                         color: Qt.rgba(1, 1, 1, 0.55) }
@@ -467,7 +597,7 @@ GlassWindow {
                 width: parent.width; wrapMode: Text.Wrap
                    horizontalAlignment: Text.AlignHCenter
                    text: !win.device ? qsTr("No camera detected")
-                         : !win.device.capture
+                         : !win.device.capture || !win.deviceUsable
                            ? qsTr("This device cannot capture")
                          : Camera.previewError
                            ? qsTr("Live preview unavailable")
@@ -872,10 +1002,13 @@ GlassWindow {
             NumberAnimation { duration: Theme.springMs
                               easing.type: Easing.OutCubic } }
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
-        width: Math.min(560, parent.width - 40); height: 76
-        radius: 38; z: 10
-        color: Qt.rgba(0.08, 0.08, 0.11, Theme.solidGlass ? 1 : 0.58 + Theme.glassAlpha * 0.25)
-        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
+        // F6: shrink beside the open panel instead of sliding
+        // under it; F7: GlassCapsule slab = Clear/Tinted glass
+        // with refraction, following Theme like the panel.
+        width: Math.max(360, Math.min(560, win.panelOpen
+                                      ? parent.width - 372
+                                      : parent.width - 40))
+        height: 76; radius: 38; z: 10
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: 38; anchors.rightMargin: 38
@@ -957,15 +1090,28 @@ GlassWindow {
                             visible: Camera.recentPhotos.length > 0
                                      && Camera.recentPhotos[0].kind !== "video"
                                      && lastImg.status === Image.Error }
+                HoverHandler { id: lastHover }
+                GlassTooltip { text: qsTr("View last capture")
+                               shown: lastHover.hovered
+                                      && Camera.recentPhotos.length > 0 }
                 MouseArea { id: lastArea; anchors.fill: parent
                             hoverEnabled: true
                             enabled: Camera.recentPhotos.length > 0
                             onClicked: { lastThumb.forceActiveFocus()
                                          win.viewing = Camera.recentPhotos[0] } } }
+            Text { text: qsTr("Timer"); color: Theme.text
+                   font.family: Theme.font
+                   font.pixelSize: Theme.footnote
+                   visible: timerSeg.visible
+                   anchors.horizontalCenter: timerSeg.horizontalCenter
+                   anchors.bottom: timerSeg.top
+                   anchors.bottomMargin: 1 }
             DarkSeg {
                 id: timerSeg
+                visible: controlCapsule.width >= 500
                 enabled: win.canCapture && !Camera.recording
                 label: qsTr("Timer")
+                toolTip: qsTr("Timer (T)")
                 anchors.left: shutter.right; anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Off"), value: "0" },
@@ -1093,11 +1239,9 @@ GlassWindow {
                                       easing.type: Easing.OutCubic } }
                 width: modePillSeg.implicitWidth + 12; height: 36; radius: 18
                 z: 10
-                color: Qt.rgba(0.08, 0.08, 0.11,
-                               Theme.solidGlass ? 1 : 0.58 + Theme.glassAlpha * 0.25)
-                border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         DarkSeg { id: modePillSeg; anchors.centerIn: parent
                          label: qsTr("Mode")
+                         toolTip: qsTr("Mode (V)")
                          enabled: win.canCapture && !Camera.recording
                          options: [{ label: qsTr("Photo"), value: "photo" },
                                    { label: qsTr("Video"), value: "video" }]
@@ -1192,9 +1336,16 @@ GlassWindow {
                                               ? qsTr("Ready") : ""
                                           onClicked: win.chooseDevice(
                                               devItem.modelData) }
-                            Text {
-                                textFormat: Text.PlainText
-                                id: devDetail
+                            Text { id: devDetail
+                                   textFormat: Text.PlainText
+                                   LayoutMirroring.enabled:
+                                       Qt.application.layoutDirection
+                                           === Qt.RightToLeft
+                                   Accessible.role: Accessible.StaticText
+                                   Accessible.name: qsTr("%1. %2")
+                                       .arg(devItem.modelData.name)
+                                       .arg(win.formatSummary(
+                                                devItem.modelData))
                                    anchors.top: parent.top
                                    anchors.topMargin: Theme.sidebarRow + 2
                                    anchors.left: parent.left
@@ -1834,7 +1985,7 @@ GlassWindow {
                               onClicked: Camera.cancelTrim() }
                 Text {
                     textFormat: Text.PlainText
-                    width: Math.max(0, parent.width - 640)
+                    width: Math.min(parent.width, Math.max(180, parent.width - 640))
                        anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
                        text: !Camera.exportAvailable
@@ -1897,7 +2048,7 @@ GlassWindow {
                               onClicked: Camera.cancelExport() }
                 Text {
                     textFormat: Text.PlainText
-                    width: Math.max(0, parent.width - 560)
+                    width: Math.min(parent.width, Math.max(180, parent.width - 560))
                        anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
                        text: !Camera.exportAvailable

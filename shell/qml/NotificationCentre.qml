@@ -171,99 +171,89 @@ Window {
     // label and, for the tappable cards, the action.
     component NcWidgetCard: Rectangle {
         id: card
-        property bool glassPill: true
+        // batch867 (Testing batch864 F1-F10): focusable/AT/
+        // hover/press, all-button+wheel consume, single-fire,
+        // elide/empty/RTL, RT+IC solid gate, one veil, dead
+        // dead-prop/piece-shadow removed (shadow removal is
+        // Pratik Dec 24 direction; do not restore). Clear
+        // truly clear + blur/refraction: backdrop+card only.
         property string valueText: ""
         property string labelText: ""
         property int valueSize: 20
         property bool interactive: false
         property string accessibleName: ""
+        property bool _fired: false
+        readonly property bool _solid:
+            Theme.reduceTransparency || Theme.increaseContrast
+        readonly property bool _empty: card.valueText === ""
+            && card.labelText === "" && card.accessibleName === ""
         signal activated()
-        radius: 20
-        // Batch672 F4: interactive cards were mouse/AT-only
-        // and hover-identical to the inert Clock card.
-        color: card.interactive && cardArea.containsMouse
-               ? Theme.cardHover : Theme.card
+        signal wheelScrolled(real dy)
+        function fire() {
+            if (!card.interactive || card._fired) return
+            card._fired = true; fireReset.restart()
+            card.activated()
+        }
+        onInteractiveChanged: { card._fired = false; fireReset.stop() }
+        Timer { id: fireReset; interval: 800
+                onTriggered: card._fired = false }
+        radius: 20; clip: true
+        // Batch672 F4 + batch867: hover/pressed lift, focus ring.
+        color: card.interactive && cardArea.pressed
+                   && cardArea.containsMouse ? Theme.cardHover
+               : card.interactive && cardArea.containsMouse
+                   ? Theme.cardHover : Theme.card
         border.color: card.activeFocus ? Theme.focusRing
                                        : Theme.hairline
-        border.width: 1
-        activeFocusOnTab: card.interactive
-                          && Theme.keyboardNavigation
+        border.width: card.activeFocus ? 2 : 1
+        activeFocusOnTab: card.interactive && Theme.keyboardNavigation
         Keys.onSpacePressed: event => {
             if (card.activeFocus && !event.isAutoRepeat) {
-                card.activated(); event.accepted = true } }
+                card.fire(); event.accepted = true } }
         Keys.onReturnPressed: event => {
             if (card.activeFocus && !event.isAutoRepeat) {
-                card.activated(); event.accepted = true } }
+                card.fire(); event.accepted = true } }
         Keys.onEnterPressed: event => {
             if (card.activeFocus && !event.isAutoRepeat) {
-                card.activated(); event.accepted = true } }
-        // Batch86: mini-cards float in the transparent NC
-        // column but cast no shadow -- hairline-only, flat
-        // pasted-on in both modes (video f-0060/f-0090 CC
-        // pieces cast a soft underside shadow; NC/widgets
-        // never appear in the video, same floating-piece
-        // grammar, and Theme.pieceShadow tokens exist for
-        // exactly "widget cards"). Three pieceShadow layers
-        // clipped to the strip below the card edge (batch85
-        // recipe), so the translucent interior is never
-        // greyed by its own shadow.
-        Item { z: -1; clip: true
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: parent.bottom
-            height: Theme.pieceShadowOffsetY + 4
-            Repeater { model: Theme.pieceShadowOpacities
-                Rectangle { required property var modelData
-                            required property int index
-                    readonly property int _inset: [10, 6, 2][index]
-                    x: _inset; width: parent.width - _inset * 2
-                    height: card.height
-                    y: -card.height + [6, 4, 2][index]
-                    radius: Math.max(0, card.radius - _inset)
-                    color: Theme.pieceShadow; opacity: modelData } } }
-        // No per-card backdrop Canvas on VM: one plate
-        // backdrop (root GlassPanel) carries the glass;
-        // cards keep their veil+edge. Instantiating a
-        // GlassBackdrop per card on software graphics was
-        // pure GUI-thread cost (canvas already stood down).
+                card.fire(); event.accepted = true } }
+        Keys.onUpPressed: event => { event.accepted = true }
+        Keys.onDownPressed: event => { event.accepted = true }
         Loader { anchors.fill: parent
-            active: !Theme.reduceTransparency
+            active: !card._solid
             sourceComponent: GlassBackdrop {
                 anchors.fill: parent
                 surface: "notifications"
                 anchorKind: "top-right"; radius: 20 } }
-        Rectangle { anchors.fill: parent; radius: 20
-            visible: !Theme.reduceTransparency
-            color: Theme.glass }
-        GlassEdge { anchors.fill: parent; radius: 20 }
+        GlassEdge { anchors.fill: parent; radius: 20
+                    visible: !card._solid }
         Accessible.role: card.interactive
             ? Accessible.Button : Accessible.Pane
+        Accessible.focusable: card.interactive
+        Accessible.ignored: card._empty
         Accessible.name: card.accessibleName !== ""
             ? card.accessibleName
-            : card.labelText + ", " + card.valueText
-        Accessible.onPressAction: if (card.interactive)
-                                      card.activated()
-        // Batch55: mini-card plate is Theme.card + one
-        // Theme.glass veil (dark 0.30 Clear, the WidgetsPanel
-        // card recipe batch51 fixed) floating in the
-        // transparent NC column, but value/label sat unhaloed
-        // -- muted label (white 0.72) washed grey-on-pale
-        // over the lavender band in Dark vs the haloed
-        // date/group lines beside it (same study wallpaper
-        // proof). Same float recipe: label floatMuted +
-        // halo + DemiBold in Dark, value halo only (ink and
-        // Medium weight kept, batch51 numeral grammar).
-        // Light keeps dark ink + Raised white halo. No
-        // scrim/slab, Clear/Tinted veil untouched.
+            : card.labelText !== "" && card.valueText !== ""
+              ? card.labelText + ", " + card.valueText
+              : card.labelText + card.valueText
+        Accessible.onPressAction: card.fire()
         Column { anchors.fill: parent; anchors.margins: 12
                  spacing: 2
+            LayoutMirroring.enabled:
+                Qt.application.layoutDirection === Qt.RightToLeft
+            LayoutMirroring.childrenInherit: true
             Text { text: card.valueText; color: Theme.text
+                   textFormat: Text.PlainText
                    Accessible.ignored: true
                    style: win.floatTextStyle
                    styleColor: win.floatHalo
                    font.family: Theme.font
                    font.pixelSize: card.valueSize
-                   font.weight: Font.Medium }
+                   font.weight: Font.Medium
+                   elide: Text.ElideRight; width: parent.width
+                   horizontalAlignment: LayoutMirroring.enabled
+                       ? Text.AlignRight : Text.AlignLeft }
             Text { text: card.labelText; color: win.floatMuted
+                   textFormat: Text.PlainText
                    Accessible.ignored: true
                    style: win.floatTextStyle
                    styleColor: win.floatHalo
@@ -271,24 +261,27 @@ Window {
                    font.weight: win.floatWeight
                    font.pixelSize: Theme.callout
                    elide: Text.ElideRight
-                   width: parent.width } }
+                   width: parent.width
+                   horizontalAlignment: LayoutMirroring.enabled
+                       ? Text.AlignRight : Text.AlignLeft } }
         MouseArea { id: cardArea; anchors.fill: parent
-                    enabled: card.interactive
                     hoverEnabled: card.interactive
                     cursorShape: card.interactive
                         ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    acceptedButtons: Qt.AllButtons
                     onClicked: mouse => {
                         // Batch672 F10: right-click offers the
                         // existing Edit Widgets action, no
                         // invented menu options.
-                        if (mouse.button === Qt.RightButton) {
+                        if (mouse.button === Qt.RightButton
+                                && card.interactive) {
                             ShellState.closePanel("notifications")
                             ShellState.showPanel("widgets")
-                        } else card.activated() } }
-        Rectangle { anchors.fill: parent; radius: 20
-                    visible: cardArea.pressed
-                    color: Theme.pressedShade }
+                        } else if (mouse.button === Qt.LeftButton)
+                            card.fire() }
+                    onWheel: wheel => {
+                        card.wheelScrolled(wheel.angleDelta.y)
+                        wheel.accepted = true } }
     }
 
     // Click-away (mac grammar): a click on the panel surface
@@ -389,6 +382,8 @@ Window {
                            ? Notifications.focusModeName : "Focus")
                           + " on"
                         : "Focus off"
+                    checkable: true
+                    checked: Notifications.focusMode
                     accessibleDescription: Notifications.focusMode
                         ? "Banners are held. Press to turn Focus off."
                         : "Press to hold banners with Focus."
@@ -431,10 +426,11 @@ Window {
                 width: parent.width; spacing: 8
                 visible: !!win.weather.available
                 height: visible ? 64 : 0
-                NcWidgetCard { width: parent.width
+                NcWidgetCard { id: ncWeatherCard
+                    width: parent.width
                     height: 64; interactive: true
                     valueText: win.weatherTemp(win.weather.temp)
-                    labelText: win.weather.name || ""
+                    labelText: win.weather.name || qsTr("Weather")
                     accessibleName:
                         "Weather"
                         + (win.weather.name
@@ -447,6 +443,7 @@ Window {
                     // Batch672 F5: close before launch like
                     // Calendar/Edit Widgets, else the panel
                     // kept focus above the launched app.
+                    onWheelScrolled: dy => win.scrollBy(-dy * 0.5)
                     onActivated: {
                         ShellState.closePanel("notifications")
                         Apps.launchExec("glass-weather") } }
@@ -599,7 +596,7 @@ Window {
                        font.weight: win.floatWeight
                        anchors.left: parent.left
                        anchors.verticalCenter: parent.verticalCenter }
-                PillButton { id: clearAllPill; label: "Clear all"
+                PillButton { id: clearAllPill; label: qsTr("Clear all")
                              floating: true
                              backdropSurface: "notifications"
                              anchors.right: parent.right

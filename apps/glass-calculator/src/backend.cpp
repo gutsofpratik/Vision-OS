@@ -2254,20 +2254,30 @@ double CalcBackend::evaluate(const QString& e) {
     QVariantMap r = evaluateEx(e, false, true).toMap();
     return r.value("ok").toBool() ? r.value("value").toDouble() : 0.0;
 }
-void CalcBackend::memoryClear() { m_memory = 0; save(); emit changed(); }
-// Non-finite intake/result is refused and the old memory kept:
-// a poisoned memory would persist and survive every relaunch.
-void CalcBackend::memoryStore(double v) {
-    if (!std::isfinite(v)) return;
-    m_memory = v; save(); emit changed();
+void CalcBackend::memoryClear() {
+    m_memory = 0; m_error.clear(); save(); emit changed();
 }
-void CalcBackend::memoryAdd(double v) {
-    if (!std::isfinite(v) || !std::isfinite(m_memory + v)) return;
-    m_memory += v; save(); emit changed();
+// Backend batch904: MS/M+/M- accepted any double, so an RPN
+// Infinity (10 enter 400 ^) stored verbatim, or 1e308 added to a
+// stored 1e308, turned memory into inf/NaN, persisted it, showed
+// "M --", and MR inserted the unparseable "(Infinity)".
+// Refuse a non-finite next value, keeping the previous memory.
+bool CalcBackend::applyMemory(double next) {
+    if (!std::isfinite(next)) {
+        m_error = QStringLiteral("memory result is out of range");
+        emit changed();
+        return false;
+    }
+    m_memory = next;
+    m_error.clear();
+    save();
+    emit changed();
+    return true;
 }
-void CalcBackend::memorySubtract(double v) {
-    if (!std::isfinite(v) || !std::isfinite(m_memory - v)) return;
-    m_memory -= v; save(); emit changed();
+bool CalcBackend::memoryStore(double v) { return applyMemory(v); }
+bool CalcBackend::memoryAdd(double v) { return applyMemory(m_memory + v); }
+bool CalcBackend::memorySubtract(double v) {
+    return applyMemory(m_memory - v);
 }
 void CalcBackend::clearTape() { m_entries.clear(); save(); emit changed(); }
 void CalcBackend::removeTape(int index) {

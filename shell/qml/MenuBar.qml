@@ -1922,11 +1922,14 @@ Window {
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.hoverMs } } }
     Row { id: titleRow; anchors.left: parent.left; anchors.leftMargin: 12
-          anchors.top: parent.top; height: 28; spacing: 2
+          anchors.top: parent.top; height: 28; spacing: 2; clip: true
+          width: Math.max(0, win.width - statusRow.width - 32)
         // No traffic lights here: those belong to windows only.
         Repeater { model: win.titles
             Rectangle { id: title; required property var modelData
-                width: titleText.implicitWidth + 16; height: 22; radius: 11
+                width: Math.min(titleText.implicitWidth + 16,
+                                Math.max(64, win.width * 0.18))
+                height: 22; radius: 11; clip: true
                 anchors.verticalCenter: parent.verticalCenter
                 color: win.openMenu === title.modelData.id
                        && !win.titlePillShown
@@ -1939,6 +1942,9 @@ Window {
                 // on every sink, never AutoText markup that
                 // would fetch an <img> URL with no click.
                 Text { textFormat: Text.PlainText; id: titleText; anchors.centerIn: parent
+                       width: parent.width - 12
+                       horizontalAlignment: Text.AlignHCenter
+                       elide: Text.ElideRight
                        text: title.modelData.label
                        style: win.barTextStyle; styleColor: win.barHalo
                        color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize

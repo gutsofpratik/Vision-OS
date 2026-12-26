@@ -145,10 +145,24 @@ void PodcastsBackend::load() {
     // First run (missing), non-regular or oversize store: no
     // subscriptions, and the app still opens (batch381).
     if (!readBoundedStore(storePath(), &raw)) return;
-    QJsonArray arr = QJsonDocument::fromJson(raw).array();
+    // Frontend batch607: a damaged store is not a first run --
+    // say so instead of silently showing no subscriptions.
+    QJsonParseError parseError;
+    QJsonArray arr = QJsonDocument::fromJson(raw, &parseError).array();
+    if (parseError.error != QJsonParseError::NoError) {
+        m_error = QStringLiteral("Your saved subscriptions could not be "
+                                 "read (the store file is damaged), so "
+                                 "none were loaded.");
+        return;
+    }
     for (const QJsonValue& v : arr) {
         QJsonObject o = v.toObject();
         if (o.value(QStringLiteral("url")).toString().isEmpty()) continue;
+        bool dup = false;
+        for (const QVariant& existing : m_subs)
+            if (existing.toMap().value(QStringLiteral("url")).toString()
+                == o.value(QStringLiteral("url")).toString()) dup = true;
+        if (dup) continue;
         // batch821: a pre-fix store can hold a spoofing/oversize
         // feed title; clean on load so it never reaches the
         // sidebar or the next save.
@@ -160,7 +174,7 @@ void PodcastsBackend::load() {
     }
 }
 
-void PodcastsBackend::save() const {
+bool PodcastsBackend::save() {
     QJsonArray arr;
     for (const QVariant& v : m_subs) {
         QVariantMap s = v.toMap();
@@ -214,10 +228,6 @@ void PodcastsBackend::openLink(const QString& url) {
     u.setUserInfo(QString());
     if (!openUrlTrustedHandler(u)) {
         m_error = QStringLiteral("No browser could be opened for that link.");
-        emit changed();
-    } else {
-        m_error = QStringLiteral("That episode link is not an http(s) "
-                                 "link, so it was not opened.");
         emit changed();
     }
 }
@@ -290,7 +300,6 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
         // (feed/entry) in feedparse.h (backend538: Atom link rel,
         // relative-URL resolution, channel/feed title, published
         // over updated). Relative links resolve against the final
-        int titledEpisodes = 0;
         // reply URL so redirects keep working.
         const FeedParse::Result parsed = FeedParse::parse(
             body, replyUrl.isValid() ? replyUrl : QUrl(url));
@@ -299,7 +308,10 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
         if (parsed.hasError && episodes.isEmpty()) {
             m_error = QStringLiteral("That URL did not return a readable RSS "
                                      "feed (") + parsed.errorString
-                + QStringLiteral("). Nothing was added.");
+                + QStringLiteral(").")
+                + (addIfNew ? QStringLiteral(" Nothing was added.")
+                            : QStringLiteral(" Your subscription and "
+                                             "episodes were kept."));
             emit changed();
             return;
         }
@@ -309,7 +321,10 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
             emit changed();
             return;
         }
-        m_truncated = titledEpisodes > episodes.size();
+        // batch607: flag the 100-episode cap. FeedParse stops at
+        // 100 and exposes no titled count, so a feed with exactly
+        // 100 titled episodes also reads as truncated.
+        m_truncated = episodes.size() >= 100;
         m_feedTitle = feedTitle.isEmpty() ? url : feedTitle;
         m_currentUrl = url;
         m_episodes = episodes;

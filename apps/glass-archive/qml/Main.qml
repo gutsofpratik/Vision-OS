@@ -393,22 +393,24 @@ GlassWindow {
                          size: Theme.title1
                          title: Arc.archiveName
                          subtitle: Arc.archiveInfo }
-            Row { id: extractRow; width: parent.width; spacing: 10
+            Flow { id: extractRow; width: parent.width; spacing: 10
                 GlassSegmented { id: destSeg; equalWidths: false
                                  label: qsTr("Extract destination")
-                                 anchors.verticalCenter: parent.verticalCenter
-                    value: win.extractNewFolder ? "new" : "beside"
+                                                     value: win.extractNewFolder ? "new" : "beside"
                     options: [ { label: qsTr("New folder"), value: "new" },
                                { label: qsTr("Beside archive"), value: "beside" } ]
                     onChanged: function(v) { win.extractNewFolder = v === "new" } }
                 Text { id: filterCount; visible: win.filter.length > 0
                        textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                        anchors.verticalCenter: parent.verticalCenter
-                       text: qsTr("%1 of %2").arg(win.visibleRows().length)
+                       text: qsTr("%1 of %2").arg(win.visibleCache.length)
                              .arg(Arc.rows.length)
                        color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.callout }
-                Item { height: 1
+                       font.pixelSize: Theme.callout
+                       Accessible.role: Accessible.StaticText
+                       Accessible.name: text
+                       Accessible.liveRegion: Accessible.Polite }
+                Item { height: 1; visible: !win.narrow
                        width: Math.max(0, extractRow.width - destSeg.width
                            - filterField.width - extractBtn.width
                            - selectedBtn.width - verifyBtn.width - 20
@@ -425,54 +427,48 @@ GlassWindow {
                                      - (filterCount.visible
                                         ? filterCount.width + 10 : 0)))
                                  placeholder: qsTr("Filter")
-                                 anchors.verticalCenter: parent.verticalCenter
+                                                                  label: qsTr("Filter entries")
+                                 Keys.onEscapePressed: {
+                                     filterField.text = ""
+                                     contents.forceActiveFocus() }
                                  onTextChanged: {
                                      win.filter = text
-                                     // Selection is what you see:
-                                     // picks the filter hides are
-                                     // dropped, never extracted unseen.
-                                     const rows = win.visibleRows()
-                                     const names = []
-                                     for (let i = 0; i < rows.length; i++)
-                                         if (win.isSelected(rows[i].name)
-                                             && names.indexOf(rows[i].name) < 0)
-                                             names.push(rows[i].name)
-                                     win.selectedNames = names
-                                     win.contentsPicked = names.length > 0
-                                     win.contentsAnchor = -1 } }
+                                     win.rebuildVisible()
+                                     const ids = []
+                                     for (let i = 0; i < win.visibleCache.length; i++)
+                                         if (win.isSelectedId(win.visibleCache[i]._id))
+                                             ids.push(win.visibleCache[i]._id)
+                                     win.selectedIds = ids
+                                     win.contentsPicked = ids.length > 0
+                                     win.contentsAnchor = -1
+                                     contents.currentIndex = -1 } }
                 GlassButton { id: verifyBtn
                               label: qsTr("Verify")
                               enabled: !Arc.busy && Arc.rows.length > 0
-                              anchors.verticalCenter: parent.verticalCenter
-                              onClicked: Arc.verify(win.archivePath) }
+                                                            onClicked: Arc.verify(win.archivePath) }
                 GlassButton { id: selectedBtn
-                              label: win.selectedNames.length > 1
+                              label: win.selectedIds.length > 1
                                   ? qsTr("Extract %1 Selected")
-                                        .arg(win.selectedNames.length)
+                                        .arg(win.selectedIds.length)
                                   : qsTr("Extract Selected")
-                              // Deliberately not gated on
-                              // unsafeCount: the backend scopes
-                              // its checks to the selection, so
-                              // clean items extract even when an
-                              // unselected sibling is unsafe (and
-                              // an unsafe pick is refused there,
-                              // naming it).
-                              enabled: !Arc.busy
-                                       && win.selectedNames.length > 0
-                              anchors.verticalCenter: parent.verticalCenter
-                              onClicked: Arc.extractEntries(
-                                  win.archivePath, win.selectedNames,
-                                  win.extractNewFolder) }
+                              enabled: win.canExtractSelection
+                              Accessible.description: win.selectedUnsafe
+                                  ? qsTr("A selected entry points outside the destination and cannot be extracted.")
+                                  : ""
+                                                            onClicked: win.extractSelected() }
                 GlassButton { id: extractBtn
                               label: qsTr("Extract"); primary: true
-                              enabled: !Arc.busy && Arc.rows.length > 0
-                                       && Arc.unsafeCount === 0
-                              anchors.verticalCenter: parent.verticalCenter
-                              onClicked: win.requestExtract() } }
+                              enabled: win.canExtractAll
+                              Accessible.description: Arc.unsafeCount > 0
+                                  ? qsTr("Unsafe entries block extraction.")
+                                  : ""
+                                                            onClicked: win.requestExtract() } }
             Text { id: destText; width: parent.width; elide: Text.ElideMiddle
                    textFormat: Text.PlainText // batch761: archive/file text, never AutoText markup
                    color: Theme.muted; font.family: Theme.monoFont
                    font.pixelSize: Theme.subhead
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    text: qsTr("Extracts into  %1")
                          .arg(Arc.extractDestination(win.archivePath,
                                                      win.extractNewFolder)) }

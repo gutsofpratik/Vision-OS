@@ -10,12 +10,10 @@ import QtQuick
 Rectangle {
     id: root
     property string label: ""
-    // AT name when the visible label repeats per row (batch1027 F9).
-    property string accessibleName: label
-    // AT name when the visible label alone is ambiguous
-    // (e.g. one Remove per ACL principal, batch772).
+    // AT name override when the visible label repeats per row
+    // or alone is ambiguous (batch447/772/1027 F9); empty
+    // falls back to label in Accessible.name below.
     property string accessibleName: ""
-    property string accessibleName: "" // AT override (batch447: "Apply Title")
     property color labelColor: "transparent" // override (destructive red text)
     property bool primary: false
     property bool danger: false
@@ -74,7 +72,8 @@ Rectangle {
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
-    activeFocusOnTab: root._live
+    property bool keyboardFocusable: true // batch642 F3
+    activeFocusOnTab: root._live && root.keyboardFocusable
     // One key handler for Space/Return/Enter (was three).
     onActiveFocusChanged: {
         if (root.activeFocus) Theme.noteFocusArrival()

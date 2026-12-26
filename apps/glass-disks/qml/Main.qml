@@ -1129,7 +1129,7 @@ GlassWindow {
                                     easing.type: Easing.BezierSpline
                                     easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } } }
                             Rectangle { height: parent.height
-                                color: Theme.usageOther
+                                color: win.reservedColor
                                 x: parent.width * (win.selected()
                                    ? Math.min(1, win.selected().usedFraction) : 0)
                                 width: win.selected()
@@ -1162,15 +1162,14 @@ GlassWindow {
                             Legend { width: parent.width < 480
                                             ? parent.width
                                             : parent.width / 3
-                                     dot: Theme.usageOther
-                                     label: qsTr("Other Volumes")
+                                     dot: win.reservedColor
+                                     label: qsTr("Reserved")
                                      value: win.selected()
                                             ? win.selected().otherText : "" }
                             Legend { width: parent.width < 480
                                             ? parent.width
                                             : parent.width / 3
-                                     dot: Theme.usageFree
-                                     label: qsTr("Free")
+                                     dot: win.freeColor; label: qsTr("Free")
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
                         Text { visible: win.selected() !== null
@@ -1254,7 +1253,8 @@ GlassWindow {
                                 onCopyRequested: (v, l) => win.detailCopy(v, l)
                                 onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 last: !(win.selected() !== null
-                                        && win.selected().uuid.length > 0)
+                                        && (win.selected().uuid.length > 0
+                                            || Disks.smartDevice === win.selected().device))
                                 label: qsTr("Used")
                                 value: win.selected() ? win.selected().usedText : "" }
                             DetailCell { width: (parent.width - 24) / 2
@@ -1263,12 +1263,16 @@ GlassWindow {
                                 onContextRequested: (x, y, v, l) => win.detailContext(x, y, v, l)
                                 middle: true; mono: true
                                 last: !(win.selected() !== null
-                                        && win.selected().uuid.length > 0)
+                                        && (win.selected().uuid.length > 0
+                                            || Disks.smartDevice === win.selected().device))
                                 label: qsTr("Device")
-                                value: win.selected() ? (win.selected().model || (win.selected().removable ? qsTr("External") : qsTr("Internal"))) : "" } }
+                                value: win.selected() ? win.selected().device : "" } }
                         Row { width: parent.width; spacing: 24
+                            // batch987 F1: Health shows whenever a
+                            // check was run, even with no UUID.
                             visible: win.selected() !== null
-                                     && win.selected().uuid.length > 0
+                                     && (win.selected().uuid.length > 0
+                                         || Disks.smartDevice === win.selected().device)
                             DetailCell { width: (parent.width - 24) / 2
                                 interactive: detailsGrid.opacity > 0.99
                                 onCopyRequested: (v, l) => win.detailCopy(v, l)

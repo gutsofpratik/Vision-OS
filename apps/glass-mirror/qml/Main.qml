@@ -352,22 +352,12 @@ GlassWindow {
                              : "transparent")
              : row.selected
              ? (row._hot ? Theme.sidebarSelectionHover
-                   // batch711: device name is LAN-peer text
-                   // (unpaired nearby devices included);
-                   // PlainText so markup in it never parses
-                   // or fetches an <img>.
-                   textFormat: Text.PlainText
                          : Theme.sidebarSelection)
              : (row._keyHeld
                 || (rowArea.pressed && rowArea.containsMouse))
              ? Theme.sidebarSelection
              : rowArea.containsMouse ? Theme.hover
                                      : "transparent"
-        // batch992 F1: visible keyboard focus ring.
-        border.color: row.activeFocus ? Theme.focusRing
-                                      : "transparent"
-        border.width: row.activeFocus
-                      ? Theme.focusRingWidth : 0
         Behavior on color {
             ColorAnimation { duration: Theme.hoverMs } }
         // Focus ring only for keyboard navigation; no constant
@@ -427,8 +417,10 @@ GlassWindow {
             }
         }
         onActiveFocusChanged: {
-            if (row.activeFocus) Theme.noteFocusArrival()
-            else { row._keyHeld = false; row._heldKey = 0 }
+            if (row.activeFocus) {
+                Theme.noteFocusArrival()
+                win.ensureVisible(sideFlick, row)
+            } else { row._keyHeld = false; row._heldKey = 0 }
         }
         function select() {
             if (row._usable) win.selectedId = row.device.id
@@ -538,6 +530,9 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter
                  spacing: 1
             Text { id: nameText
+                   // batch711: device name is LAN-peer text;
+                   // PlainText so markup never parses/fetches.
+                   textFormat: Text.PlainText
                    width: parent.width; elide: Text.ElideRight
                    text: row.device ? row.device.name : ""
                    color: !row._usable
@@ -561,14 +556,41 @@ GlassWindow {
                     cursorShape: row._usable
                                  ? Qt.PointingHandCursor
                                  : Qt.ArrowCursor
-                    onClicked: {
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
                         Theme.noteMouseFocus()
                         row.forceActiveFocus()
-                        row.select() } }
+                        row.select()
+                        if (mouse.button === Qt.RightButton)
+                            win.openDeviceMenu(row.device,
+                                               mouse.x, mouse.y,
+                                               row) }
+                    // batch992 F2: double-click pairs a nearby
+                    // phone, rings a paired reachable one.
+                    onDoubleClicked: {
+                        if (!row._usable || Mirror.busy) return
+                        row.select()
+                        if (!row.device.paired)
+                            Mirror.pair(row.device.id)
+                        else if (row.device.reachable)
+                            Mirror.ring(row.device.id) } }
         // Truncated names name themselves on hover (F3).
         GlassTooltip { text: row._valid ? row.device.name : ""
                        shown: rowArea.containsMouse
                               && nameText.truncated }
+        // batch992 F2: drop a file on the row to send it
+        // (paired + reachable + share only, same gate as
+        // the Send File button).
+        DropArea { anchors.fill: parent
+            enabled: row._usable && row.device.paired
+                     && row.device.reachable
+                     && row.device.share && !Mirror.busy
+            onDropped: drop => {
+                if (drop.hasUrls && drop.urls.length > 0) {
+                    row.select()
+                    Mirror.sendFile(row.device.id,
+                                    drop.urls[0].toString())
+                    drop.acceptProposedAction() } } }
     }
     // ---- Content: pure surface, phone hero + controls ----
     Item { id: content
@@ -692,32 +714,40 @@ GlassWindow {
                                      && !win.device.paired
                             label: qsTr("Pair")
                             primary: true
+                            enabled: !Mirror.busy
                             onClicked: Mirror.pair(win.device.id) }
                         GlassButton {
                             visible: win.device
                                      && win.device.paired
                                      && win.device.reachable
                             label: qsTr("Ring Phone")
+                            enabled: win.canRing
                             onClicked: Mirror.ring(win.device.id) }
                         GlassButton {
                             visible: win.device
                                      && win.device.paired
                             label: qsTr("Unpair")
                             danger: true
-                            onClicked: Mirror.unpair(
-                                           win.device.id) }
+                            enabled: !Mirror.busy
+                            // batch992 F3: destructive verb
+                            // confirms first, naming the phone.
+                            onClicked: unpairAlert.open() }
                     }
                 }
 
                 // Mirror pane: honest about the platform.
+                // batch992 F10: no device = no mirroring
+                // section at all (removed, not faded).
                 GroupedSection { title: qsTr("Screen Mirroring")
+                    visible: win.device !== null
                     SettingsRow { icon: "mirror"; last: true
                         label: Mirror.mirrorToolAvailable
                             ? qsTr("Mirror this phone over USB")
                             : qsTr("Screen mirroring unavailable")
                         detail: Mirror.mirrorToolAvailable
-                            ? qsTr("Uses scrcpy with the phone "
-                                   + "connected by USB.")
+                            ? qsTr("Uses scrcpy with this phone "
+                                   + "connected by USB with USB "
+                                   + "debugging on.")
                             : qsTr("KDE Connect cannot mirror "
                                    + "the phone screen, and "
                                    + "scrcpy is not installed. "
@@ -768,21 +798,43 @@ GlassWindow {
                                     "clipboard", value) } }
                 }
 
+                // batch992 F8: Share has its own toggle, so
+                // Send File can actually be enabled from here.
+                GroupedSection { title: qsTr("File Sharing")
+                    visible: win.device && win.device.paired
+                    SettingsRow { icon: "share"; last: true
+                        label: qsTr("File sharing")
+                        detail: qsTr("Send files and text to "
+                                     + "this phone.")
+                        GlassToggle {
+                            anchors.verticalCenter:
+                                parent.verticalCenter
+                            label: qsTr("File sharing")
+                            enabled: !Mirror.busy
+                            on: win.device
+                                ? win.device.share : false
+                            onToggled: value =>
+                                Mirror.setPlugin(
+                                    win.device.id,
+                                    "share", value) } }
+                }
+
                 GroupedSection { title: qsTr("Send to Phone")
                     visible: win.device && win.device.paired
                     SettingsRow { icon: "share"
                         label: qsTr("Send a file")
-                        detail: win.device
-                                && win.device.reachable
-                            ? qsTr("The file arrives in KDE "
-                                   + "Connect on the phone.")
-                            : qsTr("Phone is not reachable "
+                        detail: !win.device
+                                || !win.device.reachable
+                            ? qsTr("Phone is not reachable "
                                    + "right now.")
+                            : !win.device.share
+                              ? qsTr("Turn on File sharing "
+                                     + "above to send files.")
+                              : qsTr("The file arrives in KDE "
+                                     + "Connect on the phone.")
                         GlassButton {
                             label: qsTr("Send File…")
-                            enabled: win.device
-                                     && win.device.reachable
-                                     && win.device.share
+                            enabled: win.canSendFile
                             onClicked: fileDialog.open() } }
                     Item { width: parent.width; height: 52
                         Rectangle { height: 1
@@ -881,6 +933,7 @@ GlassWindow {
                 onClicked: Mirror.clearMessage() }
         }
     }
+
 
     GlassContextMenu { id: deviceMenu
         property string deviceId: ""

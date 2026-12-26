@@ -393,7 +393,16 @@ void NotificationServer::removeBanner(uint id) {
 uint NotificationServer::notify(const QString& appName, uint replacesId,
                                 const QString& appIcon, const QString& summary,
                                 const QString& body, const QStringList& actions,
-                                const QVariantMap& hints, int expireTimeoutMs) {
+                                const QVariantMap& hints, int expireTimeoutMs,
+                                const QString& sender) {
+    // Batch671: only the owning sender may replace its item.
+    // A foreign replaces_id is ignored (fresh id below), never
+    // a hijack of the victim's banner/centre entry. In-process
+    // callers (sender empty) are the shell itself.
+    const Item* replaced = replacesId != 0 ? find(replacesId) : nullptr;
+    const bool ownsReplaced = replaced
+        && (sender.isEmpty() || replaced->sender == sender);
+    if (replaced && !ownsReplaced) replacesId = 0;
     // Intake caps (security batch601, glassNotifCap): every
     // field here is sender-controlled over the session bus
     // and then stored (100 items), rendered in banner/centre/
@@ -407,16 +416,33 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
     // truncate before any processing; normal notifications
     // pass through verbatim.
     Item item;
+    item.sender = sender;
     item.app = appName.isEmpty() ? QStringLiteral("Unknown app")
                                  : appName.left(128);
     item.icon = appIcon.left(512);
     item.summary = stripMarkup(summary.left(512));
     item.body = stripMarkup(body.left(4096));
-    for (int i = 0; i + 1 < actions.size()
-                    && item.actions.size() < 8; i += 2)
-        item.actions.append(QVariantMap{
-            {QStringLiteral("key"), actions[i].left(128)},
-            {QStringLiteral("label"), actions[i + 1].left(128)}});
+    // Batch652 F3: drop empty-label (blank pill) and
+    // duplicate-key actions, bound the label, cap the count
+    // (hand-merge with security601 intake caps, same bound).
+    // "default" keeps its often-empty label: it is the card
+    // click, never a pill.
+    {
+        QSet<QString> seenActionKeys;
+        for (int i = 0; i + 1 < actions.size()
+                        && item.actions.size() < 8; i += 2) {
+            const QString key = actions[i].left(128);
+            const QString label = actions[i + 1].trimmed().left(64);
+            if (key.isEmpty() || seenActionKeys.contains(key))
+                continue;
+            if (label.isEmpty() && key != QLatin1String("default"))
+                continue;
+            seenActionKeys.insert(key);
+            item.actions.append(QVariantMap{
+                {QStringLiteral("key"), key},
+                {QStringLiteral("label"), label}});
+        }
+    }
     item.urgency = qBound(0, hints.value(QStringLiteral("urgency"), 1).toInt(), 2);
     item.resident = hints.value(QStringLiteral("resident"), false).toBool();
     item.category = hints.value(QStringLiteral("category"))

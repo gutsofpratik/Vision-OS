@@ -62,10 +62,10 @@ GlassWindow {
         if (diskOpKind !== "") { sheetCancel.forceActiveFocus(); return }
         if (step === 0) { langSearch.focusInput(); syncLang() }
         else if (step === 1) agreeCheck.forceActiveFocus()
-        else if (step === 2) continueBtn.forceActiveFocus()
+        else if (step === 2) continueButton.forceActiveFocus()
         else if (step === 3) fullNameField.focusInput()
         else if (step === 4) { tzSearch.focusInput(); syncTz() }
-        else if (step === 5) continueBtn.forceActiveFocus()
+        else if (step === 5) continueButton.forceActiveFocus()
         else if (step === 6) logBtn.forceActiveFocus()
         else if (step === 7) restartBtn.forceActiveFocus()
     }
@@ -160,9 +160,6 @@ GlassWindow {
     function searchMatches(haystacks, q) {
         var toks = searchTokens(q)
         if (toks.length === 0) return true
-        if (timezone.length > 0 && out.indexOf(timezone) < 0
-                && (!q || timezone.toLowerCase().indexOf(q) >= 0))
-            out.unshift(timezone)
         var hay = " " + haystacks.map(function(h) {
             return foldSearch(h) }).join(" ") + " "
         for (var i = 0; i < toks.length; i++)
@@ -205,6 +202,11 @@ GlassWindow {
             if (searchMatches([z, z.split("_").join(" ")], tzQuery))
                 out.push(z)
         }
+        if (timezone.length > 0 && out.indexOf(timezone) < 0
+                && searchMatches([timezone,
+                                  timezone.split("_").join(" ")],
+                                 tzQuery))
+            out.unshift(timezone)
         return out
     }
     readonly property int strength: password.length === 0 ? 0
@@ -225,7 +227,10 @@ GlassWindow {
         username = fullName.toLowerCase().replace(/[^a-z ]/g, "")
                            .trim().split(" ")[0] || ""
     }
+    function back() { var now=Date.now(); if (now-lastNavMs<400) return; lastNavMs=now; if (step>0 && step<6) step-- }
     function next() {
+        var now = Date.now(); if (now - lastNavMs < 400 || !canContinue) return
+        lastNavMs = now
         if (step === 5) {
             step = 6
             Installer.startInstall2(diskPath, fullName, username, password,
@@ -233,7 +238,7 @@ GlassWindow {
         } else if (step < 5) step++
     }
     onStepChanged: { enterAnim.restart(); prevStep = step
-                     revealSelected() }
+                     revealSelected(); Qt.callLater(focusStep) }
     // batch819 F8: selected language/zone starts revealed, not
     // filtered out or off-screen; stale queries are kept (Back
     // returns to the same search) but the current row is synced
@@ -330,9 +335,10 @@ GlassWindow {
         property bool danger: false
         property bool enabled: true
         signal clicked()
-        activeFocusOnTab: enabled
+        activeFocusOnTab: enabled && visible
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.focusable: enabled && visible
         Accessible.onPressAction: if (enabled) clicked()
         Keys.onSpacePressed: event => { if (enabled) clicked(); event.accepted = true }
         Keys.onReturnPressed: event => { if (enabled) clicked(); event.accepted = true }
@@ -351,7 +357,8 @@ GlassWindow {
              : primary ? (pillArea.containsMouse ? Qt.lighter(Theme.accent, 1.12)
                                                  : Theme.accent)
              : (pillArea.containsMouse ? Theme.capsuleHover : Theme.capsule)
-        border.color: activeFocus && enabled ? Theme.accent
+        border.width: activeFocus && enabled ? 2 : 1
+        border.color: activeFocus && enabled ? Theme.focusRing
                     : primary || danger ? "transparent" : Theme.hairline
         Text { id: pillText; anchors.centerIn: parent; text: parent.label
                color: !parent.enabled ? Theme.disabledText
@@ -363,20 +370,6 @@ GlassWindow {
                     cursorShape: parent.enabled ? Qt.PointingHandCursor
                                                 : Qt.ArrowCursor
                     onClicked: parent.clicked() }
-        // batch819 F1: footer buttons are keyboard/AT reachable,
-        // not mouse-only -- Tab lands here, Space/Return press.
-        activeFocusOnTab: enabled && visible
-        border.width: activeFocus && enabled ? 2 : 1
-        function focusInput() { searchInput.forceActiveFocus() }
-        Accessible.role: Accessible.EditableText
-        Accessible.name: placeholder
-        Accessible.role: Accessible.Button
-        Accessible.name: label
-        Accessible.focusable: enabled && visible
-        Accessible.onPressAction: if (enabled) clicked()
-        Keys.onSpacePressed: if (enabled) clicked()
-        Keys.onReturnPressed: if (enabled) clicked()
-        Keys.onEnterPressed: if (enabled) clicked()
     }
     component SearchField: Rectangle {
         id: searchRoot
@@ -396,6 +389,7 @@ GlassWindow {
             searchInput.text = ""
             searchInput.forceActiveFocus()
         }
+        function focusInput() { searchInput.forceActiveFocus() }
         // Edit-menu compat: GlassWindow Edit fallback calls these
         // on the focused item (batch819 F4).
         function copy() { searchInput.copy() }
@@ -422,9 +416,6 @@ GlassWindow {
         Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
         Rectangle { anchors.fill: parent; anchors.margins: 2
                     radius: searchRoot.radius - 2; color: "transparent"
-        function focusInput() { rowInput.forceActiveFocus() }
-        Accessible.role: Accessible.EditableText
-        Accessible.name: label
                     border.width: 3
                     border.color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                           Theme.accent.b, 0.28)
@@ -473,12 +464,6 @@ GlassWindow {
                     width: 24; height: 24; radius: 12
                     // batch819 F8: clear strengthens under IC.
                     color: Theme.increaseContrast
-        activeFocusOnTab: true
-        Accessible.role: Accessible.CheckBox
-        Accessible.name: label
-        Accessible.checked: checked
-        Keys.onSpacePressed: event => { toggled(!checked); event.accepted = true }
-        Keys.onReturnPressed: event => { toggled(!checked); event.accepted = true }
                            ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.38)
                                          : Qt.rgba(0, 0, 0, 0.28))
                            : Theme.off
@@ -623,6 +608,7 @@ GlassWindow {
         signal edited()
         signal accepted()
         signal escaped()
+        function focusInput() { rowInput.forceActiveFocus() }
         // Narrow rows stack label over field (F6); the 780px
         // account card and 480px sheet keep the side-by-side
         // mac form exactly as before.
@@ -1078,6 +1064,8 @@ GlassWindow {
                     ListView {
                         id: langList; anchors.fill: parent; clip: true
                         model: win.filteredLocales
+                        keyNavigationEnabled: true
+                        onModelChanged: Qt.callLater(win.syncLang)
                         boundsBehavior: Flickable.StopAtBounds
                         activeFocusOnTab: true
                         Accessible.role: Accessible.List
@@ -1156,11 +1144,18 @@ GlassWindow {
                                         visible: index < langList.count - 1 }
                             MouseArea { id: langArea; anchors.fill: parent
                                         hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             win.language = modelData.code
                                             win.languageLabel = modelData.english
                                             langList.currentIndex = index
+                                        }
+                                        onDoubleClicked: {
+                                            win.language = modelData.code
+                                            win.languageLabel = modelData.english
+                                            langList.currentIndex = index
+                                            win.next()
                                         } }
                         }
                         Rectangle { anchors.right: parent.right
@@ -1616,6 +1611,8 @@ GlassWindow {
                             win.selectCurrentZone()
                             continueButton.forceActiveFocus()
                         }
+                        keyNavigationEnabled: true
+                        onModelChanged: Qt.callLater(win.syncTz)
                         delegate: Rectangle {
                             required property string modelData
                             required property int index
@@ -1657,10 +1654,16 @@ GlassWindow {
                                    font.pixelSize: 17; font.weight: Font.Bold }
                             MouseArea { id: tzArea; anchors.fill: parent
                                         hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             win.timezone = modelData
                                             tzList.currentIndex = index
+                                        }
+                                        onDoubleClicked: {
+                                            win.timezone = modelData
+                                            tzList.currentIndex = index
+                                            win.next()
                                         } } } }
                     Text { anchors.centerIn: parent
                            width: parent.width - win.inset * 2
@@ -1968,12 +1971,12 @@ GlassWindow {
                              } }
             }
         }
-        PillButton { anchors.bottom: parent.bottom; anchors.left: parent.left
+        PillButton { id: backBtn; anchors.bottom: parent.bottom; anchors.left: parent.left
                      anchors.bottomMargin: 28
                      anchors.leftMargin: (card.width - win.contentW) / 2
                      label: qsTr("Back")
                      visible: win.step > 0 && win.step < 6
-                     onClicked: win.step-- }
+                     onClicked: win.back() }
         PillButton { id: continueButton
                      anchors.bottom: parent.bottom; anchors.right: parent.right
                      anchors.bottomMargin: 28

@@ -356,7 +356,12 @@ GlassWindow {
                    text: win.slides[win.current].body } }
         Row { anchors.bottom: parent.bottom; anchors.bottomMargin: 20
               anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
+            // batch642 F3/F9: presenting keys win — nav not
+            // keyboard-focusable, click returns focus to stage,
+            // tooltip opens above the bottom row.
             GlassNavButtons { showForward: false
+                              keyboardFocusable: false
+                              toolTipAbove: true
                               backLabel: qsTr("Previous slide")
                               canBack: win.current > 0
                               onBack: { win.go(win.current - 1)
@@ -367,12 +372,18 @@ GlassWindow {
                    text: (win.current + 1) + " / " + win.slides.length }
             GlassGroup { GlassIconButton { icon: "chevron-right"
                           label: qsTr("Next slide")
+                          keyboardFocusable: false; toolTipAbove: true
                           implicitWidth: 30; implicitHeight: 28
                           enabled: win.current < win.slides.length - 1
                           onClicked: { win.go(win.current + 1)
                                        presentArea.forceActiveFocus() } } }
-            GlassButton { label: qsTr("Exit (Esc)")
-                          onClicked: win.presenting = false } }
+            GlassButton { label: qsTr("Exit (Esc)"); keyboardFocusable: false
+                          onClicked: { win.presenting = false } } }
+        Shortcut { sequence: "Ctrl+["; enabled: win.presenting && win.current > 0
+                   onActivated: win.go(win.current - 1) }
+        Shortcut { sequence: "Ctrl+]"; enabled: win.presenting
+                   && win.current < win.slides.length - 1
+                   onActivated: win.go(win.current + 1) }
     }
     GlassContextMenu { id: slideMenu
         onTriggered: function(index, id) {

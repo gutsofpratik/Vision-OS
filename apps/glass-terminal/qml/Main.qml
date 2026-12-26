@@ -152,15 +152,23 @@ GlassWindow {
     // hardcoded Midnight blue, so Paper/Forest/Glass Light chrome
     // wore a foreign accent.
     readonly property color profileAccent: win.profile.accent
-    // batch637 F14: alpha follows Theme.glassAlpha (Clear truly
-    // clear, Tinted firmer, never a slab); IC firms muted/hairline.
-    readonly property real glassA: Math.max(0.55, Math.min(0.97,
-        0.72 + Theme.glassAlpha * 0.30))
+    // Clear/Tinted (batch1047 F6): capsule/panel alpha follows
+    // Theme.glassAlpha (Clear 0.2 truly clearer, Tinted 0.78
+    // near the old slab) instead of a fixed 0.86-0.94 alpha in
+    // every appearance; reduceTransparency stays solid,
+    // increaseContrast near-solid. Blur/refraction itself is
+    // the compositor's, untouched.
+    readonly property real _glassGa: isFinite(Theme.glassAlpha)
+        ? Math.max(0, Math.min(1, Theme.glassAlpha)) : 0.2
+    readonly property bool rtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
     readonly property color panelBg: Theme.solidGlass
         ? (win.profileLight ? "#ffffff" : "#1c1c20")
         : win.profileLight
-        ? Qt.rgba(1, 1, 1, win.glassA + 0.04)
-        : Qt.rgba(0.11, 0.11, 0.12, win.glassA + 0.02)
+        ? Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.97
+                            : 0.66 + win._glassGa * 0.34)
+        : Qt.rgba(0.11, 0.11, 0.12, Theme.increaseContrast ? 0.97
+                                    : 0.62 + win._glassGa * 0.38)
     readonly property color panelText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
     readonly property color panelMuted: win.profileLight
@@ -176,8 +184,10 @@ GlassWindow {
     readonly property color capsuleBg: Theme.solidGlass
         ? (win.profileLight ? "#ffffff" : "#1c1c20")
         : win.profileLight
-        ? Qt.rgba(1, 1, 1, win.glassA)
-        : Qt.rgba(0.11, 0.11, 0.12, win.glassA - 0.02)
+        ? Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.97
+                            : 0.60 + win._glassGa * 0.40)
+        : Qt.rgba(0.11, 0.11, 0.12, Theme.increaseContrast ? 0.97
+                                    : 0.55 + win._glassGa * 0.45)
     readonly property color capsuleText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
     readonly property color capsuleMuted: win.profileLight
@@ -547,62 +557,171 @@ GlassWindow {
         property string label: ""
         property bool selected: false
         property bool checkable: false // toggle ToolBtns only
+        // Why disabled (batch1047 F7): mac toolbar still shows
+        // the help tag on a disabled item, with the limit.
+        property string disabledReason: ""
+        // Own liveness, NOT Item.enabled (batch1047 F7):
+        // enabled=false disables the whole subtree's input,
+        // killing hover -- so a disabled-with-reason button
+        // could never show its tooltip. Call sites set live;
+        // _live folds in ancestor enabled (hidden capsule /
+        // closed panel still inert).
+        property bool live: true
+        readonly property bool _live: btn.live && btn.enabled
+        // Where focus goes when this button hides/disables
+        // under it (F3): pane, or next enabled sibling (font
+        // +/- at the bound keeps the user in the panel).
+        property string focusFallback: "pane"
+        readonly property bool isToolBtn: true
         // Item.enabled is the disabled gate (GlassButton grammar):
         // no tab stop, no press, glyph desaturates to muted.
         property color fg: "#eef1f8" // capsule navy; panels pass panelText
         signal clicked()
+        property int _heldKey: 0 // armed Space/Return/Enter (F2)
         width: 30; height: 26; radius: 13
-        border.width: activeFocus && btn.enabled ? 1 : 0
+        border.width: activeFocus && btn._live ? 1 : 0
         border.color: win.profileAccent
-        activeFocusOnTab: btn.enabled
-        // F8: no auto-repeat activation (holding Space must
-        // not spawn tabs); macOS activates once per press.
-        Keys.onSpacePressed: function(event) {
-            if (!event.isAutoRepeat && btn.enabled) btn.clicked() }
-        Keys.onReturnPressed: function(event) {
-            if (!event.isAutoRepeat && btn.enabled) btn.clicked() }
-        Keys.onEnterPressed: function(event) {
-            if (!event.isAutoRepeat && btn.enabled) btn.clicked() }
+        // F10: a blank button is never a Tab stop.
+        activeFocusOnTab: btn._live && btn.label.length > 0
+        function _moveFocus(dir) { // F5, RTL-aware, wraps
+            if (!btn.parent) return
+            var sibs = []
+            for (var i = 0; i < btn.parent.children.length; i++) {
+                var c = btn.parent.children[i]
+                if (c.isToolBtn && c.visible && c._live
+                        && c.label.length > 0) sibs.push(c)
+            }
+            if (sibs.length < 2) return
+            var at = sibs.indexOf(btn)
+            if (at < 0) return
+            var step = win.rtl ? -dir : dir
+            sibs[(at + step + sibs.length) % sibs.length]
+                .forceActiveFocus()
+        }
+        function _relinquishFocus() { // F3
+            btn._heldKey = 0
+            if (win.tipOwner === btn) win.tipShown = false
+            if (!btn.activeFocus) return
+            if (btn.focusFallback === "sibling" && btn.parent) {
+                for (var i = 0; i < btn.parent.children.length; i++) {
+                    var c = btn.parent.children[i]
+                    if (c !== btn && c.isToolBtn && c.visible
+                            && c._live && c.label.length > 0) {
+                        c.forceActiveFocus(); return
+                    }
+                }
+            }
+            win.focusActive()
+        }
+        onVisibleChanged: if (!btn.visible) btn._relinquishFocus()
+        onEnabledChanged: if (!btn.enabled) btn._relinquishFocus()
+        onLiveChanged: if (!btn.live) btn._relinquishFocus()
+        onActiveFocusChanged: if (!btn.activeFocus) btn._heldKey = 0
+        // F8: capsule reflow strands the tip at the old spot.
+        onXChanged: if (win.tipOwner === btn) win.tipShown = false
+        onYChanged: if (win.tipOwner === btn) win.tipShown = false
+        Keys.onPressed: function(event) {
+            if (!btn._live) return
+            if (event.key === Qt.Key_Escape) { // F2 cancel / F5 leave
+                if (btn._heldKey !== 0) btn._heldKey = 0
+                else {
+                    if (win.profileOpen) win.profileOpen = false
+                    if (win.findOpen) win.findOpen = false
+                    win.focusActive()
+                }
+                event.accepted = true
+            } else if (event.key === Qt.Key_Left) {
+                btn._moveFocus(-1); event.accepted = true
+            } else if (event.key === Qt.Key_Right) {
+                btn._moveFocus(1); event.accepted = true
+            } else if (event.key === Qt.Key_Space
+                       || event.key === Qt.Key_Return
+                       || event.key === Qt.Key_Enter) {
+                // Arm on press, fire on release (mac grammar);
+                // auto-repeat never re-arms or re-fires, so
+                // holding Space cannot spam tabs/panes/closes.
+                if (!event.isAutoRepeat && btn._heldKey === 0)
+                    btn._heldKey = event.key
+                event.accepted = true
+            }
+        }
+        Keys.onReleased: function(event) {
+            if (btn._heldKey !== 0 && event.key === btn._heldKey) {
+                btn._heldKey = 0
+                if (!event.isAutoRepeat && btn._live
+                        && btn.visible) btn.clicked()
+                event.accepted = true
+            }
+        }
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        color: btn.selected && btn.enabled
+        // F4: checked stays visible disabled (dimmed-but-on),
+        // agreeing with Accessible.checked.
+        color: btn.selected
                ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
-                                          win.profileAccent.b, 0.38)
-             : btn.enabled && btnArea.containsMouse
+                         win.profileAccent.b,
+                         btn._live ? 0.38 : 0.18)
+             : btn._live && btnArea.containsMouse
                ? (win.profileLight ? Qt.rgba(0, 0, 0, 0.08)
                                    : Qt.rgba(1, 1, 1, 0.14))
              : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-        scale: btnArea.pressed && btn.enabled && !Theme.reduceMotion
+        scale: ((btnArea.pressed && btnArea.containsMouse)
+                || btn._heldKey !== 0)
+               && btn._live && !Theme.reduceMotion
                ? Theme.pressScaleIcon : 1
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
-        GlassIcon { visible: btn.icon.length > 0
+        // F10: icon XOR glyph, never two glyphs overlapped.
+        GlassIcon { visible: btn.icon.length > 0 && btn.glyph.length === 0
                     anchors.centerIn: parent; name: btn.icon
                     width: 16; height: 16
-                    color: !btn.enabled
+                    color: btn.selected
+                           ? Qt.rgba(win.profileAccent.r,
+                                     win.profileAccent.g,
+                                     win.profileAccent.b,
+                                     btn._live ? 1 : 0.55)
+                           : !btn._live
                            ? (win.profileLight
                               ? Qt.rgba(0, 0, 0, 0.35)
                               : Qt.rgba(1, 1, 1, 0.35))
-                           : btn.selected
-                           ? (win.profileLight && btn.fg !== "#eef1f8"
-                              ? win.profileAccent
-                              : Qt.lighter(win.profileAccent, 1.5))
                            : btn.fg }
         GlassIcon { visible: btn.glyph.length > 0
                     anchors.centerIn: parent; name: btn.glyph
                     width: 16; height: 16
-                    color: btn.enabled ? btn.fg
+                    color: btn._live ? btn.fg
                            : (win.profileLight
                               ? Qt.rgba(0, 0, 0, 0.35)
                               : Qt.rgba(1, 1, 1, 0.35)) }
+        // F1: mouse click never steals keyboard focus from the
+        // pane/find field (mac toolbar); if the button held
+        // keyboard focus, hand it back to the pane after the
+        // action unless the action moved it (Find). F7: hover
+        // stays live while disabled for the reason tooltip.
+        // F10: right/middle/wheel are swallowed, never fall
+        // through to the pane menu/scroll under the capsule;
+        // hit target grows 2px into the 4px row spacing.
         MouseArea { id: btnArea; anchors.fill: parent
-                    hoverEnabled: btn.enabled; enabled: btn.enabled
-                    onClicked: { btn.forceActiveFocus(); btn.clicked() } }
-        // Tooltip: 450 ms settle on hover AND keyboard focus
-        // (GlassIconButton grammar), shown by the win overlay.
+                    anchors.margins: -2
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                     | Qt.MiddleButton
+                    onWheel: function(wheel) { wheel.accepted = true }
+                    onClicked: function(mouse) {
+                        if (mouse.button !== Qt.LeftButton
+                                || !btn._live) return
+                        var _hadFocus = btn.activeFocus
+                        btn.clicked()
+                        if (_hadFocus && btn.activeFocus)
+                            win.focusActive()
+                    } }
+        // Tooltip: 450 ms settle on hover (incl. disabled, F7)
+        // AND keyboard focus, shown by the win overlay; never
+        // for an invisible button (F3).
         readonly property bool _tipWanted: btn.label.length > 0
-            && (btnArea.containsMouse || btn.activeFocus)
+            && btn.visible
+            && (btnArea.containsMouse
+                || (btn.activeFocus && btn._live))
         on_TipWantedChanged: {
             if (btn._tipWanted) tipTimer.restart()
             else { tipTimer.stop()
@@ -612,15 +731,22 @@ GlassWindow {
                 onTriggered: if (btn._tipWanted) {
                     var p = btn.mapToItem(null, btn.width / 2,
                                           btn.height)
-                    win.tipText = btn.label; win.tipOwner = btn
+                    win.tipText = (!btn._live
+                                   && btn.disabledReason.length > 0)
+                        ? btn.label + " — " + btn.disabledReason
+                        : btn.label
+                    win.tipOwner = btn
                     win.tipX = p.x; win.tipY = p.y
                     win.tipShown = true } }
         Accessible.role: Accessible.Button
-        Accessible.name: btn.label
-        Accessible.focusable: btn.enabled
+        Accessible.name: btn.label.length > 0 ? btn.label
+                                              : qsTr("Tool button")
+        Accessible.focusable: btn._live && btn.label.length > 0
         Accessible.checkable: btn.checkable
         Accessible.checked: btn.selected
-        Accessible.onPressAction: if (btn.enabled) btn.clicked()
+        Accessible.description: !btn._live
+            ? btn.disabledReason : ""
+        Accessible.onPressAction: if (btn._live) btn.clicked()
     }
 
     // Navy content fills the window (rounded corners); the titlebar
@@ -902,6 +1028,7 @@ GlassWindow {
                            radius: 12; color: win.capsuleBg
                            border.color: win.capsuleHairline; border.width: 1
                     Text { anchors.fill: parent; anchors.leftMargin: 10
+                           textFormat: Text.PlainText
                            anchors.rightMargin: 10
                            elide: Text.ElideRight
                            verticalAlignment: Text.AlignVCenter

@@ -900,8 +900,9 @@ GlassWindow {
         Timer { id: typeTimer; interval: 800
                 onTriggered: chip._typeBuffer = "" }
         MouseArea { id: chipArea; anchors.fill: parent
-                    // Right/middle swallowed, no invented menu
-                    // (jo hai wahi kro); wheel untouched so the
+                    // Right-click opens the chip's context menu
+                    // where one is wired (glossary entries);
+                    // middle swallowed; wheel untouched so the
                     // column still scrolls over a chip.
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                      | Qt.MiddleButton
@@ -910,11 +911,15 @@ GlassWindow {
                     cursorShape: chip._live ? Qt.PointingHandCursor
                                             : Qt.ArrowCursor
                     onClicked: function(mouse) {
-                        if (mouse.button !== Qt.LeftButton) return
                         if (!chip._liveNow()) return
                         Theme.noteMouseFocus()
                         chip.forceActiveFocus()
-                        chip.activate(true)
+                        if (mouse.button === Qt.RightButton) {
+                            var pt = chip.mapToItem(win.contentItem,
+                                                    mouse.x, mouse.y)
+                            chip.contextRequested(pt.x, pt.y)
+                        } else if (mouse.button === Qt.LeftButton)
+                            chip.activate(true)
                     }
                     onDoubleClicked: function(mouse) { mouse.accepted = true } }
     }
@@ -941,7 +946,8 @@ GlassWindow {
                : langBtnArea.containsMouse ? Theme.capsuleHover
                                            : Theme.capsule
         border.width: 1
-        border.color: Theme.hairline
+        border.color: langBtn.activeFocus && langBtn.enabled
+                      ? Theme.focusRing : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
         scale: langBtnArea.pressed && langBtn.enabled
                && !Theme.reduceMotion ? Theme.pressScale : 1
@@ -2214,15 +2220,15 @@ GlassWindow {
                                               ? qsTr("correct")
                                               : index === win.quizPicked
                                                 ? qsTr("not this one") : ""
-                                       Accessible.description: qsTr("Option %1. Press to answer.")
-                                           .arg(modelData)
+                                       enabled: win.quizPicked < 0
+                                       Accessible.description: win.quizPicked < 0 ? qsTr("Option %1. Press to answer.").arg(modelData) : index === win.quiz.answer ? qsTr("Option %1, correct.").arg(modelData) : index === win.quizPicked ? qsTr("Option %1, not this one.").arg(modelData) : qsTr("Option %1.").arg(modelData)
                                        onTapped: win.pickQuiz(index) } } }
                         Flow { width: parent.width; spacing: 8
                                layoutDirection: Qt.application.layoutDirection
-                            GlassButton { label: qsTr("Next question")
+                            GlassButton { id: quizNextBtn; label: qsTr("Next question")
                                 visible: win.quizPicked >= 0
                                 onClicked: win.nextQuiz() }
-                            GlassButton { label: qsTr("End quiz")
+                            GlassButton { id: quizEndBtn; label: qsTr("End quiz")
                                 onClicked: { win.quiz = ({})
                                              win.quizPicked = -1 } } } }
                     // Word of the day (deterministic, stored

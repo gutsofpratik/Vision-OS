@@ -344,7 +344,6 @@ BrowserBackend::BrowserBackend(QObject* parent) : QObject(parent) {
                 {QStringLiteral("input"), cleaned},
                 {QStringLiteral("url"), cleaned},
                 {QStringLiteral("when"),
-            while (m_history.size() > kMaxHistory) m_history.removeLast();
                  QDateTime::currentDateTime().toString(Qt::ISODate)}});
             while (m_history.size() > kMaxHistory) m_history.removeLast();
             persist();
@@ -359,61 +358,100 @@ void BrowserBackend::persist() {
     m_error = ok ? QString() : QStringLiteral("Could not write browser data in the app data folder.");
     emit changed();
 }
-QString BrowserBackend::openInput(const QString& input) {
-    QString text = stripSpoof(input.trimmed());
-    if (text.isEmpty()) {
-        m_error = QStringLiteral("Type an address or a search first."); emit changed();
-        return QString();
-    }
-    QString url;
+// batch617 F1/F7: one normalisation for Go, Share and Bookmark,
+// so what is shared/bookmarked is exactly what Go would open
+// (bare host -> https/http-loopback, else DuckDuckGo search).
+QString BrowserBackend::normalizeInput(const QString& input) const {
+    const QString text = stripSpoof(input.trimmed());
+    if (text.isEmpty()) return QString();
     const QString lower = text.toLower();
     if (lower.startsWith(QStringLiteral("http://"))
         || lower.startsWith(QStringLiteral("https://"))
         || lower.startsWith(QStringLiteral("file://")))
-        url = cleanIntakeUrl(text);
-    else if (!(url = bareHostUrl(text)).isEmpty()) {
+        return cleanIntakeUrl(text);
+    // Landed batch878/718 helpers win over batch617's inline
+    // versions: bareHostUrl uses http for loopback, searchUrl
+    // builds the query to fit the URL cap.
+    const QString host = bareHostUrl(text);
+    if (!host.isEmpty()) return host;
+    return searchUrl(text);
+}
+QString BrowserBackend::openInput(const QString& input) {
+    const QString text = stripSpoof(input.trimmed());
+    if (text.isEmpty()) {
+        m_error = QStringLiteral("Type an address or a search first.");
+        emit changed(); return QString();
     }
-    else
-        url = searchUrl(text);
+    const QString url = normalizeInput(text);
     if (url.isEmpty()) {
-        m_error = QStringLiteral("That address could not be opened."); emit changed();
-        return QString();
+        m_error = QStringLiteral("That address could not be opened.");
+        emit changed(); return QString();
+    }
+    // batch617 F10: record history only after the external open
+    // actually starts -- a failed open was never visited.
+    if (!openUrlTrustedHandler(QUrl(url))) {
+        m_error = QStringLiteral(
+            "No default browser could be opened for that address.");
+        emit changed(); return QString();
     }
     // History label: the cleaned address, or the (spoof-stripped,
     // capped) search text -- never raw input with credentials.
-    const bool isSearch = url.startsWith(QStringLiteral("https://duckduckgo.com/?q="));
+    const bool isSearch =
+        url.startsWith(QStringLiteral("https://duckduckgo.com/?q="));
     m_history.prepend(QVariantMap{{QStringLiteral("id"), newId()},
         {QStringLiteral("input"), isSearch ? text.left(256) : url},
         {QStringLiteral("url"), url},
         {QStringLiteral("when"),
          QDateTime::currentDateTime().toString(Qt::ISODate)}});
     while (m_history.size() > kMaxHistory) m_history.removeLast();
-    persist();
-    if (!openUrlTrustedHandler(QUrl(url))) {
-        m_error = QStringLiteral("No default browser could be opened for that address.");
-        emit changed(); return QString();
-    }
+    persist();  // success clears a stale error
     return url;
 }
-void BrowserBackend::addBookmark(const QString& title, const QString& url) {
-    QString cleaned = cleanIntakeUrl(url);
+void BrowserBackend::addBookmark(const QString& title,
+                                 const QString& url) {
+    // batch617 F7: bookmark what Go would open (search text
+    // bookmarks its DuckDuckGo page), never duplicate a URL --
+    // re-bookmarking updates the existing title instead.
+    const QString cleaned = normalizeInput(url);
     if (cleaned.isEmpty()) {
-        // The Bookmark button passes the address field verbatim,
-        // so a bare host bookmarks like openInput opens it
-        // (batch878: http for loopback, https otherwise).
-        cleaned = bareHostUrl(stripSpoof(url.trimmed()));
-    }
-    if (cleaned.isEmpty()) {
-        m_error = QStringLiteral("A bookmark needs an http, https or file address.");
+        m_error = QStringLiteral(
+            "A bookmark needs an http, https or file address.");
         emit changed(); return;
+    }
+    QString human = title.trimmed();
+    if (human.isEmpty() || human == url.trimmed()) {
+        const QUrl u(cleaned);
+        human = u.host().isEmpty() ? cleaned : u.host();
+        if (cleaned.startsWith(
+                QStringLiteral("https://duckduckgo.com/?q=")))
+            human = stripSpoof(url.trimmed()).left(256);
+    }
+    for (auto& entry : m_bookmarks) {
+        QVariantMap m = entry.toMap();
+        if (m.value(QStringLiteral("url")).toString() == cleaned) {
+            m[QStringLiteral("title")] = cleanTitle(human, cleaned);
+            entry = m; persist(); return;
+        }
     }
     if (m_bookmarks.size() >= kMaxBookmarks) {
         m_error = QStringLiteral("Bookmarks are full (10000). Remove one first.");
         emit changed(); return;
     }
     m_bookmarks << QVariantMap{{QStringLiteral("id"), newId()},
-        {QStringLiteral("title"), cleanTitle(title, cleaned)},
+        {QStringLiteral("title"), cleanTitle(human, cleaned)},
         {QStringLiteral("url"), cleaned}};
+    persist();
+}
+void BrowserBackend::updateBookmark(const QString& id,
+                                    const QString& title) {
+    for (auto& entry : m_bookmarks) {
+        QVariantMap m = entry.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("title")] = cleanTitle(
+                title, m.value(QStringLiteral("url")).toString());
+            entry = m; break;
+        }
+    }
     persist();
 }
 void BrowserBackend::removeBookmark(const QString& id) {
@@ -422,4 +460,23 @@ void BrowserBackend::removeBookmark(const QString& id) {
             m_bookmarks.removeAt(i); break; }
     persist();
 }
+void BrowserBackend::removeHistory(const QString& id) {
+    for (int i = 0; i < m_history.size(); ++i)
+        if (m_history[i].toMap().value(QStringLiteral("id")).toString()
+                == id) {
+            m_history.removeAt(i); break;
+        }
+    persist();
+}
 void BrowserBackend::clearHistory() { m_history.clear(); persist(); }
+// batch617 F6: File > New Window launches a fresh copy of this
+// app (one window per process), scrubbed env like handler opens.
+void BrowserBackend::newWindow() {
+    QProcess proc;
+    proc.setProgram(QCoreApplication::applicationFilePath());
+    proc.setProcessEnvironment(scrubbedEnv());
+    if (!proc.startDetached()) {
+        m_error = QStringLiteral("A new window could not be opened.");
+        emit changed();
+    }
+}

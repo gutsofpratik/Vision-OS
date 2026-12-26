@@ -61,11 +61,18 @@ Rectangle {
     readonly property bool qaHover: root.qaPillState === "hover"
     readonly property bool qaFocus: root.qaPillState === "focus"
     signal clicked()
+    // batch747 F5: pressed visual only while pointer inside.
+    readonly property bool pressedVisual:
+        root.enabled && area.pressed && area.containsMouse
+    readonly property bool hoverVisual:
+        root.enabled && (area.containsMouse || root.qaHover)
     width: root.maxWidth > 0
            ? Math.min(root.maxWidth, labelText.implicitWidth
-                      + (root.floating && !root.compact ? 36 : 20))
+                      + (root.floating && !root.compact ? 36
+                         : root.compact && !root.floating ? 16 : 20))
            : labelText.implicitWidth
-             + (root.floating && !root.compact ? 36 : 20)
+             + (root.floating && !root.compact ? 36
+                : root.compact && !root.floating ? 16 : 20)
     height: root.floating && !root.compact ? 30 : 24
     radius: height / 2
     // Batch71: primary was the one pill with no hover
@@ -97,49 +104,79 @@ Rectangle {
                  : Theme.off
     border.color: root.activeFocus || root.qaFocus
                   ? Theme.focusRing : Theme.hairline
-    border.width: root.activeFocus || root.qaFocus ? 1 : 1
+    border.width: 1
     // Jelly press: squash Y, stretch X (volume-preserving).
     transform: Scale { origin.x: root.width / 2; origin.y: root.height / 2
-        xScale: area.pressed && !Theme.reduceMotion ? 1.0 + Theme.jellySquash : 1.0
-        yScale: area.pressed && !Theme.reduceMotion ? 1.0 - Theme.jellySquash : 1.0
+        xScale: root.pressedVisual && !Theme.reduceMotion ? 1.0 + Theme.jellySquash : 1.0
+        yScale: root.pressedVisual && !Theme.reduceMotion ? 1.0 - Theme.jellySquash : 1.0
         Behavior on xScale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springJelly
             damping: Theme.jellyDamping; epsilon: 0.002 } }
         Behavior on yScale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springJelly
             damping: Theme.jellyDamping; epsilon: 0.002 } } }
-    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+    Behavior on color { ColorAnimation { duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
     // No piece shadow (Pratik Dec 24): floating glass
     // sits shadowless on wallpaper (f-0053/f-0057).
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName !== ""
                      ? root.accessibleName : root.label
     Accessible.description: root.accessibleDescription
-    Accessible.onPressAction: root.clicked()
+    Accessible.focusable: root.enabled
+    Accessible.checkable: root.checkable
+    Accessible.checked: root.checked
+    Accessible.onPressAction: { if (root.enabled) root.clicked() }
     // Full Keyboard Access / Keyboard navigation (Theme, live).
-    activeFocusOnTab: Theme.keyboardNavigation && root.inputEnabled
-    // Batch667 (testing664 F3): held-key auto-repeat must
-    // not re-fire -- Remove handing focus to Done turned
-    // one held Space into remove+exit-edit.
-    Keys.onSpacePressed: event => {
-        if (!event.isAutoRepeat) root.clicked() }
+    activeFocusOnTab: Theme.keyboardNavigation && root.enabled
+                      && root.inputEnabled
+    // batch747 F4: Space arms on press, fires on release
+    // (Esc cancels, mac grammar); Return/Enter fire on press.
+    // Auto-repeat and Ctrl/Cmd/Alt modifiers never activate.
+    property bool spaceArmed: false
+    function keyGuard(event) {
+        return root.enabled && root.inputEnabled && !event.isAutoRepeat
+            && !(event.modifiers & (Qt.ControlModifier
+                 | Qt.MetaModifier | Qt.AltModifier)) }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Space && root.keyGuard(event)) {
+            root.spaceArmed = true; root.dwellCancel()
+            event.accepted = true } }
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_Space && root.spaceArmed) {
+            root.spaceArmed = false
+            if (root.enabled) root.clicked()
+            event.accepted = true } }
+    Keys.onEscapePressed: event => {
+        if (root.spaceArmed) { root.spaceArmed = false
+            event.accepted = true } }
     Keys.onReturnPressed: event => {
-        if (!event.isAutoRepeat) root.clicked() }
+        if (root.keyGuard(event)) { root.dwellCancel(); root.clicked() } }
     Keys.onEnterPressed: event => { // keypad Enter
-        if (!event.isAutoRepeat) root.clicked() }
+        if (root.keyGuard(event)) { root.dwellCancel(); root.clicked() } }
+    onActiveFocusChanged: if (!activeFocus) root.spaceArmed = false
+    onEnabledChanged: if (!enabled) { root.spaceArmed = false
+                                      root.dwellCancel() }
     // Dwell control (Theme, live): resting the pointer here clicks
     // after a pause; moving restarts it, leaving cancels, once per
     // entry. Same pattern as ToggleTile/Dock.
     property real dwellProgress: 0
     property bool dwellDone: false
+    property bool dwellSuppressClick: false
     property real dwellX: 0
     property real dwellY: 0
+    property real dwellGX: 0
+    property real dwellGY: 0
     NumberAnimation { id: dwellAnim; target: root
         property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
         onFinished: { root.dwellDone = true
-            if (Theme.dwellControl) root.clicked() } }
+            if (Theme.dwellControl && root.enabled) {
+                // batch747 F3: release after dwell must not re-fire.
+                if (area.pressed) root.dwellSuppressClick = true
+                root.clicked() } } }
     function dwellStart(x, y) {
         root.dwellX = x; root.dwellY = y
+        var g = root.mapToItem(null, x, y)
+        root.dwellGX = g.x; root.dwellGY = g.y
         if (Theme.dwellControl && root.enabled && !root.dwellDone)
             dwellAnim.restart()
     }
@@ -219,15 +256,39 @@ Rectangle {
         active: root.dwellProgress > 0 && !root.dwellDone
         sourceComponent: Item { Rectangle { height: 2; radius: 1
             color: root.primary ? "white" : Theme.accent
-            x: 10; y: parent.height - 4
+            x: LayoutMirroring.enabled ? parent.width - 10 - width : 10
+            y: parent.height - 4
             width: (parent.width - 20) * root.dwellProgress } } }
+    // batch747 F1: focus ring topmost, above backdrop/veil/
+    // edge (root border was buried under them on floating).
+    Rectangle { id: focusRingRect; anchors.fill: parent
+        radius: root.radius; color: "transparent"
+        visible: root.enabled && (root.activeFocus || root.qaFocus || root.spaceArmed)
+        border.width: 2; border.color: Theme.focusRing }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
-                enabled: root.inputEnabled
+                enabled: root.inputEnabled && root.enabled
                 onEntered: root.dwellStart(mouseX, mouseY)
                 onExited: root.dwellCancel()
+                onPressed: { root.dwellCancel()
+                    if (Theme.keyboardNavigation)
+                        root.forceActiveFocus() }
+                onWheel: wheel => { root.dwellCancel()
+                    wheel.accepted = false }
                 onPositionChanged: mouse => {
-                    if (Math.abs(mouse.x - root.dwellX) > 8
+                    // batch747 F3: panel scroll moves pill under
+                    // stationary pointer (global pos unchanged,
+                    // local changed) -- cancel, never restart.
+                    var g = root.mapToItem(null, mouse.x, mouse.y)
+                    if (Math.abs(g.x - root.dwellGX) <= 1
+                            && Math.abs(g.y - root.dwellGY) <= 1
+                            && (Math.abs(mouse.x - root.dwellX) > 8
+                                || Math.abs(mouse.y - root.dwellY) > 8))
+                        root.dwellCancel()
+                    else if (Math.abs(mouse.x - root.dwellX) > 8
                             || Math.abs(mouse.y - root.dwellY) > 8)
                         root.dwellStart(mouse.x, mouse.y) }
-                onClicked: if (root.enabled) root.clicked() }
+                onClicked: {
+                    if (root.dwellSuppressClick) {
+                        root.dwellSuppressClick = false; return }
+                    if (root.enabled) root.clicked() } }
 }

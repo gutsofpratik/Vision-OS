@@ -1088,21 +1088,21 @@ Window {
         var n = Math.max(1, win.previewWindows.length)
         if (win.vertical) {
             var maxRows = Math.max(1, Math.floor(
-                (win.dockLength - 40) / 114))
+                (win.dockLength - 40) / (114 * win.uiScale)))
             var byScreen = Math.max(1, Math.floor(
-                (win.bdScreenW - win.plateThick - 60) / 166))
+                (win.bdScreenW - win.plateThick - 60) / (166 * win.uiScale)))
             return Math.max(1, Math.min(n, byScreen,
                 Math.ceil(n / maxRows))) }
         var byDock = Math.max(1, Math.floor(
-            (win.dockLength - 16 + 10) / 166))
+            (win.dockLength - 16 + 10) / (166 * win.uiScale)))
         return Math.max(1, Math.min(n, 6, byDock))
     }
     readonly property int previewRows: Math.max(1, Math.ceil(
         win.previewWindows.length / win.previewCols))
     readonly property real previewCardH: {
-        if (win.vertical) return 104
+        if (win.vertical) return 104 * win.uiScale
         var avail = win.bdScreenH - win.plateThick - 90
-        return Math.max(56, Math.min(104,
+        return Math.max(56, Math.min(104 * win.uiScale,
             (avail - 30) / win.previewRows - 10))
     }
     function windowsForExec(exec) {
@@ -1617,9 +1617,9 @@ Window {
             ? Math.max(80, win.bdScreenW - win.iconSize - 60)
             : Math.max(80, win.width - 4)
         width: Math.min(tipText.implicitWidth
-                        + (win.hoverLarge ? 36 : 20),
+                        + (win.hoverLarge ? 36 : 20) * win.uiScale,
                         tooltip.tipMaxWidth)
-        height: win.hoverLarge ? 46 : 24
+        height: (win.hoverLarge ? 46 : 24) * win.uiScale
         radius: height / 2
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation {
@@ -1653,10 +1653,14 @@ Window {
         // pill's right end crosses the lavender band in Dark
         // (same study-wallpaper harness; Light clean). Halo
         // recipe shared with the context panel below.
+        // batch856: hover/context/preview/stack text is
+        // attacker-controlled (app name, window caption,
+        // Downloads file name) -- PlainText, never AutoText
+        // markup that would fetch an <img> URL on hover.
         Text { id: tipText; anchors.centerIn: parent
                width: Math.min(implicitWidth,
                    tooltip.tipMaxWidth
-                   - (win.hoverLarge ? 36 : 20))
+                   - (win.hoverLarge ? 36 : 20) * win.uiScale)
                elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: win.hoverLabel
@@ -1811,8 +1815,12 @@ Window {
                             : win.runningExecs[cell.modelData.exec
                                                || cell.modelData.name]
                               === true
+                    readonly property int badgeCount:
+                        win.badgeFor(cell.modelData.name,
+                                     cell.modelData.exec,
+                                     cell.modelData.desktopId)
                     Accessible.description: {
-                        var badge = win.badgeFor(cell.modelData.name)
+                        var badge = cell.badgeCount
                         var note = badge > 0
                             ? qsTr("%1 notifications. ").arg(badge)
                             : ""
@@ -2477,14 +2485,14 @@ Window {
                                              && !Apps.trashEmpty
                             anchors.right: parent.right; anchors.top: parent.top
                             anchors.rightMargin: -3; anchors.topMargin: -3
-                            width: Math.max(16, badgeText.implicitWidth + 8)
-                            height: 16; radius: 8; color: "#ff3b30"
+                            width: Math.max(16 * win.uiScale, badgeText.implicitWidth + 8 * win.uiScale)
+                            height: 16 * win.uiScale; radius: 8 * win.uiScale; color: "#ff3b30"
                             border.color: Theme.dockGlass; border.width: 1
                             Text { textFormat: Text.PlainText; id: badgeText; anchors.centerIn: parent
                                    text: Apps.trashCount > 99 ? "99+"
                                                               : Apps.trashCount
                                    color: "white"; font.family: Theme.font
-                                   font.pixelSize: Theme.caption; font.bold: true } }
+                                   font.pixelSize: Theme.caption * win.uiScale; font.bold: true } }
                         Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                text: stackCell.modelData.charAt(0)
                                color: Theme.text
@@ -2765,12 +2773,12 @@ Window {
             NumberAnimation { duration: win.contextName !== ""
                               ? Theme.popInMs : Theme.popOutMs
                               easing.type: Easing.OutQuint } }
-        width: Math.max(200, Math.min(
-            ctxMetrics.width + 32,
-            Math.min(360, win.vertical
+        width: Math.max(200 * win.uiScale, Math.min(
+            ctxMetrics.width + 32 * win.uiScale,
+            Math.min(360 * win.uiScale, win.vertical
                 ? win.bdScreenW - win.plateThick - 40
                 : win.bdScreenW - 16)))
-        height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
+        height: contextCol.implicitHeight + 12 * win.uiScale; radius: Theme.radiusMenu * win.uiScale
         color: Theme.glassStrong
         x: win.vertical
            ? (win.dockLeft ? plate.x + plate.width + 10
@@ -2790,11 +2798,11 @@ Window {
            : plate.y - height - 10
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
-                 anchors.margins: 6; spacing: 0
+                 anchors.margins: 6 * win.uiScale; spacing: 0
             Repeater { model: win.contextItems
                 Item { id: ctxItem; required property var modelData
                     required property int index
-                    width: contextCol.width; height: 28
+                    width: contextCol.width; height: 28 * win.uiScale
                     // Disabled options fade as a whole row
                     // (Pratik Dec 22); inert already.
                     opacity: ctxItem.modelData.enabled === false
@@ -2823,11 +2831,29 @@ Window {
                                ? Theme.accent : "transparent"
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 10
+                    Text { anchors.left: parent.left
+                           anchors.leftMargin: 9 * win.uiScale
+                           anchors.verticalCenter: parent.verticalCenter
+                           visible: ctxItem.modelData.checked === true
+                           text: "✓"; textFormat: Text.PlainText
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize * win.uiScale }
+                    GlassUI.GlassIcon { anchors.left: parent.left
+                           visible: ctxItem.modelData.checked !== true
+                           anchors.leftMargin: 9 * win.uiScale
+                           anchors.verticalCenter: parent.verticalCenter
+                           name: ctxItem.modelData.glyph || "info"
+                           width: 15 * win.uiScale; height: 15 * win.uiScale
+                           color: ctxItem.modelData.enabled !== false
+                                  && (ctxHover.hovered
+                                     || win.contextHighlight === ctxItem.index)
+                                    ? "white" : Theme.text }
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 32 * win.uiScale
                            anchors.right: parent.right; anchors.rightMargin: 10
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxItem.modelData.label
+                           textFormat: Text.PlainText
                            color: ctxItem.modelData.enabled !== false
                                   && (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
@@ -2901,12 +2927,12 @@ Window {
                    color: win.ctxMuted
                    style: win.ctxTextStyle; styleColor: win.ctxHalo
                    font.family: Theme.font
-                   font.pixelSize: Theme.subhead; font.bold: true }
-            Grid { columns: win.previewCols; spacing: 10
+                   font.pixelSize: Theme.subhead * win.uiScale; font.bold: true }
+            Grid { columns: win.previewCols; spacing: 10 * win.uiScale
                 Repeater { model: win.previewWindows
                     Item { id: card; required property var modelData
                         required property int index
-                        width: 156; height: win.previewCardH
+                        width: 156 * win.uiScale; height: win.previewCardH
                         Rectangle { anchors.fill: parent; radius: 8
                             color: "transparent"; border.width: 2
                             border.color: Theme.focusRing
@@ -2979,7 +3005,7 @@ Window {
                             anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.margins: 6
-                            width: 18; height: 18; radius: 9
+                            width: 18 * win.uiScale; height: 18 * win.uiScale; radius: 9 * win.uiScale
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Close ")
                                 + (card.modelData.caption
@@ -2991,14 +3017,17 @@ Window {
                                 ? "#ff5f57" : Theme.glassStrong
                             border.color: Theme.chromeHairline
                             border.width: 1
-                            visible: cardHover.hovered
+                            // AT-exposed always (batch1017 F7);
+                            // sighted hover reveal via opacity.
+                            visible: true
+                            opacity: cardHover.hovered
                                      || closeHover.hovered
                                      || win.kbCardIndex
-                                        === card.index
+                                        === card.index ? 1 : 0
                             Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                    text: "×"; color: Theme.text
                                    font.family: Theme.font
-                                   font.pixelSize: 12 }
+                                   font.pixelSize: 12 * win.uiScale }
                             HoverHandler { id: closeHover }
                             MouseArea { anchors.centerIn: parent
                                 width: 28; height: 28
@@ -3057,14 +3086,14 @@ Window {
             Text { textFormat: Text.PlainText; text: qsTr("Downloads"); color: Theme.text
                    style: win.ctxTextStyle; styleColor: win.ctxHalo
                    font.family: Theme.font
-                   font.pixelSize: Theme.subhead; font.bold: true
+                   font.pixelSize: Theme.subhead * win.uiScale; font.bold: true
                    leftPadding: 4 }
-            Grid { columns: 4; spacing: 4
+            Grid { columns: 4; spacing: 4 * win.uiScale
                 Repeater { model: win.stackItems
                     delegate: Item { id: stackItem
                         required property var modelData
                         required property int index
-                        width: 60; height: 72
+                        width: 60 * win.uiScale; height: 72 * win.uiScale
                         Accessible.role: Accessible.Button
                         Accessible.name: stackItem.modelData.name
                         Accessible.onPressAction: {

@@ -1025,6 +1025,7 @@ GlassWindow {
                          ? label + ", " + value : label + value
         function focusSearch() { pillInput.forceActiveFocus(); pillInput.selectAll() }
         Text { id: labelText
+               textFormat: Text.PlainText
                x: infoRow._rtl ? Math.max(0, infoRow.width - 12 - width) : 12
                y: infoRow._narrow ? 7
                   : Math.max(0, (infoRow.height - implicitHeight) / 2)
@@ -1035,6 +1036,7 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.callout
                Accessible.ignored: true }
         Text { id: valueText
+               textFormat: Text.PlainText
                x: infoRow._narrow ? 12
                   : infoRow._rtl ? 12 : 104
                y: infoRow._narrow ? 7 + labelText.implicitHeight
@@ -1373,10 +1375,12 @@ GlassWindow {
                 onTextChanged: win.query = text }
             // macOS Find: Cmd/Ctrl+F lands in search from
             // anywhere in the window (grid only, like the pill).
-            Shortcut { sequence: "Ctrl+F"; enabled: !win.current
-                       onActivated: searchPill.forceFocus() }
-            Shortcut { sequence: "Meta+F"; enabled: !win.current
-                       onActivated: searchPill.forceFocus() }
+            Shortcut { sequence: "Ctrl+F"
+                       enabled: !win.current && !win.modalOpen
+                       onActivated: searchPill.focusSearch() }
+            Shortcut { sequence: "Meta+F"
+                       enabled: !win.current && !win.modalOpen
+                       onActivated: searchPill.focusSearch() }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
                 IconBtn { kind: win.slideshow ? "pause" : "play"; checkable: true
                           label: win.slideshow ? qsTr("Pause slideshow")
@@ -4233,66 +4237,105 @@ GlassWindow {
         }
     }
 
-    Shortcut { sequence: "Left"; enabled: !!win.current && win.focusIsBare()
+    Shortcut { sequence: "Left"; enabled: !!win.current && win.focusIsBare() && !win.modalOpen
                onActivated: win.step(-1) }
-    Shortcut { sequence: "Right"; enabled: !!win.current && win.focusIsBare()
+    Shortcut { sequence: "Right"; enabled: !!win.current && win.focusIsBare() && !win.modalOpen
                onActivated: win.step(1) }
-    Shortcut { sequence: "Escape"; enabled: !!win.current
-               onActivated: win.current = "" }
+    Shortcut { sequence: "Escape"; enabled: !!win.current && win.slideshow && !win.modalOpen
+               onActivated: win.slideshow = false }
+    Shortcut { sequence: "Escape"; enabled: !!win.current && !win.slideshow && !win.modalOpen
+               onActivated: win.closeViewer() }
     Shortcut { sequence: "Escape"
-               enabled: !win.current && win.multiSelected
-                        && !newAlbumSheet.visible && !personSheet.visible
-                        && !trashDialog.shown && !removePersonDialog.shown
+               enabled: !win.current && win.multiSelected && !win.modalOpen
                onActivated: win.clearSelection() }
     Shortcut { sequence: "Escape"
                enabled: !win.current && !win.multiSelected
-                        && win.query.length > 0
-                        && !newAlbumSheet.visible && !personSheet.visible
-                        && !trashDialog.shown && !removePersonDialog.shown
+                        && win.query.length > 0 && !win.modalOpen
                onActivated: searchPill.text = "" }
     Shortcut { sequence: "Ctrl+A"
                enabled: !win.current && win.gridSection
-                        && !searchPill.focused && win.focusIsBare()
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.selectAllVisible() }
     Shortcut { sequence: "Ctrl+Delete"
                enabled: !win.current && win.gridSection
                         && win.selectedPaths.length > 0
-                        && !searchPill.focused && win.focusIsBare()
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.trashSelection() }
+    Shortcut { sequence: "Delete"
+               enabled: !win.current && win.gridSection
+                        && win.selectedPaths.length > 0
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.trashSelection() }
     Shortcut { sequence: "Return"
                enabled: !win.current && win.gridSection && win.selected.length > 0
-                        && win.focusIsBare()
+                        && win.focusIsBare() && !win.modalOpen
                onActivated: win.openPhoto(win.selected) }
-    // Keypad Enter is a distinct key from Return in Qt.
     Shortcut { sequence: "Enter"
                enabled: !win.current && win.gridSection && win.selected.length > 0
-                        && win.focusIsBare()
+                        && win.focusIsBare() && !win.modalOpen
                onActivated: win.openPhoto(win.selected) }
-    Shortcut { sequence: "Ctrl+R"; onActivated: Photos.refresh() }
-    Shortcut { sequence: "Ctrl+["; enabled: !!win.current // batch642 F1
-               onActivated: win.current = "" }
+    Shortcut { sequence: "Ctrl+["; enabled: !!win.current && !win.modalOpen // batch642 F1
+               onActivated: win.closeViewer() }
+    Shortcut { sequence: "Ctrl+R"; enabled: !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: Photos.refresh() }
+    Shortcut { sequence: "Ctrl+L"; enabled: !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: { var p = win.current || win.selected
+                              if (p) Photos.toggleFavourite(p) } }
     Shortcut { sequence: "Left"
                enabled: !win.current && win.gridSection
-                        && !searchPill.focused && win.focusIsBare()
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.moveSelection(-1, false) }
     Shortcut { sequence: "Shift+Left"
                enabled: !win.current && win.gridSection
-                        && !searchPill.focused && win.focusIsBare()
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.moveSelection(-1, true) }
     Shortcut { sequence: "Right"
                enabled: !win.current && win.gridSection
-                        && !searchPill.focused && win.focusIsBare()
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.moveSelection(1, false) }
     Shortcut { sequence: "Shift+Right"
                enabled: !win.current && win.gridSection
-                        && !searchPill.focused && win.focusIsBare()
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.moveSelection(1, true) }
+    Shortcut { sequence: "Up"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.moveSelectionRow(-1, false) }
+    Shortcut { sequence: "Shift+Up"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.moveSelectionRow(-1, true) }
+    Shortcut { sequence: "Down"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.moveSelectionRow(1, false) }
+    Shortcut { sequence: "Shift+Down"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.moveSelectionRow(1, true) }
+    Shortcut { sequence: "Home"
+               enabled: !win.current && win.gridSection && win.visibleCache.length > 0
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: { var p = win.visibleCache[0].path
+                              win.anchorPath = p; win.applySelection([p], p) } }
+    Shortcut { sequence: "End"
+               enabled: !win.current && win.gridSection && win.visibleCache.length > 0
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: { var p = win.visibleCache[win.visibleCache.length - 1].path
+                              win.anchorPath = p; win.applySelection([p], p) } }
+    Shortcut { sequence: "PgUp"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.moveSelectionRow(-5, false) }
+    Shortcut { sequence: "PgDown"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare() && !win.modalOpen
+               onActivated: win.moveSelectionRow(5, false) }
     Shortcut { sequence: "Space"
                enabled: !win.current && win.gridSection && win.selected.length > 0
-                        && !searchPill.focused && !newAlbumSheet.visible
-                        && !personSheet.visible
+                        && !searchPill.focused && !win.modalOpen
                         && win.focusIsBare()
                onActivated: win.openPhoto(win.selected) }
-    Shortcut { sequence: "Ctrl+I"
+    Shortcut { sequence: "Ctrl+I"; enabled: !searchPill.focused && win.focusIsBare() && !win.modalOpen
                onActivated: win.panel = win.panel === "info" ? "" : "info" }
 }

@@ -28,8 +28,7 @@ Item {
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     signal middleRequested(string path, bool isDir)
-    signal contextRequested(int row, real x, real y)
-    signal backgroundContext(real x, real y)
+    signal newFolderRequested()
     readonly property bool mirrored:
         Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.enabled: mirrored
@@ -107,10 +106,7 @@ Item {
     property int activeColumn: 0
     property int anchorIndex: -1
     signal selectionChanged(var paths)
-    // batch702 F6: context grammar is view-independent.
-    signal contextRequested(int row, real x, real y)
-    signal backgroundContext(real x, real y)
-    signal newFolderRequested()
+    // (context/background/new-folder signals declared at top)
     function emitSelection() { selectionChanged(multiPaths.slice()) }
     function selectAll() {
         const list = entries(columns[activeColumn], refreshTick)
@@ -365,14 +361,29 @@ Item {
         emitSelection()
     }
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Down) { moveSelection(1); event.accepted = true }
-        else if (event.key === Qt.Key_Up) { moveSelection(-1); event.accepted = true }
-        else if (event.key === Qt.Key_Left && activeColumn > 0) {
-            moveColumn(-1); event.accepted = true
-        } else if (event.key === Qt.Key_Right
-                   && activeColumn + 1 < columns.length) {
-            moveColumn(1); event.accepted = true
-        } else if ((event.key === Qt.Key_Return
+        const shift = (event.modifiers & Qt.ShiftModifier) !== 0
+        if (event.key === Qt.Key_Down) {
+            moveSelection(1, shift); event.accepted = true }
+        else if (event.key === Qt.Key_Up) {
+            moveSelection(-1, shift); event.accepted = true }
+        else if (event.key === Qt.Key_Left) {
+            moveColumn(-1); event.accepted = true }
+        else if (event.key === Qt.Key_Right) {
+            moveColumn(1); event.accepted = true }
+        else if (event.key === Qt.Key_Home) {
+            jumpTo(0); event.accepted = true }
+        else if (event.key === Qt.Key_End) {
+            jumpTo(entries(columns[activeColumn],
+                           refreshTick).length - 1)
+            event.accepted = true }
+        else if (event.key === Qt.Key_PageUp) {
+            jumpTo(currentRow() - 10); event.accepted = true }
+        else if (event.key === Qt.Key_PageDown) {
+            jumpTo(currentRow() + 10); event.accepted = true }
+        else if (event.key === Qt.Key_Escape
+                 && multiPaths.length > 0) {
+            clearSelection(activeColumn); event.accepted = true }
+        else if ((event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter)
                    && multiPaths.length > 0) {
             // batch702 F3: Return opens the whole selection.
@@ -380,6 +391,26 @@ Item {
                 root.model.openPath(multiPaths[i])
             event.accepted = true
         }
+        else if (event.text.length === 1
+                 && !(event.modifiers & (Qt.ControlModifier
+                        | Qt.MetaModifier | Qt.AltModifier))) {
+            const now = Date.now()
+            typeAheadBuffer = (now - typeAheadAt > 900
+                ? event.text : typeAheadBuffer + event.text)
+                .toLowerCase()
+            typeAheadAt = now
+            const list = entries(columns[activeColumn], refreshTick)
+            const from = Math.max(0, currentRow())
+            for (let k = 0; k < list.length; ++k) {
+                const i = (from + (typeAheadBuffer.length === 1
+                           ? k + 1 : k)) % list.length
+                if ((list[i].displayName || list[i].name)
+                        .toLowerCase()
+                        .indexOf(typeAheadBuffer) === 0) {
+                    select(activeColumn, list[i], 0, i)
+                    revealSelection(activeColumn, i)
+                    break } }
+            event.accepted = true }
     }
     Component.onCompleted: reset()
     // The pane model is bound after creation (default is the Files
@@ -389,13 +420,15 @@ Item {
     onModelChanged: reset()
     onVisibleChanged: if (visible && model && rootPath !== model.path) reset()
     Connections { target: root.model as QtObject
-        function onPathChanged() { if (root.model.path !== root.rootPath) root.reset() }
-        function onTagsChanged() {
-            root.refreshTick++
-            if (root.previewPath.length > 0)
-                root.previewTags = root.model.tagsForPath(root.previewPath)
-        }
-        function onFilterChanged() { root.refreshTick++ } }
+        function onPathChanged() {
+            if (root.model.path !== root.rootPath) root.reset()
+            else root.refreshAndPrune() }
+        function onTagsChanged() { root.refreshAndPrune() }
+        function onFilterChanged() { root.refreshAndPrune() }
+        function onSortChanged() { root.refreshAndPrune() }
+        function onShowHiddenChanged() { root.refreshAndPrune() }
+        function onGroupChanged() { root.refreshAndPrune() }
+        function onEntriesReordered() { root.refreshAndPrune() } }
     // batch702 F10: horizontal column scroll drives the
     // toolbar scroll-edge frost like every other view.
     readonly property bool scrolledTop: flick.contentX > 2
@@ -412,6 +445,7 @@ Item {
         contentWidth: row.implicitWidth; contentHeight: height
         flickableDirection: Flickable.HorizontalFlick
         function scrollToEnd() {
+            if (contentX + width >= contentWidth - 1) return
             const target = Math.max(0, contentWidth - width)
             if (Theme.reduceMotion) { contentX = target; return }
             scrollAnim.from = contentX; scrollAnim.to = target
@@ -463,10 +497,73 @@ Item {
                             if (a.length > 0)
                                 drop.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
-                            else drop.accepted = false } }
+                            else drop.accepted = false }
+                        Rectangle { anchors.fill: parent
+                            anchors.margins: 4; radius: Theme.radiusCard
+                            color: "transparent"; border.width: 2
+                            border.color: Theme.focusRing
+                            visible: columnDrop.containsDrag
+                                     && columnDrop.dropAction.length > 0
+                            Rectangle { anchors.top: parent.top
+                                anchors.topMargin: 8
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(columnDropLabel.implicitWidth + 24,
+                                                parent.width - 16)
+                                height: 28; radius: height / 2
+                                color: Theme.panelColor; border.width: 1
+                                border.color: Theme.hairline
+                                Text { id: columnDropLabel
+                                    anchors.centerIn: parent
+                                    width: Math.min(implicitWidth,
+                                                    parent.parent.width - 40)
+                                    elide: Text.ElideMiddle
+                                    textFormat: Text.PlainText
+                                    color: Theme.text
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.subhead
+                                    font.weight: Font.DemiBold
+                                    text: (columnDrop.dropAction === "copy"
+                                           ? qsTr("Copy to %1")
+                                           : qsTr("Move to %1"))
+                                        .arg(column.colPath.split("/")
+                                             .filter(function(x) {
+                                                 return x.length > 0 })
+                                             .pop() || "/") } } } }
+                    MouseArea { anchors.fill: parent; z: 5
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        propagateComposedEvents: true
+                        onPressed: mouse => {
+                            const rowsBottom = 8 + list.count
+                                * Theme.sidebarRow - list.contentY
+                            if (mouse.y <= rowsBottom)
+                                mouse.accepted = false }
+                        onClicked: mouse => {
+                            root.paneActivated()
+                            root.forceActiveFocus()
+                            if (mouse.button === Qt.RightButton) {
+                                const pt = mapToItem(null, mouse.x,
+                                                     mouse.y)
+                                root.backgroundContext(pt.x, pt.y)
+                            } else root.clearSelection(column.colIndex) } }
                     ListView { id: list; objectName: "columnList"
                         anchors.fill: parent
                         anchors.margins: 8; clip: true
+                        Accessible.role: Accessible.List
+                        Accessible.name: qsTr("Column %1, %2")
+                            .arg(column.colIndex + 1).arg(column.colPath)
+                        Accessible.description: qsTr("%1 items")
+                            .arg(list.count)
+                        property real savedY: 0
+                        property string savedForPath: ""
+                        property bool restoringY: false
+                        onContentYChanged: if (!restoringY) savedY = contentY
+                        onModelChanged: {
+                            if (savedForPath !== column.colPath) {
+                                savedForPath = column.colPath; savedY = 0 }
+                            restoringY = true
+                            contentY = Math.max(0, Math.min(savedY,
+                                Math.max(0, contentHeight - height)))
+                            restoringY = false }
                         model: root.entries(column.colPath, root.refreshTick)
                         delegate: Rectangle { id: entryRow
                             LayoutMirroring.enabled:
@@ -476,41 +573,83 @@ Item {
                             required property int index
                             width: list.width; height: Theme.sidebarRow
                             radius: Theme.radiusRow
-                            color: (root.selections[column.colIndex]
-                                       === entryRow.modelData.path
-                                    || (column.colIndex === root.activeColumn
-                                        && root.multiPaths.indexOf(
-                                               entryRow.modelData.path) >= 0))
+                            activeFocusOnTab: true
+                            readonly property bool isMulti:
+                                column.colIndex === root.activeColumn
+                                && root.multiPaths.indexOf(
+                                       entryRow.modelData.path) >= 0
+                            // Ancestor path is grey; only the
+                            // active column paints accent.
+                            readonly property bool isAncestor:
+                                column.colIndex < root.activeColumn
+                                && root.selections[column.colIndex]
+                                   === entryRow.modelData.path
+                            color: entryRow.isMulti
                                    ? (root.paneActive
                                       ? (area.pressed || area.containsMouse
-                    MouseArea { anchors.fill: parent; z: -1
-                        acceptedButtons: Qt.RightButton
-                        onClicked: mouse => {
-                            const p = mapToItem(null, mouse.x, mouse.y)
-                            root.backgroundContext(p.x, p.y) } }
                                          ? Qt.rgba(Theme.accent.r,
                                                    Theme.accent.g,
                                                    Theme.accent.b, 0.38)
                                          : Theme.selection)
                                       : Theme.sidebarSelection)
-                                   : area.pressed
+                                   : entryRow.isAncestor
                                      ? Theme.sidebarSelection
-                                     : (area.containsMouse ? Theme.hover
-                                                           : "transparent")
+                                     : area.pressed
+                                       ? Theme.sidebarSelection
+                                       : (area.containsMouse ? Theme.hover
+                                                             : "transparent")
+                            activeFocusOnTab:
+                                root.selections[column.colIndex]
+                                    === entryRow.modelData.path
+                                || (column.colIndex === root.activeColumn
+                                    && entryRow.index === 0
+                                    && root.multiPaths.length === 0)
+                            Keys.onSpacePressed: root.select(
+                                column.colIndex, entryRow.modelData,
+                                0, entryRow.index)
+                            Keys.onReturnPressed:
+                                root.model.openPath(entryRow.modelData.path)
+                            Keys.onEnterPressed:
+                                root.model.openPath(entryRow.modelData.path)
                             Accessible.role: Accessible.ListItem
                             Accessible.name: entryRow.modelData.displayName || entryRow.modelData.name
                             Accessible.description:
-                                (entryRow.modelData.tags || []).length > 0
-                                ? qsTr("tagged %1").arg(
-                                      entryRow.modelData.tags.join(", "))
-                                : ""
-                            Accessible.selected:
-                                root.selections[column.colIndex]
-                                === entryRow.modelData.path
-                            Accessible.onPressAction: root.select(
-                                column.colIndex, entryRow.modelData,
-                                0, entryRow.index)
-                            border.width: folderDrop.containsDrag ? 2 : 0
+                                [entryRow.modelData.kind || "",
+                                 entryRow.modelData.size || "",
+                                 entryRow.modelData.modified || "",
+                                 (entryRow.modelData.tags || [])
+                                     .join(", ")]
+                                .filter(function(x) {
+                                    return x.length > 0 }).join(", ")
+                                + (root.multiPaths.length > 1
+                                   ? qsTr(", %1 selected")
+                                         .arg(root.multiPaths.length) : "")
+                            Accessible.selected: entryRow.isMulti
+                            Accessible.onPressAction: {
+                                root.select(column.colIndex,
+                                            entryRow.modelData,
+                                            0, entryRow.index)
+                                root.model.openPath(
+                                    entryRow.modelData.path) }
+                            Accessible.onShowMenuAction: {
+                                if (!entryRow.isMulti)
+                                    root.select(column.colIndex,
+                                                entryRow.modelData,
+                                                0, entryRow.index)
+                                const pt = entryRow.mapToItem(
+                                    null, entryRow.width / 2,
+                                    entryRow.height / 2)
+                                root.contextRequested(entryRow.index,
+                                                      pt.x, pt.y) }
+                            Keys.onMenuPressed: {
+                                const pt = entryRow.mapToItem(
+                                    null, entryRow.width / 2,
+                                    entryRow.height / 2)
+                                root.contextRequested(entryRow.index,
+                                                      pt.x, pt.y) }
+                            border.width: folderDrop.containsDrag
+                                          && folderDrop.dropAccepted
+                                          ? 2 : entryRow.activeFocus ? 2 : 0
                             border.color: Theme.focusRing
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -526,15 +665,20 @@ Item {
                                    kind: entryRow.modelData.kind || ""
                                    isDir: entryRow.modelData.isDir
                                    iconSource: entryRow.modelData.iconUrl || "" }
-                            Text { anchors.left: parent.left; anchors.leftMargin: 31
-                                   anchors.right: dots.left
-                                   anchors.rightMargin: dots.width > 0 ? 6 : 0
+                            Text { id: nameText
+                                   anchors.left: parent.left; anchors.leftMargin: 31
+                                   anchors.right: dots.left; anchors.rightMargin: dots.width > 0 ? 6 : 0
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: entryRow.modelData.displayName || entryRow.modelData.name
                                    textFormat: Text.PlainText
                                    color: Theme.text; elide: Text.ElideRight
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
+                            GlassTooltip {
+                                text: entryRow.modelData.displayName
+                                      || entryRow.modelData.name
+                                shown: area.containsMouse
+                                       && nameText.truncated }
                             TagDots { id: dots
                                       anchors.right: chevron.left
                                       anchors.rightMargin:
@@ -552,12 +696,13 @@ Item {
                                    // No reserve for files: name/tag
                                    // dots used to stop 20px short.
                                    name: "chevron-right"
+                                   rotation: root.mirrored ? 180 : 0
                                    width: visible ? 12 : 0; height: 12
                                    color: Theme.muted }
                             MouseArea { id: area; anchors.fill: parent
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton
-                                                 | Qt.RightButton
+                                    | Qt.RightButton | Qt.MiddleButton
                                 onPressed: mouse => {
                                     root.paneActivated()
                                     if (mouse.button === Qt.RightButton) {
@@ -572,32 +717,123 @@ Item {
                                         return
                                     }
                                     root.forceActiveFocus()
+                                    entryRow.forceActiveFocus()
+                                    if (mouse.button !== Qt.LeftButton)
+                                        return
                                     root.dragForceCopy =
-                                        (mouse.modifiers & Qt.AltModifier) !== 0
-                                    root.select(column.colIndex,
+                                        (mouse.modifiers
+                                         & Qt.AltModifier) !== 0
+                                    const cmd = (mouse.modifiers
+                                        & (Qt.ControlModifier
+                                           | Qt.MetaModifier)) !== 0
+                                    const plain = !cmd
+                                        && !(mouse.modifiers
+                                             & Qt.ShiftModifier)
+                                    if (mouse.button
+                                            === Qt.RightButton) {
+                                        if (!entryRow.isMulti)
+                                            root.select(
+                                                column.colIndex,
                                                 entryRow.modelData,
-                                                mouse.modifiers,
-                                                entryRow.index) }
+                                                0, entryRow.index)
+                                        return }
+                                    collapseTimer.stop()
+                                    if (plain && entryRow.isMulti
+                                            && root.multiPaths.length > 1) {
+                                        root.pendingCollapse = {
+                                            col: column.colIndex,
+                                            entry: entryRow.modelData,
+                                            index: entryRow.index,
+                                            path: entryRow.modelData.path }
+                                        root.pendingToggle = null
+                                    } else if (cmd && entryRow.isMulti) {
+                                        root.pendingToggle = {
+                                            col: column.colIndex,
+                                            entry: entryRow.modelData,
+                                            index: entryRow.index,
+                                            path: entryRow.modelData.path }
+                                        root.pendingCollapse = null
+                                    } else {
+                                        root.pendingCollapse = null
+                                        root.pendingToggle = null
+                                        root.select(column.colIndex,
+                                                    entryRow.modelData,
+                                                    mouse.modifiers,
+                                                    entryRow.index) }
+                                    root.dragMimeCache = root.dragMimeFor(
+                                        entryRow.modelData.path) }
+                                onPositionChanged: mouse => {
+                                    if (!pressed) return
+                                    const alt = (mouse.modifiers
+                                        & Qt.AltModifier) !== 0
+                                    if (alt !== root.dragForceCopy) {
+                                        root.dragForceCopy = alt
+                                        root.dragMimeCache =
+                                            root.dragMimeFor(
+                                                entryRow.modelData.path) } }
+                                onReleased: mouse => {
+                                    if (mouse.button
+                                            !== Qt.LeftButton
+                                        || root.dragging) return
+                                    if (root.pendingToggle
+                                            && root.pendingToggle.path
+                                               === entryRow.modelData.path) {
+                                        const pt = root.pendingToggle
+                                        root.pendingToggle = null
+                                        root.select(pt.col, pt.entry,
+                                                    Qt.ControlModifier,
+                                                    pt.index)
+                                    } else if (root.pendingCollapse
+                                            && root.pendingCollapse.path
+                                               === entryRow.modelData.path)
+                                        collapseTimer.restart() }
+                                onCanceled: {
+                                    root.pendingCollapse = null
+                                    root.pendingToggle = null
+                                    collapseTimer.stop() }
                                 onClicked: mouse => {
-                                    if (mouse.button === Qt.RightButton) {
-                                        const p = area.mapToItem(
+                                    if (mouse.button
+                                            === Qt.MiddleButton)
+                                        root.middleRequested(
+                                            entryRow.modelData.path,
+                                            entryRow.modelData.isDir)
+                                    else if (mouse.button
+                                            === Qt.RightButton) {
+                                        const pt = mapToItem(
                                             null, mouse.x, mouse.y)
                                         root.contextRequested(
-                                            entryRow.index, p.x, p.y)
-                                    } }
+                                            entryRow.index, pt.x, pt.y) } }
                                 onDoubleClicked: mouse => {
-                                    if (mouse.button === Qt.LeftButton)
-                                        root.model.openPath(
-                                            entryRow.modelData.path) } }
+                                    collapseTimer.stop()
+                                    root.pendingCollapse = null
+                                    if (mouse.button !== Qt.LeftButton)
+                                        return
+                                    if (mouse.modifiers
+                                            & (Qt.ControlModifier
+                                               | Qt.MetaModifier
+                                               | Qt.ShiftModifier))
+                                        return
+                                    root.openSelection(
+                                        entryRow.modelData.path) } }
                             DragHandler { id: dragHandler; target: null
                                 acceptedButtons: Qt.LeftButton
                                 dragThreshold: 10
                                 grabPermissions:
                                     PointerHandler.CanTakeOverFromItems
                                     | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                                Component.onDestruction:
+                                    if (active) root.dragging = false
                                 onActiveChanged: {
                                     root.dragging = active
-                                    if (active) root.paneActivated() } }
+                                    if (active) {
+                                        root.paneActivated()
+                                        root.pendingCollapse = null
+                                        root.pendingToggle = null
+                                        collapseTimer.stop()
+                                        root.dragMimeCache =
+                                            root.dragMimeFor(
+                                                entryRow.modelData.path) }
+                                    else root.dragging = false } }
                             Drag.active: dragHandler.active
                             Drag.dragType: Drag.Automatic
                             Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
@@ -694,6 +930,12 @@ Item {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom }
+                    MouseArea { anchors.fill: parent; z: -1
+                        acceptedButtons: Qt.RightButton
+                        onPressed: root.paneActivated()
+                        onClicked: mouse => {
+                            const p = mapToItem(null, mouse.x, mouse.y)
+                            root.backgroundContext(p.x, p.y) } }
                     Text { anchors.centerIn: parent; visible: list.count === 0
                            text: root.model.filter.length > 0
                                  ? qsTr("No matches") : qsTr("Empty")

@@ -209,10 +209,6 @@ GlassWindow {
         // direct binding: releasing focus first avoids Qt's
         // "Cannot set activeFocusOnTab to false once item is
         // the active focus item" warning on collapse/hide.
-        Keys.onUpPressed: { var n = tr.nextItemInFocusChain(false)
-                            if (n) n.forceActiveFocus() }
-        Keys.onDownPressed: { var n = tr.nextItemInFocusChain(true)
-                              if (n) n.forceActiveFocus() }
         property bool _tabFlag: true
         implicitWidth: 96
         width: Math.max(96, parent ? parent.width : 220)
@@ -238,7 +234,6 @@ GlassWindow {
             }
             tr._liveWatched = []
             var it = tr
-               textFormat: Text.PlainText
             while (it) {
                 it.visibleChanged.connect(tr._refreshLive)
                 it.enabledChanged.connect(tr._refreshLive)
@@ -447,6 +442,7 @@ GlassWindow {
                             tr.chevronClicked()
                         } } }
         Text { id: labelText
+               textFormat: Text.PlainText
                anchors.left: parent.left
                anchors.leftMargin: tr.isCategory ? 24 : 38
                anchors.right: parent.right; anchors.rightMargin: 8
@@ -519,14 +515,14 @@ GlassWindow {
                         topPadding: cat.index > 0 ? 10 : 0
                         TreeRow { label: cat.modelData.name; isCategory: true
                             flick: treeFlick
-                            isExpanded: win.expanded[cat.modelData.name] === true
+                            isExpanded: win.expanded[cat.modelData.key] === true
                             selected: win.catIndex === cat.index
                                       && win.childName.length === 0
                             onClicked: win.select(cat.index, "")
-                            onChevronClicked: win.toggleExpand(cat.modelData.name) }
+                            onChevronClicked: win.toggleExpand(cat.modelData.key) }
                         GlassDisclosure {
                                  width: parent.width
-                                 expanded: win.expanded[cat.modelData.name] === true
+                                 expanded: win.expanded[cat.modelData.key] === true
                                  contentHeight: childCol.implicitHeight
                             Column { id: childCol
                                  width: parent.width; spacing: 1
@@ -534,21 +530,31 @@ GlassWindow {
                                 delegate: TreeRow { id: childRow
                                     required property var modelData
                                     flick: treeFlick
-                                    tabbable: win.expanded[cat.modelData.name] === true
+                                    tabbable: win.expanded[cat.modelData.key] === true
                                     label: childRow.modelData.name
                                     selected: win.catIndex === cat.index
                                               && win.childName
-                                                 === childRow.modelData.name
+                                                 === childRow.modelData.key
                                     onClicked: win.select(cat.index,
-                                                          childRow.modelData.name) } } } } } } } }
+                                                          childRow.modelData.key) } } } } } } } }
 
     }
 
+    GlassScrollBar { target: treeFlick
+                     anchors.right: sidebar.right
+                     anchors.top: sidebar.top; anchors.topMargin: 36
+                     anchors.bottom: sidebar.bottom }
     // Right: device title, overview rows, breadcrumb.
     Item { id: content; visible: win.details
+           LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+           LayoutMirroring.childrenInherit: true
            x: sidebar.x + sidebar.width + 8; y: 0
            width: parent.width - x; height: parent.height
-        Text { anchors.top: parent.top; anchors.topMargin: 21
+        Text { id: statusText
+               textFormat: Text.PlainText
+               anchors.top: parent.top; anchors.topMargin: 21
+               Accessible.role: Accessible.StaticText
+               Accessible.name: statusText.text
                anchors.left: parent.left
                // Status label; the hero card carries device + byline.
                anchors.leftMargin: Theme.pageMargin

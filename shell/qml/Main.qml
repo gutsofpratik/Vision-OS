@@ -615,7 +615,15 @@ Item {
                 ShellState.toggleAccessibility() }
         function onEmojiRequested() {
             if (ShellState.locked) return
-            if (!ShellState.searchOpen) ShellState.openSearchWithText("emoji") } }
+            // F5 (batch997): already open -> apply live, never
+            // leave a stale "emoji" for the next plain open.
+            if (ShellState.searchOpen) {
+                ShellState.pendingSearchText = "emoji"
+                pendingSearchClearTimer.restart()
+                searchPanel.applyPendingSearchText()
+            } else ShellState.openSearchWithText("emoji") } }
+    Timer { id: pendingSearchClearTimer; interval: 5000
+        onTriggered: ShellState.pendingSearchText = "" }
     // Screenshot QA only: ShellPrefs qa/surface (+ qa/light, qa/menu,
     // qa/dock-pointer) opens one surface at startup so the GLASS_SCREENSHOT
     // hook can capture it enlarged. Unset in normal sessions; opening a

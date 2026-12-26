@@ -273,9 +273,10 @@ Item {
                 // No zebra under Increase Contrast (bands were
                 // fixed-alpha with no IC step); grouped rows are
                 // taller than 24 so bands are decoration only.
+                // batch962 F10: off under Reduce Transparency too.
                 color: Theme.increaseContrast ? "transparent"
-                     : Theme.dark ? Qt.rgba(1, 1, 1, 0.045)
-                                  : Qt.rgba(0, 0, 0, 0.028) } } }
+                     : Theme.grouped
+                opacity: Theme.solidGlass ? 0 : 0.5 } } }
     ListView {
         id: list; anchors.top: header.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
@@ -313,6 +314,22 @@ Item {
                 text: row.groupLabel; color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead
                 font.weight: Font.DemiBold }
+            MouseArea { id: groupHeaderArea; visible: row.headerH > 0
+                anchors.top: parent.top; anchors.left: parent.left
+                anchors.right: parent.right; height: row.headerH
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                preventStealing: true
+                onPressed: mouse => {
+                    const p = groupHeaderArea.mapToItem(list, mouse.x, mouse.y)
+                    if (mouse.button === Qt.RightButton) {
+                        root.paneActivated()
+                        const g = groupHeaderArea.mapToItem(null, mouse.x, mouse.y)
+                        root.backgroundContext(g.x, g.y)
+                    } else root.bgPress(p.x, p.y, mouse.modifiers, mouse.button) }
+                onPositionChanged: mouse => {
+                    const p = groupHeaderArea.mapToItem(list, mouse.x, mouse.y)
+                    root.bgMove(p.x, p.y) }
+                onReleased: root.bgRelease() }
             Rectangle {
             id: rowBg
             LayoutMirroring.enabled:
@@ -320,24 +337,33 @@ Item {
             y: row.headerH; width: parent.width; height: 24
             radius: 6
             color: root.selectedRows.indexOf(row.index) >= 0
-                   ? (root.paneActive
-                      ? (area.pressed || area.containsMouse
-                         ? Theme.sidebarSelectionHover
-                         : Theme.sidebarSelection)
-                      : Theme.sidebarSelection)
+                   ? (root.paneActive ? Theme.selection
+                                      : Theme.sidebarSelection)
                    : area.pressed ? Theme.sidebarSelection
                    : area.containsMouse ? Theme.hover
                    // odd-row zebra comes from the band layer
                    // behind the list (painting it here too
                    // doubled the alpha: #f1 vs video #f4)
                    : "transparent"
+            // batch962 F5 roving focus: selected row (or first)
+            // is the Tab stop, ring + Space/Return select.
+            activeFocusOnTab: root.selectedRows.length > 0
+                ? root.selectedRows[0] === row.index
+                : row.index === 0
+            Keys.onSpacePressed: root.clickRow(row.index, 0)
+            Keys.onReturnPressed: root.model.openIndex(row.index)
+            Keys.onEnterPressed: root.model.openIndex(row.index)
             Accessible.role: Accessible.ListItem
             Accessible.focusable: true
             Accessible.name: row.displayName
-            Accessible.description: row.kind + ", " + row.size
+            Accessible.description: row.kind
+                + (row.size.length > 0 ? ", " + row.size : "")
                 + (row.added.length > 0 ? ", " + row.added : "")
                 + (row.tags.length > 0
                    ? qsTr(", tagged %1").arg(row.tags.join(", ")) : "")
+                + (root.selectedRows.length > 1
+                   ? qsTr(", %1 selected").arg(root.selectedRows.length)
+                   : "")
             Accessible.selected:
                 root.selectedRows.indexOf(row.index) >= 0
             Accessible.onPressAction: root.openSelection(row.index)
@@ -346,9 +372,8 @@ Item {
                     root.clickRow(row.index, 0)
                 const p = rowBg.mapToItem(null, 40, 12)
                 root.contextRequested(row.index, p.x, p.y) }
-            activeFocusOnTab: true
             border.width: folderDrop.containsDrag && folderDrop.dropAccepted ? 2
-                        : activeFocus ? 1 : 0
+                        : rowBg.activeFocus ? 1 : 0
             border.color: Theme.focusRing
             opacity: dragHandler.active ? 0.55 : 1
             Behavior on opacity { NumberAnimation {
@@ -359,12 +384,13 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18
                 name: row.name; suffix: row.suffix; kind: row.kind
                 isDir: row.isDir; iconSource: row.iconUrl }
-            Text { anchors.left: parent.left; anchors.leftMargin: 32
-                anchors.right: dots.left
-                anchors.rightMargin: dots.width > 0 ? 8 : 0
+            Text { id: nameText; anchors.left: parent.left; anchors.leftMargin: 32
+                anchors.right: dots.left; anchors.rightMargin: dots.width > 0 ? 8 : 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.displayName; color: Theme.text; elide: Text.ElideRight
+                textFormat: Text.PlainText; text: row.displayName; color: Theme.text; elide: Text.ElideRight
                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
+            GlassTooltip { text: row.displayName
+                shown: area.containsMouse && nameText.truncated }
             TagDots { id: dots; anchors.right: sizeText.left
                 anchors.rightMargin: dots.width > 0 ? 10 : 0
                 anchors.verticalCenter: parent.verticalCenter
@@ -373,7 +399,7 @@ Item {
             Text { id: sizeText; width: 68; anchors.right: kindText.left
                 anchors.rightMargin: root.showKind ? 16 : 8
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.size; horizontalAlignment: Text.AlignRight
+                textFormat: Text.PlainText; text: row.size; horizontalAlignment: Text.AlignRight
                 color: row.isSelected && root.paneActive ? Theme.text
                                                          : Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -461,18 +487,20 @@ Item {
                     if (root.springLoader)
                         root.springLoader.disarm(row.path, root.model) }
                 onEntered: drag => {
-                    if (!hoverCounted) {
-                        hoverCounted = true; root.folderDropHover++ }
                     const a = root.dropHandler
                         ? root.dropHandler("probe", drag, row.path, root.model)
                         : ""
                     if (a.length > 0) {
+                        // Count/paint only after the probe accepts,
+                        // else a rejected folder blocks pane fallback.
+                        dropAccepted = true
+                        if (!hoverCounted) {
+                            hoverCounted = true; root.folderDropHover++ }
                         drag.accept(a === "move" ? Qt.MoveAction
                                                   : Qt.CopyAction)
-                        // Accepted folder: spring-load after the delay.
                         if (root.springLoader)
                             root.springLoader.arm(row.path, root.model, null, folderDrop)
-                    } else drag.accepted = false }
+                    } else { drag.accepted = false; endHover() } }
                 onDropped: drop => {
                     endHover()
                     if (root.springLoader) root.springLoader.commit()
@@ -497,13 +525,40 @@ Item {
     GlassScrollBar { target: list; mode: "always"
         anchors.right: parent.right; anchors.rightMargin: 1
         anchors.top: header.bottom; anchors.bottom: parent.bottom }
-    MouseArea { anchors.fill: list; z: -1; acceptedButtons: Qt.RightButton
-        // batch702 F1: activate on press, before the menu
-        // is built from the active pane.
-        onPressed: root.paneActivated()
-        onClicked: mouse => { const p = list.mapToItem(null, mouse.x, mouse.y)
-                              root.backgroundContext(p.x, p.y) } }
-    Text { anchors.centerIn: parent
+    MouseArea { anchors.fill: list; z: -1
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        preventStealing: true
+        onPressed: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                root.paneActivated()
+                const p = list.mapToItem(null, mouse.x, mouse.y)
+                root.backgroundContext(p.x, p.y)
+            } else root.bgPress(mouse.x, mouse.y, mouse.modifiers,
+                                mouse.button) }
+        onPositionChanged: mouse => root.bgMove(mouse.x, mouse.y)
+        onReleased: root.bgRelease() }
+    Rectangle { visible: root.marqueeActive; z: 5
+        x: list.x + Math.min(root.marqueeX0, root.marqueeX1)
+        y: list.y + Math.min(root.marqueeY0, root.marqueeY1)
+        width: Math.abs(root.marqueeX1 - root.marqueeX0)
+        height: Math.abs(root.marqueeY1 - root.marqueeY0)
+        color: Theme.selection; border.color: Theme.focusRing
+        border.width: 1 }
+    // Edge auto-scroll while dragging a row past the viewport.
+    Timer { id: edgeScroll; interval: 30; repeat: true
+        running: root.dragging
+        onTriggered: {
+            const p = list.mapFromItem(null, root.dragPointerX,
+                                       root.dragPointerY)
+            const maxY = Math.max(0, list.contentHeight - list.height)
+            if (p.y < 28) list.contentY = Math.max(0, list.contentY - 14)
+            else if (p.y > list.height - 28)
+                list.contentY = Math.min(maxY, list.contentY + 14) } }
+    Text { anchors.centerIn: parent; textFormat: Text.PlainText
+        width: Math.max(0, parent.width - 32)
+        horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
         visible: root.model.count === 0 && root.model.filter.length > 0
         text: qsTr("No matches for \u201c%1\u201d").arg(root.model.filter)
         color: Theme.muted; font.family: Theme.font

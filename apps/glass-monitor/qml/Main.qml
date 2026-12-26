@@ -1555,16 +1555,18 @@ GlassWindow {
                                                     : 0
                                                 Behavior on height {
                                                     NumberAnimation {
-                                                        duration: Theme.springMs
+                                                        duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                         easing.type: Easing.OutCubic } } } } } } } }
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
-                Column { width: 244; anchors.verticalCenter: parent.verticalCenter
+                Column { id: rightStats
+                         width: Math.min(244, cardRow.width * 0.32)
+                         anchors.verticalCenter: parent.verticalCenter
                     // CPU: Threads / Processes lead, load + uptime follow.
-                    StatRow { shown: win.tab === "cpu"; width: 244; strong: true
+                    StatRow { shown: win.tab === "cpu"; width: rightStats.width; strong: true
                               label: qsTr("Threads"); value: String(Mon.threadCount) }
-                    StatRow { shown: win.tab === "cpu"; width: 244; strong: true
+                    StatRow { shown: win.tab === "cpu"; width: rightStats.width; strong: true
                               label: qsTr("Processes"); value: String(Mon.processCount) }
                     StatRow { shown: win.tab === "cpu"; width: 244
                               label: qsTr("Load Average"); value: Mon.loadAverage }
@@ -1665,10 +1667,11 @@ GlassWindow {
                                     width: parent.width
                                            * Math.max(0, Mon.batteryPercent) / 100
                                     Behavior on width { NumberAnimation {
-                                        duration: Theme.springMs
+                                        duration: Theme.reduceMotion ? 0 : Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
                     Text { textFormat: Text.PlainText; id: energyText
-                           width: Mon.batteryPresent ? 330 : 460
+                           width: Math.min(Mon.batteryPresent ? 330 : 460,
+                                           parent.width * 0.44)
                            anchors.verticalCenter: parent.verticalCenter
                            wrapMode: Text.Wrap; maximumLineCount: 2
                            elide: Text.ElideRight
@@ -1838,8 +1841,9 @@ GlassWindow {
                     ctx.lineJoin = "round"; ctx.stroke()
                     ctx.lineTo(px(h.length - 1), height); ctx.lineTo(px(0), height)
                     ctx.closePath()
-                    ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                    ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b,
+                                            Theme.increaseContrast ? 0.30 : 0.14)
                     ctx.fill() } }
-            Text { textFormat: Text.PlainText; text: qsTr("Last 2 minutes · 0–100%"); color: Theme.muted
+            Text { textFormat: Text.PlainText; text: win.historyCaption(); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead } } }
 }

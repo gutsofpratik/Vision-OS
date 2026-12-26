@@ -2294,27 +2294,53 @@ Window {
         width: FocusedApp.tilePreviewWidth
         height: FocusedApp.tilePreviewHeight
         radius: 18
+        // batch877 F8: RT/IC strengthen the wash + border;
+        // Clear stays truly clear (accent wash only, no veil,
+        // no shadow). Behaviours are reduceMotion-gated.
         color: Qt.rgba(Theme.accent.r, Theme.accent.g,
-                       Theme.accent.b, 0.22)
-        border.width: 2; border.color: Theme.accent
-        Behavior on x { NumberAnimation { duration: 150
-            easing.type: Easing.OutCubic } }
-        Behavior on y { NumberAnimation { duration: 150
-            easing.type: Easing.OutCubic } }
-        Behavior on width { NumberAnimation { duration: 150
-            easing.type: Easing.OutCubic } }
-        Behavior on height { NumberAnimation { duration: 150
-            easing.type: Easing.OutCubic } }
+                       Theme.accent.b,
+                       (Theme.increaseContrast
+                        || Theme.reduceTransparency) ? 0.38 : 0.22)
+        border.width: (Theme.increaseContrast
+                       || Theme.reduceTransparency) ? 3 : 2
+        border.color: Theme.accent
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: FocusedApp.tilePreviewLabel
+        Behavior on x { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: 150
+                easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: 150
+                easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: 150
+                easing.type: Easing.OutCubic } }
+        Behavior on height { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: 150
+                easing.type: Easing.OutCubic } }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top; anchors.topMargin: 12
-            width: tilePreviewLabel.implicitWidth + 24
+            // batch877 F8/F10: pill capped to the preview rect,
+            // label elides, PlainText, RTL mirrors; stronger
+            // backing under IC/RT. No shadow (Dec 24 removal).
+            width: Math.min(tilePreviewLabel.implicitWidth + 24,
+                            Math.max(48, tilePreview.width - 24))
             height: 24; radius: 12
-            color: Qt.rgba(0, 0, 0, 0.55)
-            Text { textFormat: Text.PlainText;
+            clip: true
+            LayoutMirroring.enabled: Qt.application.layoutDirection
+                                     === Qt.RightToLeft
+            color: Qt.rgba(0, 0, 0,
+                           (Theme.increaseContrast
+                            || Theme.reduceTransparency) ? 0.8 : 0.55)
+            Text {
                 id: tilePreviewLabel
                 anchors.centerIn: parent
+                width: parent.width - 24
+                horizontalAlignment: Text.AlignHCenter
                 text: FocusedApp.tilePreviewLabel
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
                 color: "white"; font.family: Theme.font
                 font.pixelSize: 12; font.weight: Font.DemiBold
             }

@@ -30,20 +30,32 @@ Rectangle {
     property int imageFillMode: Image.PreserveAspectFit
     property int sourceWidth: 192
     property int sourceHeight: 112
+    // Group header label in grouped layouts, so a screen
+    // reader hears the grouping, not a flat list (batch704 F5).
+    property string groupLabel: ""
     radius: Theme.radiusMedia
     // AT + Tab focus (batch697 testing694 F6): kind/folder/tags
     // were colour-only, press only selected, no tab stop/ring.
-    Accessible.description: cell.tags.length > 0
-        ? qsTr("tagged %1").arg(cell.tags.join(", ")) : ""
-    activeFocusOnTab: true
+    // batch962 F5 roving focus + richer AT.
+    activeFocusOnTab: view.selectedRows.length > 0
+        ? view.selectedRows[0] === cell.row : cell.row === 0
+    Keys.onSpacePressed: view.clickRow(cell.row, 0)
+    Keys.onReturnPressed: view.model.openIndex(cell.row)
+    Keys.onEnterPressed: view.model.openIndex(cell.row)
     Accessible.role: Accessible.ListItem
     Accessible.focusable: true
     Accessible.name: cell.displayName.length > 0 ? cell.displayName : cell.name
-    Accessible.description: (cell.isDir ? qsTr("Folder")
-                             : cell.kind.length > 0 ? cell.kind
-                             : qsTr("File"))
+    Accessible.description: (cell.groupLabel.length > 0
+                             ? qsTr("Group: %1, ").arg(cell.groupLabel)
+                             : "")
+        + (cell.isDir ? qsTr("Folder")
+           : cell.kind.length > 0 ? cell.kind
+           : qsTr("File"))
+        + (cell.size.length > 0 ? ", " + cell.size : "")
         + (cell.tags.length > 0
            ? qsTr(", tagged %1").arg(cell.tags.join(", ")) : "")
+        + (view.selectedRows.length > 1
+           ? qsTr(", %1 selected").arg(view.selectedRows.length) : "")
     Accessible.selected: view.selectedRows.indexOf(cell.row) >= 0
     Accessible.onPressAction: view.clickRow(cell.row, 0)
     color: view.selectedRows.indexOf(cell.row) >= 0

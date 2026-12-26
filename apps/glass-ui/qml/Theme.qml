@@ -348,7 +348,15 @@ QtObject {
     // Grey fill replacing accent/danger on a disabled prominent button.
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
-    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.04)
+    readonly property color disabledCapsule: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.12) : Qt.rgba(0,0,0,0.10))
+        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.04)
+    // Read-only ON fill (batch772): granted must still read
+    // granted when editing is impossible -- desaturated but
+    // clearly above disabledCapsule, IC lifts both steps.
+    readonly property color disabledSelection: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.30) : Qt.rgba(0,0,0,0.24))
+        : dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.12)
     // Increase Contrast strengthens hover/selection alpha
     // (batch697 testing694 F10: alpha-fill was the only
     // selected distinction, with no IC branch at all).
@@ -358,6 +366,11 @@ QtObject {
     readonly property color selection:
         Qt.rgba(accent.r, accent.g, accent.b,
                 increaseContrast ? 0.45 : 0.28)
+    // Pressed-on shade (batch772): pressing an already-on chip
+    // must not be pixel-identical to rest.
+    readonly property color selectionPressed: increaseContrast
+        ? Qt.rgba(accent.r, accent.g, accent.b, 0.62)
+        : Qt.rgba(accent.r, accent.g, accent.b, 0.44)
     readonly property color danger: "#e5484d"
     // Finder tag colour (batch712, Testing batch709 F5/F9): the
     // one colour table, shared by TagDots and the Get Info

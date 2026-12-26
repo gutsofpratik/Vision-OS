@@ -65,8 +65,6 @@ GlassWindow {
     function requestOpen(d) {
         if (win.composeDirty) {
             win.pendingDraft = d; win.hasPendingDraft = true
-    Shortcut { sequence: "Ctrl+["; enabled: win.canBack // batch642 F1
-               onActivated: win.mode = "drafts" }
             win.pendingMode = "compose"; unsavedAlert.open()
         } else win.openDraftNow(d)
     }
@@ -260,6 +258,8 @@ GlassWindow {
         } }
 
     // --- Toolbar (F3 flexible, F6 segmented) --------------------
+    Shortcut { sequence: "Ctrl+["; enabled: win.canBack // batch642 F1
+               onActivated: win.requestMode("drafts") }
     GlassPanel {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight
@@ -271,13 +271,17 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.visibility === Window.Maximized
                             ? win.showNormal() : win.showMaximized() }
-        GlassNavButtons { visible: win.canBack; showForward: false
+        // batch642 F5: slot reserved, title never shifts; chevron
+        // pale-disabled in Drafts (Finder pair grammar).
+        GlassNavButtons { showForward: false
+                canBack: win.canBack
+                backDestination: qsTr("Drafts")
                 anchors.left: parent.left; anchors.leftMargin: 78
                 anchors.verticalCenter: parent.verticalCenter
                 onBack: win.requestMode("drafts") }
         Text { visible: win.width >= 560
                 anchors.left: parent.left
-                anchors.leftMargin: win.canBack ? 132 : 104
+                anchors.leftMargin: 132
                 anchors.right: toolbarRow.left; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Mail"); color: Theme.text

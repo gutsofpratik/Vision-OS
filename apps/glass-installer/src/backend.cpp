@@ -1645,7 +1645,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "snapper-timeline.timer", "snapper-cleanup.timer",
          "glass-update-install.timer",
          "glass-pacman-lock-cleanup.service",
-         "vmtoolsd", "qemu-guest-agent"});
+         "cpupower", "vmtoolsd", "qemu-guest-agent"});
     // First boot must land on the login screen, not a text
     // console: graphical target is the default, explicitly.
     add(sysLabel, {"arch-chroot", "/mnt", "systemctl",

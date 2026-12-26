@@ -1242,19 +1242,19 @@ Window {
                  anchors.rightMargin: tile.expandable ? 36 : 8
                  anchors.verticalCenter: parent.verticalCenter
                  spacing: 1; clip: true
-            Text { text: tile.label; color: win.ccInk
+            Text { textFormat: Text.PlainText; text: win.clean(tile.label); color: win.ccInk
                 style: win.ccTextStyle; styleColor: win.ccHalo
                    elide: Text.ElideRight; maximumLineCount: 1
                    Accessible.ignored: true
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: 16
                    font.bold: true }
-            Text { text: tile.subtitle
+            Text { textFormat: Text.PlainText; text: win.clean(tile.subtitle)
                 visible: tile.subtitle !== ""
                 style: win.ccTextStyle; styleColor: win.ccHalo
                 font.weight: win.ccMutedWeight
                    Accessible.ignored: true
-                   color: win.ccMuted; elide: Text.ElideRight
+                   color: win.ccMuted; elide: win.rtl ? Text.ElideLeft : Text.ElideRight
                    maximumLineCount: 1; width: parent.width
                    font.family: Theme.font; font.pixelSize: 14 } }
         // Dwell pause filling along the capsule foot
@@ -1279,7 +1279,7 @@ Window {
             Behavior on opacity { NumberAnimation {
                 duration: Theme.reduceMotion ? 0
                                              : Theme.fadeMs } } }
-        GlassUI.GlassIcon { name: "chevron-right"
+        GlassUI.GlassIcon { name: win.rtl ? "chevron-left" : "chevron-right"
             width: 14; height: 14
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
@@ -1464,18 +1464,18 @@ Window {
             // PlainText, never AutoText -- <img src=...> in a
             // name must show literally, not fetch on open.
             Text { textFormat: Text.PlainText
-                text: drow.label; color: win.ccInk
+                text: win.clean(drow.label); color: win.ccInk
                 style: win.ccTextStyle; styleColor: win.ccHalo
-                elide: Text.ElideRight; width: parent.width
+                elide: win.rtl ? Text.ElideLeft : Text.ElideRight; width: parent.width
                 Accessible.ignored: true
                 font.family: Theme.font; font.pixelSize: 15
                 font.bold: true }
             Text { textFormat: Text.PlainText
-                text: drow.subtitle; visible: drow.subtitle !== ""
+                text: win.clean(drow.subtitle); visible: drow.subtitle !== ""
                 style: win.ccTextStyle; styleColor: win.ccHalo
                 font.weight: win.ccMutedWeight
                 Accessible.ignored: true
-                color: win.ccMuted; elide: Text.ElideRight
+                color: win.ccMuted; elide: win.rtl ? Text.ElideLeft : Text.ElideRight
                 width: parent.width
                 font.family: Theme.font; font.pixelSize: 13 } }
         GlassUI.GlassIcon { visible: drow.connected
@@ -1717,12 +1717,11 @@ Window {
                                 // PlainText, never AutoText -- a title
                                 // carrying <img src=...> markup must
                                 // show literally, not fetch it.
-                                Text { textFormat: Text.PlainText
-                                       text: !Mpris.available
+                                Text { textFormat: Text.PlainText; text: win.clean(!Mpris.available
                                            ? "Not Playing"
                                            : Mpris.title !== "" ? Mpris.title
-                                           : "Unknown title"
-                                       color: win.ccInk; elide: Text.ElideRight
+                                           : "Unknown title")
+                                       color: win.ccInk; elide: win.rtl ? Text.ElideLeft : Text.ElideRight
                                        width: parent.width
                                        style: win.ccTextStyle; styleColor: win.ccHalo
                                        font.family: Theme.font; font.pixelSize: 15
@@ -1731,11 +1730,11 @@ Window {
                                     textFormat: Text.PlainText
                                     style: win.ccTextStyle; styleColor: win.ccHalo
                                     font.weight: win.ccMutedWeight
-                                       text: Mpris.artist !== "" ? Mpris.artist
+                                       text: win.clean(Mpris.artist !== "" ? Mpris.artist
                                            : Mpris.album !== "" ? Mpris.album
-                                           : Mpris.playerName
+                                           : Mpris.playerName)
                                        color: win.ccMuted
-                                       elide: Text.ElideRight
+                                       elide: win.rtl ? Text.ElideLeft : Text.ElideRight
                                        width: parent.width
                                        font.family: Theme.font; font.pixelSize: Theme.callout }
                                 Row { spacing: Math.max(8, (parent.width - 84) / 2)
@@ -2083,7 +2082,7 @@ Window {
                     }
                     // Status embeds the SSID (batch706): PlainText.
                     Text { textFormat: Text.PlainText
-                        text: win.status; color: win.ccMuted
+                        text: win.clean(win.status); color: win.ccMuted
                         style: win.ccTextStyle; styleColor: win.ccHalo
                         font.weight: win.ccMutedWeight
                            Accessible.role: Accessible.StaticText
@@ -2661,13 +2660,13 @@ Window {
                            wrapMode: Text.Wrap }
                     // Status embeds the SSID (batch706): PlainText.
                     Text { textFormat: Text.PlainText
-                        text: win.status; color: win.ccMuted
+                        text: win.clean(win.status); color: win.ccMuted
                         style: win.ccTextStyle; styleColor: win.ccHalo
                         font.weight: win.ccMutedWeight
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            visible: win.status !== ""
-                           width: parent.width; elide: Text.ElideRight
+                           width: parent.width; wrapMode: Text.Wrap // batch892 status
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead }
                     // Floating pill (batch54): this detail
@@ -2942,8 +2941,9 @@ Window {
                    else if (detailSlider.pressed)
                        detailSlider.cancelDrag()
                    else if (win.view === "add") win.view = "edit"
-                   else if (win.view !== "main") win.view = "main"
-                   else ShellState.closePanel("controlcentre") } }
+                   else if (win.view !== "main" && win.view !== "edit") win.goBack()
+                   else if (win.view === "edit") win.view = "main"
+                   else ShellState.closeTopmost() } }
     // Batch662 F1: view switch hides sliders by ancestor;
     // drop their focus/dwell so arrows cannot step a hidden
     // instance and no dwell finishes with the pane gone.
@@ -2980,7 +2980,7 @@ Window {
             volSlider.cancelInteraction()
             detailSlider.cancelInteraction()
             if (ShellPrefs.getString("qa/cc-view", "") === "") {
-                win.view = "main"; win.status = ""
+                win.view = "main"; win.status = ""; win.resetPicker() // batch892 F5
             }
         }
     }

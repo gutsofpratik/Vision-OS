@@ -616,23 +616,33 @@ Window {
                     visible: win.chipsShown < 0.99
                     enabled: win.category !== ""
                     opacity: 1 - win.chipsShown; clip: true
-                    x: 32
+                    anchors.left: parent.left
+                    anchors.leftMargin: 32
                     anchors.verticalCenter: parent.verticalCenter
                     width: (tokenText.implicitWidth + 34)
                            * (1 - win.chipsShown); height: 30
                     radius: 15; color: Theme.selection
-                    border.color: Theme.hairline; border.width: 1
+                    border.color: categoryToken.activeFocus
+                        ? Theme.focusRing : Theme.hairline
+                    border.width: categoryToken.activeFocus ? 2 : 1
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Category " + win.tokenLabel
-                        + ". Press to clear."
-                    Accessible.onPressAction: win.category = ""
+                    Accessible.focusable: true
+                    Accessible.name: qsTr(
+                        "Category %1. Press to clear.")
+                        .arg(win.categoryLabel(win.tokenLabel))
+                    Accessible.onPressAction: win.clearCategory()
+                    activeFocusOnTab: win.category !== ""
+                    Keys.onSpacePressed: win.clearCategory()
+                    Keys.onReturnPressed: win.clearCategory()
+                    Keys.onEnterPressed: win.clearCategory()
                     // Left-anchored (17 = settled centre pad):
                     // label stays put while token width morphs.
                     Text { textFormat: Text.PlainText; id: tokenText
                         anchors.left: parent.left
                         anchors.leftMargin: 17
                         anchors.verticalCenter: parent.verticalCenter
-                        text: win.tokenLabel; color: Theme.text
+                        text: win.categoryLabel(win.tokenLabel)
+                        color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.bold: true }
@@ -643,28 +653,47 @@ Window {
                         color: win.panelMuted
                         haloColor: win.panelHalo }
                     MouseArea { anchors.fill: parent
-                        onClicked: win.category = "" } }
+                        acceptedButtons: Qt.LeftButton
+                            | Qt.RightButton | Qt.MiddleButton
+                        onClicked: mouse => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
+                            categoryToken.forceActiveFocus()
+                            win.clearCategory() } } }
             TextFieldLike { id: field; height: 44; bare: true
                 showIcon: false; placeholderHalo: true
-                x: 32 + (tokenText.implicitWidth + 44)
-                        * (1 - win.chipsShown)
+                anchors.left: parent.left
+                anchors.leftMargin: 32
+                    + (tokenText.implicitWidth + 44)
+                      * (1 - win.chipsShown)
                 width: parent.width - 72
                        - (tokenText.implicitWidth + 44)
                          * (1 - win.chipsShown)
                 // Video f-0207/f-0208: header placeholder is
                 // "Applications" (the mode name), not "Search";
                 // typing still filters the grid.
-                placeholder: "Applications"
+                placeholder: qsTr("Applications")
                 accessibleName: qsTr("Search applications")
                 gridArrows: true; pageKeys: true // batch677 F8
+                // F1: Tab/Backtab leave the field to the
+                // chips/token/sort tab stops; grid stays arrows.
+                tabToControls: true
                 onTextChanged: {
+                    if (win.sortMenuOpen) return
                     grid.currentIndex = field.text !== ""
                         && grid.count > 0 ? 0 : -1 }
-                onAccepted: win.launchSelected()
-                onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
-                onPageNavigate: dir => win.pageSelection(dir)
-                onTabNavigate: dir => win.moveSelection(dir, 0)
-                onEscapePressed: ShellState.closeTopmost()
+                onAccepted: if (!win.sortMenuOpen)
+                                win.launchSelected()
+                onArrowPressed: (dx, dy) => {
+                    if (!win.sortMenuOpen)
+                        win.moveSelection(dx, dy) }
+                onPageNavigate: dir => {
+                    if (!win.sortMenuOpen)
+                        win.pageSelection(dir) }
+                // F2: Esc dismisses the sort menu first.
+                onEscapePressed: {
+                    if (win.sortMenuOpen) win.closeSortMenu(true)
+                    else ShellState.closeTopmost() }
                 onLookUp: word => {
                     ShellState.openSearchWithText(word) } }
                 // Circled "…" top-right (video f-0208): real
@@ -758,21 +787,31 @@ Window {
                             damping: Theme.springDamping
                             epsilon: 0.002 } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: "Show " + catChip.modelData
-                            + ", " + win.categoryCount(
-                                  catChip.modelData) + " apps"
+                        Accessible.focusable: true
+                        Accessible.name: qsTr("Show %1, %2 apps")
+                            .arg(win.categoryLabel(
+                                     catChip.modelData))
+                            .arg(win.categoryCount(
+                                     catChip.modelData))
                         Accessible.onPressAction:
-                            win.category = catChip.modelData
-                        activeFocusOnTab: Theme.keyboardNavigation
+                            win.pickCategory(catChip.modelData)
+                        activeFocusOnTab: win.categoryCount(
+                            catChip.modelData) > 0
+                        onActiveFocusChanged:
+                            win.chipFocused = catChip.activeFocus
                         Keys.onSpacePressed:
-                            win.category = catChip.modelData
+                            win.pickCategory(catChip.modelData)
                         Keys.onReturnPressed:
-                            win.category = catChip.modelData
+                            win.pickCategory(catChip.modelData)
+                        Keys.onEnterPressed:
+                            win.pickCategory(catChip.modelData)
                         Text { textFormat: Text.PlainText; id: catText; anchors.centerIn: parent
                             width: parent.width - 12
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
-                            text: catChip.modelData; color: Theme.text
+                            text: win.categoryLabel(
+                                      catChip.modelData)
+                            color: Theme.text
                             style: win.panelTextStyle
                             styleColor: win.panelHalo
                             font.family: Theme.font
@@ -977,15 +1016,17 @@ Window {
                                     // deferred prepare lands.
                                     source: win.iconsReady
                                             && cell.modelData.icon
-                                            ? "file://" + cell.modelData.icon : ""
+                                            ? win.fileUrl(
+                                                  cell.modelData.icon)
+                                            : ""
                                     sourceSize.width: 120
                                     sourceSize.height: 120
                                     asynchronous: true
                                     visible: status === Image.Ready }
                                 Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                     color: Theme.text
-                                    text: cell.modelData.name.charAt(0)
-                                              .toUpperCase()
+                                    text: win.fallbackLetter(
+                                              cell.modelData.name)
                                     visible: !cell.modelData.icon
                                               || iconImg.status === Image.Error
                                     font.family: Theme.font
@@ -1201,14 +1242,24 @@ Window {
             x: win.dragX - panel.x - width / 2
             y: win.dragY - panel.y - height / 2
             scale: 1.08; opacity: 0.95
-            Image { anchors.fill: parent
+            Rectangle { anchors.fill: parent
+                radius: Theme.radiusLauncherPlate
+                color: Theme.light ? Qt.rgba(1, 1, 1, 0.28)
+                                   : "transparent"
+                border.color: Theme.light ? Theme.hairline
+                                          : "transparent"
+                border.width: 1
+                visible: ghostImg.status === Image.Error
+                         || !win.dragIcon }
+            Image { id: ghostImg; anchors.fill: parent
                 source: win.dragIcon
-                    ? "file://" + win.dragIcon : ""
+                    ? win.fileUrl(win.dragIcon) : ""
                 sourceSize.width: 120; sourceSize.height: 120
                 asynchronous: true }
             Text { textFormat: Text.PlainText; anchors.centerIn: parent
                 visible: !win.dragIcon
-                text: win.dragName.charAt(0).toUpperCase()
+                         || ghostImg.status === Image.Error
+                text: win.fallbackLetter(win.dragName)
                 color: Theme.text; font.family: Theme.font
                 font.pixelSize: Theme.largeTitle
                 font.bold: true } }
@@ -1319,21 +1370,41 @@ Window {
     // are gated on the field NOT being focused so they cannot double
     // with the field's own accepted/arrow handling.
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: ShellState.closeTopmost() }
-    Shortcut { sequence: "Return"; enabled: win.open && !field.fieldFocused
+               onActivated: {
+                   if (win.sortMenuOpen) win.closeSortMenu(true)
+                   else ShellState.closeTopmost() } }
+    // F2: grid keys inert while the sort menu is open or a
+    // chip/token/sort control holds focus (its own Keys win).
+    Shortcut { sequence: "Return"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.launchSelected() }
-    Shortcut { sequence: "Enter"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "Enter"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.launchSelected() }
-    Shortcut { sequence: "Left"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "Left"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.moveSelection(-1, 0) }
-    Shortcut { sequence: "Right"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "Right"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.moveSelection(1, 0) }
-    Shortcut { sequence: "Up"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "Up"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.moveSelection(0, -1) }
-    Shortcut { sequence: "Down"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "Down"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.moveSelection(0, 1) }
-    Shortcut { sequence: "PgUp"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "PgUp"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.pageSelection(-1) }
-    Shortcut { sequence: "PgDown"; enabled: win.open && !field.fieldFocused
+    Shortcut { sequence: "PgDown"
+               enabled: win.open && !field.fieldFocused
+                        && !win.sortMenuOpen && !win.controlFocused
                onActivated: win.pageSelection(1) }
 }

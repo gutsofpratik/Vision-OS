@@ -680,11 +680,35 @@ void MirrorBackend::setPlugin(const QString& id,
     setStatus(on ? tr("Turned on. The same plugin must also "
                       "be on in KDE Connect on the phone.")
                  : tr("Turned off for this phone."));
-    if (localNetworkMasterOn()) refresh();
+    if (systemctl.isEmpty()) {
+        m_pluginBusy = false;
+        if (localNetworkMasterOn()) refresh();
+    }
 }
 
 void MirrorBackend::startMirror(const QString& id) {
-    Q_UNUSED(id)
+    if (refuseIfMasterOff()) return;
+    // batch992 F7: mirror only the selected paired+reachable
+    // phone, and never claim success on spawn -- scrcpy exits
+    // instantly with no USB device/debugging, and that failure
+    // is reported. (scrcpy has no KDE Connect id to pass; the
+    // USB-connected Android phone is the one mirrored, which
+    // the pane detail states.)
+    QString name;
+    bool eligible = false;
+    for (const QVariant& v : m_devices) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id)
+            continue;
+        name = m.value(QStringLiteral("name")).toString();
+        eligible = m.value(QStringLiteral("paired")).toBool()
+            && m.value(QStringLiteral("reachable")).toBool();
+    }
+    if (!eligible) {
+        setError(tr("Pair this phone and make sure it is "
+                    "reachable before mirroring."));
+        return;
+    }
     const QString scrcpy =
         trustedExe(QStringLiteral("scrcpy"));
     if (scrcpy.isEmpty()) {
@@ -695,15 +719,48 @@ void MirrorBackend::startMirror(const QString& id) {
                     "an Android phone."));
         return;
     }
-    QProcess proc;
-    proc.setProgram(scrcpy);
-    proc.setProcessEnvironment(scrubbedEnvironment());
-    if (!proc.startDetached()) {
-        setError(tr("scrcpy could not be started. Connect "
-                    "the phone by USB with USB debugging on."));
+    if (m_mirrorProc) {
+        setStatus(tr("Mirroring is already running."));
         return;
     }
-    setStatus(tr("Mirroring started with scrcpy over USB."));
+    auto* proc = new QProcess(this);
+    m_mirrorProc = proc;
+    auto* elapsed = new QElapsedTimer;
+    elapsed->start();
+    connect(proc, &QProcess::finished, this,
+            [this, proc, elapsed, name](
+                int code, QProcess::ExitStatus st) {
+                const QString err = QString::fromUtf8(
+                    proc->readAllStandardError()).trimmed();
+                const qint64 ms = elapsed->elapsed();
+                delete elapsed;
+                if (m_mirrorProc == proc) m_mirrorProc = nullptr;
+                proc->deleteLater();
+                if (ms < 3000
+                        && (st != QProcess::NormalExit
+                            || code != 0))
+                    setError(err.isEmpty()
+                        ? tr("Mirroring could not start. "
+                             "Connect %1 by USB with USB "
+                             "debugging on.").arg(name)
+                        : err);
+                else
+                    setStatus(tr("Mirroring ended."));
+            });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc, elapsed](QProcess::ProcessError e) {
+                if (e != QProcess::FailedToStart) return;
+                delete elapsed;
+                if (m_mirrorProc == proc) m_mirrorProc = nullptr;
+                proc->deleteLater();
+                setError(tr("scrcpy could not be started. "
+                            "Connect the phone by USB with "
+                            "USB debugging on."));
+            });
+    proc->setProcessEnvironment(scrubbedEnvironment());
+    proc->start(scrcpy, {});
+    setStatus(tr("Starting mirroring for %1 over USB…")
+                  .arg(name));
 }
 
 void MirrorBackend::clearMessage() {

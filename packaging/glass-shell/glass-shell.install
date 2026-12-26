@@ -33,6 +33,7 @@ _install_session_defaults() {
   [ -d "$base" ] || return 0
   rc=0
   for f in etc/nsswitch.conf \
+           etc/os-release \
            etc/xdg/xdg-desktop-portal/glass-portals.conf \
            usr/local/bin/glass-session \
            usr/local/bin/glass-session-shell \

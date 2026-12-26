@@ -18,6 +18,14 @@
 //    regardless of element order.
 //  - Extension-namespace elements sharing a local name with a
 //    core field (itunes:title/summary/subtitle, media:title/
+//    description, dc:title) never beat the core RSS/Atom field
+//    whatever their order (batch618: the parser matched local
+//    names only, so a later itunes:title replaced the episode
+//    title, an earlier itunes:summary blocked the description,
+//    and an empty core title erased an itunes one and dropped
+//    the episode). Extension values are a fallback only, used
+//    when the core field is absent or empty; an empty core
+//    summary likewise does not block a later real one.
 // Backend batch1003: enclosure type is honoured when choosing the
 // episode audio. Feeds carry cover-image (and video/transcript)
 // enclosures beside the episode file; ignoring type made Open
@@ -32,14 +40,6 @@
 // QML sink for them (Main.qml, SidebarItem label) must pin
 // textFormat: Text.PlainText -- QML's AutoText default would
 // parse the title as rich text and fetch an <img> URL.
-//    description, dc:title) never beat the core RSS/Atom field
-//    whatever their order (batch618: the parser matched local
-//    names only, so a later itunes:title replaced the episode
-//    title, an earlier itunes:summary blocked the description,
-//    and an empty core title erased an itunes one and dropped
-//    the episode). Extension values are a fallback only, used
-//    when the core field is absent or empty; an empty core
-//    summary likewise does not block a later real one.
 // Episode cap (100), title-required and summary strip/truncate
 // are unchanged. Harness NOT VM.
 // Backend batch868: episode notes that live only in
@@ -67,6 +67,29 @@ struct Result {
     bool hasError = false;
     QString errorString;
 };
+
+// Security batch821: feed fields are server-controlled display
+// text. Titles/dates were kept verbatim: bidi/control characters
+// spoof the sidebar/episode list, and an unbounded channel title
+// is persisted to subscriptions.json -- past batch381's 1 MiB
+// bounded load, every subscription silently vanishes on the next
+// launch. Strip control/format/separator characters (Books
+// cleanTitle parity) and cap, for display and storage alike.
+inline QString cleanText(const QString& in, int maxChars) {
+    QString out;
+    out.reserve(qMin(in.size(), maxChars));
+    for (const QChar c : in) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Other_Control
+            || cat == QChar::Other_Format
+            || cat == QChar::Separator_Line
+            || cat == QChar::Separator_Paragraph)
+            continue;
+        out.append(c);
+        if (out.size() >= maxChars) break;
+    }
+    return out.trimmed();
+}
 
 // Backend batch723: summaries are HTML, commonly double-encoded
 // (the XML layer turns &lt;p&gt;/&amp;amp; into <p>/&amp;, CDATA
@@ -96,9 +119,6 @@ inline QString decodeHtmlEntities(const QString& in) {
         {QStringLiteral("trade"), QStringLiteral("™")},
         {QStringLiteral("deg"), QStringLiteral("°")},
         {QStringLiteral("middot"), QStringLiteral("·")},
-    QString summaryText;
-    QString contentSummary;
-    QString subtitleSummary;
         {QStringLiteral("bull"), QStringLiteral("•")},
         {QStringLiteral("laquo"), QStringLiteral("«")},
         {QStringLiteral("raquo"), QStringLiteral("»")},
@@ -111,9 +131,6 @@ inline QString decodeHtmlEntities(const QString& in) {
         {QStringLiteral("auml"), QStringLiteral("ä")},
         {QStringLiteral("szlig"), QStringLiteral("ß")},
         {QStringLiteral("ntilde"), QStringLiteral("ñ")},
-                summaryText.clear();
-                contentSummary.clear();
-                subtitleSummary.clear();
     };
     QString out;
     out.reserve(in.size());
@@ -162,9 +179,9 @@ inline QString stripHtml(const QString& in) {
                   QRegularExpression::CaseInsensitiveOption),
               QStringLiteral(" "));
     s.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
-    s = decodeHtmlEntities(s).simplified();
-    if (s.size() > 280) {
-        s = s.left(280);
+    s = cleanText(decodeHtmlEntities(s).simplified(), 280);
+    if (s.size() >= 280) {
+        s = s.left(279);
         if (!s.isEmpty() && s.back().isHighSurrogate()) s.chop(1);
         s += QStringLiteral("…");
     }
@@ -173,15 +190,22 @@ inline QString stripHtml(const QString& in) {
 
 // Absolute http(s) URL for a feed-supplied link, or empty when the
 // link cannot be opened by openLink() (non-http scheme, invalid).
+// Security batch821: userinfo never survives -- a feed link like
+// https://www.example.com@evil.example/ disguises the real host
+// in the handler's address bar and hands any embedded credentials
+// to that handler/history (Browser batch446 parity); the length
+// cap keeps a feed-sized URL out of xdg-open's argv.
 inline QString openableUrl(const QUrl& base, const QString& raw) {
     const QString trimmed = raw.trimmed();
-    if (trimmed.isEmpty()) return QString();
-    const QUrl resolved = base.resolved(QUrl(trimmed));
-    if (!resolved.isValid()
+    if (trimmed.isEmpty() || trimmed.size() > 8192) return QString();
+    QUrl resolved = base.resolved(QUrl(trimmed));
+    if (!resolved.isValid() || resolved.host().isEmpty()
         || (resolved.scheme() != QStringLiteral("http")
             && resolved.scheme() != QStringLiteral("https")))
         return QString();
-    return resolved.toString(QUrl::FullyEncoded);
+    resolved.setUserInfo(QString());
+    const QString cleaned = resolved.toString(QUrl::FullyEncoded);
+    return cleaned.size() <= 8192 ? cleaned : QString();
 }
 
 // How strongly an enclosure type claims to be the episode audio
@@ -225,12 +249,9 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
     QString epFallbackTitle;
     QString epFallbackSummary;
     QString feedFallbackTitle;
-                const QString summary = !summaryText.isEmpty()
-                    ? summaryText
-                    : !contentSummary.isEmpty() ? contentSummary
-                                                : subtitleSummary;
-                if (!summary.isEmpty())
-                    ep[QStringLiteral("summary")] = summary;
+    QString summaryText;
+    QString contentSummary;
+    QString subtitleSummary;
     while (!xml.atEnd()) {
         xml.readNext();
         if (xml.isStartElement()) {
@@ -253,6 +274,9 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                 epFallbackTitle.clear();
                 epFallbackSummary.clear();
                 audioRank = 0;
+                summaryText.clear();
+                contentSummary.clear();
+                subtitleSummary.clear();
             } else if (name == QStringLiteral("enclosure") && inItem) {
                 offerAudio(
                     xml.attributes().value(QStringLiteral("url")).toString(),
@@ -284,18 +308,18 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                         || parent == QStringLiteral("entry"))) {
                     if (core) {
                         if (!text.isEmpty())
-                            ep[QStringLiteral("title")] = text;
+                            ep[QStringLiteral("title")] = cleanText(text, 512);
                     } else if (epFallbackTitle.isEmpty()) {
-                        epFallbackTitle = text;
+                        epFallbackTitle = cleanText(text, 512);
                     }
                 } else if (!inItem
                            && (parent == QStringLiteral("channel")
                                || parent == QStringLiteral("feed"))) {
                     if (core) {
                         if (result.feedTitle.isEmpty())
-                            result.feedTitle = text;
+                            result.feedTitle = cleanText(text, 512);
                     } else if (feedFallbackTitle.isEmpty()) {
-                        feedFallbackTitle = text;
+                        feedFallbackTitle = cleanText(text, 512);
                     }
                 }
                 continue;
@@ -303,29 +327,51 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                         || name == QStringLiteral("published"))
                        && inItem) {
                 if (publishedDate.isEmpty())
-                    publishedDate = xml.readElementText().trimmed();
+                    publishedDate = cleanText(
+                        xml.readElementText().trimmed(), 128);
                 continue;
             } else if (name == QStringLiteral("updated") && inItem) {
                 if (updatedDate.isEmpty())
-                    updatedDate = xml.readElementText().trimmed();
+                    updatedDate = cleanText(
+                        xml.readElementText().trimmed(), 128);
                 continue;
-            } else if (((name == QStringLiteral("description")
-                         || name == QStringLiteral("summary"))
-                        || (!core
-                            && name == QStringLiteral("subtitle")))
+            } else if ((name == QStringLiteral("description")
+                        || name == QStringLiteral("summary")
+                        || name == QStringLiteral("subtitle"))
                        && inItem) {
                 const QString text =
                     stripHtml(xml.readElementText());
-                if (core) {
+                if (core && name != QStringLiteral("subtitle")) {
                     // First non-empty core summary wins; an empty
-                    // one must not block a later real description.
-                    if (!text.isEmpty()
-                        && ep.value(QStringLiteral("summary"))
-                               .toString().isEmpty())
-                        ep[QStringLiteral("summary")] = text;
+                    // one must not block a later real description
+                    // or a content/subtitle fallback (batch868).
+                    if (summaryText.isEmpty()) summaryText = text;
+                } else if (name == QStringLiteral("subtitle")
+                           && (xml.namespaceUri().isEmpty()
+                               || xml.namespaceUri() == QLatin1String(
+                                      "http://www.itunes.com/dtds/"
+                                      "podcast-1.0.dtd"))) {
+                    if (subtitleSummary.isEmpty())
+                        subtitleSummary = text;
                 } else if (epFallbackSummary.isEmpty()) {
                     epFallbackSummary = text;
                 }
+                continue;
+            } else if (inItem
+                       && (parent == QStringLiteral("item")
+                           || parent == QStringLiteral("entry"))
+                       && ((name == QStringLiteral("encoded")
+                            && (xml.namespaceUri().isEmpty()
+                                || xml.namespaceUri() == QLatin1String(
+                                       "http://purl.org/rss/1.0/"
+                                       "modules/content/")))
+                           || (name == QStringLiteral("content")
+                               && (xml.namespaceUri().isEmpty()
+                                   || xml.namespaceUri() == QLatin1String(
+                                          "http://www.w3.org/2005/"
+                                          "Atom"))))) {
+                const QString text = stripHtml(xml.readElementText());
+                if (contentSummary.isEmpty()) contentSummary = text;
                 continue;
             }
             stack << name;
@@ -345,10 +391,17 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                         .toString().isEmpty()
                     && !epFallbackTitle.isEmpty())
                     ep[QStringLiteral("title")] = epFallbackTitle;
-                if (ep.value(QStringLiteral("summary"))
-                        .toString().isEmpty()
-                    && !epFallbackSummary.isEmpty())
-                    ep[QStringLiteral("summary")] = epFallbackSummary;
+                // batch868 precedence: core description/summary,
+                // then content:encoded/Atom content, then an
+                // extension summary (batch618), then subtitle.
+                const QString summary = !summaryText.isEmpty()
+                    ? summaryText
+                    : !contentSummary.isEmpty() ? contentSummary
+                    : !epFallbackSummary.isEmpty()
+                        ? epFallbackSummary
+                        : subtitleSummary;
+                if (!summary.isEmpty())
+                    ep[QStringLiteral("summary")] = summary;
                 if (!ep.value(QStringLiteral("title")).toString().isEmpty())
                     result.episodes << ep;
                 if (result.episodes.size() >= 100) break;

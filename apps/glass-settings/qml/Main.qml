@@ -295,9 +295,15 @@ GlassWindow {
         }
         if (win.history.length === 0) return
         win.forwardStack = win.forwardStack.concat(
-            [{ pane: win.pane, sub: "", title: "" }])
-        win.pane = win.history[win.history.length - 1]
+            [{ pane: win.pane, sub: win.activeSub,
+               title: win.activePaneItem
+                      ? win.activePaneItem.subTitle : "" }])
+        var prev = win.history[win.history.length - 1]
         win.history = win.history.slice(0, -1)
+        win.manualNav = false
+        win.pane = typeof prev === "string" ? prev : prev.pane
+        win.manualNav = true
+        if (prev && prev.sub) win.queueSub(win.pane, prev.sub, prev.title)
     }
     // batch642 F4/F6: history labels + multi-step jump.
     function backHistoryList() {
@@ -328,16 +334,18 @@ GlassWindow {
             win.goForward()
     }
     function goForward() {
+        win.clearSearch()
         if (win.forwardStack.length === 0) return
         var next = win.forwardStack[win.forwardStack.length - 1]
         win.forwardStack = win.forwardStack.slice(0, -1)
         if (next.pane !== win.pane) {
-            win.history = win.history.concat([win.pane])
-            win.pane = next.pane
+            win.history = win.history.concat([{ pane: win.pane,
+                sub: win.activeSub, title: "" }])
+            win.manualNav = false; win.pane = next.pane
+            win.manualNav = true
         }
-        if (next.sub && next.sub.length > 0 && win.activePaneItem
-                && win.activePaneItem.pane === win.pane)
-            win.activePaneItem.goSub(next.title, next.sub)
+        if (next.sub && next.sub.length > 0)
+            win.queueSub(win.pane, next.sub, next.title)
     }
     Shortcut { sequence: "Ctrl+[" // batch642 F1
                enabled: win.history.length > 0 || win.activeSub.length > 0
@@ -685,13 +693,12 @@ GlassWindow {
                                 Keys.onEnterPressed: {
                                     win.goPane(item.modelData)
                                     search.text = "" }
-                                color: area.pressed
+                                color: area.pressed && area.containsMouse
                                        ? (win.pane === item.modelData
-                                          && search.text.length === 0
                                           && win.active
                                           ? Qt.darker(Theme.accent, 1.18)
                                           : Theme.sidebarSelectionHover)
-                                       : win.pane === item.modelData && search.text.length === 0
+                                       : win.pane === item.modelData
                                        ? (win.active ? Theme.accent
                                                      : Theme.sidebarSelection)
                                        : (area.containsMouse ? Theme.hover : "transparent")
@@ -711,16 +718,21 @@ GlassWindow {
                                        elide: Text.ElideRight
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: win.displayName(item.modelData)
-                                       color: win.pane === item.modelData && search.text.length === 0
-                                              && win.active
-                                              ? win.onAccent : Theme.text
+                                       ToolTip.text: win.displayName(item.modelData)
+                                       ToolTip.visible: area.containsMouse && truncated
+                                       color: win.pane === item.modelData
+                                               && win.active
+                                               ? win.onAccent : Theme.text
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.letterSpacing: -0.15
                                        font.weight: win.pane === item.modelData
                                                     ? Font.DemiBold : Font.Normal }
                                 MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: { win.goPane(item.modelData); search.text = "" } }
+                                            onClicked: { item.forceActiveFocus()
+                                                         if (win.guardNav("pane:" + item.modelData)) win.goPane(item.modelData) }
+                                            onDoubleClicked: {} }
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: win.displayName(item.modelData)
                                 Accessible.selected:

@@ -68,6 +68,7 @@ Rectangle {
         ? root.bannerActions.slice(0, 2) : (root.item.actions || [])
     readonly property bool actionsShown: cardHover.hovered
         || root.activeFocus || root.qaBannerHover
+        || root.contextActions || root.pillFocusCount > 0
     readonly property bool reserveActionRow: root.bannerMode
         && root.bannerActions.length > 0
     property real dragX: 0 // F6 swipe-to-dismiss offset
@@ -109,14 +110,10 @@ Rectangle {
     // stagger entry is actually visible; RTL remainder (652
     // carries LayoutMirroring base -- hand-merge, dedupe rtl).
     readonly property bool inputReady: root.entered > 0.9
-    readonly property bool rtl: Qt.application.layoutDirection
-                                === Qt.RightToLeft
     readonly property bool hasActionPills: !root.bannerMode
         || (root.item.actions || []).some(
             function(a) { return a.key !== "default" })
     property int pillFocusCount: 0
-    readonly property bool actionsShown: cardHover.hovered
-        || root.activeFocus || root.pillFocusCount > 0 || root.qaBannerHover
     readonly property bool centreOpen: ShellState.notificationsOpen
     onCentreOpenChanged: if (!root.bannerMode) root.dwellCancel()
     onVisibleChanged: if (root.bannerMode && !visible)
@@ -200,23 +197,26 @@ Rectangle {
          + (root.hasDefaultAction
                 ? ((root.item.body ? ". " : "")
                    + "Opens the app.") : ""))
-    Accessible.onPressAction: root.activate()
+    Accessible.onPressAction: if (root.activatable && root.inputReady) root.activate()
     // Guard on activeFocus: the action pills inside handle
     // Space/Return without accepting the event, so it reaches
     // here too -- a focused pill must not also fire the card.
     Keys.onSpacePressed: event => {
-        if (root.activeFocus) {
+        if (root.activeFocus && root.activatable) {
             root.activate(); event.accepted = true } }
     Keys.onReturnPressed: event => {
-        if (root.activeFocus) {
+        if (root.activeFocus && root.activatable) {
             root.activate(); event.accepted = true } }
     Keys.onEnterPressed: event => { // keypad Enter
-        if (root.activeFocus) {
+        if (root.activeFocus && root.activatable) {
             root.activate(); event.accepted = true } }
     border.color: root.activeFocus
         ? (root.captionClassic ? Theme.accentInk : Theme.focusRing)
         : Theme.hairline
-    border.width: root.activeFocus ? 1 : 1
+    border.width: root.activeFocus ? 2 : 1
+    Keys.onEscapePressed: event => {
+        if (root.bannerMode && root.activeFocus) {
+            root.closeClicked(); event.accepted = true } }
     // Batch85: banner/NC cards float over arbitrary wallpaper
     // in the transparent right column, but cast no shadow --
     // hairline-only, flat pasted-on in both modes (video
@@ -322,13 +322,15 @@ Rectangle {
     NumberAnimation { id: cardDwellAnim; target: root
         property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
         onFinished: { root.dwellDone = true
-            if (Theme.dwellControl && !ShellState.locked
+            if (Theme.dwellControl && root.activatable
+                    && root.inputReady && !ShellState.locked
                     && (root.bannerMode
                         || ShellState.notificationsOpen))
                 root.activate() } }
     function dwellStart(x, y) {
         root.dwellX = x; root.dwellY = y
-        if (Theme.dwellControl && !root.dwellDone)
+        if (Theme.dwellControl && root.activatable
+                && root.inputReady && !root.dwellDone)
             cardDwellAnim.restart()
     }
     function dwellCancel() {
@@ -339,9 +341,9 @@ Rectangle {
     // Classic caption plate, like the focus ring).
     Rectangle { height: 2; radius: 1; z: 1
         color: root.captionClassic ? Theme.accentInk : Theme.accent
-        anchors.left: parent.left; anchors.leftMargin: 14
         anchors.bottom: parent.bottom; anchors.bottomMargin: 5
         width: (parent.width - 28) * root.dwellProgress
+        x: root.rtl ? parent.width - 14 - width : 14
         visible: root.dwellProgress > 0 && !root.dwellDone }
     // F12 pressed shade on the card body (pills already had
     // it); RM keeps the shade, drops only motion elsewhere.
@@ -350,6 +352,7 @@ Rectangle {
         visible: cardArea.pressed && cardArea.pressedButtons
                  === Qt.LeftButton }
     MouseArea { id: cardArea; anchors.fill: parent; hoverEnabled: true
+                enabled: root.inputReady
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                  | Qt.MiddleButton
                 onEntered: root.dwellStart(mouseX, mouseY)
@@ -366,14 +369,16 @@ Rectangle {
                         root.dwellStart(mouse.x, mouse.y) }
                 onClicked: mouse => {
                     if (mouse.button === Qt.RightButton) {
-                        if (root.bannerMode) {
+                        if (!root.bannerMode)
+                            root.contextActions = !root.contextActions
+                        else {
                             var pt = root.mapToItem(null, mouse.x,
                                                     mouse.y)
                             bannerMenu.openAt(pt.x, pt.y)
                         }
                     } else if (mouse.button === Qt.MiddleButton) {
                         if (root.bannerMode) root.closeClicked()
-                    } else if (Math.abs(root.dragX) < 4) {
+                    } else if (Math.abs(root.dragX) < 4 && root.activatable) {
                         root.activate()
                     } } }
     // F6 swipe/drag to dismiss (toward the trailing edge;
@@ -433,7 +438,8 @@ Rectangle {
     Rectangle { id: badge; z: 3; width: 22; height: 22; radius: 11
         x: root.rtl ? root.width - 16 : -6; y: -6
         readonly property bool shown: root.bannerMode
-            && (cardHover.hovered || root.qaBannerHover)
+            && (cardHover.hovered || root.qaBannerHover
+                || badge.activeFocus || root.activeFocus)
         property real closeEnter: 0
         opacity: closeEnter
         scale: Theme.reduceMotion ? 1 : 0.6 + 0.4 * closeEnter
@@ -446,7 +452,15 @@ Rectangle {
         color: Theme.glassStrong
         border.color: Theme.hairline; border.width: 1
         Accessible.role: Accessible.Button
-        Accessible.ignored: !root.bannerMode // F2: AT reaches Close unhovered
+        Accessible.ignored: !root.bannerMode || badge.opacity <= 0.5 || !root.inputReady // F2: AT reaches Close unhovered (banner)
+        activeFocusOnTab: root.bannerMode
+                          && Theme.keyboardNavigation && root.inputReady
+        Keys.onSpacePressed: event => {
+            if (badge.activeFocus) {
+                root.closeClicked(); event.accepted = true } }
+        Keys.onReturnPressed: event => {
+            if (badge.activeFocus) {
+                root.closeClicked(); event.accepted = true } }
         Accessible.name: "Close: " + (root.item.summary
                          || root.contextActions
                                        || "notification")
@@ -497,6 +511,8 @@ Rectangle {
                        color: root.ink; font.family: Theme.font
                        font.pixelSize: Theme.caption; font.bold: true }
                 Text { id: timeText; text: root.item.time || ""; color: root.inkMuted
+                       width: Math.min(timeText.implicitWidth, 80)
+                       elide: Text.ElideRight
                        Accessible.ignored: true
                        style: root.inkTextStyle
                        styleColor: root.inkHalo
@@ -539,6 +555,8 @@ Rectangle {
                        font.weight: root.inkMutedWeight } }
             Text { textFormat: Text.PlainText
                    text: root.item.summary || ""; color: root.ink; width: parent.width
+                   visible: text !== ""
+                   horizontalAlignment: Text.AlignLeading
                    Accessible.ignored: true
                    style: root.inkTextStyle
                    styleColor: root.inkHalo
@@ -550,6 +568,7 @@ Rectangle {
                    font.bold: true }
             Text { textFormat: Text.PlainText
                    text: root.item.body || ""; color: root.inkMuted; width: parent.width
+                   horizontalAlignment: Text.AlignLeading
                    Accessible.ignored: true
                    style: root.inkTextStyle
                    styleColor: root.inkHalo
@@ -560,12 +579,19 @@ Rectangle {
                    font.weight: root.inkMutedWeight
                    font.pixelSize: root.captionLarge
                        ? Theme.fontSize : Theme.callout }
+            // Batch917 F1: row height reserved always (652
+            // reserves banner only -- hand-merge); hover/focus
+            // fades pills in place, card never resizes. Disabled
+            // while hidden so invisible pills cannot be clicked;
+            // focusing the card first reveals them for Tab.
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 // F4: banner row height reserved (opacity
                 // fade in place); centre keeps show-on-hover.
                 // F2: pills stay AT-visible while faded.
                 visible: root.reserveActionRow || root.actionsShown
+                         || root.contextActions
                 opacity: root.actionsShown ? 1 : 0
+                enabled: root.inputReady
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.reduceMotion ? 0 : Theme.popInMs
                     easing.type: Easing.OutQuint } }
@@ -578,6 +604,7 @@ Rectangle {
                         accessibleName: actionPill.modelData.label + ": "
                             + (root.item.summary || "notification")
                         visible: actionPill.modelData.key !== "default"
+                        onActiveFocusChanged: root.pillFocusCount += activeFocus ? 1 : -1
                         onClicked: root.fireAction(
                             actionPill.modelData.key) } }
                 PillButton { label: "Options"
@@ -589,18 +616,20 @@ Rectangle {
                                  + (root.item.summary
                                     || "notification")
                              onClicked: root.optionsClicked() }
-                PillButton { label: "Snooze 15m"; visible: !root.bannerMode
+                PillButton { label: qsTr("Snooze 15m"); visible: !root.bannerMode
                              inputEnabled: root.actionsShown
                              accessibleName: "Snooze 15 minutes: "
                                  + (root.item.summary
                                     || "notification")
+                             onActiveFocusChanged: root.pillFocusCount += activeFocus ? 1 : -1
                              onClicked: root.snoozeClicked() }
-                PillButton { label: "Dismiss"
+                PillButton { label: qsTr("Dismiss")
                              inputEnabled: root.actionsShown
                              visible: !root.bannerMode
                              accessibleName: "Dismiss: "
                                  + (root.item.summary
                                     || "notification")
+                             onActiveFocusChanged: root.pillFocusCount += activeFocus ? 1 : -1
                              onClicked: root.dismissClicked() } }
         }
     }
