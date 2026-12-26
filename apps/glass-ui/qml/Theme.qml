@@ -260,10 +260,22 @@ QtObject {
     // cast / dark Finder slate cast). Clear (glassAlpha 0.2)
     // dark 0.84 / light 0.90; Tinted (0.78) dark 0.90 /
     // light 0.95 -- Tinted is firmer, never a slab.
+    // Dec 26 (Pratik photos, dark Files over blue sky): the
+    // 0.84-alpha near-black base read as an opaque black slab
+    // with no wallpaper hue -- more transparent, mac-like
+    // frost. Clear (glassAlpha 0.2): dark 0.73 over a slightly
+    // lifted base (sky/hills carry through as slate), light
+    // 0.88 (wallpaper tint visible, f-0232 pink->cream cast;
+    // VM blur is off, so light alpha alone must hide stripe
+    // edges -- lower read as raw wallpaper in the render).
+    // Tinted (0.78): dark 0.82 / light 0.94, firmer but never
+    // a slab. Content stays pure opaque above. (Calibrated
+    // on the study wallpaper render: lower than this and the
+    // unblurred stripes read through the frost.)
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#1b1b1d" : "#f4f4f6")
-        : dark ? Qt.rgba(0.10, 0.10, 0.11, 0.82 + glassAlpha * 0.10)
-               : Qt.rgba(0.97, 0.97, 0.98, 0.88 + glassAlpha * 0.09)
+        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.70 + glassAlpha * 0.16)
+               : Qt.rgba(0.98, 0.98, 0.99, 0.86 + glassAlpha * 0.10)
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,

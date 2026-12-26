@@ -1720,7 +1720,10 @@ GlassWindow {
                     selected: win.menuOpen === "note"
                     onClicked: win.toggleMenu("note", noteAnchor) } }
             Field { id: searchField; icon: "search"; placeholder: qsTr("Search")
-                    width: win.searchOpen ? 170 : 0; visible: width > 4; clip: true
+                    width: win.searchOpen
+                           ? Math.max(110, Math.min(170,
+                                 notesToolbar.width - 470)) : 0
+                    visible: width > 4; clip: true
                     Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                           easing.type: Easing.OutCubic } }
                     onTextChanged: win.query = text

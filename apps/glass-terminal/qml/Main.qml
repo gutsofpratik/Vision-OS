@@ -751,9 +751,10 @@ GlassWindow {
 
     // Navy content fills the window (rounded corners); the titlebar
     // slab sits over its top edge, panes run edge-to-edge below it.
-    Rectangle { anchors.fill: parent; z: -1; color: win.profile.bg
-                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                radius: win.chromeActive ? Theme.windowRadius : 0 }
+    GlassSurface { anchors.fill: parent; z: -1
+                   color: win.profile.bg
+                   Behavior on color { ColorAnimation {
+                       duration: Theme.fadeMs } } }
 
     // ---- Panes: edge-to-edge under the titlebar ----
     Item { id: paneArea; z: 0
@@ -1157,7 +1158,43 @@ GlassWindow {
                    font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                    elide: Text.ElideRight
                    width: Math.min(implicitWidth,
-                                   Math.max(120, win.width - 180)) } }
+                                   Math.max(120, win.width - 220)) } }
+        // Options, always visible (Dec 26: the gear lived only
+        // in the hover capsule, so the toolbar showed no
+        // options icon at rest). MacTahoe symbolic gear --
+        // same glyph/action as the capsule's Profile button.
+        Rectangle { id: optionsBtn
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 30; height: 22; radius: 11
+                    color: win.profileOpen
+                           ? Theme.sidebarSelection
+                           : optionsArea.containsMouse
+                             ? Theme.hover : "transparent"
+                    border.width: optionsBtn.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: optionsBtn.toggle()
+                    Keys.onReturnPressed: optionsBtn.toggle()
+                    Keys.onEnterPressed: optionsBtn.toggle()
+                    function toggle() {
+                        win.findOpen = false
+                        win.profileOpen = !win.profileOpen
+                        if (win.profileOpen) win.pokeChrome() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Profile options")
+                    Accessible.checkable: true
+                    Accessible.checked: win.profileOpen
+                    Accessible.onPressAction: optionsBtn.toggle()
+                    GlassIcon { anchors.centerIn: parent
+                                name: "gear"
+                                width: 15; height: 15
+                                color: win.titlebarText }
+                    MouseArea { id: optionsArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: optionsBtn.toggle() } }
     }
 
     // Hover zone: top-right corner of the titlebar reveals the capsule.

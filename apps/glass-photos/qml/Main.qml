@@ -1356,6 +1356,7 @@ GlassWindow {
         // (r1 t=620s), search + actions pinned right.
         GlassSegmented { visible: !win.current
                                  && win.section === "library"
+                                 && toolbar.width >= 760
             equalWidths: false
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
@@ -1370,7 +1371,7 @@ GlassWindow {
             // Shrinks at minimum window width: segmented + search +
             // actions otherwise overflow the toolbar's left edge.
             SearchPill { id: searchPill
-                width: Math.min(200, Math.max(140, toolbar.width - 470))
+                width: Math.min(200, Math.max(110, toolbar.width - 520))
                 anchors.verticalCenter: parent.verticalCenter
                 onTextChanged: win.query = text }
             // macOS Find: Cmd/Ctrl+F lands in search from

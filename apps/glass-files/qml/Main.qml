@@ -30,7 +30,11 @@ GlassWindow {
     LayoutMirroring.enabled:
         Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
-    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
+    // Track the ANIMATED sidebar width: the bool snap moved
+    // the body cut-out instantly while the pane slid, painting
+    // opaque body under / clear wallpaper beside the sidebar
+    // for the whole animation (Dec 26 strip).
+    sidebarPaneWidth: sidebar.width
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -718,7 +722,7 @@ GlassWindow {
             // menu narrow (video f-0934). Search collapses to a
             // circle at the same widths; both were unreachable
             // behind the old 1040 minimum width.
-            GlassGroup { visible: win.width >= 900
+            GlassGroup { visible: toolbar.width >= 700
                 GlassIconButton { icon: "grid"; label: qsTr("Icons")
                     selected: win.activeModel.viewMode === "icons"
                     onClicked: win.activeModel.viewMode = "icons" }
@@ -731,7 +735,7 @@ GlassWindow {
                 GlassIconButton { icon: "gallery"; label: qsTr("Gallery")
                     selected: win.activeModel.viewMode === "gallery"
                     onClicked: win.activeModel.viewMode = "gallery" } }
-            GlassGroup { visible: win.width < 900
+            GlassGroup { visible: toolbar.width < 700
                 GlassIconButton { id: viewBtn
                     icon: win.activeModel.viewMode === "icons" ? "grid"
                         : win.activeModel.viewMode === "columns" ? "columns"
@@ -745,8 +749,10 @@ GlassWindow {
                     onClicked: { const p = viewBtn.mapToItem(null, 0, viewBtn.height)
                                  viewMenu.openAt(p.x, p.y + 6) } } }
             // Group pill: dotted-grid glyph + chevron (video
-            // f-0232), opens the group/sort menu.
-            GlassGroup {
+            // f-0232), opens the group/sort menu. Hidden at
+            // narrow toolbar widths: sort stays in More menu
+            // grammar rather than overlapping search/nav.
+            GlassGroup { visible: toolbar.width >= 560
                 GlassIconButton { id: sortBtn; icon: "collections"; label: qsTr("Group")
                     onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
                                  sortMenu.openAt(p.x, p.y + 6) } }

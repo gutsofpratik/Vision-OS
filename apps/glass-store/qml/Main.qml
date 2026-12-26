@@ -13,7 +13,9 @@ import GlassStore
 // copy or account. Installs are per-user; there is no store account.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? 224 : 0
+    // Was 224 against a 216-wide sidebar: an 8px clear
+    // wallpaper strip down the divider. Track the pane.
+    sidebarPaneWidth: sidebar.width
     canBack: win.page === "detail"
     glassControls: false
     onBackRequested: win.closeDetail()

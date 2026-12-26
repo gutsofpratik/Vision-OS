@@ -384,8 +384,18 @@ GlassWindow {
     // Search index scan once per keystroke: the results Repeater
     // and the empty state each called Backend.search() in their
     // own bindings, rescanning the whole index per evaluation.
-    readonly property var searchHits: search.text.length > 0
-        ? Backend.search(search.text) : []
+    // Deduped: the backend index carries duplicate labels
+    // (Wallpaper, Bluetooth Discoverable) and results showed
+    // the same row twice.
+    readonly property var searchHits: {
+        if (search.text.length === 0) return []
+        var seen = ({}), out = []
+        var hits = Backend.search(search.text)
+        for (var i = 0; i < hits.length; ++i)
+            if (!seen[hits[i]]) { seen[hits[i]] = true
+                                  out.push(hits[i]) }
+        return out
+    }
     readonly property string scrollBarMode: {
         var dep = win.pane
         var v = Backend.prefGet("glass-settings-team1",
@@ -448,7 +458,83 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
+        // Pinned search header (f-1486): search used to live
+        // INSIDE the scrolling column, so scrolling the
+        // sidebar slid it under the traffic lights and mixed
+        // with the first rows (Dec 26). It now sits fixed
+        // below the lights; only profile/groups scroll.
+        Rectangle { id: search; z: 2
+                    anchors.top: parent.top; anchors.topMargin: 48
+                    anchors.left: parent.left
+                    anchors.leftMargin: win.sidePad
+                    anchors.right: parent.right
+                    anchors.rightMargin: win.sidePad
+                         height: 30; radius: height / 2
+                         color: Theme.capsule
+                         border.width: 1
+                         border.color: searchInput.activeFocus
+                                       ? Theme.focusRing : Theme.hairline
+                         Behavior on border.color {
+                             ColorAnimation {
+                                 duration: Theme.fadeMs } }
+                         property alias text: searchInput.text
+            GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                name: "search"; width: 14; height: 14; color: Theme.muted }
+            TextInput { id: searchInput; anchors.fill: parent
+                anchors.leftMargin: 30
+                anchors.rightMargin: searchInput.text.length > 0
+                                     ? 32 : 12
+                verticalAlignment: TextInput.AlignVCenter; clip: true
+                color: Theme.text; font.family: Theme.font
+                font.pixelSize: Theme.fontSize
+                selectionColor: Theme.selection
+                selectedTextColor: Theme.text
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Search settings")
+                onAccepted: {
+                    if (win.searchHits.length > 0)
+                        win.openResult(win.searchHits[0])
+                }
+                Keys.onEscapePressed: text = "" }
+            Text { visible: searchInput.text.length === 0
+                anchors.left: parent.left; anchors.leftMargin: 30
+                anchors.right: parent.right; anchors.rightMargin: 12
+                elide: Text.ElideRight
+                anchors.verticalCenter: parent.verticalCenter
+                text: qsTr("Search"); color: Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.fontSize }
+            Rectangle { id: clearSearchBtn
+                visible: searchInput.text.length > 0
+                width: 18; height: 18; radius: 9
+                anchors.right: parent.right; anchors.rightMargin: 7
+                anchors.verticalCenter: parent.verticalCenter
+                color: clearSearchArea.pressed ? Theme.selection
+                     : clearSearchArea.containsMouse
+                     ? Theme.capsuleHover : Theme.off
+                Behavior on color { ColorAnimation {
+                    duration: Theme.fadeMs } }
+                border.width: clearSearchBtn.activeFocus ? 1 : 0
+                border.color: Theme.focusRing
+                activeFocusOnTab: clearSearchBtn.visible
+                Keys.onSpacePressed: clearSearchBtn.clear()
+                Keys.onReturnPressed: clearSearchBtn.clear()
+                Keys.onEnterPressed: clearSearchBtn.clear()
+                function clear() { searchInput.text = ""
+                                   searchInput.forceActiveFocus() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Clear search")
+                Accessible.onPressAction: clearSearchBtn.clear()
+                GlassIcon { anchors.centerIn: parent; name: "x"
+                            width: 10; height: 10
+                            color: Theme.text }
+                MouseArea { id: clearSearchArea
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            hoverEnabled: true
+                            onClicked: clearSearchBtn.clear() } } }
         Flickable { id: sideFlick; anchors.fill: parent; clip: true
+                    anchors.topMargin: 90
                     boundsBehavior: Flickable.DragOverBounds
                     flickDeceleration: 6000
                     maximumFlickVelocity: 1400
@@ -904,14 +990,24 @@ GlassWindow {
                // occluded the search results (see resFlick z).
                // Loaders/Timer inside keep incubating unseen.
                visible: search.text.length === 0
-            Rectangle { anchors.fill: parent; color: Theme.contentSurface; z: -1 }
+            // Real bottom-right window corner; square where it
+            // meets the sidebar divider / toolbar (Dec 26).
+            GlassSurface { anchors.fill: parent; z: -1
+                           color: Theme.contentSurface
+                           radiusTopLeft: 0; radiusTopRight: 0
+                           radiusBottomLeft: 0 }
             property int preload: 0
             // Preload starts only once the wanted pane has painted
             // and then staggers wide: starting at 600 ms made the
             // other three groups compete with first paint and the
             // window sat blank (Dec 23 VM proof, TCG-inflated but
             // the contention is real on slow hardware too).
-            Timer { interval: parent.preload === 0 ? 45000 : 20000
+            // Was 45000/20000: for the first ~2 minutes every
+            // other group incubated ON CLICK (select lag).
+            // Async incubation after the wanted pane painted
+            // does not block input; 2.5s + 1.5s stagger keeps
+            // it off first paint without stranding clicks.
+            Timer { interval: parent.preload === 0 ? 2500 : 1500
                     repeat: true
                     running: parent.preload < 4
                              && win.activePaneItem !== null

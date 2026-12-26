@@ -1304,7 +1304,11 @@ GlassWindow {
             GlassGroup {
                 GlassIconButton { icon: "plus"; label: qsTr("New Event")
                     onClicked: { win.editorType = "event"; win.openNew(win.selected, "") } } } }
-        GlassSegmented { id: viewSeg; anchors.horizontalCenter: parent.horizontalCenter
+        GlassSegmented { id: viewSeg
+            // Search open at narrow width: the centred segment
+            // slid under the search pill (Dec 26 audit).
+            visible: !win.searchOpen || toolbar.width >= 760
+            anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             options: [{ label: qsTr("Day"), value: "day" },
                       { label: qsTr("Week"), value: "week" },
@@ -1314,7 +1318,10 @@ GlassWindow {
             onChanged: v => win.viewMode = v }
         Row { anchors.right: parent.right; anchors.rightMargin: 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            SearchPill { id: searchField; width: win.searchOpen ? 190 : 0
+            SearchPill { id: searchField
+                width: win.searchOpen
+                       ? Math.max(120, Math.min(190,
+                             toolbar.width - 300)) : 0
                 visible: width > 4; clip: true
                 Behavior on width { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }

@@ -37,7 +37,7 @@ qt_add_qml_module(glass-ui
     # No QtQuick.Effects dependency: GlassIcon tinting is an SVG
     # text swap now (MultiEffect rendered nothing on software RHI),
     # so importing GlassUI no longer loads the Effects plugin.
-    DEPENDENCIES QtQuick.Window
+    DEPENDENCIES QtQuick.Window QtQuick.Shapes
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassUI
     SOURCES src/glasspreferences.h src/glassappmenu.h
             src/glassicontint.h src/glassleading.h

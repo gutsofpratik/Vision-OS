@@ -969,7 +969,11 @@ GlassWindow {
         // is the title); overdue count only, quiet, when nonzero.
         Row { anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassTextField { id: searchField; width: 180
+            GlassTextField { id: searchField
+                             width: Math.max(110, Math.min(180,
+                                 win.width - (win.sidebarOpen
+                                     ? Theme.sidebarWidth : 124)
+                                 - 180))
                              clearButton: true
                              placeholder: qsTr("Search")
                              onTextChanged: win.searchQuery = text }

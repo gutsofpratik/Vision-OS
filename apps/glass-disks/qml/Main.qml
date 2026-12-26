@@ -11,7 +11,7 @@ GlassWindow {
     // The body cutout follows the ANIMATED sidebar width frame by
     // frame: binding it to the bool snapped the content seam
     // 248->0 in one frame while the pane slid (jump, not mac).
-    sidebarPaneWidth: Math.round(win.sidebarAnim)
+    sidebarPaneWidth: win.sidebarAnim
     width: 1060; height: 720; visible: true; title: qsTr("Disks")
     minimumWidth: 860; minimumHeight: 580
     color: "transparent"

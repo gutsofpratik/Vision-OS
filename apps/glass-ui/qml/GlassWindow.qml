@@ -95,7 +95,10 @@ Window {
     // sidebar glass shows the wallpaper/desktop through it --
     // only the sidebar is transparent (Pratik Dec 20, video
     // Finder f-0232). 0 = no sidebar, body fills the window.
-    property int sidebarPaneWidth: 0
+    // real, not int: sidebar widths animate fractionally and
+    // an int cut-out lagged the pane edge by up to 1px, leaving
+    // a hairline wallpaper/opaque strip at the divider.
+    property real sidebarPaneWidth: 0
     property bool resizable: true
     property bool animateTransitions: true
     // Overlay windows (Screenshot capture pill): the opaque

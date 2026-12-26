@@ -46,6 +46,10 @@ Item {
                                          && root.brRadius === 0 && root._r > 0
     readonly property real _offsetY: Math.max(0, root.brRadius
                                                - root.trRadius)
+        // AA on: Rectangle defaults antialiasing off and the
+        // 22px window arc stair-stepped (Pratik Dec 26 rough
+        // corner photo). One rect per window, cost is nil.
+        antialiasing: true
     clip: true
     Accessible.ignored: true // decorative chrome paint (F8)
     Rectangle {
