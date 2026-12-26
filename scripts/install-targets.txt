@@ -73,7 +73,13 @@ mesa
 vulkan-intel
 vulkan-radeon
 intel-media-driver
-libva-mesa-driver
+# libva-mesa-driver is NOT a target: Arch merged it into mesa
+# (mesa provides libva-mesa-driver), so the manifest closure
+# contains mesa, never a package named libva-mesa-driver, and
+# the target-in-closure gate fails the publish (Build #730).
+# mesa above already ships the VA-API driver; the name stays
+# in profile/packages.x86_64 + glass-shell depends, where
+# pacman resolves it via provides.
 accountsservice
 xdg-desktop-portal
 xdg-desktop-portal-kde

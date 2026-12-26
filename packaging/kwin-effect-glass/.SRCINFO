@@ -16,7 +16,6 @@ pkgbase = kwin-effect-glass
 	makedepends = kconfig
 	makedepends = vulkan-headers
 	depends = kwin>=6.8
-	depends = kwin<6.9
 	depends = qt6-base
 	depends = qt6-declarative
 	depends = kcoreaddons

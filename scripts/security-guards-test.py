@@ -234,7 +234,7 @@ _targets = [ln.strip() for ln in read("scripts/install-targets.txt").splitlines(
 # list; packaging/install-targets.txt is the single source the
 # manifest builder reads.
 check("install targets single source (file, installer list-free)",
-      len(_targets) == 69 and "systemd-boot" not in _targets  # 68 + plymouth (Dec 26 bootanim: splash theme/hook, glass-shell depends)
+      len(_targets) == 68 and "systemd-boot" not in _targets  # 69 - libva-mesa-driver (merged into mesa; Build #730 manifest gate)
       and "grub" in _targets and "efibootmgr" in _targets
       and "plymouth" in _targets
       and '"pacstrap", "-C"' in _backend
@@ -9237,8 +9237,11 @@ check("D589 library scan keeps numeric artist names",
 # pile, hand-merge, never force.
 _shell750 = read("packaging/glass-shell/PKGBUILD")
 check("D590 GPU Vulkan/VA drivers installed parity (batch750)",
+      # libva-mesa-driver merged into mesa upstream (provides);
+      # target is mesa, name stays in PKGBUILD/profile only.
       all(d in _targets for d in ("vulkan-intel", "vulkan-radeon",
-          "intel-media-driver", "libva-mesa-driver"))
+          "intel-media-driver", "mesa"))
+      and "libva-mesa-driver" not in _targets
       and all(f"'{d}'" in _shell750.split("optdepends")[0]
               for d in ("vulkan-intel", "vulkan-radeon",
                         "intel-media-driver", "libva-mesa-driver"))
