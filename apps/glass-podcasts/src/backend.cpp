@@ -164,14 +164,17 @@ void PodcastsBackend::save() const {
             {QStringLiteral("title"), s.value(QStringLiteral("title")).toString()}};
     }
     QFile f(storePath());
-    if (f.open(QIODevice::WriteOnly))
-        f.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
+        QJsonDocument(arr).toJson(QJsonDocument::Indented);
+    return f.write(bytes) == bytes.size() && f.flush();
 }
 
 void PodcastsBackend::subscribe(const QString& url) { fetch(url.trimmed(), true); }
 void PodcastsBackend::openFeed(const QString& url) { fetch(url.trimmed(), false); }
 
 void PodcastsBackend::unsubscribe(const QString& url) {
+    ++m_generation; // F7: an in-flight fetch must not undo this
     for (int i = 0; i < m_subs.size(); ++i) {
         if (m_subs.at(i).toMap().value(QStringLiteral("url")).toString() == url) {
             m_subs.removeAt(i);
@@ -183,7 +186,9 @@ void PodcastsBackend::unsubscribe(const QString& url) {
         m_feedTitle.clear();
         m_episodes.clear();
     }
-    save();
+    if (!save())
+        m_error = QStringLiteral("That change could not be saved to "
+                                 "disk, so it may not survive relaunch.");
     emit changed();
 }
 
@@ -194,6 +199,10 @@ void PodcastsBackend::openLink(const QString& url) {
             m_error = QStringLiteral("No browser could be opened for that link.");
             emit changed();
         }
+    } else {
+        m_error = QStringLiteral("That episode link is not an http(s) "
+                                 "link, so it was not opened.");
+        emit changed();
     }
 }
 
@@ -207,6 +216,12 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
         return;
     }
     m_error.clear();
+    m_warning = u.scheme() == QStringLiteral("http")
+        ? QStringLiteral("This feed uses plain http, so it is fetched "
+                         "without encryption. Prefer the https:// "
+                         "address if the publisher offers one.")
+        : QString();
+    const quint64 generation = ++m_generation;
     ++m_pending;
     emit changed();
     QNetworkRequest req(u);
@@ -223,7 +238,7 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
                     reply->abort();
                 }
             });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, url, addIfNew] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, addIfNew, generation] {
         const bool tooLarge =
             reply->property("glassFeedTooLarge").toBool();
         const QByteArray body = tooLarge ? QByteArray()
@@ -233,19 +248,25 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
         const QString netErrorText = reply->errorString();
         reply->deleteLater();
         --m_pending;
+        if (generation != m_generation) { emit changed(); return; }
         if (tooLarge || body.size() > kMaxFeedBytes) {
             m_error = QStringLiteral(
                 "That feed is too large to read safely (over "
-                "16 MiB), so nothing was added. Check the URL "
-                "is a podcast RSS feed, not an audio file.");
+                "16 MiB). Check the URL is a podcast RSS feed, "
+                "not an audio file.")
+                + (addIfNew ? QStringLiteral(" Nothing was added.")
+                            : QStringLiteral(" Your subscription and "
+                                             "episodes were kept."));
             emit changed();
             return;
         }
         if (netError != QNetworkReply::NoError) {
             m_error = QStringLiteral("Could not fetch that feed (")
                 + netErrorText
-                + QStringLiteral("). Check the URL and your connection — "
-                                 "nothing was added.");
+                + QStringLiteral("). Check the URL and your connection.")
+                + (addIfNew ? QStringLiteral(" Nothing was added.")
+                            : QStringLiteral(" Your subscription and "
+                                             "episodes were kept."));
             emit changed();
             return;
         }
@@ -253,6 +274,7 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
         // (feed/entry) in feedparse.h (backend538: Atom link rel,
         // relative-URL resolution, channel/feed title, published
         // over updated). Relative links resolve against the final
+        int titledEpisodes = 0;
         // reply URL so redirects keep working.
         const FeedParse::Result parsed = FeedParse::parse(
             body, replyUrl.isValid() ? replyUrl : QUrl(url));
@@ -271,6 +293,7 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
             emit changed();
             return;
         }
+        m_truncated = titledEpisodes > episodes.size();
         m_feedTitle = feedTitle.isEmpty() ? url : feedTitle;
         m_currentUrl = url;
         m_episodes = episodes;
@@ -289,7 +312,10 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
             if (!known)
                 m_subs << QVariantMap{{QStringLiteral("url"), url},
                                       {QStringLiteral("title"), m_feedTitle}};
-            save();
+            if (!save())
+                m_error = QStringLiteral("Subscribed, but that could not "
+                                         "be saved to disk, so it may "
+                                         "not survive relaunch.");
         }
         emit changed();
     });

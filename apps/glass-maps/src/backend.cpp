@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <cmath>
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
@@ -154,9 +155,9 @@ void MapsBackend::save() const {
 bool MapsBackend::validate(const QString& name, double lat, double lon) {
     if (name.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the pin a name first.");
-    } else if (lat < -90.0 || lat > 90.0) {
+    } else if (!std::isfinite(lat) || lat < -90.0 || lat > 90.0) {
         m_error = QStringLiteral("Latitude must be between -90 and 90.");
-    } else if (lon < -180.0 || lon > 180.0) {
+    } else if (!std::isfinite(lon) || lon < -180.0 || lon > 180.0) {
         m_error = QStringLiteral("Longitude must be between -180 and 180.");
     } else {
         m_error.clear();
@@ -200,7 +201,11 @@ void MapsBackend::removePin(int index) {
 }
 
 void MapsBackend::openPin(int index) {
-    if (index < 0 || index >= m_pins.size()) return;
+    if (index < 0 || index >= m_pins.size()) {
+        m_error = QStringLiteral("Select a pin first.");
+        emit changed();
+        return;
+    }
     QVariantMap p = m_pins.at(index).toMap();
     QString lat = QString::number(p.value(QStringLiteral("lat")).toDouble(), 'f', 6);
     QString lon = QString::number(p.value(QStringLiteral("lon")).toDouble(), 'f', 6);
@@ -212,18 +217,30 @@ void MapsBackend::openPin(int index) {
     url.setFragment(QStringLiteral("map=15/") + lat + QLatin1Char('/') + lon);
     if (!openUrlTrustedHandler(url)) {
         m_error = QStringLiteral("No browser could be opened for that pin.");
-        emit changed();
+    } else if (!m_error.isEmpty()) {
+        m_error.clear(); // success clears a stale error (F10)
+    } else {
+        return;
     }
+    emit changed();
 }
 
 void MapsBackend::openSearch(const QString& query) {
-    if (query.trimmed().isEmpty()) return;
+    if (query.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Type a place to search for first.");
+        emit changed();
+        return;
+    }
     QUrl url(QStringLiteral("https://www.openstreetmap.org/search"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("query"), query.trimmed());
     url.setQuery(q);
     if (!openUrlTrustedHandler(url)) {
         m_error = QStringLiteral("No browser could be opened for that search.");
-        emit changed();
+    } else if (!m_error.isEmpty()) {
+        m_error.clear(); // success clears a stale error (F10)
+    } else {
+        return;
     }
+    emit changed();
 }

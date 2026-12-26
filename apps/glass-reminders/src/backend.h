@@ -80,7 +80,8 @@ public:
                                    const QString& location,
                                    const QString& tags, const QString& url);
     // QA hook: GLASS_REM_STATE env (today|scheduled|all|flagged|
-    // completed|list|new) for screenshot states; empty normally.
+    // completed|list|new) for screenshot states; batch586:
+    // armed only offscreen + GLASS_SCREENSHOT, empty in prod.
     Q_INVOKABLE QString initialState() const;
     // Small UI preferences (sidebar visibility) in QSettings,
     // same shape as Text Editor's Doc.setting/setSetting.

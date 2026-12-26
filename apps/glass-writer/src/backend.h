@@ -20,9 +20,18 @@ public:
     QString home() const;
     Q_INVOKABLE QVariant readFile(const QString& path);
     Q_INVOKABLE QVariant writeFile(const QString& path, const QString& text);
+    // Save-As overwrite confirm (testing574 F2): existence probe
+    // with no recents side effect (readFile would remember()).
+    Q_INVOKABLE bool exists(const QString& path) const;
+    // Recents context menu (testing574 F7).
+    Q_INVOKABLE void removeRecent(const QString& path);
+    // Deliberate preview-link open (testing574 F12), same
+    // trusted-xdg-open + scrubbed-env shape as glass-text batch66.
+    Q_INVOKABLE QVariant openLink(const QString& link);
 signals: void changed();
 private:
     QString expand(const QString& path) const;
     void remember(const QString& path);
+    void persistRecent() const;
     QStringList m_recent;
 };

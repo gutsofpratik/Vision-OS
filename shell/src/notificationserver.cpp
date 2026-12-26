@@ -284,6 +284,10 @@ NotificationServer::AppPolicy NotificationServer::appPolicy(
     pol.badge = get(QStringLiteral("badge-app-icon"), true).toBool();
     pol.sound = get(QStringLiteral("play-sound-for-notifications"),
                     true).toBool();
+    // Bound the cache (batch601): sender-chosen app names
+    // must not grow it for the whole session. A clear is
+    // safe -- entries are re-read from the shared store.
+    if (m_policyCache.size() >= 256) m_policyCache.clear();
     m_policyCache.insert(cacheKey, pol);
     return pol;
 }
@@ -366,18 +370,35 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
                                 const QString& appIcon, const QString& summary,
                                 const QString& body, const QStringList& actions,
                                 const QVariantMap& hints, int expireTimeoutMs) {
+    // Intake caps (security batch601, glassNotifCap): every
+    // field here is sender-controlled over the session bus
+    // and then stored (100 items), rendered in banner/centre/
+    // lock QML, slugified for the per-app policy and kept as
+    // a policy-cache key. Uncapped, one Notify pinned
+    // megabytes in the shell for as long as the item lived,
+    // stripMarkup/slugify ran over the whole payload on the
+    // GUI thread, and a unique app name per Notify grew
+    // m_policyCache for the whole session. Caps are generous
+    // vs real senders (mail/chat previews fit easily) and
+    // truncate before any processing; normal notifications
+    // pass through verbatim.
     Item item;
-    item.app = appName.isEmpty() ? QStringLiteral("Unknown app") : appName;
-    item.icon = appIcon;
-    item.summary = stripMarkup(summary);
-    item.body = stripMarkup(body);
-    for (int i = 0; i + 1 < actions.size(); i += 2)
-        item.actions.append(QVariantMap{{QStringLiteral("key"), actions[i]},
-                                        {QStringLiteral("label"), actions[i + 1]}});
+    item.app = appName.isEmpty() ? QStringLiteral("Unknown app")
+                                 : appName.left(128);
+    item.icon = appIcon.left(512);
+    item.summary = stripMarkup(summary.left(512));
+    item.body = stripMarkup(body.left(4096));
+    for (int i = 0; i + 1 < actions.size()
+                    && item.actions.size() < 8; i += 2)
+        item.actions.append(QVariantMap{
+            {QStringLiteral("key"), actions[i].left(128)},
+            {QStringLiteral("label"), actions[i + 1].left(128)}});
     item.urgency = qBound(0, hints.value(QStringLiteral("urgency"), 1).toInt(), 2);
     item.resident = hints.value(QStringLiteral("resident"), false).toBool();
-    item.category = hints.value(QStringLiteral("category")).toString();
-    item.desktopEntry = hints.value(QStringLiteral("desktop-entry")).toString();
+    item.category = hints.value(QStringLiteral("category"))
+                        .toString().left(128);
+    item.desktopEntry = hints.value(QStringLiteral("desktop-entry"))
+                            .toString().left(256);
     item.timeSensitive =
         hints.value(QStringLiteral("x-vision-time-sensitive"), false).toBool();
     item.createdMs = QDateTime::currentMSecsSinceEpoch();

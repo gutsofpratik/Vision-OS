@@ -36,6 +36,16 @@ if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
   export -n SHELLOPTS BASHOPTS 2>/dev/null || true
   unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN GLASS_KERNEL_CMDLINE
   unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED
+  # VM/software-GL stand-down overrides (security batch581):
+  # GLASS_VM_EFFECTS=1 / GLASS_CANVAS_BACKDROP=1 were honoured
+  # from the leaked session env (environment.d is
+  # user-writable), forcing KWin blur/glass/contrast, GL
+  # rendering and the in-scene Canvas backdrop back on in a
+  # VM -- the documented recapture/CPU storm that starves
+  # panels and trips the shell heartbeat kill loop. The
+  # stand-down is a safety floor, not a user pref: only the
+  # harness opt-in may lift it.
+  unset GLASS_VM_EFFECTS GLASS_CANVAS_BACKDROP
 fi
 
 # KWin/konsole resolved absolute under the pinned PATH;
@@ -105,10 +115,13 @@ echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr 
 # here. Disable the backdrop trio in the USER kwinrc (the
 # /etc/xdg defaults stay real-GPU-correct) before exec'ing
 # KWin: no paint chain, no repaint expansion, no heartbeat
-# race. GLASS_VM_EFFECTS=1 opts back in (QA). Driver list
-# matches shell softwareGlass()/main.cpp exactly.
+# race. GLASS_VM_EFFECTS=1 opts back in only under the
+# test harness (security batch581; scrubbed above in
+# production). Driver list matches shell
+# softwareGlass()/main.cpp exactly.
 glass_vm_effects_off() {
-  [[ "${GLASS_VM_EFFECTS:-}" == "1" ]] && return 0
+  [[ "${GLASS_SESSION_TEST_HARNESS:-}" == "1" \
+        && "${GLASS_VM_EFFECTS:-}" == "1" ]] && return 0
   local drm_dir="/sys/class/drm"
   if [[ "${GLASS_SESSION_TEST_HARNESS:-}" == "1" \
         && -n "${GLASS_DRM_DIR:-}" ]]; then

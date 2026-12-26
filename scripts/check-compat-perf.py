@@ -53,6 +53,16 @@ for drv in ("vmwgfx", "bochs-drm", "virtio-pci", "simpledrm",
             "vboxvideo", "qxl", "cirrus"):
     check(f"VM driver {drv} covered", drv in fn)
 check("opt-out GLASS_VM_EFFECTS=1", "GLASS_VM_EFFECTS" in fn)
+# security batch581: opt-out is harness-only, scrubbed in
+# production; Canvas force in shell is harness-only too.
+check("vm-effects opt-out harness-gated (batch581)",
+      "GLASS_SESSION_TEST_HARNESS" in fn.split("GLASS_VM_EFFECTS")[0][-200:]
+      and "unset GLASS_VM_EFFECTS GLASS_CANVAS_BACKDROP" in session)
+_main581 = read("shell/src/main.cpp")
+_prefs581 = read("shell/src/shellprefs.h")
+check("canvas backdrop force harness-gated (batch581)",
+      "GLASS_SHELL_TEST_HARNESS" in _main581
+      and "GLASS_SHELL_TEST_HARNESS" in _prefs581)
 check("drm override gated on test harness",
       "GLASS_SESSION_TEST_HARNESS" in fn and "GLASS_DRM_DIR" in fn)
 check("atomic tmp+mv kwinrc write", "mktemp" in fn and "mv -f" in fn)
@@ -83,7 +93,11 @@ def run_fn(driver=None, kwinrc=None, extra_env=None, xdg=True):
         else:
             env.pop("XDG_CONFIG_HOME", None)
         if extra_env:
-            env.update(extra_env)
+            for k, v in extra_env.items():
+                if v is None:
+                    env.pop(k, None)
+                else:
+                    env[k] = v
         script = fn + "\nglass_vm_effects_off\n"
         r = subprocess.run(["bash", "-c", script], env=env,
                            capture_output=True, text=True, timeout=30)
@@ -126,10 +140,21 @@ check("amdgpu: untouched", "blurEnabled=true" in out)
 out = run_fn(None, "[Plugins]\nblurEnabled=true\n")
 check("no card: untouched", "blurEnabled=true" in out)
 
-# Opt-out wins even on VM driver.
+# Opt-out wins even on VM driver (harness opt-in, run_fn
+# sets GLASS_SESSION_TEST_HARNESS=1).
 out = run_fn("vmwgfx", "[Plugins]\nblurEnabled=true\n",
              {"GLASS_VM_EFFECTS": "1"})
 check("opt-out: untouched", "blurEnabled=true" in out)
+
+# Leaked opt-out WITHOUT harness (security batch581):
+# software-GL path must still disable the trio.
+out = run_fn("i915", "[Plugins]\nblurEnabled=true\n",
+             {"LIBGL_ALWAYS_SOFTWARE": "1",
+              "GLASS_VM_EFFECTS": "1",
+              "GLASS_SESSION_TEST_HARNESS": None,
+              "GLASS_DRM_DIR": None})
+check("leaked opt-out ignored without harness (batch581)",
+      "blurEnabled=false" in out)
 
 # Software GL forced by env behind a real-GPU driver name:
 # same stand-down (window-move crash audit Dec 23).

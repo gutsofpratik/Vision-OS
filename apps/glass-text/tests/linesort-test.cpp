@@ -48,6 +48,26 @@ int main(int argc, char** argv) {
     check(applied(zeros, r) == QStringLiteral("a01a\na1a\na1b"),
           "a01 and a1 tie on value, following text decides, stable");
 
+    // Non-ASCII decimal digits compare by value too, not by
+    // code point: Arabic-Indic two (U+0662) sorts before 3,
+    // and a leading Arabic-Indic zero (U+0660) is a zero.
+    const QString arabic = QStringLiteral(
+        "item3\nitem\u0662\nitem10");
+    r = sortLines(arabic, 0, 0, false);
+    check(applied(arabic, r)
+              == QStringLiteral("item\u0662\nitem3\nitem10"),
+          "Arabic-Indic digit sorts by value, not code point");
+    const QString arabicZero = QStringLiteral(
+        "x2b\nx\u0660\u0662a");
+    r = sortLines(arabicZero, 0, 0, false);
+    check(applied(arabicZero, r)
+              == QStringLiteral("x\u0660\u0662a\nx2b"),
+          "leading non-ASCII zero ties on value, text decides");
+    r = sortLines(arabic, 0, 0, true);
+    check(applied(arabic, r)
+              == QStringLiteral("item10\nitem3\nitem\u0662"),
+          "Arabic-Indic digit descending by value");
+
     // Stability: equal-folded lines keep input order ascending
     // AND descending (descending is not a plain reversal).
     const QString dup = QStringLiteral("b\nA\na\nB");

@@ -108,10 +108,13 @@ int main(int argc, char* argv[]) {
     // of every layer-shell surface starves panel loads.
     // On VM/software drivers use Qt's software RHI backend
     // (raster 2D, no llvmpipe pool/textures); real GPUs
-    // keep GL. GLASS_CANVAS_BACKDROP=1 forces GL (QA),
-    // an explicit QT_QUICK_BACKEND always wins.
+    // keep GL. GLASS_CANVAS_BACKDROP=1 forces GL only
+    // under the test harness (security batch581: leaked
+    // session env must not lift the software-GL safety
+    // floor), an explicit QT_QUICK_BACKEND always wins.
     if (qgetenv("QT_QUICK_BACKEND").isEmpty()
-            && qgetenv("GLASS_CANVAS_BACKDROP") != "1") {
+            && !(qgetenv("GLASS_SHELL_TEST_HARNESS") == "1"
+                 && qgetenv("GLASS_CANVAS_BACKDROP") == "1")) {
         bool vm = qgetenv("LIBGL_ALWAYS_SOFTWARE") == "1";
         static const QStringList vmDrivers{
             QStringLiteral("vmwgfx"), QStringLiteral("bochs-drm"),

@@ -1,6 +1,8 @@
 #include "backend.h"
+#include <QClipboard>
 #include <QDateTime>
 #include <QDir>
+#include <QGuiApplication>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
@@ -48,6 +50,25 @@ QString trustedRecorderTool() {
         }
     return QString();
 }
+QString trustedTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_RECORDER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
 QProcessEnvironment scrubbedEnvironment() {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
@@ -88,7 +109,7 @@ QProcessEnvironment scrubbedEnvironment() {
 
 RecorderBackend::RecorderBackend(QObject* parent) : QObject(parent) {
     m_tool = trustedRecorderTool();
-    refresh();
+    refreshList();
 }
 RecorderBackend::~RecorderBackend() {
     // Quitting mid-recording must not leave the tool holding
@@ -154,6 +175,13 @@ QString cleanName(const QFileInfo& fi) {
 } // namespace
 
 void RecorderBackend::refresh() {
+    // User Refresh: re-probe the backend (installed after
+    // launch must appear, F8) and drop any stale error.
+    m_tool = trustedRecorderTool();
+    m_error.clear();
+    refreshList();
+}
+void RecorderBackend::refreshList() {
     m_recordings.clear();
     QList<QFileInfo> found;
     int scanned = 0;
@@ -162,6 +190,7 @@ void RecorderBackend::refresh() {
     while (it.hasNext()) {
         if (++scanned > kMaxScannedEntries
             || found.size() >= kMaxRecordings) {
+            {QStringLiteral("sizeBytes"), fi.size()},
             truncated = true;
             break;
         }
@@ -259,7 +288,7 @@ void RecorderBackend::startRecording() {
         // empty -- do not list a memo that was never recorded.
         if (QFileInfo(currentPath).size() == 0)
             QFile::remove(currentPath);
-        refresh();
+        refreshList();
         m_recording = false;
         m_stopRequested = false;
         m_proc = nullptr;
@@ -298,7 +327,7 @@ void RecorderBackend::startRecording() {
             m_error = QStringLiteral("Recorder stopped on its own before you pressed stop. Partial recording kept in ")
                 + folder()
                 + QStringLiteral(" — it may be incomplete.");
-        refresh();
+        refreshList();
     });
     QStringList args;
     if (m_tool.endsWith(QStringLiteral("arecord")))
@@ -342,7 +371,7 @@ void RecorderBackend::removeRecording(const QString& path) {
         m_error = QStringLiteral("Could not delete ")
             + QFileInfo(clean).fileName()
             + QStringLiteral(": it is not in ") + folder() + QLatin1Char('.');
-        refresh();
+        refreshList();
         return;
     }
     // A refresh mid-recording lists the in-progress memo;
@@ -351,12 +380,73 @@ void RecorderBackend::removeRecording(const QString& path) {
     if (m_recording && clean == QDir::cleanPath(m_currentPath)) {
         m_error = QStringLiteral("That recording is still in progress. "
                                  "Stop it before deleting it.");
-        refresh();
+        refreshList();
         return;
     }
     if (QFile::remove(clean))
         m_error.clear(); // a stale error must not outlive success
     else
         m_error = QStringLiteral("Could not delete ") + QFileInfo(clean).fileName();
-    refresh();
+    refreshList();
+}
+
+bool RecorderBackend::inFolder(const QString& path,
+                               QString& clean) const {
+    clean = QDir::cleanPath(path);
+    return clean.startsWith(QDir::cleanPath(folder())
+                            + QLatin1Char('/'));
+}
+void RecorderBackend::openRecording(const QString& path) {
+    QString clean;
+    if (!inFolder(path, clean) || !QFileInfo(clean).isFile()) {
+        m_error = QStringLiteral("Could not open ")
+            + QFileInfo(clean).fileName()
+            + QStringLiteral(": it is not a recording in ")
+            + folder() + QLatin1Char('.');
+        refreshList();
+        return;
+    }
+    const QString exe = trustedTool(QStringLiteral("xdg-open"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({clean});
+    proc.setProcessEnvironment(scrubbedEnvironment());
+    if (exe.isEmpty() || !proc.startDetached()) {
+        m_error = QStringLiteral("No app answered to open ")
+            + QFileInfo(clean).fileName() + QLatin1Char('.');
+        refreshList();
+        return;
+    }
+    m_error.clear();
+    emit changed();
+}
+void RecorderBackend::revealRecording(const QString& path) {
+    QString clean;
+    if (!inFolder(path, clean)) {
+        m_error = QStringLiteral("Could not reveal ")
+            + QFileInfo(clean).fileName()
+            + QStringLiteral(": it is not in ") + folder()
+            + QLatin1Char('.');
+        refreshList();
+        return;
+    }
+    const QString exe = trustedTool(QStringLiteral("xdg-open"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({folder()});
+    proc.setProcessEnvironment(scrubbedEnvironment());
+    if (exe.isEmpty() || !proc.startDetached()) {
+        m_error = QStringLiteral("No file manager answered to "
+                                 "reveal the recordings folder.");
+        refreshList();
+        return;
+    }
+    m_error.clear();
+    emit changed();
+}
+void RecorderBackend::copyPath(const QString& path) {
+    QString clean;
+    if (!inFolder(path, clean)) return;
+    if (QClipboard* clipboard = QGuiApplication::clipboard())
+        clipboard->setText(clean);
 }

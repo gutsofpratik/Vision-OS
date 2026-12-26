@@ -240,9 +240,16 @@ inline QStringList identifierWords(const QString& in) {
             if (!cur.isEmpty()) { words.append(cur); cur.clear(); }
             continue;
         }
-        // camelCase hump: lower/digit followed by upper.
+        // camelCase hump: lower/digit followed by upper. An
+        // acronym run also ends before the capital that starts
+        // the next word (XMLHttp -> XML + Http): upper followed
+        // by lower, with an upper already in the current word.
+        const bool acronymEnd = !cur.isEmpty()
+            && cur.back().isUpper()
+            && i + 1 < in.size() && in[i + 1].isLower();
         if (!cur.isEmpty() && c.isUpper()
-            && (cur.back().isLower() || cur.back().isDigit())) {
+            && (cur.back().isLower() || cur.back().isDigit()
+                || acronymEnd)) {
             words.append(cur);
             cur.clear();
         }

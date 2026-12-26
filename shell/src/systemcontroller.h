@@ -758,6 +758,14 @@ private:
     QProcess* m_dictProc = nullptr; // pw-record, then whisper-cli
     bool m_voiceMode = false;  // recording is a voice command
     bool m_dictStopRequested = false; // user stop, not a crash
+    // Dictation bounds (security batch596): recording cap +
+    // transcription watchdog, mirroring Translate dictation
+    // (60 s record cap, 5 min transcribe timeout). Without
+    // them a forgotten mic stayed live while pw-record grew
+    // the tmpfs wav without bound, and a hung whisper-cli
+    // wedged Transcribing forever.
+    QTimer m_dictCapTimer;
+    QTimer m_dictTranscribeTimer;
     QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
     int m_capsPolls=0;
     // fn/Control watcher: own fds (keyboards with fn or Control

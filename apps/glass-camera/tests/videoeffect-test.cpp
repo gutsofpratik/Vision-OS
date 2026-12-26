@@ -111,7 +111,8 @@ int main(int argc, char** argv) {
         QStringLiteral("/in/.Clip Mono.effect-part.mp4"),
         QStringLiteral("mono"));
     check(args.contains(QStringLiteral("-vf"))
-              && args.contains(QStringLiteral("hue=s=0"))
+              && args.join(QLatin1Char(' ')).contains(
+                     QStringLiteral("hue=s=0"))
               && args.contains(QStringLiteral("libx264"))
               && args.contains(QStringLiteral("aac"))
               && args.contains(QStringLiteral("0:a?"))
@@ -128,6 +129,15 @@ int main(int argc, char** argv) {
               && webm.contains(QStringLiteral("libopus"))
               && !webm.contains(QStringLiteral("libx264")),
           "webm args: VP9/Opus");
+    // Odd-dimension sources: libx264/yuv420p refuses a width or
+    // height not divisible by 2, so the H.264 chain pads up to
+    // even (no pixel lost); VP9 takes odd sizes as-is.
+    check(args.join(QLatin1Char(' ')).contains(
+              QStringLiteral("pad=ceil(iw/2)*2:ceil(ih/2)*2")),
+          "mp4 args pad odd dimensions to even for x264");
+    check(!webm.join(QLatin1Char(' ')).contains(
+              QStringLiteral("pad=ceil")),
+          "webm args need no even pad");
     check(summaryText(QStringLiteral("Clip Mono.mp4"),
                       QStringLiteral("mono"))
               .contains(QStringLiteral("re-encoded")),
@@ -233,6 +243,32 @@ int main(int argc, char** argv) {
         const int jrc = run(ffmpeg, ffmpegArgs(
             junk, jout, QStringLiteral("mono")));
         check(jrc != 0, "junk input: ffmpeg refuses (nonzero)");
+        // Odd dimensions (65x65): x264/yuv420p alone refuses
+        // ("width not divisible by 2"); the padded chain lands.
+        const QString odd = dir.path()
+            + QStringLiteral("/odd.mp4");
+        const int ogen = run(ffmpeg, {
+            QStringLiteral("-nostdin"),
+            QStringLiteral("-hide_banner"),
+            QStringLiteral("-loglevel"), QStringLiteral("error"),
+            QStringLiteral("-f"), QStringLiteral("lavfi"),
+            QStringLiteral("-i"),
+            QStringLiteral("color=c=0xC86432:size=65x65:"
+                           "duration=1:rate=10"),
+            QStringLiteral("-c:v"), QStringLiteral("libx264"),
+            QStringLiteral("-pix_fmt"), QStringLiteral("yuv444p"),
+            QStringLiteral("-y"), odd});
+        const QString oddOut = dir.path()
+            + QStringLiteral("/.odd Mono.effect-part.mp4");
+        const int orc = ogen == 0
+            ? run(ffmpeg, ffmpegArgs(odd, oddOut,
+                                     QStringLiteral("mono")))
+            : -1;
+        int orr = 0, og = 0, ob = 0;
+        check(orc == 0 && QFileInfo(oddOut).size() > 0
+                  && firstPixel(ffmpeg, oddOut, orr, og, ob)
+                  && qAbs(orr - og) <= 3 && qAbs(og - ob) <= 3,
+              "odd-dimension mono export lands, grey pixels");
     }
 
     std::printf(failures ? "VIDEOEFFECT TEST FAILURES: %d\n"

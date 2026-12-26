@@ -25,6 +25,12 @@ public:
     // Normalises input to a URL (bare host -> https, otherwise a
     // DuckDuckGo search), records history, opens externally.
     Q_INVOKABLE QString openInput(const QString& input);
+    // batch617: shared Go/Share/Bookmark normalisation + row edits.
+    Q_INVOKABLE QString normalizeInput(const QString& input) const;
+    Q_INVOKABLE void updateBookmark(const QString& id,
+                                    const QString& title);
+    Q_INVOKABLE void removeHistory(const QString& id);
+    Q_INVOKABLE void newWindow();
     Q_INVOKABLE void addBookmark(const QString& title, const QString& url);
     Q_INVOKABLE void removeBookmark(const QString& id);
     Q_INVOKABLE void clearHistory();

@@ -21,4 +21,8 @@ public:
     Q_INVOKABLE QVariant saveFile(const QString& path, const QVariantList& cells,
                                      int cols, int rows) const;
     Q_INVOKABLE QVariant loadFile(const QString& path, int cols, int rows) const;
+    Q_INVOKABLE QString canonicalPath(const QString& path) const;
+    Q_INVOKABLE bool fileExists(const QString& path) const;
+    Q_INVOKABLE void copyText(const QString& text) const;
+    Q_INVOKABLE QString clipboardText() const;
 };

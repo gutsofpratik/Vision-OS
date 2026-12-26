@@ -637,6 +637,74 @@ int main(int argc, char** argv) {
     expect(persistentAlive,
            "expire_timeout=0 banner outlives default window");
 
+    // Notify intake caps (security batch601): a session-bus
+    // sender's fields are stored/rendered by the shell, so
+    // app/icon/summary/body/actions/category/desktop-entry
+    // must be bounded at intake -- the 100-item centre cap
+    // alone lets one Notify pin megabytes in the shell (and
+    // a unique app name per Notify grows the policy cache
+    // for the whole session).
+    {
+        QStringList manyActions;
+        for (int i = 0; i < 40; ++i)
+            manyActions << QStringLiteral("key%1").arg(i)
+                        + QString(500, QLatin1Char('k'))
+                        << QString(500, QLatin1Char('l'));
+        server.notify(QString(5000, QLatin1Char('a')), 0,
+                      QString(5000, QLatin1Char('i')),
+                      QString(5000, QLatin1Char('s')),
+                      QString(50000, QLatin1Char('b')),
+                      manyActions,
+                      {{"urgency", 1},
+                       {"category", QString(5000, QLatin1Char('c'))},
+                       {"desktop-entry",
+                        QString(5000, QLatin1Char('d'))}},
+                      -1);
+        QVariantMap capped;
+        for (const QVariant& v : server.items())
+            if (v.toMap().value("app").toString().startsWith(
+                    QStringLiteral("aaa")))
+                capped = v.toMap();
+        expect(!capped.isEmpty(), "oversize notification stored");
+        expect(capped.value("app").toString().size() <= 128,
+               "notification app name capped at intake");
+        expect(capped.value("icon").toString().size() <= 512,
+               "notification icon capped at intake");
+        expect(capped.value("summary").toString().size() <= 512,
+               "notification summary capped at intake");
+        expect(capped.value("body").toString().size() <= 4096,
+               "notification body capped at intake");
+        const QVariantList cappedActions =
+            capped.value("actions").toList();
+        expect(cappedActions.size() <= 8,
+               "notification actions capped at intake");
+        bool actionFieldsCapped = true;
+        for (const QVariant& a : cappedActions) {
+            const QVariantMap am = a.toMap();
+            if (am.value("key").toString().size() > 128
+                || am.value("label").toString().size() > 128)
+                actionFieldsCapped = false;
+        }
+        expect(actionFieldsCapped,
+               "notification action key/label capped at intake");
+        // A normal notification still arrives verbatim.
+        server.notify("Mail", 0, "mail-icon", "Normal subject",
+                      "Normal body",
+                      {"default", "Open", "archive", "Archive"},
+                      {{"urgency", 1}}, -1);
+        bool normalIntact = false;
+        for (const QVariant& v : server.items()) {
+            const QVariantMap m = v.toMap();
+            if (m.value("summary").toString() == "Normal subject")
+                normalIntact =
+                    m.value("app").toString() == "Mail"
+                    && m.value("body").toString() == "Normal body"
+                    && m.value("actions").toList().size() == 2;
+        }
+        expect(normalIntact,
+               "normal notification unchanged by intake caps");
+    }
+
     // Login-item banner on new autostart entry.
     const int before = server.count();
     writeFile(conf + "/autostart/newthing.desktop",
@@ -1514,6 +1582,61 @@ int main(int argc, char** argv) {
         settleDictation();
         expect(sys.dictationStatus().contains("hello world"),
                "dictation user stop: transcript delivered");
+        // Recording cap + transcription watchdog (security
+        // batch596): shell dictation/voice recording had no
+        // duration cap (Translate caps at 60 s) -- a forgotten
+        // mic stayed live and pw-record grew the tmpfs wav
+        // without bound, and a hung whisper-cli wedged
+        // Transcribing forever. The cap auto-stops like a user
+        // stop (transcript still delivered); the watchdog
+        // kills only the recogniser, honest timed-out status,
+        // wav removed. Timers are found by objectName and
+        // shortened here; production intervals are asserted.
+        auto dictTimer = [&](const char* name) -> QTimer* {
+            for (QTimer* t : sys.findChildren<QTimer*>())
+                if (t->objectName() == QLatin1String(name))
+                    return t;
+            return nullptr;
+        };
+        fakeTool("pw-record",
+                 "#!/bin/sh\nprintf wav > \"$5\"\nexec sleep 5\n");
+        fakeTool("whisper-cli",
+                 "#!/bin/sh\necho capped words\nexit 0\n");
+        expect(sys.dictationToggle()
+                   && sys.dictationState() == "recording",
+               "dictation cap: recording");
+        QTimer* cap = dictTimer("glassDictationCap");
+        expect(cap && cap->isActive() && cap->interval() == 60000,
+               "dictation cap: 60s timer armed");
+        spin(300); // fake recorder writes its wav first
+        if (cap) cap->start(200);
+        settleDictation();
+        expect(sys.dictationState() != "recording"
+                   && sys.dictationStatus().contains("capped words"),
+               "dictation cap: auto-stop delivers transcript");
+        fakeTool("pw-record",
+                 "#!/bin/sh\nprintf wav > \"$5\"\nexit 0\n");
+        fakeTool("whisper-cli", "#!/bin/sh\nexec sleep 5\n");
+        expect(sys.dictationToggle(),
+               "dictation watchdog: record starts");
+        for (int i = 0; i < 300
+                 && sys.dictationState() != "transcribing"; ++i) {
+            QCoreApplication::processEvents();
+            QThread::msleep(10);
+        }
+        expect(sys.dictationState() == "transcribing",
+               "dictation watchdog: transcribing");
+        QTimer* watch =
+            dictTimer("glassDictationTranscribeTimeout");
+        expect(watch && watch->isActive()
+                   && watch->interval() == 300000,
+               "dictation watchdog: 5min timer armed");
+        if (watch) watch->start(200);
+        settleDictation();
+        expect(sys.dictationState() == "unavailable"
+                   && sys.dictationStatus().contains("timed out")
+                   && !QFile::exists(staleWav),
+               "dictation watchdog: timed out, wav removed");
         // Trusted dictation tools (security batch57): pw-record
         // captures the mic, whisper-cli receives the speech and
         // wtype injects keystrokes, so none may be PATH-resolved

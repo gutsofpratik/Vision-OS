@@ -8,4 +8,5 @@
   <project_license>GPL-3.0-or-later</project_license>
   <description><p>macOS-style guided installer: disk, account, time zone, summary, progress. Dry-run by default.</p></description>
   <launchable type="desktop-id">org.glassos.Installer.desktop</launchable>
+  <icon type="stock">org.glassos.Installer</icon>
 </component>

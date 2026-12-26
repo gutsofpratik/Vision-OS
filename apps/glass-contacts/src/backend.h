@@ -21,6 +21,7 @@ public:
         const QString& email, const QString& phone, const QString& org,
         const QString& notes);
     Q_INVOKABLE void removeContact(const QString& id);
+    Q_INVOKABLE void clearError();
 signals: void changed();
 private:
     void persist();

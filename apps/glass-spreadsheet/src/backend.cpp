@@ -7,6 +7,8 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <cmath>
 #include <functional>
 
@@ -54,12 +56,14 @@ struct Grid {
                     }
                     return v;
                 }
+                // F8: percent postfix on any factor: =50%, =A1%, =(1+1)%.
+                double pct(double v) { while (err.isEmpty() && eat(QLatin1Char('%'))) v /= 100.0; return v; }
                 double term() {
-                    double v = factor();
+                    double v = pct(factor());
                     while (err.isEmpty()) {
-                        if (eat(QLatin1Char('*'))) v *= factor();
+                        if (eat(QLatin1Char('*'))) v *= pct(factor());
                         else if (eat(QLatin1Char('/'))) {
-                            double d = factor();
+                            double d = pct(factor());
                             if (err.isEmpty() && d == 0) err = QStringLiteral("#DIV/0");
                             else v /= d;
                         } else break;
@@ -81,7 +85,8 @@ struct Grid {
                     QString up = name.toUpper();
                     if ((up == QStringLiteral("SUM") || up == QStringLiteral("AVERAGE")
                          || up == QStringLiteral("MIN") || up == QStringLiteral("MAX")
-                         || up == QStringLiteral("COUNT")) && eat(QLatin1Char('('))) {
+                         || up == QStringLiteral("COUNT")
+                         || up == QStringLiteral("COUNTA")) && eat(QLatin1Char('('))) {
                         QVector<double> vals;
                         int a = -1, b = -1; int save2 = pos;
                         if (cellRef(a) && eat(QLatin1Char(':')) && cellRef(b)) {
@@ -93,8 +98,14 @@ struct Grid {
                                     int i = r * g.cols + c; QString ce;
                                     double cv = g.cellValue(i, ce);
                                     if (!ce.isEmpty()) { err = ce; return 0; }
-                                    if (g.numeric[i] || !g.raw[i].trimmed().isEmpty()) vals << cv;
-                                    else if (up == QStringLiteral("SUM")) vals << 0;
+                                    // Frontend batch592 (F8): COUNT counts
+                                    // numbers only (text was counted --
+                                    // that is COUNTA); COUNTA counts
+                                    // non-empty; SUM/AVERAGE/MIN/MAX
+                                    // aggregate numeric cells only.
+                                    if (up == QStringLiteral("COUNTA")) {
+                                        if (!g.raw[i].trimmed().isEmpty()) vals << 1;
+                                    } else if (g.numeric[i]) vals << cv;
                                 }
                         } else {
                             pos = save2; err.clear();
@@ -102,8 +113,17 @@ struct Grid {
                             while (eat(QLatin1Char(',')) || eat(QLatin1Char(';'))) vals << expr();
                         }
                         if (!eat(QLatin1Char(')'))) { err = QStringLiteral("#ERR"); return 0; }
-                        if (up == QStringLiteral("COUNT")) return vals.size();
-                        if (vals.isEmpty()) return 0;
+                        if (up == QStringLiteral("COUNT")
+                            || up == QStringLiteral("COUNTA")) return vals.size();
+                        if (vals.isEmpty()) {
+                            // F8: MIN/MAX/AVERAGE over no numbers is
+                            // not silently 0 (looked like real data).
+                            if (up != QStringLiteral("SUM"))
+                                err = up == QStringLiteral("AVERAGE")
+                                    ? QStringLiteral("#DIV/0")
+                                    : QStringLiteral("#VALUE");
+                            return 0;
+                        }
                         double acc = vals[0];
                         if (up == QStringLiteral("SUM") || up == QStringLiteral("AVERAGE")) {
                             acc = 0; for (double x : vals) acc += x;
@@ -128,6 +148,16 @@ struct Grid {
                     // Number literal
                     int start = pos;
                     while (pos < s.size() && (s[pos].isDigit() || s[pos] == QLatin1Char('.'))) ++pos;
+                    // F8: exponent literal =1e3 (plain cell already parsed it).
+                    if (pos < s.size() && (s[pos] == QLatin1Char('e') || s[pos] == QLatin1Char('E'))) {
+                        int epos = pos + 1;
+                        if (epos < s.size() && (s[epos] == QLatin1Char('+')
+                                                || s[epos] == QLatin1Char('-'))) ++epos;
+                        if (epos < s.size() && s[epos].isDigit()) {
+                            pos = epos;
+                            while (pos < s.size() && s[pos].isDigit()) ++pos;
+                        }
+                    }
                     bool ok = false;
                     double v = s.mid(start, pos - start).toDouble(&ok);
                     // Backend batch413: a non-finite literal must not
@@ -199,6 +229,11 @@ QVariant SpreadsheetBackend::saveFile(const QString& path, const QVariantList& c
     if (p.isEmpty())
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QStringLiteral("Type a path first, e.g. ~/Documents/sheet.csv or .json")}};
+    if (!p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)
+        && !p.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive))
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("Use a .csv or .json path so the format is explicit.")}};
     if (!QFileInfo(p).absoluteDir().exists())
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"), QStringLiteral("Folder does not exist: ")
@@ -266,7 +301,13 @@ QVariant SpreadsheetBackend::loadFile(const QString& path, int cols, int rows) c
         return QVariantMap{{QStringLiteral("ok"), false},
                 {QStringLiteral("error"),
                  QStringLiteral("That sheet is over the 2 MB limit and was not opened.")}};
+    if (!p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)
+        && !p.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive))
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"),
+                 QStringLiteral("Use a .csv or .json path so the format is explicit.")}};
     QStringList flat(cols * rows, QString());
+    bool truncated = false;
     if (p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
         QJsonParseError err;
         QJsonDocument doc = QJsonDocument::fromJson(data, &err);
@@ -274,6 +315,10 @@ QVariant SpreadsheetBackend::loadFile(const QString& path, int cols, int rows) c
             return QVariantMap{{QStringLiteral("ok"), false},
                     {QStringLiteral("error"), QStringLiteral("That .json file is not a saved sheet.")}};
         QJsonArray arr = doc.object().value(QStringLiteral("cells")).toArray();
+        // F9: honour declared cols/rows enough to report truncation.
+        truncated = arr.size() > cols * rows
+            || doc.object().value(QStringLiteral("cols")).toInt(cols) > cols
+            || doc.object().value(QStringLiteral("rows")).toInt(rows) > rows;
         for (int i = 0; i < qMin(int(arr.size()), cols * rows); ++i)
             flat[i] = arr[i].toString();
     } else {
@@ -294,11 +339,28 @@ QVariant SpreadsheetBackend::loadFile(const QString& path, int cols, int rows) c
             } else if (ch != QLatin1Char('\r')) field += ch;
         }
         if (!field.isEmpty() || !row.isEmpty()) { row << field; grid << row; }
+        truncated = grid.size() > rows;
+        for (const QStringList& gr : grid) if (gr.size() > cols) truncated = true;
         for (int r = 0; r < qMin(int(grid.size()), rows); ++r)
             for (int c = 0; c < qMin(int(grid[r].size()), cols); ++c)
                 flat[r * cols + c] = grid[r][c];
     }
     QVariantList cells; for (const QString& s : flat) cells << s;
     return QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), p},
-            {QStringLiteral("cells"), cells}, {QStringLiteral("error"), QString()}};
+            {QStringLiteral("cells"), cells}, {QStringLiteral("truncated"), truncated},
+            {QStringLiteral("error"), QString()}};
+}
+
+// Frontend batch592 (F3/F6): overwrite-confirm probe + cell clipboard.
+QString SpreadsheetBackend::canonicalPath(const QString& path) const {
+    return expandPath(path);
+}
+bool SpreadsheetBackend::fileExists(const QString& path) const {
+    return QFileInfo::exists(expandPath(path));
+}
+void SpreadsheetBackend::copyText(const QString& text) const {
+    if (QGuiApplication::clipboard()) QGuiApplication::clipboard()->setText(text);
+}
+QString SpreadsheetBackend::clipboardText() const {
+    return QGuiApplication::clipboard() ? QGuiApplication::clipboard()->text() : QString();
 }

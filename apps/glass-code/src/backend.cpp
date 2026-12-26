@@ -74,6 +74,11 @@ void CodeBackend::remember(const QString& path) {
     emit changed();
 }
 QVariant CodeBackend::readFile(const QString& path) {
+    // Empty check BEFORE expand(): cleanPath("") is ".", which
+    // used to swallow the friendly error (frontend602 F7).
+    if (path.trimmed().isEmpty())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("Type a file path first, e.g. ~/code/main.py")}};
     QString p = expand(path);
     QFileInfo fi(p);
     if (!fi.isFile())
@@ -92,10 +97,10 @@ QVariant CodeBackend::readFile(const QString& path) {
             {QStringLiteral("text"), text}, {QStringLiteral("error"), QString()}};
 }
 QVariant CodeBackend::writeFile(const QString& path, const QString& text) {
-    QString p = expand(path);
-    if (p.isEmpty())
+    if (path.trimmed().isEmpty())
         return QVariantMap{{QStringLiteral("ok"), false},
-                {QStringLiteral("error"), QStringLiteral("Type a file path first, e.g. ~/Documents/note.md")}};
+                {QStringLiteral("error"), QStringLiteral("Type a file path first, e.g. ~/code/main.py")}};
+    QString p = expand(path);
     QFileInfo fi(p);
     if (!fi.absoluteDir().exists())
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},

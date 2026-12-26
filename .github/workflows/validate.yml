@@ -229,6 +229,14 @@ jobs:
                   elif target in known_external:
                       if known_external[target] not in pkgs:
                           errors.append(f'{mimeapps}: {target} but {known_external[target]} not in profile')
+                      # Installed systems get the manifest closure,
+                      # not the ISO profile: handler must also ride
+                      # glass-shell depends or install-targets.
+                      shell_deps = open('packaging/glass-shell/PKGBUILD').read()
+                      targets = open('scripts/install-targets.txt').read()
+                      pkg = known_external[target]
+                      if f"'{pkg}'" not in shell_deps and pkg not in targets.split():
+                          errors.append(f'{mimeapps}: {target} but {pkg} not in install closure source')
                   else:
                       errors.append(f'{mimeapps}: unknown default {target} (add to validate map)')
           # SHIPPED (packages.yml) must equal the profile glass-* list:

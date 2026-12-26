@@ -100,6 +100,11 @@ private:
                    const QString& kind, const QString& flatpakRemote);
     void addComponent(Component c);
     void resolveIcon(Component& c) const;
+    // Screenshot rows with every image URL judged (batch611):
+    // remote must be public https (storeimageurl.h), local
+    // must canonicalise under the catalog dir or a system
+    // app-info/flatpak root. Thumbnail judged like url.
+    QVariantList shotRows(const Component& c) const;
     QList<int> candidatesFor(const QVariantMap& row) const;
 
     QList<Component> m_components;

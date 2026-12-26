@@ -134,6 +134,29 @@ int main(int argc, char** argv) {
     check(!op(QStringLiteral("   "), QStringLiteral("identifier-camel"), 1, 1)
                .ok,
           "identifier no word refused");
+    // An acronym run ends before the capital that starts the
+    // next word: XMLHttpRequest is XML + Http + Request, not
+    // XMLhttp + Request.
+    check(op(QStringLiteral("XMLHttpRequest"),
+             QStringLiteral("identifier-snake"), 0, 14)
+                  .replacement
+              == QStringLiteral("xml_http_request"),
+          "snake_case splits acronym from following word");
+    check(op(QStringLiteral("parseXMLFile"),
+             QStringLiteral("identifier-kebab"), 0, 12)
+                  .replacement
+              == QStringLiteral("parse-xml-file"),
+          "kebab-case splits trailing acronym word");
+    check(op(QStringLiteral("getHTTPResponseCode"),
+             QStringLiteral("identifier-camel"), 0, 19)
+                  .replacement
+              == QStringLiteral("getHttpResponseCode"),
+          "camelCase splits acronym from following word");
+    check(op(QStringLiteral("XMLParser"),
+             QStringLiteral("identifier-pascal"), 0, 9)
+                  .replacement
+              == QStringLiteral("XmlParser"),
+          "PascalCase splits acronym from following word");
 
     // Slugify folds accents.
     r = op(QString::fromUtf8("Héllo, Wörld! 2026"),

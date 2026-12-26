@@ -162,11 +162,16 @@ public:
     // already passes veil-only) and the KWin effect, when
     // it can paint, still adds real cross-window blur.
     // Real GPUs (i915/amdgpu/nouveau/nvidia) keep Canvas.
-    // GLASS_CANVAS_BACKDROP=0/1 forces either way (QA).
+    // GLASS_CANVAS_BACKDROP=0/1 forces either way only
+    // under the test harness (security batch581: leaked
+    // session env must not lift the software-GL safety
+    // floor and re-arm the Canvas paint storm).
     Q_INVOKABLE bool softwareGlass() const {
         static const bool v = [] {
             const QByteArray force =
-                qgetenv("GLASS_CANVAS_BACKDROP");
+                qgetenv("GLASS_SHELL_TEST_HARNESS") == "1"
+                    ? qgetenv("GLASS_CANVAS_BACKDROP")
+                    : QByteArray();
             if (force == "0") return true;
             if (force == "1") return false;
             if (qgetenv("QT_QUICK_BACKEND") == "software"

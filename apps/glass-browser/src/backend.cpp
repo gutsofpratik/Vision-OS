@@ -152,30 +152,7 @@ QString cleanTitle(const QString& raw, const QString& fallback) {
 // scrubbed (batch58/65 route); absent/unstartable is the honest
 // false, never an env-inheriting fallback. Temp fake only under
 // explicit GLASS_BROWSER_TEST_HARNESS=1; a home shadow never is.
-bool openUrlTrustedHandler(const QUrl& url) {
-    QString exe;
-    if (qEnvironmentVariable("GLASS_BROWSER_TEST_HARNESS")
-        == QStringLiteral("1")) {
-        const QString found = QStandardPaths::findExecutable(
-            QStringLiteral("xdg-open"));
-        if (!found.isEmpty()) {
-            const QString canon =
-                QFileInfo(found).canonicalFilePath();
-            if (canon.startsWith(QStringLiteral("/tmp/"))
-                || canon.startsWith(QStringLiteral("/var/tmp/"))
-                || canon.startsWith(QStringLiteral("/dev/shm/")))
-                exe = canon;
-        }
-    }
-    if (exe.isEmpty())
-        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
-                              "/usr/sbin", "/usr/bin", "/sbin",
-                              "/bin"}) {
-            const QString cand = QLatin1String(d)
-                + QStringLiteral("/xdg-open");
-            if (QFileInfo(cand).isExecutable()) { exe = cand; break; }
-        }
-    if (exe.isEmpty()) return false;
+QProcessEnvironment scrubbedEnv() {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
     for (const QString& key : env.keys())
@@ -209,10 +186,36 @@ bool openUrlTrustedHandler(const QUrl& url) {
     env.insert(QStringLiteral("PATH"), QStringLiteral(
         "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
         "/sbin:/bin"));
+    return env;
+}
+bool openUrlTrustedHandler(const QUrl& url) {
+    QString exe;
+    if (qEnvironmentVariable("GLASS_BROWSER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(
+            QStringLiteral("xdg-open"));
+        if (!found.isEmpty()) {
+            const QString canon =
+                QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                exe = canon;
+        }
+    }
+    if (exe.isEmpty())
+        for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                              "/usr/sbin", "/usr/bin", "/sbin",
+                              "/bin"}) {
+            const QString cand = QLatin1String(d)
+                + QStringLiteral("/xdg-open");
+            if (QFileInfo(cand).isExecutable()) { exe = cand; break; }
+        }
+    if (exe.isEmpty()) return false;
     QProcess proc;
     proc.setProgram(exe);
     proc.setArguments({url.toString(QUrl::FullyEncoded)});
-    proc.setProcessEnvironment(env);
+    proc.setProcessEnvironment(scrubbedEnv());
     return proc.startDetached();
 }
 } // namespace

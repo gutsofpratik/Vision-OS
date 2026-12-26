@@ -38,6 +38,18 @@ if [[ "${GLASS_SESSION_TEST_HARNESS:-}" != "1" ]]; then
   export -n SHELLOPTS BASHOPTS 2>/dev/null || true
   unset GLASS_SHELL_BIN GLASS_LOCKGUARD_BIN GLASS_KERNEL_CMDLINE
   unset GLASS_SUPERVISOR_BIN GLASS_SUPERVISOR_STAGED
+  # Watchdog timing overrides (security batch576): the BIN
+  # overrides above were ignored from the session env, but
+  # the hang/start-grace/backoff/breaker thresholds below
+  # were still honoured from it -- a leaked value
+  # (environment.d is user-writable) set START_GRACE=5 and
+  # recreated the Dec 20 slow-VM kill loop, HANG_SECS=120
+  # delayed locked-hang recovery, or BACKOFF/BREAKER at
+  # their floors turned a crash loop into a restart storm.
+  # Production always uses the tuned defaults; only the
+  # harness opt-in may shrink them.
+  unset GLASS_SHELL_HANG_SECS GLASS_SHELL_START_GRACE
+  unset GLASS_SHELL_BACKOFF_MAX GLASS_SHELL_BREAKER_SECS
 fi
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY \
   XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS XDG_SESSION_ID \

@@ -14,6 +14,10 @@ Rectangle {
     id: root
     property string label: ""; property string icon: ""
     property bool selected: false; property string badge: ""
+    // Extra label right inset for rows carrying an inline
+    // control (Voice Memos Delete) so the label elides before
+    // it instead of running underneath.
+    property int labelRightInset: 0
     property string selectedStyle: "blueSlab" // blueSlab | greyBlue | grey
     // Coloured icon chip (f-1486): set chipColor and the glyph
     // renders white inside a 24px rounded chip.
@@ -22,6 +26,7 @@ Rectangle {
     readonly property bool _slab: root.selectedStyle === "blueSlab"
     readonly property bool _accentText: root.selectedStyle === "greyBlue"
     signal clicked()
+    signal doubleClicked()
     readonly property bool isSidebarItem: true
     readonly property bool _hasIcon: root.icon.length > 0
     readonly property bool _hasBadge: root.badge.length > 0
@@ -118,12 +123,16 @@ Rectangle {
                                : root._chip ? Theme.sidebarChipLabelX
                                             : Theme.sidebarLabelX
            anchors.right: parent.right
-           anchors.rightMargin: root._hasBadge
+           anchors.rightMargin: (root._hasBadge
                                 ? badgeText.width
                                   + Theme.space10 + Theme.space8
-                                : Theme.space10
+                                : Theme.space10)
+                                + root.labelRightInset
            elide: Text.ElideRight
            anchors.verticalCenter: parent.verticalCenter
+           // Labels are names, never markup (testing574 F13: a
+           // file named "<b>bold</b> note.md" rendered bold).
+           textFormat: Text.PlainText
            text: root.label
            color: !root.enabled ? Theme.disabledText
                 : root.selected && root._slab ? Theme.accentInk
@@ -156,6 +165,9 @@ Rectangle {
                 const p = root.mapToItem(null, mouse.x, mouse.y)
                 root.rightClicked(p.x, p.y)
             } else root.clicked()
+        }
+        onDoubleClicked: mouse => {
+            if (mouse.button === Qt.LeftButton) root.doubleClicked()
         } }
     Accessible.role: Accessible.ListItem; Accessible.name: root.label
     Accessible.selected: root.selected; Accessible.focusable: true

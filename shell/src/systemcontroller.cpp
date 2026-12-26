@@ -1,4 +1,5 @@
 #include "systemcontroller.h"
+#include "clipboardconceal.h"
 #include "paneldata.h"
 #include "glasswallpaper.h"
 #include "lockstate.h"
@@ -6,6 +7,7 @@
 #include <QCoreApplication>
 #include <QStandardPaths>
 #include <QClipboard>
+#include <QMimeData>
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -105,6 +107,52 @@ SystemController::SystemController(QObject* p):QObject(p){
             &SystemController::reassertLockMarker);
     m_markerTimer.setTimerType(Qt::VeryCoarseTimer);
     m_markerTimer.start(1000);
+    m_dictCapTimer.setParent(this);
+    m_dictCapTimer.setObjectName(
+        QStringLiteral("glassDictationCap"));
+    m_dictCapTimer.setSingleShot(true);
+    m_dictCapTimer.setInterval(60000);
+    connect(&m_dictCapTimer, &QTimer::timeout, this, [this] {
+        // Cap reached: stop exactly like a user stop, so the
+        // minute already spoken is still transcribed/typed.
+        if (m_dictState != QLatin1String("recording")
+                || !m_dictProc)
+            return;
+        m_dictStopRequested = true;
+        QProcess* rec = m_dictProc;
+        rec->terminate(); // pw-record finalises the wav
+        // A recorder ignoring SIGTERM must not keep the mic
+        // (or the growing wav) alive past the cap.
+        QTimer::singleShot(3000, this, [this, rec] {
+            if (m_dictProc == rec
+                    && m_dictState == QLatin1String("recording")
+                    && rec->state() != QProcess::NotRunning)
+                rec->kill();
+        });
+    });
+    m_dictTranscribeTimer.setParent(this);
+    m_dictTranscribeTimer.setObjectName(
+        QStringLiteral("glassDictationTranscribeTimeout"));
+    m_dictTranscribeTimer.setSingleShot(true);
+    m_dictTranscribeTimer.setInterval(300000);
+    connect(&m_dictTranscribeTimer, &QTimer::timeout, this,
+            [this] {
+        if (m_dictState != QLatin1String("transcribing")
+                || !m_dictProc)
+            return;
+        // Kill only the read-only recogniser; its finished
+        // handler sees itself stale (m_dictProc cleared) and
+        // must not overwrite this honest timeout status.
+        QProcess* wh = m_dictProc;
+        m_dictProc = nullptr;
+        wh->kill();
+        wh->deleteLater();
+        QFile::remove(m_dictWav);
+        m_voiceMode = false;
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Transcription timed out -- "
+                           "nothing was typed"));
+    });
     m_speakTimer.setSingleShot(true);
     m_speakTimer.setInterval(700);
     connect(&m_speakTimer, &QTimer::timeout, this,
@@ -996,6 +1044,12 @@ void SystemController::noteSelection(){
         return;
     QClipboard* clip=QGuiApplication::clipboard();
     if(!clip || !clip->supportsSelection()) return;
+    // Security batch616: a concealed selection (password
+    // manager hint / concealed / transient type) is never
+    // spoken aloud -- the marker means do not persist or
+    // broadcast this string.
+    const QMimeData* md=clip->mimeData(QClipboard::Selection);
+    if(md && glassClipboardConcealed(md->formats())) return;
     QString text=clip->text(QClipboard::Selection).trimmed();
     if(text.isEmpty() || text==m_lastSpoken) return;
     if(text.size()>500) text=text.left(500);
@@ -2507,9 +2561,35 @@ static bool clipboardHistoryEnabled(){
         && pref("search-clipboard-history");
 }
 void SystemController::noteClipboard(){
-    if(!clipboardHistoryEnabled()) return;
     QClipboard* clip=QGuiApplication::clipboard();
     if(!clip) return;
+    // Security batch616: a concealed copy (password-manager
+    // hint / concealed / transient type, clipboardconceal.h)
+    // is never archived into the persistent Search history --
+    // and it purges the same string if an earlier plain copy
+    // archived it, since the marker is the source saying this
+    // string is a secret. Runs even when history is off, so a
+    // stale entry cannot survive behind the toggle.
+    const QMimeData* md=clip->mimeData();
+    if(md && glassClipboardConcealed(md->formats())){
+        QString secret=clip->text().trimmed();
+        if(secret.size()>500) secret=secret.left(500);
+        if(secret.isEmpty()) return;
+        QStringList hist=clipboardHistory();
+        if(hist.removeAll(secret)==0) return;
+        QJsonArray arr;
+        for(const QString& h:hist) arr.append(h);
+        const QString raw=QString::fromUtf8(
+            QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        QSettings settings;
+        settings.setValue(QStringLiteral("search/clipboardHistory"),raw);
+        settings.sync();
+        m_clipboardHistoryRaw=raw;
+        m_clipboardHistoryCache=hist;
+        m_clipboardHistoryCached=true;
+        return;
+    }
+    if(!clipboardHistoryEnabled()) return;
     QString text=clip->text().trimmed();
     if(text.isEmpty()) return;
     // Verification codes AutoFill copied (or the user copied)
@@ -3782,6 +3862,7 @@ bool SystemController::startRecording(bool voice){
     connect(rec,&QProcess::finished,this,
             [this,rec](int code,QProcess::ExitStatus status){
         if(m_dictProc!=rec) return;
+        m_dictCapTimer.stop();
         if(!m_dictStopRequested
                 && (status!=QProcess::NormalExit || code!=0)){
             // Recorder died on its own (mic gone, server down):
@@ -3815,6 +3896,7 @@ bool SystemController::startRecording(bool voice){
         return false;
     }
     m_voiceMode=voice;
+    m_dictCapTimer.start(); // 60 s cap (batch596)
     setDictation(QStringLiteral("recording"),
         voice ? QStringLiteral("Listening for a command… "
                                "click Listen again to stop")
@@ -3854,6 +3936,7 @@ void SystemController::finishDictation(){
         [this,wh](QProcess::ProcessError err){
             if(err!=QProcess::FailedToStart || m_dictProc!=wh)
                 return;
+            m_dictTranscribeTimer.stop();
             m_dictProc->deleteLater(); m_dictProc=nullptr;
             QFile::remove(m_dictWav);
             m_voiceMode=false;
@@ -3863,12 +3946,13 @@ void SystemController::finishDictation(){
         });
     connect(wh,&QProcess::finished,this,
         [this,wh](int code,QProcess::ExitStatus status){
-            QString text;
-            if(m_dictProc==wh){
-                text=QString::fromUtf8(
-                    wh->readAllStandardOutput()).trimmed();
-                wh->deleteLater(); m_dictProc=nullptr;
-            }
+            // Watchdog-killed (batch596): stale, the timeout
+            // status already stands; never overwrite it.
+            if(m_dictProc!=wh) return;
+            m_dictTranscribeTimer.stop();
+            QString text=QString::fromUtf8(
+                wh->readAllStandardOutput()).trimmed();
+            wh->deleteLater(); m_dictProc=nullptr;
             QFile::remove(m_dictWav);
             if(status!=QProcess::NormalExit || code!=0){
                 // Failed transcription is not empty speech:
@@ -3922,6 +4006,7 @@ void SystemController::finishDictation(){
          QStringLiteral("-f"),m_dictWav,
          QStringLiteral("-l"),lang,
          QStringLiteral("-nt"),QStringLiteral("-np")});
+    m_dictTranscribeTimer.start(); // 5 min watchdog (batch596)
 }
 // --- Voice control (Accessibility row + Shortcut check) ---
 // The transcript is a command, never typed text: a fixed,

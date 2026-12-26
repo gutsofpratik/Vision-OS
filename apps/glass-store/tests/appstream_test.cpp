@@ -93,6 +93,54 @@ int main(int argc, char** argv) {
         " </component>\n"
         "</components>\n");
 
+    // batch611: catalog-supplied image URLs reach QML Image
+    // verbatim. Hostile entries aim the Store at loopback/LAN/
+    // link-local hosts, plain http, credentialed URLs and
+    // arbitrary local files (thumbnail had no scheme check at
+    // all); legit public https + catalog-local shots must stay.
+    writeFile(overrideDir + QStringLiteral("/local-shot.png"), "png");
+    writeFile(overrideDir + QStringLiteral("/hostile.xml"),
+        "<?xml version=\"1.0\"?>\n"
+        "<components version=\"0.8\" origin=\"hostile\">\n"
+        " <component type=\"desktop-application\">\n"
+        "  <id>org.example.Hostile</id><name>Hostile</name>\n"
+        "  <summary>Hostile catalog app</summary>\n"
+        "  <icon type=\"remote\">https://127.0.0.1:8443/i.png</icon>\n"
+        "  <screenshots>\n"
+        "   <screenshot><image type=\"source\">"
+        "http://169.254.169.254/latest/meta-data/</image>"
+        "<image type=\"thumbnail\">file:///etc/passwd</image>"
+        "</screenshot>\n"
+        "   <screenshot><image type=\"source\">"
+        "https://[::1]/shot.png</image>"
+        "<image type=\"thumbnail\">https://2130706433/t.png</image>"
+        "</screenshot>\n"
+        "   <screenshot><image type=\"source\">"
+        "https://user:pass@cdn.example/shot.png</image>"
+        "<image type=\"thumbnail\">https://router.local/t.png</image>"
+        "</screenshot>\n"
+        "   <screenshot><image type=\"source\">"
+        "https://192.168.1.1/shot.png</image>"
+        "<image type=\"thumbnail\">/etc/passwd</image>"
+        "</screenshot>\n"
+        "  </screenshots>\n"
+        " </component>\n"
+        " <component type=\"desktop-application\">\n"
+        "  <id>org.example.Legit</id><name>Legit</name>\n"
+        "  <summary>Legit catalog app</summary>\n"
+        "  <icon type=\"remote\">"
+        "https://dl.flathub.org/icon.png</icon>\n"
+        "  <screenshots>\n"
+        "   <screenshot><image type=\"source\">"
+        "https://dl.flathub.org/shot.png</image>"
+        "<image type=\"thumbnail\">"
+        "https://dl.flathub.org/thumb.png</image></screenshot>\n"
+        "   <screenshot><image type=\"source\">local-shot.png</image>"
+        "</screenshot>\n"
+        "  </screenshots>\n"
+        " </component>\n"
+        "</components>\n");
+
     AppStreamIndex index;
     index.load();
     const QVariantList rows = index.catalogRows(0);
@@ -160,6 +208,54 @@ int main(int argc, char** argv) {
             check(!m.value(QStringLiteral("remotes")).toString().isEmpty(),
                   "no Flatpak row without a real remote");
     }
+    // batch611 image-URL intake, via enrich() (detail/install
+    // rows) and catalogRows() (Discover).
+    const QVariantMap hostile = index.enrich(QVariantMap{
+        {QStringLiteral("appId"), QStringLiteral("org.example.Hostile")},
+        {QStringLiteral("name"), QStringLiteral("Hostile")}});
+    check(hostile.value(QStringLiteral("iconSource")).toString().isEmpty(),
+          "batch611 loopback remote icon refused");
+    check(hostile.value(QStringLiteral("screenshots")).toList().isEmpty()
+              && hostile.value(QStringLiteral("screenshot"))
+                     .toString().isEmpty(),
+          "batch611 hostile screenshots/thumbnails all refused");
+    const QVariantMap legit = index.enrich(QVariantMap{
+        {QStringLiteral("appId"), QStringLiteral("org.example.Legit")},
+        {QStringLiteral("name"), QStringLiteral("Legit")}});
+    check(legit.value(QStringLiteral("iconSource")).toString()
+              == QStringLiteral("https://dl.flathub.org/icon.png"),
+          "batch611 public https icon kept on detail row");
+    const QVariantList legitShots =
+        legit.value(QStringLiteral("screenshots")).toList();
+    check(legitShots.size() == 2
+              && legitShots.at(0).toMap()
+                         .value(QStringLiteral("url")).toString()
+                     == QStringLiteral("https://dl.flathub.org/shot.png")
+              && legitShots.at(0).toMap()
+                         .value(QStringLiteral("thumbnail")).toString()
+                     == QStringLiteral("https://dl.flathub.org/thumb.png")
+              && legitShots.at(1).toMap()
+                     .value(QStringLiteral("url")).toString()
+                     .startsWith(QStringLiteral("file://"))
+              && legitShots.at(1).toMap()
+                     .value(QStringLiteral("url")).toString()
+                     .endsWith(QStringLiteral("/local-shot.png")),
+          "batch611 public https + catalog-local screenshots kept");
+    const QVariantMap hostileRow =
+        rowFor(rows, QStringLiteral("org.example.Hostile"));
+    check(hostileRow.value(QStringLiteral("iconSource"))
+                  .toString().isEmpty()
+              && hostileRow.value(QStringLiteral("screenshots"))
+                     .toList().isEmpty()
+              && hostileRow.value(QStringLiteral("screenshot"))
+                     .toString().isEmpty(),
+          "batch611 Discover row carries no hostile image URL");
+    const QVariantMap legitRow =
+        rowFor(rows, QStringLiteral("org.example.Legit"));
+    check(legitRow.value(QStringLiteral("iconSource"))
+              .toString().isEmpty(),
+          "batch611 remote icon withheld from Discover row");
+
     std::printf(failures ? "%d FAILURES\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;
 }

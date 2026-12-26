@@ -21,6 +21,8 @@ class PodcastsBackend : public QObject {
     Q_PROPERTY(QString currentUrl READ currentUrl NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString warning READ warning NOTIFY changed)
+    Q_PROPERTY(bool episodesTruncated READ episodesTruncated NOTIFY changed)
 public:
     explicit PodcastsBackend(QObject* parent = nullptr);
     QVariantList subscriptions() const { return m_subs; }
@@ -29,6 +31,8 @@ public:
     QString currentUrl() const { return m_currentUrl; }
     bool busy() const { return m_pending > 0; }
     QString error() const { return m_error; }
+    QString warning() const { return m_warning; }
+    bool episodesTruncated() const { return m_truncated; }
     Q_INVOKABLE void subscribe(const QString& url);
     Q_INVOKABLE void unsubscribe(const QString& url);
     Q_INVOKABLE void openFeed(const QString& url);
@@ -38,13 +42,17 @@ signals:
 private:
     QString storePath() const;
     void load();
-    void save() const;
+    bool save();
     void fetch(const QString& url, bool addIfNew);
     QVariantList m_subs;     // maps: url, title
     QVariantList m_episodes; // maps: title, date, summary, link, audio
     QString m_feedTitle;
     QString m_currentUrl;
     QString m_error;
+    QString m_warning;
+    bool m_truncated = false;
     int m_pending = 0;
+    // F7: only the latest fetch may land; unsubscribe bumps it too.
+    quint64 m_generation = 0;
     QNetworkAccessManager m_net;
 };

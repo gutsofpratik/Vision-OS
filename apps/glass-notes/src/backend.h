@@ -290,7 +290,8 @@ public:
     Q_INVOKABLE void applyLineHeight(QObject* document, qreal factor);
     // QA hook: GLASS_NOTES_STATE env
     // (empty|all|pinned|deleted|search|tags|smart|smart-edit)
-    // for screenshot states; empty normally.
+    // for screenshot states; batch586: armed only offscreen +
+    // GLASS_SCREENSHOT, empty in production.
     Q_INVOKABLE QString initialState() const;
 signals: void changed();
 private:

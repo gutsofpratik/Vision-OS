@@ -34,7 +34,8 @@ class PhotosBackend : public QObject {
     Q_PROPERTY(int totalCount READ totalCount NOTIFY changed)
     Q_PROPERTY(QString picturesDir READ picturesDir CONSTANT)
     // QA hook: GLASS_PHOTOS_STATE=info opens the first photo with
-    // the Info inspector showing (screenshot verification only).
+    // the Info inspector showing (screenshot verification only;
+    // batch586: armed only offscreen + GLASS_SCREENSHOT).
     Q_PROPERTY(QString qaState READ qaState CONSTANT)
     // Live Text (Settings > Language & Region, shared pref
     // customize/language-live-text, default on): OFF hides the
@@ -138,6 +139,14 @@ public:
     int totalCount() const { return m_all.size(); }
     QString picturesDir() const;
     QString qaState() const {
+        // batch586: screenshot QA state is armed only offscreen
+        // with GLASS_SCREENSHOT (scripts/screenshots.sh); a
+        // leaked session env must never open the first photo /
+        // inspector / Live Text in production.
+        if (qEnvironmentVariable("QT_QPA_PLATFORM")
+                != QLatin1String("offscreen")
+            || qgetenv("GLASS_SCREENSHOT").isEmpty())
+            return QString();
         return QString::fromLocal8Bit(qgetenv("GLASS_PHOTOS_STATE"));
     }
     Q_INVOKABLE void refresh();

@@ -215,7 +215,8 @@ public:
     Q_INVOKABLE void previewTimerSound();
     Q_INVOKABLE void stopTimerSound();
     // QA hook: GLASS_CLOCK_STATE env (world|alarms|sleep|stopwatch|
-    // timer|alarm-new) for screenshot states; empty normally.
+    // timer|alarm-new) for screenshot states; batch586: armed
+    // only offscreen + GLASS_SCREENSHOT, empty in production.
     Q_INVOKABLE QString initialState() const;
 signals:
     void changed();

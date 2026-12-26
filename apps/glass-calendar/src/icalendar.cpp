@@ -291,27 +291,48 @@ DateTimeValue parseDateTime(const Property& prop) {
     DateTimeValue out;
     const QString v = prop.value.trimmed();
     const QString valueParam = prop.params.value(QStringLiteral("VALUE"))
-                                   .toUpper();
-    if (valueParam == QStringLiteral("DATE") || v.size() == 8) {
-        out.date = QDate::fromString(v.left(8), QStringLiteral("yyyyMMdd"));
+                                   .trimmed().toUpper();
+    const QString tzid = prop.params.value(QStringLiteral("TZID"));
+    const auto allDigits = [](const QString& t) {
+        for (const QChar c : t)
+            if (!c.isDigit()) return false;
+        return !t.isEmpty();
+    };
+    // Exact grammar only (batch613): a prefix parse silently read
+    // "20261225T090000+0530" as floating local 09:00 (wrong by the
+    // offset, then sync rewrote it that way), "VALUE=DATE" with a
+    // date-time dropped the time into an all-day event, and any
+    // trailing junk after the seconds was ignored. A value this
+    // app cannot read exactly is invalid -- the component is
+    // counted broken/skipped, never shown at an invented time.
+    if (valueParam == QStringLiteral("DATE")
+        || (valueParam.isEmpty() && v.size() == 8)) {
+        if (v.size() != 8 || !allDigits(v) || !tzid.isEmpty())
+            return out;
+        out.date = QDate::fromString(v, QStringLiteral("yyyyMMdd"));
         out.isDate = true;
         out.valid = out.date.isValid();
         return out;
     }
-    // YYYYMMDDTHHMMSS[Z]
-    const QDate date = QDate::fromString(v.left(8), QStringLiteral("yyyyMMdd"));
-    QTime time;
-    if (v.size() >= 15 && v[8] == QLatin1Char('T'))
-        time = QTime::fromString(v.mid(9, 6), QStringLiteral("HHmmss"));
+    if (!valueParam.isEmpty()
+        && valueParam != QStringLiteral("DATE-TIME"))
+        return out;
+    // YYYYMMDDTHHMMSS, then exactly one of: nothing (floating or
+    // TZID wall time), Z (UTC), or a numeric offset +-HHMM /
+    // +-HH:MM some producers emit instead of Z/TZID. Z/offset
+    // together with TZID is contradictory, never guessed.
+    if (v.size() < 15 || v[8] != QLatin1Char('T')
+        || !allDigits(v.left(8)) || !allDigits(v.mid(9, 6)))
+        return out;
+    const QDate date = QDate::fromString(v.left(8),
+                                         QStringLiteral("yyyyMMdd"));
+    const QTime time = QTime::fromString(v.mid(9, 6),
+                                         QStringLiteral("HHmmss"));
     if (!date.isValid() || !time.isValid()) return out;
+    const QString suffix = v.mid(15);
     out.valid = true;
-    if (v.endsWith(QLatin1Char('Z'), Qt::CaseInsensitive)) {
-        const QDateTime local = QDateTime(date, time, Qt::UTC).toLocalTime();
-        out.date = local.date();
-        out.time = local.time();
-        out.tzid = QStringLiteral("UTC");
-    } else {
-        out.tzid = prop.params.value(QStringLiteral("TZID"));
+    if (suffix.isEmpty()) {
+        out.tzid = tzid;
         const QTimeZone zone = resolveTimeZone(out.tzid);
         if (zone.isValid()) {
             // A named-zone wall time is an instant: show it in
@@ -327,7 +348,37 @@ DateTimeValue parseDateTime(const Property& prop) {
             out.date = date;
             out.time = time;
         }
+        return out;
     }
+    if (!tzid.isEmpty()) return DateTimeValue();
+    int offsetSeconds = 0;
+    if (suffix.size() == 1 && suffix[0].toUpper() == QLatin1Char('Z')) {
+        offsetSeconds = 0;
+    } else if ((suffix.size() == 5 || suffix.size() == 6)
+               && (suffix[0] == QLatin1Char('+')
+                   || suffix[0] == QLatin1Char('-'))) {
+        const QString digits = suffix.size() == 6
+            ? suffix.mid(1, 2) + suffix.mid(4, 2) : suffix.mid(1);
+        if ((suffix.size() == 6 && suffix[3] != QLatin1Char(':'))
+            || !allDigits(digits))
+            return DateTimeValue();
+        const int oh = digits.left(2).toInt();
+        const int om = digits.mid(2).toInt();
+        if (oh > 14 || om > 59 || (oh == 14 && om != 0))
+            return DateTimeValue();
+        offsetSeconds = (oh * 3600 + om * 60)
+            * (suffix[0] == QLatin1Char('-') ? -1 : 1);
+    } else {
+        return DateTimeValue();
+    }
+    // Offset/Z form is an instant: local wall time for display,
+    // tzid "UTC" so export/sync emits the same instant in Z form.
+    const QDateTime local = QDateTime(date, time, Qt::UTC)
+                                .addSecs(-offsetSeconds)
+                                .toLocalTime();
+    out.date = local.date();
+    out.time = local.time();
+    out.tzid = QStringLiteral("UTC");
     return out;
 }
 

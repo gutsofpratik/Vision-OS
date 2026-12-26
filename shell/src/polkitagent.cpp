@@ -42,6 +42,7 @@
 #include <pwd.h>
 #include <unistd.h>
 #include "glassfont.h" // glassApplyVisionFont() in main()
+#include "polkittext.h" // untrusted prompt text intake
 
 using namespace PolkitQt1;
 
@@ -79,14 +80,19 @@ public:
         m_icon->setAlignment(Qt::AlignCenter);
         root->addWidget(m_icon);
         m_title = new QLabel(tr("Vision OS"), this);
+        m_title->setTextFormat(Qt::PlainText);
         m_title->setObjectName(QStringLiteral("title"));
         m_title->setAlignment(Qt::AlignCenter);
         root->addWidget(m_title);
         m_message = new QLabel(this);
+        // Message/action/prompt/error are requester/PAM
+        // supplied: PlainText, never markup (batch606).
+        m_message->setTextFormat(Qt::PlainText);
         m_message->setWordWrap(true);
         m_message->setAlignment(Qt::AlignCenter);
         root->addWidget(m_message);
         m_action = new QLabel(this);
+        m_action->setTextFormat(Qt::PlainText);
         m_action->setWordWrap(true);
         m_action->setAlignment(Qt::AlignCenter);
         m_action->setObjectName(QStringLiteral("action"));
@@ -94,17 +100,21 @@ public:
         m_userRow = new QWidget(this);
         auto* userLayout = new QHBoxLayout(m_userRow);
         userLayout->setContentsMargins(0, 0, 0, 0);
-        userLayout->addWidget(new QLabel(tr("Authenticating as"), this));
+        auto* asLabel = new QLabel(tr("Authenticating as"), this);
+        asLabel->setTextFormat(Qt::PlainText);
+        userLayout->addWidget(asLabel);
         m_users = new QComboBox(this);
         userLayout->addWidget(m_users, 1);
         root->addWidget(m_userRow);
         m_prompt = new QLabel(tr("Password:"), this);
+        m_prompt->setTextFormat(Qt::PlainText);
         root->addWidget(m_prompt);
         m_password = new QLineEdit(this);
         m_password->setEchoMode(QLineEdit::Password);
         m_password->setPlaceholderText(tr("Password"));
         root->addWidget(m_password);
         m_error = new QLabel(this);
+        m_error->setTextFormat(Qt::PlainText);
         m_error->setWordWrap(true);
         m_error->setObjectName(QStringLiteral("error"));
         m_error->hide();
@@ -134,7 +144,8 @@ public:
                  const QString& actionId = QString(),
                  const QString& iconName = QString()) {
         applyStyle();
-        QIcon icon = QIcon::fromTheme(iconName);
+        QIcon icon = QIcon::fromTheme(
+            glassPolkitIconName(iconName));
         if (icon.isNull())
             icon = QIcon::fromTheme(
                 QStringLiteral("dialog-password"));
@@ -143,12 +154,13 @@ public:
                 QStringLiteral("preferences-system"));
         m_icon->setPixmap(icon.pixmap(64, 64));
         m_icon->setVisible(!icon.isNull());
-        m_message->setText(message);
+        m_message->setText(glassPolkitText(message, 512));
         // Name what is asking (Pratik Dec 23: dialog appeared
         // with no idea why). Never show a bare prompt.
         m_action->setText(actionId.isEmpty()
             ? QString()
-            : tr("Requested by: %1").arg(actionId));
+            : tr("Requested by: %1").arg(
+                  glassPolkitText(actionId, 256)));
         m_action->setVisible(!actionId.isEmpty());
         m_users->blockSignals(true);
         m_users->clear();
@@ -156,7 +168,8 @@ public:
             getpwuid(getuid()) ? getpwuid(getuid())->pw_name : "");
         int select = 0;
         for (int i = 0; i < identities.size(); ++i) {
-            m_users->addItem(identityName(identities.at(i)));
+            m_users->addItem(glassPolkitText(
+                identityName(identities.at(i)), 64));
             if (identityName(identities.at(i)) == me) select = i;
         }
         m_users->setCurrentIndex(select);
@@ -181,7 +194,9 @@ public:
     }
     void setPrompt(const QString& prompt, bool echo) {
         m_prompt->setText(prompt.trimmed().isEmpty()
-                              ? tr("Password:") : prompt.trimmed());
+                              ? tr("Password:")
+                              : glassPolkitText(prompt.trimmed(),
+                                                128));
         m_password->setEchoMode(echo ? QLineEdit::Normal
                                      : QLineEdit::Password);
         setBusy(false);
@@ -196,7 +211,7 @@ public:
         // waiting on it.
     }
     void showError(const QString& text) {
-        m_error->setText(text);
+        m_error->setText(glassPolkitText(text, 512));
         m_error->show();
         setBusy(false);
         m_password->setFocus(Qt::OtherFocusReason);

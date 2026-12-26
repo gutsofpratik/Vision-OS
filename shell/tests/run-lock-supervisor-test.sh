@@ -896,4 +896,23 @@ check "qt plugin env scrubbed in session scripts" \
         && grep -q "unset QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH QT_QPA_PLATFORM_PLUGIN_PATH" "$2"' \
         _ "$sess" "$sup"
 
+# Case: leaked watchdog timing env WITHOUT harness opt-in
+# (security batch576). The BIN overrides were already
+# ignored, but GLASS_SHELL_HANG_SECS/_START_GRACE/
+# _BACKOFF_MAX/_BREAKER_SECS were honoured from the session
+# env: START_GRACE=5 recreates the slow-VM kill loop,
+# BACKOFF_MAX=1 pins every crash restart to 1 s. Trusted
+# shell is absent here, so the supervisor crash-loops;
+# production defaults must show the 1,2,... backoff shape
+# despite the leaked cap. Harness cases above prove the
+# opt-in still shrinks the thresholds.
+env -u GLASS_SESSION_TEST_HARNESS \
+    GLASS_SHELL_BACKOFF_MAX=1 GLASS_SHELL_HANG_SECS=3 \
+    GLASS_SHELL_START_GRACE=5 GLASS_SHELL_BREAKER_SECS=2 \
+    timeout 6 bash "$sup" >"$work/err-timing" 2>&1 || true
+check "leaked timing env ignored without harness" \
+    grep -q "restarting in 2s" "$work/err-timing"
+check "leaked backoff cap does not pin 1s restarts" \
+    test "$(grep -c 'restarting in 1s' "$work/err-timing")" -le 1
+
 exit "$fail"

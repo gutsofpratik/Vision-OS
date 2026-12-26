@@ -161,7 +161,15 @@ inline QStringList ffmpegArgs(const QString& inputPath,
                      QStringLiteral("libopus"),
                      QStringLiteral("-b:a"), QStringLiteral("128k")};
         } else {
-            args += {QStringLiteral("-c:v"),
+            // Pad odd dimensions up to even: libx264/yuv420p
+            // refuses a width/height not divisible by 2, so an
+            // odd-sized clip could never trim accurately;
+            // padding loses no pixel, no-op on even sizes.
+            // (VP9 above takes odd sizes as-is.)
+            args += {QStringLiteral("-vf"),
+                     QStringLiteral(
+                         "pad=ceil(iw/2)*2:ceil(ih/2)*2"),
+                     QStringLiteral("-c:v"),
                      QStringLiteral("libx264"),
                      QStringLiteral("-preset"),
                      QStringLiteral("medium"),

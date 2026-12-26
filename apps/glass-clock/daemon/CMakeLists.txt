@@ -26,6 +26,9 @@ install(FILES 90-glass-clock.preset
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user-preset)
 install(FILES org.glassos.AlarmDaemon.service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
+install(FILES README.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/glass-clock
+    RENAME daemon-README.md)
 # Bundled original alarm tones (synthesised, ../sounds). The daemon and
 # Clock preview resolve them from share/glass-clock/sounds.
 install(FILES ../sounds/glass-dawn.wav ../sounds/glass-chime.wav

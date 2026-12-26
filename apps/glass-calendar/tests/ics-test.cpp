@@ -6,6 +6,7 @@
 // are counted. Data lands in the throwaway XDG_DATA_HOME the
 // runner sets. Run via tests/run-ics-test.sh.
 #include "backend.h"
+#include "icalendar.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QFileInfo>
@@ -232,6 +233,64 @@ int main(int argc, char* argv[]) {
     check(!missing.value(QStringLiteral("ok")).toBool()
               && !missing.value(QStringLiteral("error")).toString().isEmpty(),
           "missing import file is a named error");
+
+
+    // batch613: date-time values parse exactly or not at all --
+    // an offset suffix is an instant (not floating local), a
+    // VALUE mismatch never drops the time into an all-day event,
+    // and trailing junk is invalid, never prefix-parsed.
+    {
+        const auto dt = [](const QString& v,
+                           QMap<QString, QString> params = {}) {
+            ICal::Property prop;
+            prop.name = QStringLiteral("DTSTART");
+            prop.value = v;
+            prop.params = params;
+            return ICal::parseDateTime(prop);
+        };
+        check(dt(QStringLiteral("20261225")).valid
+                  && dt(QStringLiteral("20261225")).isDate,
+              "batch613 plain date still valid");
+        check(dt(QStringLiteral("20261225T090000")).time
+                  == QTime(9, 0),
+              "batch613 floating still valid");
+        check(!dt(QStringLiteral("20261225T090000GARBAGE")).valid,
+              "batch613 trailing junk invalid");
+        check(!dt(QStringLiteral("20261225T090000Zjunk")).valid,
+              "batch613 Z plus junk invalid");
+        const auto off = dt(QStringLiteral("20261225T090000+0530"));
+        check(off.valid && off.tzid == QStringLiteral("UTC")
+                  && QDateTime(off.date, off.time, Qt::LocalTime)
+                             .toUTC()
+                         == QDateTime(QDate(2026, 12, 25),
+                                      QTime(3, 30), Qt::UTC),
+              "batch613 +0530 offset is the UTC instant");
+        const auto off2 = dt(QStringLiteral("20261225T090000-05:00"));
+        check(off2.valid
+                  && QDateTime(off2.date, off2.time, Qt::LocalTime)
+                             .toUTC()
+                         == QDateTime(QDate(2026, 12, 25),
+                                      QTime(14, 0), Qt::UTC),
+              "batch613 -05:00 offset is the UTC instant");
+        check(!dt(QStringLiteral("20261225T090000+2460")).valid
+                  && !dt(QStringLiteral("20261225T090000+05")).valid,
+              "batch613 impossible/short offset invalid");
+        check(!dt(QStringLiteral("20261225T090000Z"),
+                  {{QStringLiteral("VALUE"),
+                    QStringLiteral("DATE")}})
+                   .valid,
+              "batch613 VALUE=DATE with date-time invalid");
+        check(!dt(QStringLiteral("20261225"),
+                  {{QStringLiteral("VALUE"),
+                    QStringLiteral("DATE-TIME")}})
+                   .valid,
+              "batch613 VALUE=DATE-TIME with date invalid");
+        check(!dt(QStringLiteral("20261225T090000Z"),
+                  {{QStringLiteral("TZID"),
+                    QStringLiteral("America/New_York")}})
+                   .valid,
+              "batch613 Z plus TZID invalid");
+    }
 
     std::printf(failures ? "FAILURES: %d\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;

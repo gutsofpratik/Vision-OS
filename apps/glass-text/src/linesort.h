@@ -64,16 +64,22 @@ inline int compareLines(const QString& a, const QString& b) {
             while (iEnd < fa.size() && fa[iEnd].isDigit()) ++iEnd;
             while (jEnd < fb.size() && fb[jEnd].isDigit()) ++jEnd;
             // Numeric value: strip leading zeros, longer wins,
-            // then lexicographic on equal length. Equal values
-            // (a01 vs a1) fall through to what follows the run.
+            // then digit by digit on equal length. Digits are
+            // compared by digitValue(), not code point, so a
+            // non-ASCII decimal digit (Arabic-Indic, Devanagari)
+            // sorts by its value and its zero is a zero. Equal
+            // values (a01 vs a1) fall through to what follows
+            // the run.
             int iNum = i, jNum = j;
-            while (iNum < iEnd && fa[iNum] == QLatin1Char('0')) ++iNum;
-            while (jNum < jEnd && fb[jNum] == QLatin1Char('0')) ++jNum;
+            while (iNum < iEnd && fa[iNum].digitValue() == 0) ++iNum;
+            while (jNum < jEnd && fb[jNum].digitValue() == 0) ++jNum;
             const int iLen = iEnd - iNum, jLen = jEnd - jNum;
             if (iLen != jLen) return iLen < jLen ? -1 : 1;
-            const int byDigits = QStringView(fa).mid(iNum, iLen)
-                                     .compare(QStringView(fb).mid(jNum, jLen));
-            if (byDigits != 0) return byDigits;
+            for (int k = 0; k < iLen; ++k) {
+                const int da = fa[iNum + k].digitValue();
+                const int db = fb[jNum + k].digitValue();
+                if (da != db) return da < db ? -1 : 1;
+            }
             i = iEnd;
             j = jEnd;
             continue;

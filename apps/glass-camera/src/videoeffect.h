@@ -93,9 +93,14 @@ inline QString partialName(const QString& outName) {
 // (an audio stream copy could carry a codec the container
 // cannot hold). -progress pipe:1 feeds Trim::progressFraction
 // against the known duration; -nostdin/-n as in trim.h.
+// The H.264/yuv420p chain pads odd dimensions up to even
+// (libx264 refuses a width/height not divisible by 2, so an
+// odd-sized clip could never export; padding loses no pixel
+// and is a no-op on even sizes). VP9 takes odd sizes as-is.
 inline QStringList ffmpegArgs(const QString& inputPath,
                               const QString& outputPath,
                               const QString& effectName) {
+    const bool webm = Trim::isWebm(outputPath);
     QStringList args{
         QStringLiteral("-nostdin"), QStringLiteral("-hide_banner"),
         QStringLiteral("-loglevel"), QStringLiteral("error"),
@@ -103,9 +108,13 @@ inline QStringList ffmpegArgs(const QString& inputPath,
         QStringLiteral("-i"), inputPath,
         QStringLiteral("-map"), QStringLiteral("0:v:0"),
         QStringLiteral("-map"), QStringLiteral("0:a?"),
-        QStringLiteral("-vf"), filter(effectName),
+        QStringLiteral("-vf"),
+        webm ? filter(effectName)
+             : filter(effectName)
+                   + QStringLiteral(
+                         ",pad=ceil(iw/2)*2:ceil(ih/2)*2"),
     };
-    if (Trim::isWebm(outputPath)) {
+    if (webm) {
         args += {QStringLiteral("-c:v"),
                  QStringLiteral("libvpx-vp9"),
                  QStringLiteral("-b:v"), QStringLiteral("0"),

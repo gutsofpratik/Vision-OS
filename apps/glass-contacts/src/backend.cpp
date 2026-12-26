@@ -101,7 +101,8 @@ QVariantList ContactsBackend::search(const QString& query) const {
     QVariantList out; QString q = query.trimmed();
     for (const QVariant& v : m_contacts) { QVariantMap m = v.toMap();
         for (const QString& k : {QStringLiteral("name"), QStringLiteral("email"),
-                                 QStringLiteral("phone"), QStringLiteral("org")})
+                                 QStringLiteral("phone"), QStringLiteral("org"),
+                                 QStringLiteral("notes")})
             if (m.value(k).toString().contains(q, Qt::CaseInsensitive)) { out << v; break; } }
     return out;
 }
@@ -125,6 +126,10 @@ QString ContactsBackend::saveContact(const QString& id, const QString& name,
             v = row; found = true; break; }
     if (!found) m_contacts << row;
     persist(); return useId;
+}
+void ContactsBackend::clearError() {
+    if (m_error.isEmpty()) return;
+    m_error.clear(); emit changed();
 }
 void ContactsBackend::removeContact(const QString& id) {
     // Empty/unknown id removes nothing; do not rewrite the store

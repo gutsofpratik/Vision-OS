@@ -4465,6 +4465,13 @@ void NotesBackend::formatSelection(QObject* document, int selStart,
 }
 
 QString NotesBackend::initialState() const {
+    // batch586: screenshot QA state is armed only offscreen
+    // with GLASS_SCREENSHOT (scripts/screenshots.sh); a leaked
+    // session env must never preselect a production UI state.
+    if (qEnvironmentVariable("QT_QPA_PLATFORM")
+            != QLatin1String("offscreen")
+        || qgetenv("GLASS_SCREENSHOT").isEmpty())
+        return QString();
     return QString::fromLocal8Bit(qgetenv("GLASS_NOTES_STATE"));
 }
 

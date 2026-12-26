@@ -5,6 +5,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QUrl>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <cerrno>
@@ -81,6 +84,10 @@ QString WriterBackend::expand(const QString& path) const {
 void WriterBackend::remember(const QString& path) {
     m_recent.removeAll(path); m_recent.prepend(path);
     while (m_recent.size() > 12) m_recent.removeLast();
+    persistRecent();
+    emit changed();
+}
+void WriterBackend::persistRecent() const {
     QDir().mkpath(QFileInfo(recentPath()).absolutePath());
     QJsonArray arr; for (const QString& r : m_recent) arr << r;
     QSaveFile f(recentPath());
@@ -93,7 +100,99 @@ void WriterBackend::remember(const QString& path) {
         if (f.write(bytes) == bytes.size()) f.commit();
         else f.cancelWriting();
     }
+}
+bool WriterBackend::exists(const QString& path) const {
+    return QFileInfo(expand(path)).isFile();
+}
+void WriterBackend::removeRecent(const QString& path) {
+    if (m_recent.removeAll(path) == 0) return;
+    persistRecent();
     emit changed();
+}
+namespace {
+// Preview-link open (testing574 F12), glass-text batch66 shape:
+// trusted xdg-open only (never PATH-resolved, a ~/.local/bin
+// shadow could run instead), scrubbed environment so the handler
+// inherits no LD_PRELOAD/BASH_ENV/shadow PATH from Writer. A
+// temp-dir fake is accepted ONLY under GLASS_WRITER_TEST_HARNESS=1.
+QString trustedXdgTool(const QString& name) {
+    if (qEnvironmentVariable("GLASS_WRITER_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedLinkEnv() {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH",
+                            "PYTHONPATH", "PYTHONHOME",
+                            "PYTHONSTARTUP", "PERL5LIB",
+                            "PERL5OPT", "RUBYLIB", "RUBYOPT",
+                            "NODE_OPTIONS", "GIT_SSH",
+                            "GIT_SSH_COMMAND", "SUDO_ASKPASS",
+                            "SSH_ASKPASS", "QT_PLUGIN_PATH",
+                            "QML_IMPORT_PATH", "QML2_IMPORT_PATH",
+                            "QT_QPA_PLATFORM_PLUGIN_PATH",
+                            "GLIBC_TUNABLES", "OPENSSL_CONF",
+                            "OPENSSL_MODULES", "OPENSSL_ENGINES",
+                            "GIO_EXTRA_MODULES", "GTK_MODULES",
+                            "GTK_PATH", "GST_PLUGIN_PATH",
+                            "GST_PLUGIN_SYSTEM_PATH",
+                            "SPA_PLUGIN_DIR", "ALSA_PLUGIN_DIR",
+                            "GCONV_PATH", "LOCPATH",
+                            "LIBGL_DRIVERS_PATH", "VK_ICD_FILENAMES",
+                            "VK_LAYER_PATH", "FONTCONFIG_FILE",
+                            "FONTCONFIG_PATH", "SSL_CERT_FILE",
+                            "SSL_CERT_DIR"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"), QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin"));
+    return env;
+}
+} // namespace
+QVariant WriterBackend::openLink(const QString& link) {
+    auto result = [](bool ok, const QString& error) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), ok},
+            {QStringLiteral("error"), error}});
+    };
+    const QString trimmed = link.trimmed();
+    if (trimmed.startsWith(QLatin1Char('#')))
+        return result(true, QString());
+    const QUrl url(trimmed);
+    // Schemeless/empty/dash links never reach xdg-open as argv.
+    if (trimmed.isEmpty() || url.scheme().isEmpty() || !url.isValid())
+        return result(false, QStringLiteral(
+            "That link has no address to open."));
+    const QString exe = trustedXdgTool(QStringLiteral("xdg-open"));
+    QProcess proc;
+    proc.setProgram(exe);
+    proc.setArguments({url.toString(QUrl::FullyEncoded)});
+    proc.setProcessEnvironment(scrubbedLinkEnv());
+    if (exe.isEmpty() || !proc.startDetached())
+        return result(false, QStringLiteral(
+            "No app answered for that link."));
+    return result(true, QString());
 }
 QVariant WriterBackend::readFile(const QString& path) {
     QString p = expand(path);

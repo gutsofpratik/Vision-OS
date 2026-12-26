@@ -146,6 +146,17 @@ int main(int argc, char** argv) {
               && webm.contains(QStringLiteral("libopus"))
               && !webm.contains(QStringLiteral("libx264")),
           "accurate WebM args: vp9+opus, no x264 in WebM");
+    // Odd-dimension sources: libx264/yuv420p refuses a width or
+    // height not divisible by 2, so accurate H.264 pads up to
+    // even; VP9 and stream copy take odd sizes as-is.
+    check(acc.join(QLatin1Char(' ')).contains(
+              QStringLiteral("pad=ceil(iw/2)*2:ceil(ih/2)*2")),
+          "accurate args pad odd dimensions to even for x264");
+    check(!webm.join(QLatin1Char(' ')).contains(
+              QStringLiteral("pad=ceil"))
+              && !copy.join(QLatin1Char(' ')).contains(
+                     QStringLiteral("pad=ceil")),
+          "webm/copy args need no even pad");
 
     // Progress parsing.
     check(progressFraction(QStringLiteral("out_time_us=1250000"), 2500)

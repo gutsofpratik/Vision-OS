@@ -1,4 +1,5 @@
 #include "appstream.h"
+#include "storeimageurl.h"
 #include <algorithm>
 #include <QDir>
 #include <QFile>
@@ -776,8 +777,9 @@ void AppStreamIndex::resolveIcon(Component& c) const {
         if (icon.type == QStringLiteral("stock") && c.iconName.isEmpty())
             c.iconName = icon.name;
         if (icon.type == QStringLiteral("remote")) {
-            if (icon.name.startsWith(QStringLiteral("https://")))
-                remote = icon.name;
+            // batch611: public https only — a catalog icon must
+            // not aim the Store at loopback/LAN/link-local.
+            remote = storeimageurl::glassStoreImageUrl(icon.name);
             continue;
         }
         if (icon.type == QStringLiteral("local")) {
@@ -1033,6 +1035,59 @@ QList<int> AppStreamIndex::candidatesFor(const QVariantMap& row) const {
     return out;
 }
 
+QVariantList AppStreamIndex::shotRows(const Component& c) const {
+    const QString catalogDir = QFileInfo(c.sourceFile).absolutePath();
+    auto resolve = [&catalogDir](const QString& raw) -> QString {
+        const QString value = raw.trimmed();
+        if (value.isEmpty()) return QString();
+        // Anything URL-shaped is judged as a remote image
+        // (batch611): public https only, so http://, file://,
+        // data: and loopback/LAN https are all refused.
+        if (value.contains(QStringLiteral("://"))
+            || value.startsWith(QStringLiteral("data:"), Qt::CaseInsensitive))
+            return storeimageurl::glassStoreImageUrl(value);
+        // Local path: must exist and canonicalise under the
+        // catalog's own dir or a system app-info/flatpak root —
+        // a remote catalog must not display arbitrary local
+        // files (~/Pictures, /etc/…) as its screenshots.
+        const QString local = QFileInfo(value).isAbsolute()
+            ? value : catalogDir + QLatin1Char('/') + value;
+        const QFileInfo fi(local);
+        if (!fi.isFile()) return QString();
+        const QString canon = fi.canonicalFilePath();
+        if (canon.isEmpty()) return QString();
+        const QStringList roots = {
+            QFileInfo(catalogDir).canonicalFilePath(),
+            QStringLiteral("/usr/share"),
+            QStringLiteral("/usr/local/share"),
+            QStringLiteral("/var/cache/app-info"),
+            QStringLiteral("/var/lib/flatpak"),
+            QDir::homePath()
+                + QStringLiteral("/.local/share/flatpak")};
+        for (const QString& root : roots) {
+            if (!root.isEmpty()
+                && (canon == root
+                    || canon.startsWith(root + QLatin1Char('/'))))
+                return QUrl::fromLocalFile(canon).toString();
+        }
+        return QString();
+    };
+    QVariantList shots;
+    for (const Shot& s : c.screenshots) {
+        const QString url = resolve(s.url);
+        const QString thumbnail = resolve(s.thumbnail);
+        if (url.isEmpty() && thumbnail.isEmpty()) continue;
+        shots.append(QVariantMap{
+            {QStringLiteral("url"),
+             url.isEmpty() ? thumbnail : url},
+            {QStringLiteral("thumbnail"), thumbnail},
+            {QStringLiteral("caption"), s.caption},
+            {QStringLiteral("width"), s.width},
+            {QStringLiteral("height"), s.height}});
+    }
+    return shots;
+}
+
 QVariantList AppStreamIndex::catalogRows(int limit) const {
     QList<const Component*> rows;
     for (const Component& c : m_components) {
@@ -1080,7 +1135,13 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
         // else is shown with no source and Get disabled.
         const bool flatpak = !c.flatpakRemote.isEmpty();
         const bool arch = !flatpak && !c.pkgname.isEmpty();
-        const QString icon = c.iconSource;
+        // Remote https icons are withheld from Discover rows
+        // (batch611 restores the documented behaviour): opening
+        // the Store must not ping every catalog icon host.
+        // Detail/install rows (enrich) keep the judged URL.
+        const QString icon =
+            c.iconSource.startsWith(QStringLiteral("https://"))
+                ? QString() : c.iconSource;
         QVariantMap row{
             {QStringLiteral("name"), c.name},
             {QStringLiteral("appId"), arch ? c.pkgname : c.id},
@@ -1106,25 +1167,7 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
             {QStringLiteral("iconSource"), icon},
             {QStringLiteral("iconName"), c.iconName},
         };
-        QVariantList shots;
-        for (const Shot& sh : c.screenshots) {
-            QString url = sh.url;
-            if (!url.startsWith(QStringLiteral("https://"))
-                    && !url.startsWith(QStringLiteral("http://"))) {
-                const QString local = QFileInfo(url).isAbsolute()
-                    ? url : QFileInfo(c.sourceFile).absolutePath()
-                          + QLatin1Char('/') + url;
-                url = QFileInfo::exists(local)
-                    ? QUrl::fromLocalFile(
-                          QFileInfo(local).absoluteFilePath()).toString()
-                    : QString();
-            }
-            if (!url.isEmpty())
-                shots.append(QVariantMap{
-                    {QStringLiteral("url"), url},
-                    {QStringLiteral("thumbnail"), sh.thumbnail},
-                    {QStringLiteral("caption"), sh.caption}});
-        }
+        const QVariantList shots = shotRows(c);
         row[QStringLiteral("screenshots")] = shots;
         row[QStringLiteral("screenshot")] = shots.isEmpty()
             ? QString()
@@ -1194,29 +1237,7 @@ QVariantMap AppStreamIndex::enrich(const QVariantMap& row) const {
     out[QStringLiteral("keywords")] = c.keywords;
     out[QStringLiteral("iconSource")] = c.iconSource;
     out[QStringLiteral("iconName")] = c.iconName;
-    QVariantList shots;
-    for (const Shot& s : c.screenshots) {
-        // Local screenshot paths become file://; remote ones must be
-        // http(s) — anything else is dropped, never guessed.
-        QString url = s.url;
-        if (!url.startsWith(QStringLiteral("https://"))
-            && !url.startsWith(QStringLiteral("http://"))) {
-            const QString local = QFileInfo(url).isAbsolute()
-                ? url
-                : QFileInfo(c.sourceFile).absolutePath()
-                      + QLatin1Char('/') + url;
-            url = QFileInfo::exists(local)
-                ? QUrl::fromLocalFile(QFileInfo(local).absoluteFilePath()).toString()
-                : QString();
-        }
-        if (url.isEmpty()) continue;
-        shots.append(QVariantMap{
-            {QStringLiteral("url"), url},
-            {QStringLiteral("thumbnail"), s.thumbnail},
-            {QStringLiteral("caption"), s.caption},
-            {QStringLiteral("width"), s.width},
-            {QStringLiteral("height"), s.height}});
-    }
+    const QVariantList shots = shotRows(c);
     out[QStringLiteral("screenshots")] = shots;
     out[QStringLiteral("screenshot")] = shots.isEmpty()
         ? QString()
