@@ -15,30 +15,36 @@
 # no first-party window can ever grow a second titlebar above its
 # own toolbar again (double chrome, seen Dec 18 2026 screenshot).
 #
-# Rule 2 -- every OTHER normal window (the compat layer: Linux
-# Wayland/XWayland, Wine/Proton .exe, Waydroid, Darling host
-# windows) is forced to a server-side decoration: the VisionGlass
-# titlebar from kwinrc with exactly three traffic lights on the
-# left and its soft shadow. Without this, client-side-decoration
-# apps opt out of the layer entirely -- Firefox (tabs in its own
-# titlebar, browser.tabs.inTitlebar default) asks KWin for client
-# decoration, so no traffic lights ever appear (Pratik, Dec 20
-# 2026 VM: "Firefox foreign window me close/minimise/maximise
-# buttons hi nahi, compatibility layer kaam hi nahi kar rahi").
-# decorationpolicy=server is KWin 6.8's "window manager draws
-# titlebar, frame, and shadows" (rulesettings.kcfg choices:
-# none / client-preference / server / shadow, verified against
-# kwin 6.8.2 source). Fullscreen windows still get no decoration
-# (KWin drops it in fullscreen regardless of policy). The
-# negative lookahead keeps org.glassos.* out of this rule even if
-# rule order ever changes; rule 1 also runs first.
-# CSD holdouts that keep drawing their own buttons inside the
-# window (some Electron/Chromium frames) still get the three
-# discs + shadow; GTK headerbar buttons are removed system-wide
-# via gtk-decoration-layout=: in /etc/xdg/gtk-{3,4}.0/settings.ini
-# and Firefox defaults to the system title bar via
-# /etc/firefox/policies/policies.json, so the common cases show
-# exactly three discs and nothing else.
+# Rule 2 -- EVERY other window (the compat layer: browsers,
+# GNOME/GTK, Electron, Qt, Wine/Proton, Waydroid, Darling) is
+# forced to a server-side decoration: the VisionGlass titlebar
+# with exactly three traffic lights on the left + soft shadow.
+# SYSTEM-LEVEL, update-proof (Pratik Dec 26 2026: "make
+# everything to the system level not to the app level... I
+# updated Firefox and all my buttons gone"): the previous build
+# carved browsers/GNOME out by app-id list into
+# decorationpolicy=client-preference ("shadow" style), so the
+# window buttons were drawn BY THE APP (Firefox tabs-in-titlebar
+# pref + GTK decoration layout, Chrome custom frame pref). Any
+# app update/profile migration that reset those prefs removed
+# every button and KWin added none. There is no protocol to
+# inject shell buttons into a client-decorated row, so the only
+# guarantee that survives an app update is KWin drawing the
+# titlebar itself for every foreign window, generically: the
+# rule matches by EXCLUSION of our own namespace only -- no
+# browser/GNOME app-id list to go stale when an app renames its
+# app-id or a new browser appears. xdg-decoration server mode
+# tells CSD clients not to draw their own buttons; GTK headerbar
+# buttons are additionally emptied system-wide
+# (gtk-decoration-layout=: in /etc/xdg/gtk-{3,4}.0/settings.ini)
+# and Firefox defaults to the system title bar
+# (/etc/firefox/policies/policies.json, default not locked --
+# KWin's forced server policy is the authority, the policy is
+# only a hint so tabs sit below the titlebar). Trade-off, by
+# design: browsers get a slim shell titlebar strip above their
+# tab row (macOS browsers do the same); in exchange the three
+# discs can never vanish in an app update. Fullscreen still
+# gets no decoration (KWin drops it regardless of policy).
 #
 # KWin 6.8 format (archroot kwin 6.8.4): rules are listed in
 # [General] Order (pre-6.8: rules=/count= + noborder=true; 6.8
@@ -50,15 +56,15 @@
 # Utility=256): both rules cover normal+dialog (+utility for
 # foreign tool windows/palettes, e.g. Wine) since Dec 23 2026 --
 # dialogs were excluded before, so a foreign file/print/
-# permission dialog kept the client's own preference: GTK/Qt
-# dialogs could opt out of the VisionGlass titlebar, shadow and
-# corners entirely, and a first-party dialog could grow a second
-# server titlebar above its own sheet. Splash/menu/dock/popup
-# types stay excluded: menus and popups are not windows to
-# decorate (browser context menus are app-rendered; see
-# gtk-{3,4}.0/gtk.css for the glass menu tokens).
+# permission dialog kept the client's own preference.
+# Splash/menu/dock/popup types stay excluded: menus and popups
+# are not windows to decorate.
+# A user ~/.config/kwinrulesrc merges over this per-key, so an
+# installed user's copy of the retired vision-csd-browser-shadow
+# rule would outlive this file: glass-session scrubs our own
+# retired rule ids from the user copy before KWin starts.
 [General]
-Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d,vision-csd-browser-shadow,vision-foreign-server-decoration
+Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d,vision-foreign-server-decoration
 
 [de649d4a-8e17-43d8-a8a2-18bf60bf892d]
 Description=Vision OS first-party apps: no server-side titlebar (own toolbar is the titlebar)
@@ -70,19 +76,10 @@ decorationpolicy=none
 decorationpolicyrule=2
 
 [vision-foreign-server-decoration]
-Description=Vision OS compat layer: foreign windows and dialogs get VisionGlass titlebar (3 traffic lights + shadow)
+Description=Vision OS compat layer: every foreign window/dialog gets VisionGlass titlebar (3 traffic lights + shadow), system-level, app-update-proof
 types=289
-wmclass=^(?!org\\.glassos\\.|firefox$|org\\.mozilla\\.firefox$|chromium|google-chrome|brave|org\\.gnome\\.).+
+wmclass=^(?!org\\.glassos\\.).+
 wmclasscomplete=false
 wmclassmatch=3
 decorationpolicy=server
-decorationpolicyrule=2
-
-[vision-csd-browser-shadow]
-Description=Vision OS compat layer: CSD browsers/GNOME keep tabs+buttons in one row, KWin adds shadow/rounded clipping only (no separate titlebar strip, no double frame -- Pratik Dec 23 2026 photo)
-types=33
-wmclass=^(firefox|org\\.mozilla\\.firefox|chromium.*|google-chrome.*|brave.*|org\\.gnome\\..*)$
-wmclasscomplete=false
-wmclassmatch=3
-decorationpolicy=client-preference
 decorationpolicyrule=2

@@ -65,11 +65,14 @@ GlassWindow {
     // colours (yellow/teal) where white text is unreadable.
     readonly property color onAccent: Theme.accentInk
     property string pane: Backend.initialPane
-    // Open lag round 2 (Pratik Dec 23: still 3-4s): the wanted
-    // pane Loader used to incubate from the first binding pass,
-    // competing with the window/sidebar's first paint. Now the
-    // shell paints first (frameSwapped), then pane creation
-    // starts; bespoke sections inside panes are lazy Loaders.
+    // Open lag: shell paints first, pane after (Dec 23) made
+    // first-open SERIAL -- pane compile waited for frameSwapped,
+    // and when the swap stalled (software GL/occlusion) the
+    // 1200 ms fallback below guaranteed a blank window. Dec 26:
+    // the WANTED pane's async Loader starts immediately, in
+    // parallel with first paint (asynchronous incubation compiles
+    // off the GUI thread and creates gradually); only the
+    // non-wanted preload groups still wait for shellPainted.
     property bool shellPainted: false
     // True only after a frame actually swapped with the wanted
     // pane's content laid out. The old spinner keyed off
@@ -918,7 +921,7 @@ GlassWindow {
             Loader { id: connectLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
-                     active: win.shellPainted && (wanted || parent.preload >= 1)
+                     active: wanted || (win.shellPainted && parent.preload >= 1)
                      visible: search.text.length === 0 && wanted
                      source: "Team1ConnectPane.qml"
                      // Bound components cannot capture win from an
@@ -930,7 +933,7 @@ GlassWindow {
             Loader { id: personalLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
-                     active: win.shellPainted && (wanted || parent.preload >= 2)
+                     active: wanted || (win.shellPainted && parent.preload >= 2)
                      visible: search.text.length === 0 && wanted
                      source: "Team1PersonalPane.qml"
                      // Bound components cannot capture win from an
@@ -942,7 +945,7 @@ GlassWindow {
             Loader { id: systemLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
-                     active: win.shellPainted && (wanted || parent.preload >= 3)
+                     active: wanted || (win.shellPainted && parent.preload >= 3)
                      visible: search.text.length === 0 && wanted
                      source: "Team1SystemPane.qml"
                      // Bound components cannot capture win from an
@@ -954,7 +957,7 @@ GlassWindow {
             Loader { id: inputLoader; anchors.fill: parent
                      asynchronous: true
                      readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
-                     active: win.shellPainted && (wanted || parent.preload >= 4)
+                     active: wanted || (win.shellPainted && parent.preload >= 4)
                      visible: search.text.length === 0 && wanted
                      source: "Team1InputPane.qml"
                      // Bound components cannot capture win from an

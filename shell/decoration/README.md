@@ -18,11 +18,14 @@ and a thin frame line around the app.
   KWin on all four sides, 1px outline, shared soft shadow, 7px
   resize-only edges/corners with resize cursors. Maximised keeps
   the titlebar and bottom radius; fullscreen gets no decoration.
-- **shadow** (client-side apps: Firefox/Chromium/GNOME via the
-  `vision-csd-browser-shadow` KWin rule): the app keeps tabs +
-  window buttons in ONE row like macOS; KWin adds only shadow,
-  outline, rounded clipping and resize edges. No separate strip,
-  no double frame, no thin border.
+- **shadow** (no longer selected by any shipped rule): shadow,
+  outline, rounded clipping and resize edges only, buttons left
+  to the app. Retired Dec 26 2026 (Pratik: Firefox update removed
+  every button): app-drawn buttons are app-level compat and break
+  on app updates, so kwinrulesrc now forces **titled** server
+  decoration for every foreign window generically. The style
+  stays in the plugin for a user who explicitly sets a
+  shadow-policy KWin rule for one app.
 
 Appearance (dark/light, Clear/Tinted glassAlpha, Reduce
 Transparency, Increase Contrast) is read from the shared glass-ui

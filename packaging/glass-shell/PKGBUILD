@@ -349,12 +349,21 @@ package() {
     || { echo "glass-shell kwinrc Aurorae v2 id missing"; return 1; }
   grep -q '^BorderlessMaximizedWindows=false$' "$pkgdir/etc/xdg/kwinrc" \
     || { echo "glass-shell maximised windows would lose traffic lights"; return 1; }
-  grep -q '^decorationpolicy=client-preference$' "$pkgdir/etc/xdg/kwinrulesrc" \
-    || { echo "glass-shell CSD browser shadow rule missing"; return 1; }
+  # Dec 26 2026 system-level compat: NO client-preference carve-out
+  # (app-drawn buttons vanish on app update) and no per-browser
+  # app-id list in the foreign rule -- generic exclusion only.
+  ! grep -q '^decorationpolicy=client-preference$' "$pkgdir/etc/xdg/kwinrulesrc" \
+    || { echo "glass-shell retired CSD client-preference rule back"; return 1; }
+  ! grep -qE '^wmclass=.*(firefox|chromium|google-chrome|brave|org\\.gnome)' "$pkgdir/etc/xdg/kwinrulesrc" \
+    || { echo "glass-shell foreign rule keyed to app ids again"; return 1; }
+  grep -q 'glass_scrub_retired_kwin_rules' "$pkgdir/usr/local/bin/glass-session" \
+    || { echo "glass-shell retired-rule user-config scrub missing"; return 1; }
   grep -q '^decorationpolicy=server$' "$pkgdir/etc/xdg/kwinrulesrc" \
     || { echo "glass-shell foreign server-decoration rule missing"; return 1; }
-  grep -q '^gtk-decoration-layout=close,minimize,maximize:$' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
-    || { echo "glass-shell GTK CSD button layout missing"; return 1; }
+  grep -qx 'gtk-decoration-layout=:' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
+    || { echo "glass-shell GTK CSD buttons not emptied (double chrome)"; return 1; }
+  grep -qx 'gtk-decoration-layout=:' "$pkgdir/etc/xdg/gtk-4.0/settings.ini" \
+    || { echo "glass-shell GTK4 CSD buttons not emptied (double chrome)"; return 1; }
   grep -q 'browser.tabs.inTitlebar' "$pkgdir/etc/firefox/policies/policies.json" \
     || { echo "glass-shell Firefox title-bar policy missing"; return 1; }
   # Dialog compat (Dec 23 2026): foreign dialogs/tool windows

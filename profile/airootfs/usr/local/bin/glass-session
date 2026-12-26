@@ -328,6 +328,43 @@ glass_compat_guard
 # the guard just restored a matched effect.
 glass_vm_effects_off
 
+# Compat-rule migration (Dec 26 2026): /etc/xdg/kwinrulesrc now
+# forces server decoration for EVERY foreign window (system-level
+# buttons an app update cannot remove). A user ~/.config/
+# kwinrulesrc merges over /etc per-key, so an installed copy of
+# our retired vision-csd-browser-shadow rule (client-preference:
+# app-drawn buttons) would keep overriding the system rule
+# forever. Remove ONLY our own retired rule section + its Order
+# entry, before KWin starts; every other user rule/key is kept
+# byte-for-byte. Idempotent; failure leaves the file untouched.
+glass_scrub_retired_kwin_rules() {
+  local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local rules="$cfg_dir/kwinrulesrc"
+  [[ -f "$rules" ]] || return 0
+  grep -q 'vision-csd-browser-shadow' "$rules" 2>/dev/null || return 0
+  local tmp
+  tmp="$(mktemp "$cfg_dir/.kwinrulesrc.XXXXXX" 2>/dev/null)" || return 0
+  awk '
+    /^\[vision-csd-browser-shadow\][[:space:]]*$/ { skip=1; next }
+    /^\[/ { skip=0 }
+    skip { next }
+    /^Order=/ {
+      sub(/vision-csd-browser-shadow,/, "")
+      sub(/,vision-csd-browser-shadow/, "")
+      sub(/^Order=vision-csd-browser-shadow$/, "Order=")
+    }
+    { print }
+  ' "$rules" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  if cmp -s "$tmp" "$rules" 2>/dev/null; then
+    rm -f "$tmp"
+  elif mv -f "$tmp" "$rules" 2>/dev/null; then
+    echo "glass-session: retired CSD shadow rule removed from $rules (system server-decoration rule now governs)"
+  else
+    rm -f "$tmp"
+  fi
+}
+glass_scrub_retired_kwin_rules
+
 # Session services that must exist before the shell paints.
 systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME XDG_SESSION_DESKTOP MOZ_ENABLE_WAYLAND ELECTRON_OZONE_PLATFORM_HINT GDK_BACKEND SDL_VIDEODRIVER _JAVA_AWT_WM_NONREPARENTING QT_WAYLAND_DISABLE_WINDOWDECORATION ${extra_env[@]+"${extra_env[@]}"} 2>/dev/null || true
 # graphical-session.target is RefuseManualStart=yes; starting our own

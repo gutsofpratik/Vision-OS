@@ -38,7 +38,7 @@ GlassWindow {
             { label: qsTr("Split Below"), action: "app:split-below" },
             { label: qsTr("Reopen Closed Tab"), action: "app:reopen-tab" },
             { sep: true },
-            { label: qsTr("Export Transcript…"), action: "app:export" },
+            { label: qsTr("Save Transcript…"), action: "app:export" },
             { label: qsTr("Close Pane"), action: "app:close-pane" },
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("Edit"), items: [
@@ -46,7 +46,7 @@ GlassWindow {
             { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" },
             { sep: true },
-            { label: qsTr("Find…"), action: "app:find" },
+            { label: qsTr("Find in Terminal…"), action: "app:find" },
             { label: qsTr("Clear Scrollback"), action: "app:clear" } ] },
         { title: qsTr("View"), items: [
             { label: qsTr("Previous Prompt"), action: "app:prev-prompt" },

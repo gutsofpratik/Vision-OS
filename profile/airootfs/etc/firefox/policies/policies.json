@@ -2,8 +2,8 @@
   "policies": {
     "Preferences": {
       "browser.tabs.inTitlebar": {
-        "Value": 1,
-        "Status": "locked"
+        "Value": 0,
+        "Status": "default"
       },
       "widget.gtk.non-native-titlebar-buttons.enabled": {
         "Value": false,
