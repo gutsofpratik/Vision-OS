@@ -49,8 +49,37 @@ int main(int argc, char** argv) {
     check(SavedSearch::kindCategory(pdf) == "document", "pdf is document");
     check(SavedSearch::kindCategory(mp3) == "audio", "mp3 is audio");
     check(SavedSearch::kindCategory(folder) == "folder", "dir is folder");
-    check(SavedSearch::kindCategory(noext) == "other", "no ext is other");
+    check(SavedSearch::kindCategory(noext) == "document",
+          "batch858 LICENSE is document (Kind column: Text)");
     check(SavedSearch::kindCategories().size() == 8, "8 categories");
+
+    // Backend batch858: the saved-search kind sets lagged the
+    // app's own Kind column (filekind.cpp), so a search for
+    // Archives missed backup.tgz, Audio missed an .m4b
+    // audiobook, Images missed an iPhone .heif, Code missed
+    // main.tsx -- files the same window labels Archive/Audio/
+    // Image/Code. Same coarse categories, aligned extensions.
+    const auto kindOf = [&](const char* name) {
+        return SavedSearch::kindCategory(
+            makeFile(dir, QString::fromLatin1(name), 10, now));
+    };
+    check(kindOf("backup.tgz") == "archive", "batch858 tgz is archive");
+    check(kindOf("backup.txz") == "archive", "batch858 txz is archive");
+    check(kindOf("book.m4b") == "audio", "batch858 m4b is audio");
+    check(kindOf("song.wma") == "audio", "batch858 wma is audio");
+    check(kindOf("photo.heif") == "image", "batch858 heif is image");
+    check(kindOf("icon.ico") == "image", "batch858 ico is image");
+    check(kindOf("clip.flv") == "video", "batch858 flv is video");
+    check(kindOf("clip.wmv") == "video", "batch858 wmv is video");
+    check(kindOf("main.tsx") == "code", "batch858 tsx is code");
+    check(kindOf("App.vue") == "code", "batch858 vue is code");
+    check(kindOf("script.rb") == "code", "batch858 rb is code");
+    check(kindOf("notes.tex") == "document", "batch858 tex is document");
+    check(kindOf("sheet.tsv") == "document", "batch858 tsv is document");
+    check(kindOf("novel.mobi") == "document", "batch858 mobi is document");
+    check(kindOf("Makefile") == "code", "batch858 Makefile is code");
+    check(kindOf("Dockerfile") == "code", "batch858 Dockerfile is code");
+    check(kindOf("mystery.xyzq") == "other", "batch858 unknown stays other");
 
     using SavedSearch::Criteria;
     auto base = [&] {

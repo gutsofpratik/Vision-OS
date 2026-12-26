@@ -117,9 +117,26 @@ Window {
                                         ? 0 : Theme.windowRadius
     // Maximised: top square (flush under the menu bar), bottom
     // keeps the radius. Fullscreen: square everywhere.
-    readonly property int _topRadius: win.chromeActive
-                                      ? Theme.windowRadius : 0
-    readonly property int _bottomRadius: win._chromeRadius
+    // Real + Behavior (batch852 F9): maximise/restore corner
+    // shape eases with the geometry instead of snapping in one
+    // frame; Reduce Motion keeps the instant snap.
+    property real _topRadius: win.chromeActive
+                              ? Theme.windowRadius : 0
+    property real _bottomRadius: win._chromeRadius
+    Behavior on _topRadius { enabled: !Theme.reduceMotion
+        NumberAnimation { duration: Theme.springMs
+                          easing.type: Easing.OutCubic } }
+    Behavior on _bottomRadius { enabled: !Theme.reduceMotion
+        NumberAnimation { duration: Theme.springMs
+                          easing.type: Easing.OutCubic } }
+    // Sidebar side follows layout direction (batch852 F3): LTR
+    // divider left, RTL divider right -- the body cut-out and
+    // its square divider corners mirror with it.
+    readonly property bool _rtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    // F1 corner clip is hardware-RHI only (see cornerclip.frag):
+    // proven in onCompleted, off until then, never blank.
+    property bool _hwGraphics: false
     // Per-corner Rectangle radii (topLeftRadius & friends) are
     // Qt 6.7+; assigning them on Qt 6.4 fails this whole type at
     // load and every app dies at startup. They cannot hide in an
@@ -662,7 +679,36 @@ Window {
         close.accepted = false
         win._exitWith("close")
     }
+    // F1 corner clip (cornerclip.frag): content layer masked by
+    // the same radii as body/frame. Hardware RHI only -- under
+    // software RHI a ShaderEffect renders nothing and the whole
+    // window would vanish, so there the layer never enables.
+    Component { id: cornerClipEffect
+        ShaderEffect {
+            fragmentShader: "qrc:/glass-ui/shaders/cornerclip.frag.qsb"
+            property variant source
+            property size itemSize: Qt.size(win.width, win.height)
+            property real topR: win._topRadius
+            property real bottomR: win._bottomRadius
+            onStatusChanged: if (status === ShaderEffect.Error)
+                                 win._hwGraphics = false
+        } }
+    Binding { target: win.contentItem.layer; property: "enabled"
+              value: win._hwGraphics && !win.bodyTransparent
+                     && (win._topRadius > 0 || win._bottomRadius > 0) }
     Component.onCompleted: {
+        const api = win.contentItem.GraphicsInfo
+                    ? win.contentItem.GraphicsInfo.api
+                    : GraphicsInfo.Unknown
+        const hw = api !== GraphicsInfo.Software
+                   && api !== GraphicsInfo.NullRhi
+                   && api !== GraphicsInfo.Unknown
+        if (hw) { // effect first, then enable (never a blank frame)
+            win.contentItem.layer.effect =
+                cornerClipEffect.createObject(win.contentItem)
+            win.contentItem.layer.smooth = true
+            win._hwGraphics = true
+        }
         win.contentItem.transformOrigin = Item.Center
         if (win.animateTransitions && !Theme.reduceMotion && win.visible)
             win._startEntrance()
@@ -703,6 +749,12 @@ Window {
     // Flat pure content surface (Pratik Dec 20): white light /
     // dark charcoal, opaque, NO gradient band and NO sheen wash
     // over the content -- only the sidebar pane is transparent.
+    // INVARIANT (batch852 F6): both stops stay flat
+    // contentSurface. The Qt<6.7 fallback rect's gradient spans
+    // height+offset shifted up while the per-corner rect's spans
+    // the item height, so the first non-flat body gradient would
+    // make Qt 6.4 and Qt>=6.7 windows visibly differ maximised.
+    // A non-flat body needs the fallback offset compensated first.
     property Gradient _bodyGradient: Gradient {
         GradientStop { position: 0; color: Theme.contentSurface }
         GradientStop { position: 1; color: Theme.contentSurface } }
@@ -717,17 +769,27 @@ Window {
     // pane, no gap); only the material differs.
     Loader { id: bodyLoader; anchors.fill: parent; z: -10
         visible: !win.bodyTransparent
-        anchors.leftMargin: win.sidebarPaneWidth
+        // Body cut out under the sidebar pane (F3): divider side
+        // square (radius 0), outer side keeps the window radius
+        // -- expressed through the typed per-corner inputs, no
+        // square-off strip overpainting toward the far notch.
+        anchors.leftMargin: win._rtl ? 0 : win.sidebarPaneWidth
+        anchors.rightMargin: win._rtl ? win.sidebarPaneWidth : 0
         source: win._cornerRectSource
         Binding { target: bodyLoader.item; property: "gradient"
-                  value: win._bodyGradient } }
-    // Square off the content body's left corners at the divider
-    // (its rounded corners would notch wallpaper into content).
-    Rectangle { z: -9; visible: win.sidebarPaneWidth > 0
-                                 && !win.bodyTransparent
-        x: win.sidebarPaneWidth; y: 0
-        width: Theme.windowRadius; height: parent.height
-        color: Theme.contentSurface }
+                  value: win._bodyGradient }
+        Binding { target: bodyLoader.item; property: "tlRadius"
+                  value: win.sidebarPaneWidth > 0 && !win._rtl
+                         ? 0 : win._topRadius }
+        Binding { target: bodyLoader.item; property: "blRadius"
+                  value: win.sidebarPaneWidth > 0 && !win._rtl
+                         ? 0 : win._bottomRadius }
+        Binding { target: bodyLoader.item; property: "trRadius"
+                  value: win.sidebarPaneWidth > 0 && win._rtl
+                         ? 0 : win._topRadius }
+        Binding { target: bodyLoader.item; property: "brRadius"
+                  value: win.sidebarPaneWidth > 0 && win._rtl
+                         ? 0 : win._bottomRadius } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Loader {
         id: frameLoader
@@ -736,24 +798,34 @@ Window {
         // transparent rect per resize. Maximised keeps it: the
         // bottom radius + hairline survive (see header spec).
         visible: !win.isFullScreen && !win.bodyTransparent
-        anchors.fill: parent; z: 99990
+        // Below modals (20000), resize edges (9990) and edge
+        // reveal (batch852 F7): the hairline is the window edge,
+        // sheets/alerts reaching it paint over it and are clipped
+        // by the F1 corner mask, never crossed by the frame.
+        anchors.fill: parent; z: 9989
         source: win._cornerRectSource
         Binding { target: frameLoader.item; property: "color"
                   value: "transparent" }
         Binding { target: frameLoader.item; property: "borderColor"
-                  value: win.active ? Theme.hairline : Theme.separator }
+                  value: win.active ? Theme.hairline
+                                    : Theme.inactiveHairline }
         Binding { target: frameLoader.item; property: "borderWidth"
-                  value: 1 }
-        // No radius Behavior: the radius already snaps with
-        // chromeActive, and the animation object sat idle for the
-        // window's whole life to fade one maximise toggle.
+                  value: Theme.hairlineWidth }
+        Binding { target: frameLoader.item; property: "tlRadius"
+                  value: win._topRadius }
+        Binding { target: frameLoader.item; property: "trRadius"
+                  value: win._topRadius }
+        Binding { target: frameLoader.item; property: "blRadius"
+                  value: win._bottomRadius }
+        Binding { target: frameLoader.item; property: "brRadius"
+                  value: win._bottomRadius }
     }
     // Bright top rim: light catching the glass edge (video every
     // window). No inner shade -- darkening inside the top/bottom
     // edges read as the opposite of the reference and was the
     // fake-shadow substitute. Normal chrome state only.
     Loader { anchors.left: parent.left; anchors.right: parent.right
-             anchors.top: parent.top; height: 2; z: 99989
+             anchors.top: parent.top; height: 2; z: 9988
         active: win.chromeActive && Theme.edgesOn && !win.bodyTransparent
         sourceComponent: Item { Rectangle {
             anchors.left: parent.left; anchors.right: parent.right

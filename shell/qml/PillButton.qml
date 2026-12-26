@@ -11,6 +11,10 @@ Rectangle {
     property string accessibleName: ""
     property string accessibleDescription: ""
     // Batch652 F2/F4: painted-hidden pills (banner rest
+    // batch862: disabled pill (e.g. Speak with empty text) --
+    // faded, inert to click/keys/dwell/AT, no Tab stop.
+    property bool enabled: true
+    opacity: root.enabled ? 1.0 : 0.45
     // state) stay in the AT tree; inputEnabled gates only
     // pointer/keyboard so AT press still reaches them.
     property bool inputEnabled: true
@@ -136,7 +140,7 @@ Rectangle {
             if (Theme.dwellControl) root.clicked() } }
     function dwellStart(x, y) {
         root.dwellX = x; root.dwellY = y
-        if (Theme.dwellControl && !root.dwellDone)
+        if (Theme.dwellControl && root.enabled && !root.dwellDone)
             dwellAnim.restart()
     }
     function dwellCancel() {
@@ -225,5 +229,5 @@ Rectangle {
                     if (Math.abs(mouse.x - root.dwellX) > 8
                             || Math.abs(mouse.y - root.dwellY) > 8)
                         root.dwellStart(mouse.x, mouse.y) }
-                onClicked: root.clicked() }
+                onClicked: if (root.enabled) root.clicked() }
 }

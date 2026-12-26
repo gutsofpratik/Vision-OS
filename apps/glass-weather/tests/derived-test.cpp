@@ -172,6 +172,24 @@ int main(int argc, char** argv) {
                           QStringLiteral("18:12")),
               0.0, 1e-9, "sun progress clamped night");
     check(!sunProgress(600, QString(), QString()), "sun progress junk");
+    // batch848: sunset after local midnight (Reykjavik solstice
+    // sunrise 02:55, sunset 00:04 next day; backend timeOf keeps
+    // only HH:mm) is a real ~21 h day, not an inverted pair.
+    check(daylightMinutes(QStringLiteral("02:55"),
+                          QStringLiteral("00:04")) == 1269,
+          "batch848 daylight sunset after midnight");
+    checkEq(solarNoon(QStringLiteral("02:55"),
+                      QStringLiteral("00:04")),
+            QStringLiteral("13:29"), "batch848 solar noon after-midnight sunset");
+    checkNear(sunProgress(23 * 60, QStringLiteral("02:55"),
+                          QStringLiteral("00:04")),
+              0.95, 0.01, "batch848 sun progress late evening");
+    checkNear(sunProgress(2, QStringLiteral("02:55"),
+                          QStringLiteral("00:04")),
+              1.0, 0.01, "batch848 sun progress just before after-midnight sunset");
+    checkNear(sunProgress(30, QStringLiteral("02:55"),
+                          QStringLiteral("00:04")),
+              0.0, 1e-9, "batch848 sun progress night gap clamped");
     checkEq(formatDurationMinutes(674), QStringLiteral("11 h 14 min"),
             "duration h+min");
     checkEq(formatDurationMinutes(45), QStringLiteral("45 min"),
@@ -820,6 +838,19 @@ int main(int argc, char** argv) {
     check(sunCountdownWord(600, QStringLiteral(""), QStringLiteral(""))
               .isEmpty(),
           "countdown invalid absent");
+    // batch848: after-midnight sunset countdown, both sides of 00:00.
+    checkEq(sunCountdownWord(23 * 60, QStringLiteral("02:55"),
+                             QStringLiteral("00:04")),
+            QStringLiteral("Sunset in 1 h 4 min"),
+            "batch848 countdown evening to after-midnight sunset");
+    checkEq(sunCountdownWord(2, QStringLiteral("02:55"),
+                             QStringLiteral("00:04")),
+            QStringLiteral("Sunset in 2 min"),
+            "batch848 countdown past midnight still daylight");
+    checkEq(sunCountdownWord(30, QStringLiteral("02:55"),
+                             QStringLiteral("00:04")),
+            QStringLiteral("Sunrise in 2 h 25 min"),
+            "batch848 countdown night gap to sunrise");
     // Moon illumination trend: waxing before full, waning after.
     check(moonIlluminationTrend(7.0)
               .startsWith(QStringLiteral("Waxing")),

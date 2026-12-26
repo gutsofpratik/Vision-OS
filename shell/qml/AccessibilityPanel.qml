@@ -43,7 +43,7 @@ Window {
     // no surface) -- no Loader, no entered gate.
     visible: open
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 356
+    width: Math.min(356, Screen.width)
     // Cap by screen (Search/Menu grammar): every shortcut
     // checked + Type to speak + a status line overflowed a
     // short display with the Settings pill off-screen and no
@@ -55,7 +55,8 @@ Window {
     // 12 -> 14; panel position/size and capped panel height
     // (screen - 68) unchanged.
     height: Math.min(86 + mainCol.implicitHeight,
-                     Math.max(242, Screen.height - 14))
+                     Math.min(Screen.height,
+                              Math.max(96, Screen.height - 14)))
     Behavior on height { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
@@ -68,6 +69,13 @@ Window {
     property bool typeToSpeak: false
     property bool switchControl: false
     property int scanIndex: -1
+    // batch862 F1: scan tracks target identity, not a bare
+    // index into a list that changes when Voice toggles or a
+    // Settings check flips (index skipped/repeated controls).
+    property var scanTarget: null
+    property bool scanPaused: false // manual input yields
+    property bool scanApplying: false
+    property bool speaking: false
     // Scan held on the type-to-speak field (see header): the
     // timer pauses until Enter speaks or focus leaves the field.
     property bool scanHold: false
@@ -90,10 +98,19 @@ Window {
     // Clear/Tinted and the glass veil untouched.
     readonly property color panelMuted: Theme.increaseContrast
         || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
-    readonly property int panelTextStyle: Theme.light
-        ? Text.Raised : Text.Outline
+    // batch862 F9: RT/IC solid glass needs no halo (muddy
+    // double edge); Clear/Tinted keep the batch44 recipe.
+    readonly property int panelTextStyle:
+        Theme.reduceTransparency || Theme.increaseContrast
+        ? Text.Normal
+        : Theme.light ? Text.Raised : Text.Outline
     readonly property color panelHalo: Theme.light
         ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    // batch862 F7: Theme.danger #e5484d was 3.91:1 on white /
+    // ~2.65:1 on the pale study-wallpaper band at 12px in
+    // Light+Clear. Panel danger ink clears 4.5:1 on white
+    // (Light) and black (Dark); IC uses the same strong ink.
+    readonly property color panelDanger: Theme.light ? "#b42318" : "#ffa198"
     readonly property int panelMutedWeight: Theme.light
         ? Font.Normal : Font.DemiBold
     readonly property bool anyShortcut: win.showScreenReader
@@ -127,7 +144,23 @@ Window {
         win.screenReaderOn = System.screenReaderEnabled()
         win.zoomOn = System.zoomEffectEnabled()
         win.colourFiltersOn = System.colourFiltersEnabled()
+        win.stopRecordingIfNeeded()
     }
+    // batch862 F2: turning Voice off (tile or Settings check)
+    // must not hide the only Stop while the mic keeps
+    // recording. Stop first; the row also stays visible
+    // while recording (listenRow) as the visible guarantee.
+    function stopRecordingIfNeeded() {
+        if (System.dictationState === "recording"
+                && !(win.showVoiceControl && win.voiceControlOn))
+            System.voiceControlToggle()
+    }
+    // batch862 F10: coalesce shared-pref echoes (incl. this
+    // panel's own tile writes) instead of re-streaming three
+    // config files per signal while open.
+    function scheduleRefresh() { refreshTimer.restart() }
+    Timer { id: refreshTimer; interval: 50
+            onTriggered: if (win.open) win.refreshPrefs() }
     // refreshPrefs streams three config files; while the
     // panel is closed that is invisible work on every shared
     // -pref change. Mark dirty, refresh once on show (the
@@ -135,7 +168,7 @@ Window {
     property bool prefsDirty: false
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
-                      if (win.open) win.refreshPrefs()
+                      if (win.open) win.scheduleRefresh()
                       else win.prefsDirty = true } }
     Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible) {
@@ -148,7 +181,67 @@ Window {
         flick.contentY = 0
         win.prefsDirty = false
         win.refreshPrefs(); win.status = ""
-        if (win.typeToSpeak) field.forceActiveFocus()
+        // batch862 F1/F4: deterministic landing every open --
+        // scan highlights the first target immediately (no
+        // 1.6s dead air / stale mid-list resume); otherwise
+        // focus the first control (field only when it is the
+        // sole content besides Settings).
+        win.resetScan()
+        if (win.switchControl) win.scanStep()
+        else win.focusFirstControl()
+    }
+    onActiveFocusItemChanged: {
+        // batch862 F1: manual Tab/click/arrow focus pauses the
+        // scan and re-anchors it on the user's control; it
+        // resumes from there after two intervals.
+        if (!win.open || !win.switchControl || win.scanApplying
+                || !win.activeFocusItem
+                || win.activeFocusItem === win.scanTarget)
+            return
+        var targets = win.scanTargets()
+        if (targets.indexOf(win.activeFocusItem) >= 0) {
+            win.scanTarget = win.activeFocusItem
+            win.scanPaused = true
+            scanPauseTimer.restart()
+        }
+    }
+    Timer { id: scanPauseTimer; interval: 3200
+            onTriggered: win.scanPaused = false }
+    function resetScan() {
+        win.scanIndex = -1; win.scanTarget = null
+        win.scanHold = false; win.scanPaused = false
+    }
+    function focusFirstControl() {
+        var targets = win.scanTargets()
+        if (targets.length === 0) return
+        // Field only when no tile precedes it (sole content).
+        win.focusControl(targets[0])
+    }
+    function focusControl(target) {
+        win.ensureVisible(target)
+        win.scanApplying = true
+        target.forceActiveFocus()
+        win.scanApplying = false
+    }
+    function ensureVisible(target) {
+        var p = target.mapToItem(mainCol, 0, 0)
+        var maxY = Math.max(0, flick.contentHeight - flick.height)
+        if (p.y < flick.contentY)
+            flick.contentY = Math.max(0, p.y - 8)
+        else if (p.y + target.height
+                 > flick.contentY + flick.height)
+            flick.contentY = Math.min(
+                maxY, p.y + target.height - flick.height + 8)
+    }
+    // batch862 F4: arrows move focus between controls.
+    function moveFocus(dir) {
+        var targets = win.scanTargets()
+        if (targets.length === 0) return
+        var i = targets.indexOf(win.activeFocusItem)
+        var next = i < 0 ? (dir > 0 ? 0 : targets.length - 1)
+                         : (i + dir + targets.length)
+                           % targets.length
+        win.focusControl(targets[next])
     }
     // Switch-control scan targets, in panel order; only visible
     // controls take part. The Listen pill and the type-to-speak
@@ -161,7 +254,8 @@ Window {
         var out = []
         for (var i = 0; i < tiles.length; ++i)
             if (tiles[i].visible) out.push(tiles[i])
-        if (win.showVoiceControl && win.voiceControlOn)
+        if ((win.showVoiceControl && win.voiceControlOn)
+                || System.dictationState === "recording")
             out.push(listenPill)
         if (win.typeToSpeak) {
             out.push(field)
@@ -173,8 +267,10 @@ Window {
     function scanStep() {
         var targets = win.scanTargets()
         if (targets.length === 0) return
-        win.scanIndex = (win.scanIndex + 1) % targets.length
+        var cur = targets.indexOf(win.scanTarget)
+        win.scanIndex = (cur + 1) % targets.length
         var target = targets[win.scanIndex]
+        win.scanTarget = target
         // Hold on the field: typing must not lose focus to the
         // next tick. Enter (field.onAccepted) or focus leaving
         // the field clears the hold.
@@ -270,6 +366,8 @@ Window {
     // (Pratik Dec 20 2026). Content controls sit above (z)
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                 | Qt.MiddleButton
                 onClicked: ShellState.closePanel("accessibility") }
     GlassPanel { id: panel; radius: Theme.radiusControlCard
         backdropSurface: "accessibility"
@@ -280,7 +378,9 @@ Window {
         // (software backend). Hardware keeps the fade+spring.
         opacity: Theme.softwareGlass ? 1 : (win.open ? 1 : 0)
         scale: Theme.softwareGlass || win.open ? 1 : 0.96
-        transformOrigin: Item.TopRight
+        transformOrigin: Qt.application.layoutDirection
+                         === Qt.RightToLeft
+                         ? Item.TopLeft : Item.TopRight
         transform: Translate { y: Theme.softwareGlass || win.open ? 0 : -14
             Behavior on y { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springPanel
@@ -295,19 +395,45 @@ Window {
         anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
         anchors.bottomMargin: 14 // shadow falloff (batch96)
+        // batch862 F3: tap on empty glass/header/help/status
+        // closes (the z:-1 MouseArea only saw the margin ring;
+        // the Flickable ate panel presses). TapHandler
+        // coexists with flick-drag and control clicks; a tap
+        // landing on a control is left to that control.
+        TapHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                             | Qt.MiddleButton
+            onTapped: function(eventPoint) {
+                var targets = win.scanTargets()
+                for (var i = 0; i < targets.length; ++i) {
+                    var t = targets[i]
+                    var p = t.mapToItem(panel, 0, 0)
+                    if (eventPoint.position.x >= p.x
+                            && eventPoint.position.x < p.x + t.width
+                            && eventPoint.position.y >= p.y
+                            && eventPoint.position.y < p.y + t.height)
+                        return
+                }
+                ShellState.closePanel("accessibility")
+            }
+        }
         Flickable { id: flick; anchors.fill: parent
             anchors.margins: 16; clip: true
             boundsBehavior: Flickable.StopAtBounds
             contentHeight: mainCol.implicitHeight
         Column { id: mainCol
             width: flick.width; spacing: 10
+            LayoutMirroring.enabled:
+                Qt.application.layoutDirection === Qt.RightToLeft
+            LayoutMirroring.childrenInherit: true
             Row { width: parent.width; spacing: 8
                 GlassUI.GlassIcon { name: "accessibility"; width: 20
                              height: 20; color: Theme.text
+                             Accessible.ignored: true
                              haloColor: win.panelHalo
                              anchors.verticalCenter:
                                  parent.verticalCenter }
-                Text { text: "Accessibility"; color: Theme.text
+                Text { text: qsTr("Accessibility"); color: Theme.text
                        style: win.panelTextStyle
                        styleColor: win.panelHalo
                        Accessible.role: Accessible.StaticText
@@ -403,9 +529,10 @@ Window {
             Text { width: parent.width; wrapMode: Text.WordWrap
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
-                   visible: !win.anyShortcut && !win.typeToSpeak
-                   text: "Choose shortcut features in Settings "
-                       + "> Accessibility > Accessibility Shortcut."
+                   visible: !win.anyShortcut
+                   text: qsTr("Choose shortcut features in "
+                       + "Settings > Accessibility > "
+                       + "Accessibility Shortcut.")
                    color: win.panelMuted; font.family: Theme.font
                    style: win.panelTextStyle
                    styleColor: win.panelHalo
@@ -413,7 +540,7 @@ Window {
                    font.pixelSize: Theme.callout }
             Column { width: parent.width; spacing: 8
                      visible: win.typeToSpeak
-                Text { text: "Type to speak"; color: Theme.text
+                Text { text: qsTr("Type to speak"); color: Theme.text
                        style: win.panelTextStyle
                        styleColor: win.panelHalo
                        Accessible.ignored: true // field name
@@ -423,8 +550,8 @@ Window {
                     TextFieldLike { id: field; showIcon: false
                         proseTransforms: true // batch677 F2: prose host
                         width: parent.width - speakPill.width - 8
-                        height: 40; placeholder: "Type, then Enter"
-                        accessibleName: "Type to speak"
+                        height: 40; placeholder: qsTr("Type, then Enter")
+                        accessibleName: qsTr("Type to speak")
                         onAccepted: {
                             win.speak()
                             // Enter ends the scan hold (even on

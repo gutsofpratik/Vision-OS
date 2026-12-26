@@ -20,7 +20,7 @@ Window {
     // no surface) -- no Loader, no entered gate.
     visible: open
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 372
+    width: Math.min(372, Math.max(260, Screen.width - 24)) // batch867 F6 narrow
     // Cap by screen (Accessibility/Search grammar): fixed
     // 760 overflowed short displays (800p VM) past the Dock.
     height: Math.min(760, Math.max(240, Screen.height - 48))
@@ -400,20 +400,29 @@ Window {
             // notifications in ONE column. Compact widget cards
             // live here; Edit Widgets opens the full editor.
             Row { id: widgetRow; width: parent.width; spacing: 8
+                LayoutMirroring.enabled:
+                    Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                 NcWidgetCard { id: ncClockCard
                     width: (parent.width - 8) / 2; height: 76
                     valueSize: 24
                     valueText: Qt.formatDateTime(new Date(),
                                                  "h:mm AP")
-                    labelText: "Clock" }
+                    labelText: qsTr("Clock")
+                    accessibleName: qsTr("Clock, %1")
+                        .arg(ncClockCard.valueText)
+                    onWheelScrolled: dy => win.scrollBy(-dy * 0.5) }
                 NcWidgetCard { id: ncCalCard
                     width: (parent.width - 8) / 2; height: 76
                     valueSize: 24; interactive: true
                     valueText: Qt.formatDateTime(new Date(), "d")
                     labelText: Qt.formatDateTime(
                         new Date(), "dddd \u00b7 MMMM")
-                    accessibleName:
-                        "Calendar. Press to edit widgets."
+                    accessibleName: qsTr(
+                        "Calendar, %1 %2. Press to edit widgets.")
+                        .arg(ncCalCard.labelText)
+                        .arg(ncCalCard.valueText)
+                    onWheelScrolled: dy => win.scrollBy(-dy * 0.5)
                     onActivated: {
                         ShellState.closePanel("notifications")
                         ShellState.showPanel("widgets") } }
@@ -607,9 +616,13 @@ Window {
     }
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: ShellState.closeTopmost() }
-    Shortcut { sequence: "Down"; enabled: win.open
+    Shortcut { sequence: "Down"
+               enabled: win.open && !ncCalCard.activeFocus
+                        && !ncWeatherCard.activeFocus
                onActivated: win.scrollBy(56) }
-    Shortcut { sequence: "Up"; enabled: win.open
+    Shortcut { sequence: "Up"
+               enabled: win.open && !ncCalCard.activeFocus
+                        && !ncWeatherCard.activeFocus
                onActivated: win.scrollBy(-56) }
     Shortcut { sequence: "PgDown"; enabled: win.open
                onActivated: win.scrollBy(flick.height * 0.9) }

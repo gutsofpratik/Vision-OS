@@ -64,11 +64,11 @@ be = qml['BackendError.qml']
 chk('BackendError messages list (one banner per slot)',
     'property var messages' in be and 'readonly property string picked' in be)
 chk('BackendError suppresses refresh timeout banner',
-    'line !== qsTr("This is taking too long. Try again.")' in be)
+    'norm.indexOf("taking too long") >= 0' in be)  # batch847 F6
 chk('BackendError drops timeout/duplicate lines in multi-line errors',
-    'kept.indexOf(line) < 0' in be)
+    'seen[norm]' in be)  # batch847 case-insensitive dedupe
 chk('BackendError visible only on picked real failure',
-    'visible: picked.length > 0' in be)
+    'visible: _displayed.length > 0' in be)  # batch847 debounce
 n = allq.count('BackendError {')
 chk(f'BackendError instances consolidated ({n} <= 29)', n <= 29)
 chk('no adjacent BackendError stack remains',

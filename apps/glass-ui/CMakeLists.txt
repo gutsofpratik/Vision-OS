@@ -78,7 +78,8 @@ qt_add_resources(glass-ui "glass-system-icons"
 qt_add_shaders(glass-ui "glass-shaders"
     PREFIX "/glass-ui/shaders"
     FILES shaders/liquidglass.frag shaders/dockglass.frag
-          shaders/contourglow.frag shaders/genie.frag shaders/genie.vert)
+          shaders/contourglow.frag shaders/genie.frag shaders/genie.vert
+          shaders/cornerclip.frag)
 install(TARGETS glass-ui EXPORT GlassUITargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

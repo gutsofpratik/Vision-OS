@@ -1877,7 +1877,7 @@ Window {
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         // No icon shadow (Dec 24, f-0010:
                         // icons sit flat on the clear plate).
-                        Text { anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                visible: iconImg.status === Image.Error || !cell.modelData.icon
                                text: visible
                                    ? cell.modelData.name.charAt(0) : ""
@@ -1929,7 +1929,7 @@ Window {
                             height: 16; radius: 8; color: "#ff3b30"
                             border.color: Theme.dockGlass
                             border.width: 1
-                            Text { id: appBadgeText
+                            Text { textFormat: Text.PlainText; id: appBadgeText
                                    anchors.centerIn: parent
                                    text: parent.shownBadge > 99
                                          ? "99+"
@@ -2393,12 +2393,12 @@ Window {
                             width: Math.max(16, badgeText.implicitWidth + 8)
                             height: 16; radius: 8; color: "#ff3b30"
                             border.color: Theme.dockGlass; border.width: 1
-                            Text { id: badgeText; anchors.centerIn: parent
+                            Text { textFormat: Text.PlainText; id: badgeText; anchors.centerIn: parent
                                    text: Apps.trashCount > 99 ? "99+"
                                                               : Apps.trashCount
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: Theme.caption; font.bold: true } }
-                        Text { anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                text: stackCell.modelData.charAt(0)
                                color: Theme.text
                                visible: stackIcon.status === Image.Error
@@ -2595,7 +2595,7 @@ Window {
                         ? "file://" + encodeURI(ShellState.dockDragIcon) : ""
                     sourceSize.width: 128; sourceSize.height: 128
                     asynchronous: true }
-                Text { anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent
                     visible: !ShellState.dockDragIcon
                     text: ShellState.dockDragName.length > 0 ? String.fromCodePoint(ShellState.dockDragName.codePointAt(0)) : ""
                     color: Theme.chromeInk; font.family: Theme.font
@@ -2806,7 +2806,7 @@ Window {
             else previewCloseTimer.stop() } }
         Column { id: previewCol; anchors.centerIn: parent
                  spacing: 8
-            Text { text: win.previewName + " — "
+            Text { textFormat: Text.PlainText; text: win.previewName + " — "
                          + win.previewWindows.length + " windows"
                    color: win.ctxMuted
                    style: win.ctxTextStyle; styleColor: win.ctxHalo
@@ -2847,7 +2847,7 @@ Window {
                                 sourceSize.width: 80
                                 sourceSize.height: 80
                                 asynchronous: true }
-                        Text { anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                anchors.right: parent.right
                                anchors.bottom: parent.bottom
                                anchors.margins: 8
@@ -2865,7 +2865,7 @@ Window {
                                styleColor: win.ctxHalo
                                font.family: Theme.font
                                font.pixelSize: Theme.caption }
-                        Text { anchors.bottom: parent.bottom
+                        Text { textFormat: Text.PlainText; anchors.bottom: parent.bottom
                                anchors.bottomMargin: 6
                                anchors.horizontalCenter:
                                    parent.horizontalCenter
@@ -2904,7 +2904,7 @@ Window {
                                      || closeHover.hovered
                                      || win.kbCardIndex
                                         === card.index
-                            Text { anchors.centerIn: parent
+                            Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                    text: "×"; color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: 12 }
@@ -2963,7 +2963,7 @@ Window {
             // footer ink takes the same halo (caption names
             // are the smallest floating text in the Dock).
             // Hover rows keep white-on-accent, no halo.
-            Text { text: qsTr("Downloads"); color: Theme.text
+            Text { textFormat: Text.PlainText; text: qsTr("Downloads"); color: Theme.text
                    style: win.ctxTextStyle; styleColor: win.ctxHalo
                    font.family: Theme.font
                    font.pixelSize: Theme.subhead; font.bold: true
@@ -2998,7 +2998,7 @@ Window {
                             width: 32; height: 32
                             color: stackItemHover.hovered
                                    ? "white" : Theme.text }
-                        Text { anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                anchors.right: parent.right
                                anchors.bottom: parent.bottom
                                anchors.margins: 3
@@ -3029,7 +3029,7 @@ Window {
                     radius: Theme.radiusChip
                     color: stackFootHover.hovered
                            ? Theme.accent : "transparent" }
-                Text { anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent
                        text: qsTr("Open Downloads folder")
                        color: stackFootHover.hovered
                               ? "white" : Theme.text

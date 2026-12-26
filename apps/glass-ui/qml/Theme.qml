@@ -531,7 +531,17 @@ QtObject {
     readonly property int rowHeightDetail: 46     // label + detail (Devanagari-safe)
     readonly property int rowInset: 14            // label & control columns
     readonly property int chevronSize: 13
-    readonly property int hairlineWidth: 1
+    // Frame/hairline weight (batch852 F5): real so fractional
+    // display scaling is not int-snapped per edge; Increase
+    // Contrast thickens window outlines, not just darkens them.
+    readonly property real hairlineWidth: increaseContrast ? 2 : 1
+    // Inactive window frame (batch852 F9): separator (0.14 alpha)
+    // vanished over bright wallpaper in Light+Clear, leaving the
+    // corners defined only by content contrast. Stronger than
+    // separator, still clearly quieter than the active hairline.
+    readonly property color inactiveHairline: increaseContrast
+        ? hairline
+        : dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.28)
     readonly property int specularInset: 14
     // Radius set (only these on chrome): chip/row/media/card/button/
     // capsule/panel/window. Anything else is artwork or a bug.

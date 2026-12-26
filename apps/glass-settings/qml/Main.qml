@@ -91,9 +91,43 @@ GlassWindow {
     // Internal pane names stay stable for deep links; the sidebar
     // and header show the video names.
     function displayName(name) {
-        return name === "Search" ? qsTr("Spotlight")
-             : name === "Privacy" ? qsTr("Privacy & Security")
-             : name === "Users" ? qsTr("Users & Groups") : name
+        // `name` is the stable untranslated pane id (batch857);
+        // only the label localises. Video names: Spotlight /
+        // Privacy & Security / Users & Groups.
+        switch (name) {
+        case "Wi-Fi": return qsTr("Wi-Fi")
+        case "Bluetooth": return qsTr("Bluetooth")
+        case "Network": return qsTr("Network")
+        case "Energy": return qsTr("Energy")
+        case "General": return qsTr("General")
+        case "Accessibility": return qsTr("Accessibility")
+        case "Appearance": return qsTr("Appearance")
+        case "Desktop & Dock": return qsTr("Desktop & Dock")
+        case "Displays": return qsTr("Displays")
+        case "Menu Bar": return qsTr("Menu Bar")
+        case "Search": return qsTr("Spotlight")
+        case "Wallpaper": return qsTr("Wallpaper")
+        case "Notifications": return qsTr("Notifications")
+        case "Sound": return qsTr("Sound")
+        case "Focus": return qsTr("Focus")
+        case "Screen Time": return qsTr("Screen Time")
+        case "Lock Screen": return qsTr("Lock Screen")
+        case "Privacy": return qsTr("Privacy & Security")
+        case "Security": return qsTr("Security")
+        case "Users": return qsTr("Users & Groups")
+        case "Family": return qsTr("Family")
+        case "Internet Accounts": return qsTr("Internet Accounts")
+        case "Passwords & Keys": return qsTr("Passwords & Keys")
+        case "Apps": return qsTr("Apps")
+        case "Devices": return qsTr("Devices")
+        case "VPN": return qsTr("VPN")
+        case "Keyboard": return qsTr("Keyboard")
+        case "Trackpad": return qsTr("Trackpad")
+        case "Mouse": return qsTr("Mouse")
+        case "Printers & Scanners": return qsTr("Printers & Scanners")
+        case "Advanced": return qsTr("Advanced")
+        default: return name
+        }
     }
     // Auto appearance: Light 07:00-19:00, Dark otherwise, applied
     // live here and persisted via Prefs.dark for every other app
@@ -315,6 +349,11 @@ GlassWindow {
 
                     contentHeight: sideCol.y + sideCol.implicitHeight + 20
             Column { id: sideCol; anchors.left: parent.left; anchors.right: parent.right
+                // RTL: chips/labels mirror to the trailing edge
+                // instead of staying physical-left (batch857).
+                LayoutMirroring.enabled:
+                    Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                      anchors.leftMargin: win.sidePad
                      anchors.rightMargin: win.sidePad
                      y: 48; spacing: 2
@@ -466,7 +505,8 @@ GlassWindow {
                     Accessible.onPressAction: win.openUpdate()
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
-                    PaneIcon { pane: "General"; chipSize: win.sideChip
+                    PaneIcon { pane: "Software Update"; chipSize: win.sideChip
+                               windowActive: win.active
                                anchors.left: parent.left
                                anchors.leftMargin: win.sidePad
                                anchors.verticalCenter: parent.verticalCenter }
@@ -521,14 +561,19 @@ GlassWindow {
                                 color: area.pressed
                                        ? (win.pane === item.modelData
                                           && search.text.length === 0
+                                          && win.active
                                           ? Qt.darker(Theme.accent, 1.18)
                                           : Theme.sidebarSelectionHover)
                                        : win.pane === item.modelData && search.text.length === 0
-                                       ? Theme.accent
+                                       ? (win.active ? Theme.accent
+                                                     : Theme.sidebarSelection)
                                        : (area.containsMouse ? Theme.hover : "transparent")
                                 Behavior on color { ColorAnimation { duration: Theme.sidebarFadeMs } }
                                 PaneIcon { pane: item.modelData
                                            chipSize: win.sideChip
+                                           selected: win.pane === item.modelData
+                                                     && search.text.length === 0
+                                           windowActive: win.active
                                            anchors.left: parent.left
                                            anchors.leftMargin: win.sidePad
                                            anchors.verticalCenter: parent.verticalCenter }
@@ -540,6 +585,7 @@ GlassWindow {
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: win.displayName(item.modelData)
                                        color: win.pane === item.modelData && search.text.length === 0
+                                              && win.active
                                               ? win.onAccent : Theme.text
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.letterSpacing: -0.15
@@ -621,6 +667,9 @@ GlassWindow {
                                 }
                         } }
             Column { id: resCol; anchors.left: parent.left; anchors.right: parent.right
+                LayoutMirroring.enabled:
+                    Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                      anchors.leftMargin: Theme.formMargin
                      anchors.rightMargin: Theme.formMargin
                      y: 24; spacing: 2
@@ -650,6 +699,7 @@ GlassWindow {
                             win.openResult(hit.modelData)
                         PaneIcon { pane: hit.modelData.split(" › ")[0]
                                    chipSize: win.sideChip
+                                   windowActive: win.active
                                    anchors.left: parent.left
                                    anchors.leftMargin: win.sidePad
                                    anchors.verticalCenter: parent.verticalCenter }

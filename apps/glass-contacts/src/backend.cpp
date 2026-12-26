@@ -118,6 +118,53 @@ qint64 serializedSize(QVariantList list) {
     sortContacts(list);
     return QJsonDocument(QJsonArray::fromVariantList(list)).toJson().size();
 }
+// Backend batch863: search compared contains(CaseInsensitive)
+// only, so an unaccented query never found an accented contact
+// -- "zoe" missed Zoë, "alvarez" missed Álvarez, and a composed
+// query missed a decomposed stored name (and vice versa). Fold
+// both sides the way macOS Contacts search does: case-fold,
+// decompose (NFD) and drop combining marks after Latin letters
+// only (a Hindi/Thai mark is part of the name, never stripped),
+// and expand the Latin letters that have no decomposition.
+// Substring semantics and the searched fields are unchanged.
+QString contactSearchKey(const QString& in) {
+    const QString decomposed =
+        in.trimmed().toCaseFolded().normalized(
+            QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (latinBase) continue;
+            out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        default: out += c; break;
+        }
+    }
+    return out;
+}
 } // namespace
 
 ContactsBackend::ContactsBackend(QObject* parent) : QObject(parent) {

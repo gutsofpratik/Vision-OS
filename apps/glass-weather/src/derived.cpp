@@ -236,19 +236,40 @@ std::optional<int> parseClockMinutes(const QString& hhmm) {
     return h * 60 + m;
 }
 
+namespace {
+// Sunset end minute on the sunrise day's timeline. At high
+// latitudes in summer the sun sets after local midnight
+// (Reykjavik solstice: sunrise 02:55, sunset 00:04 the next
+// calendar day) and the backend keeps only HH:mm, so a sunset
+// clock earlier than an early-morning sunrise is that next-day
+// sunset (+24 h), not an inverted pair (batch848). The noon
+// bounds keep genuinely inverted/corrupt pairs (18:12/06:58)
+// and the equal polar pair honestly absent.
+std::optional<int> sunsetEndMinutes(int rise, int set) {
+    if (set > rise) return set;
+    if (set < rise && rise < 12 * 60 && set < 12 * 60)
+        return set + 24 * 60;
+    return std::nullopt;
+}
+} // namespace
+
 std::optional<int> daylightMinutes(const QString& sunrise,
                                    const QString& sunset) {
     auto rise = parseClockMinutes(sunrise);
     auto set = parseClockMinutes(sunset);
-    if (!rise || !set || *set <= *rise) return std::nullopt;
-    return *set - *rise;
+    if (!rise || !set) return std::nullopt;
+    auto end = sunsetEndMinutes(*rise, *set);
+    if (!end) return std::nullopt;
+    return *end - *rise;
 }
 
 QString solarNoon(const QString& sunrise, const QString& sunset) {
     auto rise = parseClockMinutes(sunrise);
     auto set = parseClockMinutes(sunset);
-    if (!rise || !set || *set <= *rise) return QString();
-    const int mid = (*rise + *set) / 2;
+    if (!rise || !set) return QString();
+    auto end = sunsetEndMinutes(*rise, *set);
+    if (!end) return QString();
+    const int mid = ((*rise + *end) / 2) % (24 * 60);
     return QStringLiteral("%1:%2")
         .arg(mid / 60, 2, 10, QLatin1Char('0'))
         .arg(mid % 60, 2, 10, QLatin1Char('0'));
@@ -259,8 +280,14 @@ std::optional<double> sunProgress(int nowMinutes,
                                   const QString& sunset) {
     auto rise = parseClockMinutes(sunrise);
     auto set = parseClockMinutes(sunset);
-    if (!rise || !set || *set <= *rise) return std::nullopt;
-    const double f = double(nowMinutes - *rise) / double(*set - *rise);
+    if (!rise || !set) return std::nullopt;
+    auto end = sunsetEndMinutes(*rise, *set);
+    if (!end) return std::nullopt;
+    // Past midnight but before an after-midnight sunset is the
+    // tail of yesterday's daylight, near the sunset end.
+    int now = nowMinutes;
+    if (*end > 24 * 60 && now < *set) now += 24 * 60;
+    const double f = double(now - *rise) / double(*end - *rise);
     return std::clamp(f, 0.0, 1.0);
 }
 
@@ -1331,15 +1358,21 @@ QString sunCountdownWord(int nowMinutes, const QString& sunrise,
                          const QString& sunset) {
     auto rise = parseClockMinutes(sunrise);
     auto set = parseClockMinutes(sunset);
-    if (!rise || !set || *set <= *rise || nowMinutes < 0
-        || nowMinutes >= 24 * 60)
+    if (!rise || !set || nowMinutes < 0 || nowMinutes >= 24 * 60)
         return QString();
+    auto end = sunsetEndMinutes(*rise, *set);
+    if (!end) return QString();
+    // batch848: past midnight, before an after-midnight sunset,
+    // the sun is still up -- sunset is minutes away, not sunrise.
+    if (*end > 24 * 60 && nowMinutes < *set)
+        return QStringLiteral("Sunset in ")
+            + formatDurationMinutes(*set - nowMinutes);
     if (nowMinutes < *rise)
         return QStringLiteral("Sunrise in ")
             + formatDurationMinutes(*rise - nowMinutes);
-    if (nowMinutes < *set)
+    if (nowMinutes < *end)
         return QStringLiteral("Sunset in ")
-            + formatDurationMinutes(*set - nowMinutes);
+            + formatDurationMinutes(*end - nowMinutes);
     return QStringLiteral("Sunrise tomorrow in ")
         + formatDurationMinutes(24 * 60 - nowMinutes + *rise);
 }

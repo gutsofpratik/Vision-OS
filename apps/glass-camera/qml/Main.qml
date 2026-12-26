@@ -319,7 +319,12 @@ GlassWindow {
     // Segmented for the always-dark stage: GlassSegmented's
     // light track/labels vanish on the black capsule (timer
     // 3s/10s and Video were invisible). White selected pill,
-    // white unselected labels, one ink rule.
+    // white unselected labels, one ink rule. batch842
+    // (Testing batch839 F1-F8): same grammar as GlassSegmented
+    // -- one Tab stop, arrows/Home/End, focus ring, AT press,
+    // whole-track hover/drag-scrub, springing equal-width pill,
+    // solidGlass/glassAlpha aware, legible disabled, eliding
+    // labels, same-value guard.
     component DarkSeg: Rectangle {
         id: dseg
         property var options: []
@@ -812,7 +817,7 @@ GlassWindow {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: Math.min(560, parent.width - 40); height: 76
         radius: 38; z: 10
-        color: Qt.rgba(0.08, 0.08, 0.11, Theme.reduceTransparency ? 1 : 0.74)
+        color: Qt.rgba(0.08, 0.08, 0.11, Theme.solidGlass ? 1 : 0.58 + Theme.glassAlpha * 0.25)
         border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
@@ -902,7 +907,7 @@ GlassWindow {
                                          win.viewing = Camera.recentPhotos[0] } } }
             DarkSeg {
                 id: timerSeg
-                enabled: win.canCapture
+                enabled: win.canCapture && !Camera.recording
                 label: qsTr("Timer")
                 anchors.left: shutter.right; anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
@@ -1028,10 +1033,11 @@ GlassWindow {
                 width: modePillSeg.implicitWidth + 12; height: 36; radius: 18
                 z: 10
                 color: Qt.rgba(0.08, 0.08, 0.11,
-                               Theme.reduceTransparency ? 1 : 0.74)
+                               Theme.solidGlass ? 1 : 0.58 + Theme.glassAlpha * 0.25)
                 border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         DarkSeg { id: modePillSeg; anchors.centerIn: parent
-                         enabled: win.canCapture
+                         label: qsTr("Mode")
+                         enabled: win.canCapture && !Camera.recording
                          options: [{ label: qsTr("Photo"), value: "photo" },
                                    { label: qsTr("Video"), value: "video" }]
                          value: win.mode
@@ -1164,7 +1170,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     GlassSegmented { id: modeSeg; equalWidths: false
-                                  enabled: win.canCapture
+                                  enabled: win.canCapture && !Camera.recording
                         label: qsTr("Mode")
                         options: [{ label: qsTr("Photo"), value: "photo" },
                                   { label: qsTr("Video"), value: "video" }]

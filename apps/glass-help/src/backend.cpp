@@ -67,12 +67,39 @@ HelpBackend::HelpBackend(QObject* parent) : QObject(parent) {
 }
 QVariantList HelpBackend::search(const QString& query) const {
     if (query.trimmed().isEmpty()) return m_topics;
-    QVariantList out; QString q = query.trimmed();
+    // Backend batch843: match every word, not the whole query as
+    // one substring. "memo recording" / "dock windows" found
+    // nothing because that exact phrase appears nowhere, even
+    // though one topic contains both words. Each word keeps the
+    // old case-insensitive substring test against title or body;
+    // punctuation clinging to a word ("dock,") is trimmed so it
+    // cannot defeat the match. A query with no words at all
+    // ("!!!") still matches nothing, as before.
+    QStringList words;
+    for (QString word : query.simplified().split(QLatin1Char(' '))) {
+        while (!word.isEmpty() && !word.front().isLetterOrNumber())
+            word.remove(0, 1);
+        while (!word.isEmpty() && !word.back().isLetterOrNumber())
+            word.chop(1);
+        if (!word.isEmpty()) words << word;
+    }
+    if (words.isEmpty()) return {};
+    QVariantList out;
     for (const QVariant& v : m_topics) {
-        QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("title")).toString().contains(q, Qt::CaseInsensitive)
-         || m.value(QStringLiteral("body")).toString().contains(q, Qt::CaseInsensitive))
-            out << v;
+        const QVariantMap m = v.toMap();
+        const QString title =
+            m.value(QStringLiteral("title")).toString();
+        const QString body =
+            m.value(QStringLiteral("body")).toString();
+        bool all = true;
+        for (const QString& word : words) {
+            if (!title.contains(word, Qt::CaseInsensitive)
+                    && !body.contains(word, Qt::CaseInsensitive)) {
+                all = false;
+                break;
+            }
+        }
+        if (all) out << v;
     }
     return out;
 }

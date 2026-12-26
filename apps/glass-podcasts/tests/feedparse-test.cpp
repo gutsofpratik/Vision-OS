@@ -6,7 +6,14 @@
 // scheme and the visible button silently did nothing; non-http
 // absolute URLs likewise showed a dead button. An RSS <image><title>
 // before the channel <title> hijacked the feed title, and an Atom
-// <updated> before <published> won the date. Harness NOT VM.
+// <updated> before <published> won the date.
+// Backend batch868: an episode whose only notes live in
+// <content:encoded> (WordPress-style feeds), Atom <content>, or
+// <itunes:subtitle> showed no summary at all, and an empty
+// <description> blocked every fallback. Description/summary wins
+// when non-empty regardless of order; content, then subtitle, are
+// fallbacks; an all-empty episode carries no summary key.
+// Harness NOT VM.
 #include "backend.h"
 #include <QCoreApplication>
 #include <QTcpServer>
@@ -45,6 +52,9 @@ int main(int argc, char** argv) {
         "<entry><title>Ep Two</title>"
         "<link rel=\"alternate\" href=\"javascript:alert(1)\"/>"
         "<enclosure url=\"file:///etc/passwd\"/></entry>"
+        "<entry><title>Ep Three</title>"
+        "<content type=\"html\">&lt;p&gt;Atom body notes&lt;/p&gt;</content>"
+        "</entry>"
         "</feed>");
     const QByteArray rss = QByteArrayLiteral(
         "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel>"
@@ -104,8 +114,8 @@ int main(int argc, char** argv) {
     b.openFeed(base + QStringLiteral("/feeds/show.xml"));
     check(waitUntil([&] { return !b.busy(); }, 10000), "atom fetch finishes");
     check(b.feedTitle() == QStringLiteral("Atom Show"), "atom feed title");
-    check(b.episodes().size() == 2, "atom two episodes");
-    if (b.episodes().size() == 2) {
+    check(b.episodes().size() == 3, "atom three episodes");
+    if (b.episodes().size() == 3) {
         const QVariantMap e1 = b.episodes().at(0).toMap();
         const QVariantMap e2 = b.episodes().at(1).toMap();
         check(e1.value(QStringLiteral("link")).toString()
@@ -120,6 +130,10 @@ int main(int argc, char** argv) {
         check(!e2.contains(QStringLiteral("link"))
                   && !e2.contains(QStringLiteral("audio")),
               "non-http link/enclosure dropped, no dead button");
+        check(b.episodes().at(2).toMap()
+                      .value(QStringLiteral("summary")).toString()
+                  == QStringLiteral("Atom body notes"),
+              "batch868 atom content is summary fallback");
     }
 
     b.openFeed(base + QStringLiteral("/rss/feed.xml"));
@@ -236,6 +250,28 @@ int main(int argc, char** argv) {
         PodcastsBackend reopened;
         check(reopened.subscriptions().size() == 1,
               "subscriptions survive reopen after hostile title");
+    }
+
+    b.openFeed(base + QStringLiteral("/content/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "batch868 content fetch finishes");
+    check(b.episodes().size() == 5, "batch868 content five episodes");
+    if (b.episodes().size() == 5) {
+        auto summary = [&](int i) {
+            return b.episodes().at(i).toMap()
+                .value(QStringLiteral("summary")).toString();
+        };
+        check(summary(0) == QStringLiteral("Full notes here"),
+              "batch868 empty description falls back to content:encoded");
+        check(summary(1) == QStringLiteral("Short desc"),
+              "batch868 description wins over earlier content:encoded");
+        check(summary(2) == QStringLiteral("A short subtitle"),
+              "batch868 itunes subtitle is summary fallback");
+        check(summary(3) == QStringLiteral("Desc wins"),
+              "batch868 description wins over earlier subtitle");
+        check(!b.episodes().at(4).toMap()
+                   .contains(QStringLiteral("summary")),
+              "batch868 all-empty notes carry no summary key");
     }
 
     std::printf("%d failure(s)\n", failures);

@@ -123,6 +123,20 @@ int main(int argc, char* argv[]) {
                   && p.value("due").toString() == "2026-12-19",
               "daily -> Daily, first occurrence today date-only");
     }
+    // batch853: a generic repeat with an explicit time already
+    // past today rolls its FIRST occurrence by one repeat period
+    // (like "every Saturday 9am" rolls a week), never by the
+    // bare-time one-day rule -- that shifted the anchor weekday /
+    // day-of-month every later occurrence inherits. Now is
+    // Saturday 10:00, so 9am today is past; 11am is still ahead.
+    expect("Take vitamins daily 9am", "Take vitamins",
+           "2026-12-20 09:00");
+    expect("Gym every week 9am", "Gym", "2026-12-26 09:00");
+    expect("Gym weekly 9am", "Gym", "2026-12-26 09:00");
+    expect("Pay rent monthly 9am", "Pay rent", "2027-01-19 09:00");
+    expect("Renew yearly 9am", "Renew", "2027-12-19 09:00");
+    expect("Gym weekly 11am", "Gym", "2026-12-19 11:00");
+    expect("Pay rent monthly 11am", "Pay rent", "2026-12-19 11:00");
     {
         const QVariantMap p =
             parse("Buy milk tomorrow 9am flagged #groceries #home");

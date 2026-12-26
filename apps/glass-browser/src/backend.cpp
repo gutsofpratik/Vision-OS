@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QUrl>
 
 #include <QDir>
@@ -137,6 +138,54 @@ QString cleanIntakeUrl(const QString& raw) {
     url.setUserInfo(QString());
     const QString cleaned = url.toString(QUrl::FullyEncoded);
     return cleaned.size() <= kMaxUrlChars ? cleaned : QString();
+}
+// Backend batch878: a bare loopback address (localhost:5173,
+// 127.0.0.1:8000, [::1]:8080 -- the local dev server just
+// started) was normalised to https://, which the plain-http
+// dev server cannot answer, and [::1] fell through to web
+// search. Browsers open bare loopback hosts over http. Only a
+// real loopback host qualifies: localhost / *.localhost, ::1,
+// or an IPv4 literal in 127.0.0.0/8 -- lookalikes such as
+// 127.evil.example and localhost.evil.example stay https, as
+// does every other bare host, exactly as before.
+bool isLoopbackHost(const QString& hostIn) {
+    QString host = hostIn.toLower();
+    if (host.endsWith(QLatin1Char('.'))) host.chop(1);
+    if (host == QStringLiteral("localhost")
+        || host.endsWith(QStringLiteral(".localhost"))
+        || host == QStringLiteral("::1"))
+        return true;
+    const QStringList parts = host.split(QLatin1Char('.'));
+    if (parts.size() != 4) return false;
+    for (const QString& part : parts) {
+        if (part.isEmpty() || part.size() > 3) return false;
+        for (const QChar c : part)
+            if (!c.isDigit()) return false;
+        if (part.toInt() > 255) return false;
+    }
+    return parts.first() == QStringLiteral("127");
+}
+QString bareHostUrl(const QString& text) {
+    if (text.isEmpty() || text.contains(QLatin1Char(' ')))
+        return QString();
+    QString authority = text.left(text.indexOf(
+        QRegularExpression(QStringLiteral("[/?#]"))));
+    const qsizetype at = authority.lastIndexOf(QLatin1Char('@'));
+    if (at >= 0) authority = authority.mid(at + 1);
+    QString host;
+    if (authority.startsWith(QLatin1Char('['))) {
+        const qsizetype close = authority.indexOf(QLatin1Char(']'));
+        if (close < 0) return QString();
+        host = authority.mid(1, close - 1);
+    } else {
+        host = authority.left(authority.indexOf(QLatin1Char(':')));
+    }
+    if (isLoopbackHost(host))
+        return cleanIntakeUrl(QStringLiteral("http://") + text);
+    if (text.contains(QLatin1Char('.'))
+        || text.toLower().startsWith(QStringLiteral("localhost")))
+        return cleanIntakeUrl(QStringLiteral("https://") + text);
+    return QString();
 }
 QString cleanTitle(const QString& raw, const QString& fallback) {
     QString title = stripSpoof(raw).simplified();
@@ -292,14 +341,12 @@ QString BrowserBackend::openInput(const QString& input) {
     }
     QString url;
     const QString lower = text.toLower();
-    bool looksLikeHost = !text.contains(QLatin1Char(' '))
-        && (text.contains(QLatin1Char('.')) || lower.startsWith(QStringLiteral("localhost")));
     if (lower.startsWith(QStringLiteral("http://"))
         || lower.startsWith(QStringLiteral("https://"))
         || lower.startsWith(QStringLiteral("file://")))
         url = cleanIntakeUrl(text);
-    else if (looksLikeHost)
-        url = cleanIntakeUrl(QStringLiteral("https://") + text);
+    else if (!(url = bareHostUrl(text)).isEmpty()) {
+    }
     else
         url = searchUrl(text);
     if (url.isEmpty()) {
@@ -326,12 +373,9 @@ void BrowserBackend::addBookmark(const QString& title, const QString& url) {
     QString cleaned = cleanIntakeUrl(url);
     if (cleaned.isEmpty()) {
         // The Bookmark button passes the address field verbatim,
-        // so a bare host bookmarks as https, like openInput.
-        const QString bare = stripSpoof(url.trimmed());
-        if (!bare.contains(QLatin1Char(' '))
-            && (bare.contains(QLatin1Char('.'))
-                || bare.toLower().startsWith(QStringLiteral("localhost"))))
-            cleaned = cleanIntakeUrl(QStringLiteral("https://") + bare);
+        // so a bare host bookmarks like openInput opens it
+        // (batch878: http for loopback, https otherwise).
+        cleaned = bareHostUrl(stripSpoof(url.trimmed()));
     }
     if (cleaned.isEmpty()) {
         m_error = QStringLiteral("A bookmark needs an http, https or file address.");

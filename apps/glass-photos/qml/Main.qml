@@ -812,7 +812,7 @@ GlassWindow {
             width: Math.min(tipText.implicitWidth + 20, 280)
             height: 24; radius: 12; z: 50
             color: Theme.panelColor; border.color: Theme.hairline; border.width: 1
-            Text { id: tipText; anchors.centerIn: parent
+            Text { textFormat: Text.PlainText; id: tipText; anchors.centerIn: parent
                    text: parent.opacity > 0.01 ? btn.label : ""
                    width: Math.min(implicitWidth, 260); elide: Text.ElideRight
                    color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -860,14 +860,14 @@ GlassWindow {
                    visible: !sideRow.cover
                    stroke: sideRow.active ? Theme.accentText : Theme.text }
         }
-        Text { anchors.left: coverBox.right; anchors.leftMargin: 8
+        Text { textFormat: Text.PlainText; anchors.left: coverBox.right; anchors.leftMargin: 8
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
                color: sideRow.active ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sideRow.active ? Font.DemiBold : Font.Medium }
-        Text { id: countText
+        Text { textFormat: Text.PlainText; id: countText
                // Count sits left of the trailing glyph when both show
                // (they used to overlap at the same right margin), and
                // collapses to zero width when hidden so the label can
@@ -1081,7 +1081,7 @@ GlassWindow {
         // alignment (centring its implicit height sat it a
         // pixel off the typed-text baseline) and a step
         // stronger than Theme.muted on the capsule.
-        Text { visible: pillInput.text.length === 0
+        Text { textFormat: Text.PlainText; visible: pillInput.text.length === 0
             anchors.fill: parent
             anchors.leftMargin: pill._tiny ? 4 : pill._compact ? 10 : 30
             anchors.rightMargin: pill._tiny ? 4 : 12
@@ -1236,7 +1236,7 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
             onBack: win.current = "" }
-        Text { visible: !!win.current && win.meta.name !== undefined
+        Text { textFormat: Text.PlainText; visible: !!win.current && win.meta.name !== undefined
             anchors.left: parent.left; anchors.leftMargin: 66
             anchors.verticalCenter: parent.verticalCenter
             text: win.meta.name || ""; elide: Text.ElideRight
@@ -1327,7 +1327,7 @@ GlassWindow {
         width: shareNoticeLabel.width + 28
         height: shareNoticeLabel.implicitHeight + 18
         radius: height / 2
-        Text { id: shareNoticeLabel; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: shareNoticeLabel; anchors.centerIn: parent
                text: win.shareNotice; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout } }
     GlassSharePopover { id: sharePop
@@ -1382,7 +1382,7 @@ GlassWindow {
                               active: win.section === "collections"
                               onClicked: win.setSection("collections", "") }
                     Item { width: 1; height: 14 }
-                    Text { text: qsTr("Pinned"); color: Theme.muted
+                    Text { textFormat: Text.PlainText; text: qsTr("Pinned"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
@@ -1413,7 +1413,7 @@ GlassWindow {
                         MouseArea { id: albumHeadArea; anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.NoButton }
-                        Text { text: qsTr("Albums"); color: Theme.muted
+                        Text { textFormat: Text.PlainText; text: qsTr("Albums"); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold; leftPadding: 10
                                anchors.left: parent.left
@@ -1480,7 +1480,7 @@ GlassWindow {
                         visible: parent.containsDrag
                         color: Theme.hover
                         border.color: Theme.focusRing; border.width: 1
-                        Text { anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                width: parent.width - 40
                                horizontalAlignment: Text.AlignHCenter
                                wrapMode: Text.Wrap
@@ -1637,11 +1637,11 @@ GlassWindow {
                 Column { anchors.centerIn: parent; spacing: 10
                     visible: !win.current && Photos.totalCount === 0
                              && win.section === "library"
-                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                    Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter
                         text: qsTr("Welcome to Photos"); color: Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.largeTitle
                         font.weight: Font.Bold }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                    Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, gridArea.width - 40)
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
@@ -1668,7 +1668,7 @@ GlassWindow {
                                             ? Theme.disabledText
                                             : Theme.muted }
                                 Item { width: 1; height: Theme.space12 }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     text: welcomeOpt.modelData.label
@@ -1721,7 +1721,7 @@ GlassWindow {
                     Column { id: collCol; x: 20; y: 8; spacing: 22
                         width: gridArea.width - 40
                         Row { width: parent.width
-                            Text { text: qsTr("Pinned"); color: Theme.text
+                            Text { textFormat: Text.PlainText; text: qsTr("Pinned"); color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.title2
                                    font.weight: Font.DemiBold }
@@ -1752,7 +1752,7 @@ GlassWindow {
                                     Icon { anchors.centerIn: parent
                                            kind: pinTile.modelData.icon
                                            width: 26; height: 26; stroke: "white" }
-                                    Text { anchors.left: parent.left
+                                    Text { textFormat: Text.PlainText; anchors.left: parent.left
                                            anchors.leftMargin: 10
                                            anchors.bottom: parent.bottom
                                            anchors.bottomMargin: 8
@@ -1766,7 +1766,7 @@ GlassWindow {
                                         hoverEnabled: true
                                         onClicked: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb) } } } }
                         Row { width: parent.width; spacing: 10
-                            Text { text: qsTr("Albums"); color: Theme.text
+                            Text { textFormat: Text.PlainText; text: qsTr("Albums"); color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.title2
                                    font.weight: Font.DemiBold
@@ -1778,7 +1778,7 @@ GlassWindow {
                             GlassButton { label: qsTr("Create")
                                           anchors.verticalCenter: parent.verticalCenter
                                           onClicked: newAlbumSheet.open() } }
-                        Text { visible: !win.hasAlbums; width: parent.width
+                        Text { textFormat: Text.PlainText; visible: !win.hasAlbums; width: parent.width
                                wrapMode: Text.Wrap; color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
@@ -1854,16 +1854,16 @@ GlassWindow {
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: collCover.open() } }
-                                Text { width: parent.width; elide: Text.ElideRight
+                                Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                     text: collCard.modelData.name; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize
                                     font.weight: Font.DemiBold }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                     text: win.photoCountLabel(collCard.modelData.count)
                                     color: Theme.muted; font.family: Theme.font
                                     font.pixelSize: Theme.callout } } } }
                         Row { width: parent.width
-                            Text { text: qsTr("People & Pets"); color: Theme.text
+                            Text { textFormat: Text.PlainText; text: qsTr("People & Pets"); color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.title2
                                    font.weight: Font.DemiBold }
@@ -1883,13 +1883,13 @@ GlassWindow {
                                      anchors.leftMargin: 18
                                      anchors.verticalCenter: parent.verticalCenter
                                      spacing: 3; width: parent.width - 36
-                                Text { text: Photos.people.length > 0
+                                Text { textFormat: Text.PlainText; text: Photos.people.length > 0
                                            ? qsTr("%1 named").arg(Photos.people.length)
                                            : qsTr("Finding People…")
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold }
-                                Text { width: parent.width; wrapMode: Text.Wrap
+                                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                        text: qsTr("Name people and pets yourself — Photos doesn't recognise faces yet.")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout } }
@@ -1952,7 +1952,7 @@ GlassWindow {
                         x: 20; y: 6; spacing: 12
                         width: gridArea.width - 40
                         Row { width: parent.width; spacing: 12
-                            Text { width: parent.width - 132
+                            Text { textFormat: Text.PlainText; width: parent.width - 132
                                    anchors.verticalCenter:
                                        parent.verticalCenter
                                    wrapMode: Text.Wrap
@@ -2019,7 +2019,7 @@ GlassWindow {
                                     Column { spacing: 4
                                         width: dupCard.width - 76
                                                - 14 - 24
-                                        Text { width: parent.width
+                                        Text { textFormat: Text.PlainText; width: parent.width
                                             elide: Text.ElideRight
                                             text: qsTr("%1 identical "
                                                        + "copies · %2 "
@@ -2036,7 +2036,7 @@ GlassWindow {
                                         Repeater {
                                             model: [dupCard.modelData.keeper]
                                                 .concat(dupCard.modelData.extras)
-                                            delegate: Text {
+                                            delegate: Text { textFormat: Text.PlainText;
                                                 id: dupPath
                                                 required property var modelData
                                                 required property int index
@@ -2053,7 +2053,7 @@ GlassWindow {
                                                 font.family: Theme.font
                                                 font.pixelSize:
                                                     Theme.callout } }
-                                        Text { width: parent.width
+                                        Text { textFormat: Text.PlainText; width: parent.width
                                             wrapMode: Text.Wrap
                                             text: qsTr("Copies in albums "
                                                        + "leave those "
@@ -2211,12 +2211,12 @@ GlassWindow {
                                     duration: Theme.reduceMotion ? 0
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
-                                Text { anchors.centerIn: parent
+                                Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                        text: pin.modelData.count
                                        color: "white"; font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        font.weight: Font.Bold } }
-                            Text { anchors.top: parent.top
+                            Text { textFormat: Text.PlainText; anchors.top: parent.top
                                    anchors.topMargin: 32
                                    anchors.horizontalCenter: parent.horizontalCenter
                                    width: 150; horizontalAlignment: Text.AlignHCenter
@@ -2253,7 +2253,7 @@ GlassWindow {
                                         ? Theme.fileUrl(
                                               win.mapPopup.cover)
                                         : "" } }
-                            Text { width: parent.width
+                            Text { textFormat: Text.PlainText; width: parent.width
                                 elide: Text.ElideRight
                                 text: win.mapPopup
                                       ? win.mapPopup.label : ""
@@ -2261,7 +2261,7 @@ GlassWindow {
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
                                 font.weight: Font.DemiBold }
-                            Text { width: parent.width
+                            Text { textFormat: Text.PlainText; width: parent.width
                                 text: win.mapPopup
                                       ? win.photoCountLabel(
                                             win.mapPopup.count)
@@ -2319,7 +2319,7 @@ GlassWindow {
                                     Accessible.onPressAction:
                                         Photos.setMapEnabled(
                                             modelData.value === "map")
-                                    Text { id: segText; anchors.centerIn: parent
+                                    Text { textFormat: Text.PlainText; id: segText; anchors.centerIn: parent
                                            text: segCell.modelData.label
                                            color: "white"
                                            font.family: Theme.font
@@ -2377,7 +2377,7 @@ GlassWindow {
                         color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
                         border.width: 1
                         border.color: Qt.rgba(1, 1, 1, 0.22)
-                        Text { id: mapNote; anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; id: mapNote; anchors.centerIn: parent
                                width: parent.width - 24
                                elide: Text.ElideRight
                                text: win.mapPickPath.length > 0
@@ -2411,7 +2411,7 @@ GlassWindow {
                         x: 20; y: 8; width: gridArea.width - 40
                         spacing: 14
                         Row { width: parent.width; spacing: 12
-                            Text { width: parent.width - 132
+                            Text { textFormat: Text.PlainText; width: parent.width - 132
                                    anchors.verticalCenter:
                                        parent.verticalCenter
                                    wrapMode: Text.Wrap
@@ -2533,14 +2533,14 @@ GlassWindow {
                                                     win, 0, height + 6)
                                                 personMenu.openAt(pt.x, pt.y)
                                             } } } }
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                            elide: Text.ElideRight
                                            text: personCard.modelData.name
                                            color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                            elide: Text.ElideRight
                                            text: (personCard.modelData.count > 0
                                                   ? win.photoCountLabel(
@@ -2571,7 +2571,7 @@ GlassWindow {
                             Item {
                                 visible: rowItem.modelData.header.length > 0
                                 anchors.fill: parent
-                                Text { id: groupTitle
+                                Text { textFormat: Text.PlainText; id: groupTitle
                                        anchors.left: parent.left
                                        width: Math.min(implicitWidth,
                                            parent.width
@@ -2584,7 +2584,7 @@ GlassWindow {
                                        font.pixelSize: win.browseMode === "years"
                                                        ? Theme.title1 : Theme.title2
                                        font.weight: Font.DemiBold }
-                                Text { id: groupCount
+                                Text { textFormat: Text.PlainText; id: groupCount
                                        anchors.left: groupTitle.right
                                        anchors.leftMargin: 10
                                        anchors.baseline: groupTitle.baseline
@@ -2656,7 +2656,12 @@ GlassWindow {
                                                 GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.55) }
                                             }
                                         }
-                                        Text {
+                                        // batch876: photo/album names are
+                                        // on-disk file/folder names verbatim
+                                        // -- PlainText on every sink in this
+                                        // file, never AutoText markup that
+                                        // would fetch an <img> URL on open.
+                                        Text { textFormat: Text.PlainText;
                                             opacity: tileArea.containsMouse
                                                      || tile.activeFocus
                                                      || win.isSelectedPath(
@@ -2995,7 +3000,7 @@ GlassWindow {
                         id: panelCol
                         width: parent.width - 32; x: 16; y: 16; spacing: 14
                         Item { width: parent.width; height: 28
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: win.panel === "edit" ? qsTr("Edit")
@@ -3024,7 +3029,7 @@ GlassWindow {
                                     sourceSize.width: 640
                                     source: Theme.fileUrl(win.current || win.selected)
                                 }
-                                Text {
+                                Text { textFormat: Text.PlainText;
                                     anchors.centerIn: parent; width: parent.width - 32
                                     visible: !win.current && !win.selected
                                     wrapMode: Text.Wrap
@@ -3064,7 +3069,7 @@ GlassWindow {
                             }
                             // Camera (EXIF): rows only for tags the
                             // file really carries; nothing invented.
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                 text: qsTr("Camera")
                                 color: Theme.muted; font.family: Theme.font
@@ -3090,7 +3095,7 @@ GlassWindow {
                                     }
                                 }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                          && !win.meta.hasExif
                                 width: parent.width; wrapMode: Text.Wrap
@@ -3099,14 +3104,14 @@ GlassWindow {
                                 font.pixelSize: Theme.subhead; lineHeight: 1.3
                             }
                             // Location: EXIF GPS or user-added.
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                 text: qsTr("Location")
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.subhead
                                 font.weight: Font.DemiBold
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: win.meta.location
@@ -3155,7 +3160,7 @@ GlassWindow {
                             // People: manual tags on this photo.
                             // Chips untag; Add opens the person
                             // sheet (existing people + new name).
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                 text: qsTr("People")
                                 color: Theme.muted; font.family: Theme.font
@@ -3199,7 +3204,7 @@ GlassWindow {
                                             .arg(personChip.modelData.name)
                                         Accessible.onPressAction:
                                             personChip.remove()
-                                        Text { id: chipName
+                                        Text { textFormat: Text.PlainText; id: chipName
                                                anchors.left: parent.left
                                                anchors.leftMargin: 11
                                                anchors.right: parent.right
@@ -3221,7 +3226,7 @@ GlassWindow {
                                             onClicked: personChip.remove() } }
                                 }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                          && (win.meta.people || []).length === 0
                                 width: parent.width; wrapMode: Text.Wrap
@@ -3234,7 +3239,7 @@ GlassWindow {
                                 label: qsTr("Add to Person…")
                                 onClicked: win.openNewPerson(
                                     [win.current || win.selected]) }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: !!(win.current || win.selected)
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: qsTr("Tags are yours — Photos doesn't recognise faces yet.")
@@ -3257,13 +3262,13 @@ GlassWindow {
                                     required property var modelData
                                     width: panelCol.width; spacing: 2
                                     Item { width: parent.width; height: 18
-                                        Text { text: adjRow.modelData.label
+                                        Text { textFormat: Text.PlainText; text: adjRow.modelData.label
                                                anchors.left: parent.left
                                                anchors.verticalCenter: parent.verticalCenter
                                                color: Theme.text
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
-                                        Text {
+                                        Text { textFormat: Text.PlainText;
                                                anchors.right: parent.right
                                                anchors.verticalCenter: parent.verticalCenter
                                             text: Math.round((adjRow.modelData.key === "bright" ? win.adjBright
@@ -3314,7 +3319,7 @@ GlassWindow {
                                 } }
                             Rectangle { width: parent.width; height: 1
                                         color: Theme.separator }
-                            Text { text: qsTr("Rotate and Flip"); color: Theme.muted
+                            Text { textFormat: Text.PlainText; text: qsTr("Rotate and Flip"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Row { spacing: 6
@@ -3333,7 +3338,7 @@ GlassWindow {
                                               width: (panelCol.width - 6) / 2
                                               onClicked: win.edit("flip-vertical") }
                             }
-                            Text { text: qsTr("Crop"); color: Theme.muted
+                            Text { textFormat: Text.PlainText; text: qsTr("Crop"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             GlassSegmented { width: panelCol.width
@@ -3351,7 +3356,7 @@ GlassWindow {
                                              win.trashPath = win.current
                                              trashDialog.open() }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: qsTr("Edits save as a new copy. The original is never changed.")
                                 color: Theme.muted; font.family: Theme.font
@@ -3367,20 +3372,20 @@ GlassWindow {
                         Column {
                             visible: win.panel === "livetext" && !!win.current
                             width: parent.width; spacing: 12
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 width: parent.width; elide: Text.ElideRight
                                 text: win.meta.name || ""
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.subhead
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: Photos.liveTextBusy
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: qsTr("Recognising text…")
                                 color: Theme.text; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: Photos.liveTextState === "error"
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: Photos.liveTextError
@@ -3403,7 +3408,7 @@ GlassWindow {
                                     contentHeight: liveTextEdit.height + 24
                                     clip: true
                                     boundsBehavior: Flickable.StopAtBounds
-                                    TextEdit {
+                                    TextEdit { textFormat: TextEdit.PlainText
                                         id: liveTextEdit
                                         x: 12; y: 12
                                         width: liveTextFlick.width - 24
@@ -3423,7 +3428,7 @@ GlassWindow {
                                     }
                                 }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: Photos.liveTextState === "done"
                                          && Photos.liveTextText.length === 0
                                 width: parent.width; wrapMode: Text.Wrap
@@ -3432,7 +3437,7 @@ GlassWindow {
                                 font.pixelSize: Theme.fontSize
                                 lineHeight: 1.3
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 visible: Photos.liveTextDetail.length > 0
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: Photos.liveTextDetail
@@ -3474,7 +3479,7 @@ GlassWindow {
                                                    win.current)
                                 }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText;
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: qsTr("Select part of the text to copy just that, or Copy Text for all of it. Recognition runs on this computer; the photo never leaves it.")
                                 color: Theme.muted; font.family: Theme.font
@@ -3641,7 +3646,7 @@ GlassWindow {
         title: qsTr("Add Location")
         sheetHeight: 520
         Column { width: parent.width; spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    text: qsTr("Search for a place, or drop a pin on the map. The location is saved with this photo in Photos and shows on the Map.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
@@ -3655,7 +3660,7 @@ GlassWindow {
                               enabled: placeSearchField.text.trim().length > 0
                               onClicked: Photos.searchPlaces(
                                              placeSearchField.text) } }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    visible: Photos.placeSearchState === "searching"
                             || Photos.placeSearchState === "error"
                             || Photos.placeSearchState === "empty"
@@ -3703,7 +3708,7 @@ GlassWindow {
         title: qsTr("New Album")
         sheetHeight: 240
         Column { width: parent.width; spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    text: qsTr("Creates a folder in Pictures. Move photos into it and they appear in this album.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
@@ -3711,7 +3716,7 @@ GlassWindow {
                              placeholder: qsTr("Album name")
                              onAccepted: if (createAlbumBtn.enabled)
                                              createAlbumBtn.clicked() }
-            Text { height: 16; width: parent.width; elide: Text.ElideRight
+            Text { textFormat: Text.PlainText; height: 16; width: parent.width; elide: Text.ElideRight
                    text: Photos.status.indexOf("photos") >= 0 ? ""
                          : Photos.status
                    color: Theme.dangerText; font.family: Theme.font
@@ -3787,7 +3792,7 @@ GlassWindow {
                      && Photos.people.length > 0 ? 430 : 300
         onCancelled: win.pendingTagPaths = []
         Column { width: parent.width; spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    text: win.personSheetMode === "rename"
                        ? qsTr("Renames this person everywhere. Their photo tags stay as they are.")
                        : qsTr("Name a person or pet, then tag their photos yourself. Photos doesn't recognise faces yet — nothing is scanned or uploaded.")
@@ -3797,7 +3802,7 @@ GlassWindow {
                              placeholder: qsTr("Name")
                              onAccepted: if (personSheetBtn.enabled)
                                              personSheetBtn.clicked() }
-            Text { height: 16; width: parent.width; elide: Text.ElideRight
+            Text { textFormat: Text.PlainText; height: 16; width: parent.width; elide: Text.ElideRight
                    text: win.personSheetError
                    color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
@@ -3805,7 +3810,7 @@ GlassWindow {
                 visible: win.personSheetMode === "create"
                          && win.pendingTagPaths.length > 0
                          && Photos.people.length > 0
-                Text { text: qsTr("Or add to:")
+                Text { textFormat: Text.PlainText; text: qsTr("Or add to:")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold }
@@ -3886,7 +3891,7 @@ GlassWindow {
         title: qsTr("Merge Person")
         sheetHeight: 380
         Column { width: parent.width; spacing: 12
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    text: qsTr("Merge “%1” into which person? Their tags move over, “%1” is removed from People, and the photos themselves stay in your library.")
                              .arg(win.mergePersonName)
                    color: Theme.muted; font.family: Theme.font

@@ -16,7 +16,15 @@ Window {
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
     visible: open; color: "transparent"
-    flags: Qt.FramelessWindowHint; width: 896
+    // batch872 (Testing batch869 F1,F2,F4-F10; F3 AutoText
+    // is Security batch871 READY -- no new Text sink here,
+    // its checked sink strings stay verbatim so the two
+    // patches stack either order, hand-merge Launcher.qml).
+    flags: Qt.FramelessWindowHint
+    // F6: cap to the screen so narrow/short/scaled displays
+    // keep chips/sort/status on-surface (grid columns and
+    // chip widths already derive from the live width).
+    width: Math.min(896, Math.max(320, Screen.width - 16))
     // Panel height fits the app count (batch18 vs f-0208): the
     // fixed 648 left the bottom ~30-40% bare glass under the
     // shipped 20 (3 rows). Rows from the full entry count (not
@@ -31,9 +39,73 @@ Window {
     // unchanged -- centred surface, placement identical).
     readonly property int appRows: appEntries.length > 0
         ? Math.ceil(appEntries.length / 7) : 3
-    height: Math.min(660, 212 + appRows * 104)
+    height: Math.min(Math.min(660, 212 + appRows * 104),
+                     Math.max(300, Screen.height - 16))
     property var appEntries: []
     property string status: ""
+    readonly property bool rtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    // F5: one launch per open; F1/F2 focus tracking so grid
+    // Shortcuts stay inert while a control/menu holds focus.
+    property bool launchFired: false
+    property bool chipFocused: false
+    property bool sortRowFocused: false
+    readonly property bool controlFocused: sortButton.activeFocus
+        || categoryToken.activeFocus || win.chipFocused
+        || win.sortRowFocused
+    // F5: last real pointer position (window coords). Cells
+    // recreated under a stationary cursor while typing must
+    // not steal the typed selection via onEntered.
+    property bool pointerSeen: false
+    property real pointerX: -9999
+    property real pointerY: -9999
+    // F7: diacritic/case fold for search ("cafe" finds Café).
+    function foldText(s) {
+        var out = String(s || "").toLowerCase()
+        if (out.normalize)
+            out = out.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        return out.replace(/ß/g, "ss").replace(/æ/g, "ae")
+            .replace(/œ/g, "oe").replace(/ø/g, "o")
+            .replace(/đ/g, "d").replace(/ł/g, "l")
+            .replace(/þ/g, "th").replace(/ð/g, "d")
+    }
+    // F8: first code point, never half a surrogate / blank.
+    function fallbackLetter(name) {
+        var t = String(name || "").trim()
+        if (t === "") return "?"
+        var c = t.charCodeAt(0)
+        var letter = (c >= 0xD800 && c <= 0xDBFF && t.length > 1)
+            ? t.substring(0, 2) : t.charAt(0)
+        return letter.toUpperCase()
+    }
+    // F8: encode #/?/%/space in icon paths, keep slashes.
+    function fileUrl(path) {
+        return "file://" + String(path).split("/")
+            .map(encodeURIComponent).join("/")
+    }
+    // F9: display label for a category key (keys stay the
+    // English bucket names filtering compares against).
+    function categoryLabel(label) {
+        switch (label) {
+        case "Utilities": return qsTr("Utilities")
+        case "Productivity & Finance":
+            return qsTr("Productivity & Finance")
+        case "Entertainment": return qsTr("Entertainment")
+        case "Creativity": return qsTr("Creativity")
+        case "Social": return qsTr("Social")
+        case "Other": return qsTr("Other")
+        }
+        return label
+    }
+    // F4: duplicate names ("Settings" x2) disambiguated for
+    // AT by bucket + comment; selection stays announced.
+    function cellDescription(a, selected) {
+        var parts = [win.categoryLabel(win.bucketOf(a))]
+        if (a.comment) parts.push(a.comment)
+        parts.push(selected ? qsTr("Selected. Press to open.")
+                            : qsTr("Press to open."))
+        return parts.join(". ")
+    }
     // Batch45: the panel is the weakest veil in the shell
     // (launcherGlass = Theme.glass, dark 0.30 Clear) and its
     // category chips + 13px app labels sat white with no
@@ -91,7 +163,7 @@ Window {
     property var filterCache: ({ entries: null,
                                  query: "\u0000", out: [] })
     function filtered(t) {
-        var q = t.trim().toLowerCase()
+        var q = win.foldText(t.trim())
         var cache = win.filterCache
         if (cache.entries === win.appEntries
                 && q === cache.query)
@@ -106,12 +178,16 @@ Window {
         if (q === "") {
             out = win.appEntries
         } else {
+            // F7: token-AND in any order ("monitor activity"
+            // finds Activity Monitor), diacritic-folded.
+            var tokens = q.split(/\s+/)
             for (var i = 0; i < source.length; ++i) {
                 var a = source[i]
-                if ((a.searchText || (a.name + " "
-                        + a.keywords + " " + a.comment + " "
-                        + a.categories).toLowerCase())
-                        .indexOf(q) >= 0)
+                var hay = win.foldText(a.searchText
+                    || (a.name + " " + a.keywords + " "
+                        + a.comment + " " + a.categories))
+                if (tokens.every(function(tok) {
+                        return hay.indexOf(tok) >= 0 }))
                     out.push(a)
             }
         }
@@ -217,6 +293,38 @@ Window {
         ShellPrefs.getString("launcher/sort", "name") === "category"
         ? "category" : "name"
     property bool sortMenuOpen: false
+    // F2: opening focuses the checked row (arrows move rows,
+    // Esc dismisses the menu only); closing by Esc refocuses
+    // the "…" button, never strands focus in a hidden row.
+    function openSortMenu() {
+        win.sortMenuOpen = true
+        Qt.callLater(function() {
+            if (!win.sortMenuOpen) return
+            var row = sortRepeater.itemAt(
+                win.sortMode === "category" ? 1 : 0)
+            if (row) row.forceActiveFocus() })
+    }
+    function closeSortMenu(refocusSort) {
+        win.sortMenuOpen = false
+        if (refocusSort) sortButton.forceActiveFocus()
+        else field.forceActiveFocus()
+    }
+    function toggleSortMenu() {
+        if (win.sortMenuOpen) win.closeSortMenu(true)
+        else win.openSortMenu()
+    }
+    // F1/F7: chip pick (0-count chips inert) and token clear
+    // hand focus to the field -- the chip row/token morphs
+    // away under the focused control otherwise.
+    function pickCategory(label) {
+        if (win.categoryCount(label) === 0) return
+        win.category = label
+        field.forceActiveFocus()
+    }
+    function clearCategory() {
+        win.category = ""
+        field.forceActiveFocus()
+    }
     function setSortMode(mode) {
         win.sortMode = mode
         win.sortMenuOpen = false
@@ -240,8 +348,16 @@ Window {
         var entries = win.appEntries
         var hash = entries.length
         for (var h = 0; h < entries.length; ++h) {
-            var exec = (entries[h].exec || "") + "\u0002"
-                       + (entries[h].icon || "")
+            // F7: hash every rendered/launched field, not
+            // just exec+icon -- a rename/re-categorise with
+            // the same exec must not serve the stale array.
+            var exec = [entries[h].exec || "",
+                        entries[h].icon || "",
+                        entries[h].name || "",
+                        entries[h].categories || "",
+                        entries[h].comment || "",
+                        entries[h].keywords || "",
+                        entries[h].index].join("\u0002")
             for (var c = 0; c < exec.length; ++c)
                 hash = (hash * 31 + exec.charCodeAt(c)) | 0 }
         var key = [hash, field.text, win.category, win.sortMode,
@@ -325,6 +441,7 @@ Window {
     property bool dragging: false
     property bool dragJustEnded: false
     property string dragExec: ""
+    property int dragIndex: -1
     property string dragName: ""
     property string dragIcon: ""
     property real dragX: 0
@@ -339,14 +456,18 @@ Window {
         if (!win.dragging) return
         win.dragging = false
         win.dragExec = ""; win.dragName = ""; win.dragIcon = ""
+        win.dragIndex = -1
         ShellState.endDockDrag(false, -9999, -9999)
     }
     function launchEntry(a) {
-        if (!a) return
+        if (!a || win.launchFired) return
         // QA entries carry no exec and a synthetic index: launching by
         // index would open an unrelated real app. Refuse plainly.
         if (!a.exec) { win.status = "Couldn't open " + a.name; return }
-        if (Apps.launch(a.index)) ShellState.closeOverlays()
+        if (Apps.launch(a.index)) {
+            win.launchFired = true // F5: no double-click re-fire
+            ShellState.closeOverlays()
+        }
         else win.status = "Couldn't open " + a.name
     }
     function launchSelected() {
@@ -361,8 +482,9 @@ Window {
         if (grid.count === 0) return
         if (grid.currentIndex < 0 || grid.currentIndex >= grid.count)
             grid.currentIndex = 0
-        if (dx < 0) grid.moveCurrentIndexLeft()
-        else if (dx > 0) grid.moveCurrentIndexRight()
+        var step = win.rtl ? -dx : dx // F9 visual Left/Right
+        if (step < 0) grid.moveCurrentIndexLeft()
+        else if (step > 0) grid.moveCurrentIndexRight()
         else if (dy < 0) grid.moveCurrentIndexUp()
         else if (dy > 0) grid.moveCurrentIndexDown()
         grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
@@ -425,10 +547,12 @@ Window {
     onOpenChanged: {
         if (win.open) {
             win.status = ""; field.clear()
+            win.launchFired = false; win.pointerSeen = false
             grid.currentIndex = -1
             prepareTimer.restart()
         } else {
             prepareTimer.stop(); win.iconsReady = false
+            win.sortMenuOpen = false
             win.cancelDrag()
         }
     }
@@ -456,12 +580,18 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
+        LayoutMirroring.enabled: win.rtl
+        LayoutMirroring.childrenInherit: true
         anchors.fill: parent; anchors.margins: 8
         anchors.topMargin: 14; anchors.bottomMargin: 14
-        // Clicking panel chrome must not strand keyboard focus:
-        // arrows/Enter/Escape live in the search field.
+        // F5: empty chrome click closes (Launchpad grammar);
+        // right/middle consumed as no-op, no invented menu.
         MouseArea { anchors.fill: parent; z: -1
-                    onClicked: field.forceActiveFocus() }
+                    acceptedButtons: Qt.LeftButton
+                        | Qt.RightButton | Qt.MiddleButton
+                    onClicked: mouse => {
+                        if (mouse.button !== Qt.LeftButton) return
+                        ShellState.closeOverlays() } }
         // No dark veil/scrim slab: Clear glass carries the
         // wallpaper colour (video Applications panel, f-0208);
         // legibility comes from the panel blur backdrop.
@@ -498,7 +628,7 @@ Window {
                     Accessible.onPressAction: win.category = ""
                     // Left-anchored (17 = settled centre pad):
                     // label stays put while token width morphs.
-                    Text { id: tokenText
+                    Text { textFormat: Text.PlainText; id: tokenText
                         anchors.left: parent.left
                         anchors.leftMargin: 17
                         anchors.verticalCenter: parent.verticalCenter
@@ -547,27 +677,34 @@ Window {
                     color: sortHover.hovered ? Theme.cardHover
                         : Qt.rgba(Theme.card.r, Theme.card.g,
                                   Theme.card.b, Theme.card.a * 0.55)
-                    border.width: 1
+                    border.width: sortButton.activeFocus ? 2 : 1
                     border.color: sortButton.activeFocus
                         ? Theme.focusRing : Theme.hairline
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: qsTr("Sort applications")
-                    Accessible.onPressAction:
-                        win.sortMenuOpen = !win.sortMenuOpen
-                    activeFocusOnTab: Theme.keyboardNavigation
-                    Keys.onSpacePressed:
-                        win.sortMenuOpen = !win.sortMenuOpen
-                    Keys.onReturnPressed:
-                        win.sortMenuOpen = !win.sortMenuOpen
-                    Text { anchors.centerIn: parent; text: "…"
+                    Accessible.onPressAction: win.toggleSortMenu()
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: win.toggleSortMenu()
+                    Keys.onReturnPressed: win.toggleSortMenu()
+                    Keys.onEnterPressed: win.toggleSortMenu()
+                    Keys.onEscapePressed: {
+                        if (win.sortMenuOpen)
+                            win.closeSortMenu(true) }
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "…"
                         color: Theme.text; font.family: Theme.font
                         style: win.panelTextStyle
                         styleColor: win.panelHalo
                         font.pixelSize: 15; font.bold: true }
                     HoverHandler { id: sortHover }
                     MouseArea { anchors.fill: parent
-                        onClicked: win.sortMenuOpen =
-                            !win.sortMenuOpen } }
+                        acceptedButtons: Qt.LeftButton
+                            | Qt.RightButton | Qt.MiddleButton
+                        onClicked: mouse => {
+                            if (mouse.button !== Qt.LeftButton)
+                                return
+                            sortButton.forceActiveFocus()
+                            win.toggleSortMenu() } } }
             }
             // No separator line under the header (video
             // f-0208: header flows straight into the chips).
@@ -608,7 +745,10 @@ Window {
                                       Theme.hairline.g,
                                       Theme.hairline.b,
                                       Theme.hairline.a * 0.6)
-                        border.width: catChip.activeFocus ? 1 : 1
+                        border.width: catChip.activeFocus ? 2 : 1
+                        // F7: 0-count chips dimmed + inert.
+                        opacity: win.categoryCount(
+                            catChip.modelData) > 0 ? 1 : 0.45
                         Behavior on color { ColorAnimation {
                             duration: Theme.reduceMotion ? 0 : 140 } }
                         scale: catHover.hovered
@@ -628,7 +768,7 @@ Window {
                             win.category = catChip.modelData
                         Keys.onReturnPressed:
                             win.category = catChip.modelData
-                        Text { id: catText; anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; id: catText; anchors.centerIn: parent
                             width: parent.width - 12
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
@@ -640,9 +780,17 @@ Window {
                         HoverHandler { id: catHover }
                         MouseArea { id: catMouse
                             anchors.fill: parent
-                            onClicked: win.category =
-                                catChip.modelData } } } }
+                            acceptedButtons: Qt.LeftButton
+                                | Qt.RightButton
+                                | Qt.MiddleButton
+                            onClicked: mouse => {
+                                if (mouse.button
+                                        !== Qt.LeftButton) return
+                                catChip.forceActiveFocus()
+                                win.pickCategory(
+                                    catChip.modelData) } } } } }
             Item { id: gridWrap; width: parent.width
+                   clip: true // F6: plate never paints over header
                    y: 40 * win.chipsShown
                    height: chipGrid.height - 40 * win.chipsShown
                 // One selection plate glides between cells (arrow
@@ -673,7 +821,7 @@ Window {
                         SpringAnimation { spring: Theme.springSnap
                         damping: Theme.springDamping
                         epsilon: 0.002 } }
-                    GlassEdge { anchors.fill: parent; radius: Theme.windowRadius }
+                    GlassEdge { anchors.fill: parent; radius: 16 }
                     border.color: Theme.hairline; border.width: 1
                     width: 109; height: 96
                     readonly property int cols: Math.max(1,
@@ -684,7 +832,9 @@ Window {
                     y: grid.currentIndex >= 0
                        ? Math.floor(grid.currentIndex / cols)
                          * grid.cellHeight + 4 - grid.contentY : -200
-                    opacity: grid.currentIndex >= 0 && win.open ? 1 : 0
+                    opacity: grid.currentIndex >= 0 && win.open
+                             && selPlate.y + selPlate.height > 0
+                             && selPlate.y < grid.height ? 1 : 0
                     Behavior on x { enabled: !grid.moving
                                     && selPlate.opacity > 0.5
                                     && !Theme.reduceMotion
@@ -698,6 +848,8 @@ Window {
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.reduceMotion ? 0 : 120 } } }
                 GridView { id: grid; anchors.fill: parent
+                    layoutDirection: win.rtl ? Qt.RightToLeft
+                                             : Qt.LeftToRight
                     cellWidth: 117; cellHeight: 104; clip: true
                     // Focus stays in the search field; the grid only
                     // tracks currentIndex (see moveSelection).
@@ -727,11 +879,11 @@ Window {
                         // + Return), selection is announced so the
                         // highlighted app is not colour/plate only.
                         Accessible.role: Accessible.Button
+                        Accessible.focusable: true
                         Accessible.name: cell.modelData.name
-                        Accessible.description:
-                            grid.currentIndex === cell.index
-                            ? qsTr("Selected. Press to open.")
-                            : qsTr("Press to open.")
+                        Accessible.description: win.cellDescription(
+                            cell.modelData,
+                            grid.currentIndex === cell.index)
                         Accessible.onPressAction: {
                             grid.currentIndex = cell.index
                             win.launchEntry(cell.modelData)
@@ -770,6 +922,7 @@ Window {
                         readonly property bool draggingThis:
                             win.dragging
                             && win.dragExec === cell.modelData.exec
+                            && win.dragIndex === cell.index
                         opacity: entered
                                  * (cell.draggingThis ? 0.45 : 1)
                         transform: Translate { y: (1 - cell.entered) * 14 }
@@ -795,6 +948,7 @@ Window {
                                 damping: Theme.springDamping
                                 epsilon: 0.1 } }
                             scale: cellMouse.pressed
+                                   && !Theme.reduceMotion
                                    ? Theme.pressScaleIcon
                                    : cellMouse.containsMouse
                                      && !Theme.reduceMotion
@@ -828,7 +982,7 @@ Window {
                                     sourceSize.height: 120
                                     asynchronous: true
                                     visible: status === Image.Ready }
-                                Text { anchors.centerIn: parent
+                                Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                     color: Theme.text
                                     text: cell.modelData.name.charAt(0)
                                               .toUpperCase()
@@ -836,7 +990,12 @@ Window {
                                               || iconImg.status === Image.Error
                                     font.family: Theme.font
                                     font.pixelSize: Theme.largeTitle; font.bold: true } }
-                            Text { text: cell.modelData.name; color: Theme.text
+                            // batch871: app name/category are
+                            // .desktop Name=/Categories= verbatim
+                            // -- PlainText on every sink in this
+                            // file, never AutoText markup that
+                            // would fetch an <img> URL on open.
+                            Text { textFormat: Text.PlainText; text: cell.modelData.name; color: Theme.text
                                    style: win.panelTextStyle
                                    styleColor: win.panelHalo
                                    font.family: Theme.font; font.pixelSize: 13
@@ -862,6 +1021,9 @@ Window {
                                      && !cell.dwellDone }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
+                                | Qt.RightButton
+                                | Qt.MiddleButton
                             // The grid Flickable must not steal
                             // the press: vertical drag is the
                             // app drag now (wheel/scrollbar/
@@ -873,11 +1035,26 @@ Window {
                             // recreates cells under a stationary
                             // cursor, and that must not dwell-launch
                             // while typing. Real motion starts it.
-                            onEntered: { grid.currentIndex = cell.index
-                                         cell.dwellX = mouseX
-                                         cell.dwellY = mouseY }
+                            // F5: select on entry only after
+                            // real pointer motion -- a cell
+                            // recreated under a resting cursor
+                            // while typing keeps the typed
+                            // top-match selection.
+                            onEntered: {
+                                var wp = cellMouse.mapToItem(
+                                    null, mouseX, mouseY)
+                                if (win.pointerSeen
+                                        && (Math.abs(wp.x
+                                                - win.pointerX) > 2
+                                            || Math.abs(wp.y
+                                                - win.pointerY) > 2))
+                                    grid.currentIndex = cell.index
+                                cell.dwellX = mouseX
+                                cell.dwellY = mouseY }
                             onExited: cell.dwellCancel()
                             onPressed: mouse => {
+                                if (mouse.button
+                                        !== Qt.LeftButton) return
                                 var wp = cellMouse.mapToItem(null,
                                     mouse.x, mouse.y)
                                 pressWinX = wp.x; pressWinY = wp.y
@@ -903,6 +1080,7 @@ Window {
                                             cell.modelData.name
                                         win.dragIcon =
                                             cell.modelData.icon || ""
+                                        win.dragIndex = cell.index
                                         grid.currentIndex = cell.index
                                         cell.dwellCancel()
                                         var g0 = win.globalPoint(
@@ -915,7 +1093,9 @@ Window {
                                     }
                                     if (win.dragging
                                             && win.dragExec
-                                               === cell.modelData.exec) {
+                                               === cell.modelData.exec
+                                            && win.dragIndex
+                                               === cell.index) {
                                         win.dragX = wp.x
                                         win.dragY = wp.y
                                         var g = win.globalPoint(
@@ -924,6 +1104,12 @@ Window {
                                             g.x, g.y)
                                     }
                                     return }
+                                // F5: real motion selects.
+                                win.pointerSeen = true
+                                win.pointerX = wp.x
+                                win.pointerY = wp.y
+                                if (!pressed)
+                                    grid.currentIndex = cell.index
                                 if (cell.dwellProgress === 0
                                         || Math.abs(mouse.x
                                                     - cell.dwellX) > 8
@@ -931,16 +1117,20 @@ Window {
                                                     - cell.dwellY) > 8)
                                     cell.dwellStart(mouse.x, mouse.y) }
                             onReleased: mouse => {
+                                if (mouse.button
+                                        !== Qt.LeftButton) return
                                 if (!win.dragging
                                         || win.dragExec
-                                           !== cell.modelData.exec)
+                                           !== cell.modelData.exec
+                                        || win.dragIndex
+                                           !== cell.index)
                                     return
                                 var wp = cellMouse.mapToItem(null,
                                     mouse.x, mouse.y)
                                 var g = win.globalPoint(wp.x, wp.y)
                                 win.dragging = false
                                 win.dragExec = ""; win.dragName = ""
-                                win.dragIcon = ""
+                                win.dragIcon = ""; win.dragIndex = -1
                                 win.dragJustEnded = true
                                 dragJustEndedTimer.restart()
                                 ShellState.endDockDrag(true,
@@ -951,7 +1141,9 @@ Window {
                                 if (ShellState.dockDropAccepted)
                                     ShellState.closeOverlays() }
                             onCanceled: win.cancelDrag()
-                            onClicked: {
+                            onClicked: mouse => {
+                                if (mouse.button
+                                        !== Qt.LeftButton) return
                                 if (win.dragJustEnded) {
                                     win.dragJustEnded = false
                                     return }
@@ -961,18 +1153,23 @@ Window {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
-                Text { anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent
+                    // F7: honest line for scan-pending / no
+                    // apps too, not a blank panel.
                     visible: grid.count === 0
-                             && (win.queryTrim !== ""
-                                 || win.category !== "")
-                    Accessible.role: Accessible.StaticText
+                    Accessible.role: Accessible.AlertMessage
                     Accessible.name: text
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     text: win.queryTrim !== ""
-                          ? "No apps match “" + win.queryTrim
-                            + "”"
-                          : "No apps in " + win.category
+                          ? qsTr("No apps match \u201c%1\u201d")
+                                .arg(win.queryTrim)
+                          : win.category !== ""
+                          ? qsTr("No apps in %1").arg(
+                                win.categoryLabel(win.category))
+                          : win.iconsReady
+                          ? qsTr("No applications found")
+                          : qsTr("Loading applications\u2026")
                     color: win.panelMuted; font.family: Theme.font
                     style: win.panelTextStyle
                     styleColor: win.panelHalo
@@ -980,9 +1177,12 @@ Window {
                     font.pixelSize: Theme.fontSize }
             }
             }
-            Text { text: win.status; visible: win.status !== ""
-                   Accessible.role: Accessible.StaticText
+            Text { textFormat: Text.PlainText; text: win.status; visible: win.status !== ""
+                   Accessible.role: Accessible.AlertMessage
                    Accessible.name: win.status
+                   width: parent.width - 48
+                   elide: Text.ElideRight
+                   horizontalAlignment: Text.AlignHCenter
                    color: win.panelMuted; height: 16
                    style: win.panelTextStyle
                    styleColor: win.panelHalo
@@ -1004,7 +1204,7 @@ Window {
                     ? "file://" + win.dragIcon : ""
                 sourceSize.width: 120; sourceSize.height: 120
                 asynchronous: true }
-            Text { anchors.centerIn: parent
+            Text { textFormat: Text.PlainText; anchors.centerIn: parent
                 visible: !win.dragIcon
                 text: win.dragName.charAt(0).toUpperCase()
                 color: Theme.text; font.family: Theme.font
@@ -1014,7 +1214,11 @@ Window {
         // two real rows, checkmark on the active order.
         MouseArea { anchors.fill: parent; z: 9
                     visible: win.sortMenuOpen
-                    onClicked: win.sortMenuOpen = false }
+                    acceptedButtons: Qt.LeftButton
+                        | Qt.RightButton | Qt.MiddleButton
+                    onClicked: mouse => {
+                        if (mouse.button !== Qt.LeftButton) return
+                        win.closeSortMenu(false) } }
         // Batch103: sort menu was the last menu popping in/out
         // instantly (visible: toggle) while MenuBar/Dock/desktop
         // menus fade+scale (popInMs/popOutMs, 0.97). Same recipe,
@@ -1027,7 +1231,8 @@ Window {
             scale: win.sortMenuOpen ? 1 : 0.97
             transformOrigin: Item.TopRight
             Behavior on opacity { NumberAnimation {
-                duration: win.sortMenuOpen
+                duration: Theme.reduceMotion ? 0
+                          : win.sortMenuOpen
                           ? Theme.popInMs : Theme.popOutMs
                 easing.type: Easing.OutQuint } }
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -1043,41 +1248,12 @@ Window {
             color: Theme.light ? Qt.rgba(0.97, 0.97, 0.98, 0.96)
                                : Qt.rgba(0.16, 0.16, 0.17, 0.96)
             border.color: Theme.hairline; border.width: 1
-            // Batch93: the sort menu floated hairline-only
-            // over the app grid, flat pasted-on in both
-            // modes, while the video's Launcher panel
-            // (f-0208) and every other floating piece
-            // (batch85-92) cast a soft underside shadow.
-            // Same clipped-strip pieceShadow recipe, so
-            // the plate interior is never greyed by its
-            // own shadow. Child of sortMenu: hides with
-            // the menu for free.
-            Loader { z: -1
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.bottom
-                height: Theme.pieceShadowOffsetY + 4
-                sourceComponent: Item {
-                    anchors.fill: parent; clip: true
-                    Repeater {
-                        model: Theme.pieceShadowOpacities
-                        Rectangle {
-                            required property var modelData
-                            required property int index
-                            readonly property int _inset:
-                                [10, 6, 2][index]
-                            x: _inset
-                            width: parent.width - _inset * 2
-                            height: sortMenu.height
-                            y: -sortMenu.height
-                               + [6, 4, 2][index]
-                            radius: Math.max(0,
-                                sortMenu.radius - _inset)
-                            color: Theme.pieceShadow
-                            opacity: modelData } } } }
+            // No piece shadow (Pratik Dec 24): dead
+            // batch93 shadow Loader deleted (batch872 F10).
             Column { anchors.fill: parent; anchors.margins: 6
                      spacing: 2
-                Repeater { model: [["name", qsTr("Sort by Name")],
+                Repeater { id: sortRepeater
+                    model: [["name", qsTr("Sort by Name")],
                                    ["category",
                                     qsTr("Sort by Category")]]
                     Rectangle { id: sortRow
@@ -1085,13 +1261,18 @@ Window {
                         width: parent.width; height: 30; radius: 9
                         color: sortRowHover.hovered || sortRow.activeFocus
                             ? Theme.selection : "transparent"
-                        Accessible.role: Accessible.Button
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.focusable: true
+                        Accessible.checkable: true
+                        Accessible.checked: win.sortMode
+                            === sortRow.modelData[0]
                         Accessible.name: sortRow.modelData[1]
                         Accessible.onPressAction:
                             win.setSortMode(sortRow.modelData[0])
-                        // Keyboard route (batch33): rows were
-                        // pointer/AT only, no focus at all.
-                        activeFocusOnTab: Theme.keyboardNavigation
+                        activeFocusOnTab: win.sortMenuOpen
+                        onActiveFocusChanged:
+                            win.sortRowFocused
+                                = sortRow.activeFocus
                         border.width: sortRow.activeFocus ? 1 : 0
                         border.color: Theme.focusRing
                         Keys.onSpacePressed:
@@ -1100,7 +1281,15 @@ Window {
                             win.setSortMode(sortRow.modelData[0])
                         Keys.onEnterPressed:
                             win.setSortMode(sortRow.modelData[0])
-                        Text { anchors.left: parent.left
+                        Keys.onUpPressed: {
+                            var up = sortRepeater.itemAt(0)
+                            if (up) up.forceActiveFocus() }
+                        Keys.onDownPressed: {
+                            var down = sortRepeater.itemAt(1)
+                            if (down) down.forceActiveFocus() }
+                        Keys.onEscapePressed:
+                            win.closeSortMenu(true)
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                             anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             text: (win.sortMode
@@ -1112,8 +1301,15 @@ Window {
                             font.pixelSize: Theme.fontSize }
                         HoverHandler { id: sortRowHover }
                         MouseArea { anchors.fill: parent
-                            onClicked: win.setSortMode(
-                                sortRow.modelData[0]) } } } }
+                            acceptedButtons: Qt.LeftButton
+                                | Qt.RightButton
+                                | Qt.MiddleButton
+                            onClicked: mouse => {
+                                if (mouse.button
+                                        !== Qt.LeftButton) return
+                                sortRow.forceActiveFocus()
+                                win.setSortMode(
+                                    sortRow.modelData[0]) } } } } }
         }
     }
     // Escape/Enter/arrows also work if focus ever leaves the field

@@ -49,7 +49,11 @@ Item {
                           ? Theme.reduceMotionFadeMs : 60
             }
         }
+        // batch866: tooltip text can be app-controlled
+        // (tray item Title in the menu bar) -- PlainText,
+        // never AutoText markup/img fetch on hover.
         Text {
+            textFormat: Text.PlainText
             id: label
             anchors.centerIn: parent
             textFormat: Text.PlainText

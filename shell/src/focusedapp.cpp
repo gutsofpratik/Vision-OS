@@ -1415,6 +1415,23 @@ void FocusedApp::SetTileState(const QString& zone, bool hasPrev) {
 void FocusedApp::SetTilePreview(const QString& zone,
                                 const QString& label,
                                 int x, int y, int width, int height) {
+    // batch877 F8: (re)arm the tilePreview expiry timer on
+    // every valid preview; the script re-reports on zone
+    // change and clears on release, so 1.5 s of silence means
+    // the drag ended without a clear -- drop the rect.
+    if (!m_tilePreviewTimer.isActive()
+            && m_tilePreviewTimer.interval() == 0) {
+        m_tilePreviewTimer.setSingleShot(true);
+        connect(&m_tilePreviewTimer, &QTimer::timeout, this,
+                [this] {
+            if (m_tilePreviewZone.isEmpty()) return;
+            m_tilePreviewZone.clear();
+            m_tilePreviewLabel.clear();
+            m_tilePreviewWidth = 0;
+            m_tilePreviewHeight = 0;
+            emit changed();
+        });
+    }
     auto apply = [this, zone, label, x, y, width, height] {
         const bool valid = !zone.isEmpty() && width > 0 && height > 0
             && isTileVerb(QStringLiteral("tile-") + zone);
@@ -1424,6 +1441,8 @@ void FocusedApp::SetTilePreview(const QString& zone,
         m_tilePreviewY = valid ? y : 0;
         m_tilePreviewWidth = valid ? width : 0;
         m_tilePreviewHeight = valid ? height : 0;
+        if (valid) m_tilePreviewTimer.start(1500);
+        else m_tilePreviewTimer.stop();
         emit changed();
     };
     if (!calledFromDBus()) { apply(); return; }

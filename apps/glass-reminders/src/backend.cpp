@@ -554,7 +554,22 @@ QuickParse parseQuick(const QString& text, const QDateTime& now) {
     if (!qp.date.isValid() && qp.time.isValid()) {
         qp.date = now.date();
         qp.timeOnly = true;
-        if (QDateTime(qp.date, qp.time) <= now) qp.date = qp.date.addDays(1);
+        if (QDateTime(qp.date, qp.time) <= now) {
+            // batch853: a generic repeat ("weekly 9am" said at
+            // 10:00) rolls its first occurrence by one repeat
+            // period, like "every Saturday 9am" rolls a week
+            // below -- the bare-time one-day roll shifted the
+            // anchor weekday/day-of-month every later occurrence
+            // inherits (weekly landed Sunday, monthly the 20th).
+            if (qp.repeat == QStringLiteral("Weekly"))
+                qp.date = qp.date.addDays(7);
+            else if (qp.repeat == QStringLiteral("Monthly"))
+                qp.date = qp.date.addMonths(1);
+            else if (qp.repeat == QStringLiteral("Yearly"))
+                qp.date = qp.date.addYears(1);
+            else
+                qp.date = qp.date.addDays(1); // bare time / Daily
+        }
     }
     if (!qp.date.isValid() && !qp.repeat.isEmpty())
         qp.date = now.date(); // first occurrence today (date-only)

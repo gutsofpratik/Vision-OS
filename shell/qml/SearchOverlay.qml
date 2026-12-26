@@ -1549,7 +1549,7 @@ Window {
                                 name: "grid"; width: 17; height: 17
                                 color: Theme.text } }
                         Column { spacing: 6
-                            Text { text: "Browse More Locations"
+                            Text { textFormat: Text.PlainText; text: "Browse More Locations"
                                 color: Theme.text
                                 font.family: Theme.font
                                 font.pixelSize: 13; font.bold: true }
@@ -1565,13 +1565,13 @@ Window {
                                             color: Theme.card
                                             border.color: Theme.hairline
                                             border.width: 1
-                                            Text { id: kbd
+                                            Text { textFormat: Text.PlainText; id: kbd
                                                 anchors.centerIn: parent
                                                 text: modelData.keys
                                                 color: Theme.text
                                                 font.family: Theme.font
                                                 font.pixelSize: 11 } }
-                                        Text {
+                                        Text { textFormat: Text.PlainText;
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: "for " + modelData.name
                                             color: win.searchMuted
@@ -1591,11 +1591,11 @@ Window {
                                 name: "layers"; width: 17; height: 17
                                 color: "white" } }
                         Column { spacing: 3
-                            Text { text: "Run Actions and Shortcuts"
+                            Text { textFormat: Text.PlainText; text: "Run Actions and Shortcuts"
                                 color: Theme.text
                                 font.family: Theme.font
                                 font.pixelSize: 13; font.bold: true }
-                            Text { text: "Use app actions and shortcuts directly from Spotlight."
+                            Text { textFormat: Text.PlainText; text: "Use app actions and shortcuts directly from Spotlight."
                                 color: win.searchMuted
                                 style: win.searchTextStyle
                                 styleColor: win.searchHalo
@@ -1609,7 +1609,7 @@ Window {
                                 name: "filter"; width: 17; height: 17
                                 color: "white" } }
                         Column { spacing: 6
-                            Text { text: "Filter and Find Recent Searches"
+                            Text { textFormat: Text.PlainText; text: "Filter and Find Recent Searches"
                                 color: Theme.text
                                 font.family: Theme.font
                                 font.pixelSize: 13; font.bold: true }
@@ -1619,11 +1619,11 @@ Window {
                                         radius: 5; color: Theme.card
                                         border.color: Theme.hairline
                                         border.width: 1
-                                        Text { anchors.centerIn: parent
+                                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                             text: "/"; color: Theme.text
                                             font.family: Theme.font
                                             font.pixelSize: 11 } }
-                                    Text {
+                                    Text { textFormat: Text.PlainText;
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "to filter your search"
                                         color: win.searchMuted
@@ -1637,12 +1637,12 @@ Window {
                                         radius: 5; color: Theme.card
                                         border.color: Theme.hairline
                                         border.width: 1
-                                        Text { anchors.centerIn: parent
+                                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                             text: "\u2191"
                                             color: Theme.text
                                             font.family: Theme.font
                                             font.pixelSize: 11 } }
-                                    Text {
+                                    Text { textFormat: Text.PlainText;
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: "for search history"
                                         color: win.searchMuted
@@ -1651,7 +1651,7 @@ Window {
                                         font.family: Theme.font
                                         font.pixelSize: 12
                                         font.weight: win.searchMutedWeight } } } } }
-                    Text { width: parent.width
+                    Text { textFormat: Text.PlainText; width: parent.width
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: "Spotlight searches this device. Recent searches and clipboard history stay here, and you can turn them off in Settings."
@@ -1666,7 +1666,7 @@ Window {
                         Accessible.role: Accessible.Button
                         Accessible.name: "Continue"
                         Accessible.onPressAction: win.dismissIntro()
-                        Text { anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                             text: "Continue"; color: "white"
                             font.family: Theme.font
                             font.pixelSize: 13; font.bold: true }
@@ -1720,7 +1720,7 @@ Window {
                                     win.appCategory = active ? ""
                                         : modelData
                                     win.gridIndex = 0 }
-                                Text { id: catText
+                                Text { textFormat: Text.PlainText; id: catText
                                     anchors.centerIn: parent
                                     text: modelData
                                     color: Theme.text
@@ -1777,7 +1777,7 @@ Window {
                                     color: win.searchMuted
                                     visible: gridIcon.status
                                         !== Image.Ready }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     elide: Text.ElideRight
                                     maximumLineCount: 2
@@ -1797,7 +1797,7 @@ Window {
                                     else win.status =
                                         "Could not launch "
                                         + modelData.name } } } }
-                    Text { anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent
                         visible: win.appsGrid
                             && win.gridEntries().length === 0
                         text: win.appCategory === ""
@@ -1849,7 +1849,7 @@ Window {
                         width: list.width
                         height: 44 + row.headerH
                         radius: Theme.radiusCard
-                        Text { visible: row.headerH > 0
+                        Text { textFormat: Text.PlainText; visible: row.headerH > 0
                             anchors.left: parent.left
                             anchors.leftMargin: 12; y: 7
                             text: win.kindLabel(row.modelData.kind)
@@ -1965,11 +1965,15 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.verticalCenterOffset: row.headerH / 2
                             spacing: 1
-                            Text { text: row.modelData.label; elide: Text.ElideRight
+                            // Security batch851: label/detail are verbatim file/app/
+                            // calendar/contact/mail/clipboard names -- PlainText
+                            // (all Text sinks here) so <img ...> in a name is
+                            // shown literally, never fetched on search.
+                            Text { textFormat: Text.PlainText; text: row.modelData.label; elide: Text.ElideRight
                                 width: parent.width
                                 color: Theme.text
                                 font.family: Theme.font; font.pixelSize: 14 }
-                            Text { text: row.modelData.detail
+                            Text { textFormat: Text.PlainText; text: row.modelData.detail
                                 elide: Text.ElideRight; width: parent.width
                                 visible: text !== ""
                                 color: win.searchMuted
@@ -2001,7 +2005,7 @@ Window {
                                                Theme.card.a * 0.45)
                                 border.color: Theme.hairline
                                 border.width: 1
-                                Text { id: quickText
+                                Text { textFormat: Text.PlainText; id: quickText
                                     anchors.centerIn: parent
                                     text: row.modelData.keys
                                         ? row.modelData.keys
@@ -2065,7 +2069,7 @@ Window {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
-                Text { anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent
                        visible: win.results.length === 0 && !win.appsGrid
                        width: parent.width - 48; elide: Text.ElideRight
                        horizontalAlignment: Text.AlignHCenter
@@ -2080,7 +2084,7 @@ Window {
                 }
             // Status is feedback (Copied / couldn't launch), not
             // decoration: full text colour, not muted.
-            Text { text: win.status
+            Text { textFormat: Text.PlainText; text: win.status
                    height: win.status !== "" ? 14 : 0
                    visible: win.status !== ""
                    color: Theme.text; elide: Text.ElideRight

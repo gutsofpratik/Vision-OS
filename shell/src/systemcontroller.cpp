@@ -4526,6 +4526,20 @@ bool SystemController::applyHoldOptionTiling(){
         kwin,QStringLiteral("Windows"),
         QStringLiteral("ElectricBorderTiling"));
     bool ok=true;
+    // batch877 F1: mirror the row + live Option state into the
+    // glass-tile-manager script's kwinrc group -- the script
+    // owns drag-to-edge tiling, so it must see the gate.
+    // ElectricBorderTiling stays parked OFF while the row is
+    // on (previously flipped on while Option was held, racing
+    // the script's own preview/commit on release).
+    ok=iniSet(kwin,QStringLiteral("Script-glass-tile-manager"),
+              QStringLiteral("holdOption"),
+              hold ? QStringLiteral("true")
+                   : QStringLiteral("false")) && ok;
+    ok=iniSet(kwin,QStringLiteral("Script-glass-tile-manager"),
+              QStringLiteral("optionHeld"),
+              (hold && m_optionHeld) ? QStringLiteral("true")
+                                     : QStringLiteral("false")) && ok;
     if(hold){
         QString saved=GlassWallpaper::sharedGet(
             savedKey,QVariant()).toString();
@@ -4534,15 +4548,12 @@ bool SystemController::applyHoldOptionTiling(){
                 ? QStringLiteral("true") : current;
             GlassWallpaper::sharedSet(savedKey,saved);
         }
-        const QString want=m_optionHeld
-            ? QStringLiteral("true")
-            : QStringLiteral("false");
-        if(current!=want){
+        if(current!=QStringLiteral("false")){
             ok=iniSet(kwin,QStringLiteral("Windows"),
                       QStringLiteral("ElectricBorderTiling"),
-                      want);
-            if(ok) kwinReconfigure();
+                      QStringLiteral("false"));
         }
+        kwinReconfigure();
     }else{
         m_optionHeld=false;
         const QString saved=GlassWallpaper::sharedGet(
@@ -4556,6 +4567,8 @@ bool SystemController::applyHoldOptionTiling(){
             }
             GlassWallpaper::sharedSet(savedKey,QString());
         }
+        // batch877 F1: script must re-read holdOption=false.
+        kwinReconfigure();
     }
     return ok;
 }

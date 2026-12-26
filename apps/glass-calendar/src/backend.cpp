@@ -948,17 +948,68 @@ QVariantList CalendarBackend::upcoming(const QString& fromDate, int limit) const
     if (limit > 0 && out.size() > limit) out = out.mid(0, limit);
     return out;
 }
+// Backend batch883: search compared contains(CaseInsensitive)
+// only, so an unaccented query never found an accented event
+// -- "cafe" missed "Café with Zoë", "sao paulo" missed the
+// São Paulo location, and a composed query missed a decomposed
+// stored title (and vice versa). Fold both sides the way macOS
+// Calendar search does: case-fold, decompose (NFD) and drop
+// combining marks after Latin letters only (a Hindi/Thai mark
+// is part of the word, never stripped), and expand the Latin
+// letters that have no decomposition. Substring semantics and
+// the searched fields are unchanged.
+static QString eventSearchKey(const QString& in) {
+    const QString decomposed =
+        in.trimmed().toCaseFolded().normalized(
+            QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (latinBase) continue;
+            out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        default: out += c; break;
+        }
+    }
+    return out;
+}
 QVariantList CalendarBackend::search(const QString& query) const {
-    const QString q = query.trimmed();
+    const QString q = eventSearchKey(query);
+    // Empty, or a query of only combining marks (folds to
+    // nothing): no hits, never everything (contains("") is
+    // always true).
     if (q.isEmpty()) return {};
     // One hit per series (not per occurrence), dated at its next
     // occurrence from today when one exists within two years.
     QVariantList out;
     for (const QVariant& v : m_events) {
         const QVariantMap m = v.toMap();
-        if (!m.value(QStringLiteral("title")).toString().contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("location")).toString().contains(q, Qt::CaseInsensitive)
-            && !m.value(QStringLiteral("notes")).toString().contains(q, Qt::CaseInsensitive))
+        if (!eventSearchKey(m.value(QStringLiteral("title")).toString()).contains(q)
+            && !eventSearchKey(m.value(QStringLiteral("location")).toString()).contains(q)
+            && !eventSearchKey(m.value(QStringLiteral("notes")).toString()).contains(q))
             continue;
         QVariantMap hit = m;
         const QString rruleText = m.value(QStringLiteral("rrule")).toString();

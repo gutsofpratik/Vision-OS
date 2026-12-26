@@ -33,6 +33,10 @@ Rectangle {
     // Settings > Keyboard > Keyboard navigation: Tab/Shift-Tab
     // move through results instead of leaving the field.
     signal tabNavigate(int dir)
+    // batch872: host has its own tab stops (Launcher chips/
+    // token/sort) -- Tab/Backtab leave the field to them
+    // instead of tabNavigate grid moves (arrows do the grid).
+    property bool tabToControls: false
     // Cmd/Ctrl+1..9 quick keys (Search result pills).
     signal quickKey(int index)
     property bool gridArrows: false
@@ -482,10 +486,12 @@ Rectangle {
             event.accepted = true }
         Keys.onTabPressed: event => {
             if (root.acceptGhost()) event.accepted = true
+            else if (root.tabToControls) event.accepted = false
             else if (Theme.keyboardNavigation) {
                 root.tabNavigate(1); event.accepted = true } }
         Keys.onBacktabPressed: event => {
-            if (Theme.keyboardNavigation) {
+            if (root.tabToControls) event.accepted = false
+            else if (Theme.keyboardNavigation) {
                 root.tabNavigate(-1); event.accepted = true } } }
     // batch677 F7: ghost clipped to the input rect, positioned
     // from the (scroll-aware) cursor rectangle, elided at the

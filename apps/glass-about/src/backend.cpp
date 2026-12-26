@@ -560,7 +560,14 @@ QVariant AboutBackend::saveSummary() {
         QFile f(path);
         if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly
                     | QIODevice::Text)) {
-            if (QFileInfo::exists(path)) continue; // taken; try next
+            // Security batch846: a planted DANGLING symlink at
+            // the report name is taken too -- NewOnly refuses
+            // to write through it, but QFileInfo::exists()
+            // follows the link and calls the name free, which
+            // failed the whole save instead of advancing.
+            if (QFileInfo::exists(path)
+                || QFileInfo(path).isSymLink())
+                continue; // taken; try next
             return QVariantMap{{QStringLiteral("ok"), false},
                     {QStringLiteral("path"), QString()},
                     {QStringLiteral("error"),

@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QVariantList>
+#include <QTimer>
 #include <QHash>
 #include <QSet>
 #include <QString>
@@ -378,6 +379,9 @@ private:
     QString m_tileZone;
     bool m_tileHasPrev = false;
     QString m_tilePreviewZone, m_tilePreviewLabel;
+    // batch877 F8: preview expiry -- a missed drag-finished or
+    // script disable must not leave the accent rect stuck.
+    QTimer m_tilePreviewTimer;
     int m_tilePreviewX = 0, m_tilePreviewY = 0;
     int m_tilePreviewWidth = 0, m_tilePreviewHeight = 0;
     bool m_tileMenuOpen = false;

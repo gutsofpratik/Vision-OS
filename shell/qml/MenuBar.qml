@@ -49,6 +49,14 @@ Window {
     color: "transparent"
     flags: Qt.FramelessWindowHint
     property string openMenu: ""
+    // batch882 (Testing batch879 F1-F10): press-drag-release
+    // tracking, scroll-into-view, capped submenu, narrow/RTL/
+    // locked/AT/keyboard grammar. Markup/AutoText excluded:
+    // Security batch866 READY covers it, not duplicated.
+    readonly property bool rtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property int maxTrayItems: Math.max(0, Math.min(12,
+        Math.floor((win.width - 560) / 32)))
     // Retained for the exit fade: itemsFor("") is empty, so rendering
     // from openMenu blanked + shrank the panel as it faded.
     property string lastMenu: ""
@@ -93,8 +101,9 @@ Window {
     property bool titlePillShown: false
     property int highlight: -1
     property int highlightRow: 0
-    onHighlightChanged: if (win.highlight >= 0)
+    onHighlightChanged: { if (win.highlight >= 0)
                             win.highlightRow = win.highlight
+                          win.ensureHighlightVisible() }
     // Signature-cached: a fresh array per focus change (every
     // alt-tab / dbusmenu update) recreated every title
     // delegate even when the strings were identical.
@@ -148,8 +157,9 @@ Window {
         if (win.openMenu !== "") {
             win._titlesRefreshPending = true; return }
         var appLabel = win._titleLabel(FocusedApp.appName)
-        var t = [{ id: "Vision", label: "Vision" },
-                 { id: "__app__", label: appLabel }]
+        var t = [{ id: "Vision", label: "Vision" }]
+        if (appLabel !== "")
+            t.push({ id: "__app__", label: appLabel })
         var seen = { "vision": true }
         seen[appLabel.toLowerCase()] = true
         var menus = FocusedApp.menus
@@ -285,8 +295,11 @@ Window {
     // halo for legibility over pale wallpaper. Only the solid
     // Reduce Transparency / Increase Contrast bar takes Theme
     // ink (white on its near-white light fill would vanish).
-    readonly property bool solidBar: win.showBackground
-        && (Theme.reduceTransparency || Theme.increaseContrast)
+    // F10: RT/IC alone solidify (was showBackground-gated, so
+    // RT/IC left white ink on transparent over pale wallpaper).
+    // Clear (RT/IC off) stays truly clear.
+    readonly property bool solidBar: Theme.reduceTransparency
+        || Theme.increaseContrast
     readonly property color barInk: win.solidBar ? Theme.text
                                                  : "white"
     readonly property color barInkDim: win.solidBar ? Theme.muted
@@ -687,10 +700,12 @@ Window {
     // Appearance, Panels). Hover/Right opens, Left/Esc closes first.
     property var submenu: []
     property string submenuFor: ""
+    property int submenuForIndex: -1
     property int subHighlight: -1
     property int subHighlightRow: 0
-    onSubHighlightChanged: if (win.subHighlight >= 0)
+    onSubHighlightChanged: { if (win.subHighlight >= 0)
                                win.subHighlightRow = win.subHighlight
+                             win.ensureSubHighlightVisible() }
     property real submenuY: 32
     // Never-activated guard (Lane A Dec 22, same root as the
     // panels): the bar is KeyboardInteractivityNone while idle,
@@ -725,7 +740,7 @@ Window {
                              win.lastMenu = win.openMenu
                              win._menuWasActive = win.active
                              win._menuOpenedAtMs = Date.now() }
-                         win.submenu = []; win.submenuFor = ""
+                         win.submenu = []; win.submenuFor = ""; win.submenuForIndex = -1
                          win.subHighlight = -1; win.typeBuffer = ""
                          // Snapshot rows for the newly shown menu.
                          // On close keep the snapshot: shownMenu
@@ -749,9 +764,29 @@ Window {
             y += items[i].sep ? 9 : 28
         return y
     }
+    // F2/F3: keyboard highlight must never walk off-fold.
+    function ensureHighlightVisible() {
+        if (win.highlight < 0 || !menuFlick) return
+        var top = win.itemY(win.shownItems, win.highlight)
+        var bot = top + 28, vh = menuFlick.height
+        if (vh <= 0) return
+        if (top < menuFlick.contentY) menuFlick.contentY = top
+        else if (bot > menuFlick.contentY + vh)
+            menuFlick.contentY = bot - vh
+    }
+    function ensureSubHighlightVisible() {
+        if (win.subHighlight < 0 || !subFlick) return
+        var top = win.itemY(win.shownSubmenu, win.subHighlight)
+        var bot = top + 28, vh = subFlick.height
+        if (vh <= 0) return
+        if (top < subFlick.contentY) subFlick.contentY = top
+        else if (bot > subFlick.contentY + vh)
+            subFlick.contentY = bot - vh
+    }
     function openSubmenu(item, idx) {
         win.submenu = item.submenu || []
         win.submenuFor = item.label || ""
+        win.submenuForIndex = idx
         win.subHighlight = -1
         win.submenuY = 32 + 6 + win.itemY(win.shownItems, idx)
     }
@@ -789,11 +824,12 @@ Window {
     Timer { id: submenuOpenTimer; interval: Theme.submenuOpenMs
         onTriggered: win._firePendingSubmenu() }
     Timer { id: submenuCloseTimer; interval: Theme.submenuCloseMs
-        onTriggered: { win.submenu = []; win.submenuFor = ""
+        onTriggered: { win.submenu = []; win.submenuFor = ""; win.submenuForIndex = -1
                        win.subHighlight = -1 } }
     function hoverSubmenu(item, idx) {
+        if (item.enabled === false) return
         submenuCloseTimer.stop()
-        if (win.submenuFor === (item.label || "")) return
+        if (win.submenuForIndex === idx) return
         win.pendingSubmenuItem = item; win.pendingSubmenuIndex = idx
         win.pendingSubmenuOwner = win.openMenu
         if (Theme.submenuOpenMs === 0)
@@ -1112,7 +1148,10 @@ Window {
     // arrive as menuAction. dbusmenu items carry their dbusId.
     // (polish8: run() previously dropped every app:* action,
     // so File/Edit/Window menu clicks did nothing at all.)
+    property double _lastRunAt: 0
     function run(action, dbusId) {
+        if (ShellState.locked) return
+        win._lastRunAt = Date.now()
         if (action && action.startsWith("display-mode:")) {
             var parts = action.split(":")
             if (System.setDisplayMode(parts[1], parts[2])) {
@@ -1283,19 +1322,96 @@ Window {
     // Accessible press (the bar takes no keyboard while idle,
     // so the press action is the screen-reader route in).
     function toggleTitle(name, x, hovered, width) {
+        if (ShellState.locked) return
         if (win.openMenu === name) {
             win.closeAll()
             win.titlePillShown = hovered
         } else if (win.itemsFor(name).length > 0) {
+            var ti = win.titleItemFor(name)
+            var ax = ti ? ti.mapToItem(null, 0, 0).x : 12 + x
             win.openMenu = name
-            win.menuX = 12 + x
+            win.menuX = ax
             win.highlight = -1
-            // Open title keeps its capsule (mac active state),
-            // not only while the pointer happens to hover it.
-            if (width) { win.titlePillX = 12 + x
+            if (width) { win.titlePillX = ax
                          win.titlePillW = width
                          win.titlePillShown = true }
         }
+    }
+    // F1 mac press-drag-release: press opens, drag tracks the
+    // row under the pointer, release on a row activates it,
+    // release on the bar keeps the menu open, release outside
+    // dismisses. The click that follows an opening press is
+    // suppressed once so it cannot toggle the menu shut.
+    property bool _suppressTitleClick: false
+    property bool _dragTracking: false
+    function pressTitle(id, x, hovered, width) {
+        win._suppressTitleClick = false
+        if (ShellState.locked) return
+        if (Date.now() - win._lastRunAt < 300) return
+        if (win.openMenu !== id
+                && win.itemsFor(id).length > 0) {
+            win.toggleTitle(id, x, hovered, width)
+            win._suppressTitleClick = true
+            win._dragTracking = true
+        }
+    }
+    function _rowIndexAt(gx, gy) {
+        if (gx < menuPanel.x || gx > menuPanel.x + menuPanel.width
+                || gy < 32 || gy > 32 + menuPanel.height)
+            return -2
+        var y = gy - 32 - 6 + menuFlick.contentY
+        for (var i = 0; i < win.shownItems.length; ++i) {
+            var h = win.shownItems[i].sep ? 9 : 28
+            if (y < h) return i
+            y -= h
+        }
+        return -1
+    }
+    function dragTitle(titleItem, mouse) {
+        if (!win._dragTracking || win.openMenu === "") return
+        var g = titleItem.mapToItem(null, mouse.x, mouse.y)
+        var i = win._rowIndexAt(g.x, g.y)
+        if (i >= 0 && !win.shownItems[i].sep
+                && win.shownItems[i].enabled !== false)
+            win.highlight = i
+    }
+    function releaseTitle(titleItem, mouse) {
+        if (!win._dragTracking) return
+        win._dragTracking = false
+        var g = titleItem.mapToItem(null, mouse.x, mouse.y)
+        if (g.y < 32) return // released on bar: stay open
+        var i = win._rowIndexAt(g.x, g.y)
+        if (i === -2) { win.closeAll(); return }
+        if (i < 0) return
+        var it = win.shownItems[i]
+        if (it.sep || it.enabled === false) return
+        if (it.submenu) win.openSubmenu(it, i)
+        else if (it.action) win.run(it.action, it.dbusId)
+    }
+    function pageHighlight(dir) {
+        var inSub = win.submenu.length > 0
+        var items = inSub ? win.submenu : win.shownItems
+        if (items.length === 0) return
+        var page = Math.max(1, Math.floor(
+            (inSub ? subFlick.height : menuFlick.height) / 28))
+        var i = inSub ? win.subHighlight : win.highlight
+        var target = Math.max(0, Math.min(items.length - 1,
+                                          i + dir * page))
+        for (var step = 0; step < items.length; ++step) {
+            var j = target + (step % 2 === 0 ? step / 2
+                                             : -(step + 1) / 2)
+            if (j < 0 || j >= items.length) continue
+            if (!items[j].sep && items[j].enabled !== false) {
+                if (inSub) win.subHighlight = j
+                else win.highlight = j
+                return
+            }
+        }
+    }
+    function typeBackspace() {
+        if (win.typeBuffer.length > 0)
+            win.typeBuffer = win.typeBuffer.slice(0, -1)
+        win.typeLastAt = Date.now()
     }
     // Open a title by id anchored under THAT title, wherever it
     // sits in the row. QA/harness paths used to hardcode an x
@@ -1319,12 +1435,14 @@ Window {
         return true
     }
     function toggleVisionMenu() {
+        if (ShellState.locked) return
         if (win.openMenu === "Vision") win.closeAll()
         else { win.menuX = win.width - 260
                win.openMenu = "Vision"
                win.highlight = -1 }
     }
     function toggleFocusMenu(icon) {
+        if (ShellState.locked) return
         if (win.openMenu === "Focus") { win.closeAll(); return }
         var pt = icon.mapToItem(barContent, 0, 0)
         win.menuX = pt.x + icon.width - 264
@@ -1332,6 +1450,7 @@ Window {
         win.openMenu = "Focus"
     }
     function toggleDisplayModes(icon) {
+        if (ShellState.locked) return
         if (!win.allowResolution) {
             ShellState.toggleControlCentre(); return
         }
@@ -1386,6 +1505,9 @@ Window {
         property color dwellBarColor: Theme.focusRing
         signal dwellActivated()
         signal clicked(var mouse)
+        signal pressed(var mouse)
+        signal released(var mouse)
+        signal positionChanged(var mouse)
         signal wheel(var wheel)
         signal entered()
         signal exited()
@@ -1469,19 +1591,23 @@ Window {
             id: dwellMouse
             anchors.fill: parent
             hoverEnabled: true
-            // F1: left only; the tray site's L|R override wins
-            // through the acceptedButtons alias. F6: arrow in
+            // batch882 F1: left+right (mac right-click opens
+            // the title/status menu); middle stays unaccepted
+            // here and dismisses via click-away. Arrow in
             // both definitions (mac menu titles/rows/Stage cells
             // are arrow; the Stage hand was the odd one out).
-            acceptedButtons: Qt.LeftButton
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.ArrowCursor
             Accessible.ignored: true
-            onPressed: dwellArea.dwellSupersede()
+            onPressed: function(mouse) { dwellArea.dwellSupersede()
+                                         dwellArea.pressed(mouse) }
+            onReleased: function(mouse) { dwellArea.released(mouse) }
             onClicked: function(mouse) { dwellArea.clicked(mouse) }
             onEntered: { dwellArea.dwellStart(mouseX, mouseY)
                           dwellArea.entered() }
             onExited: { dwellArea.dwellCancel(); dwellArea.exited() }
             onPositionChanged: function(mouse) {
+                dwellArea.positionChanged(mouse)
                 if (!containsMouse || dwellArea.dwellDone) return
                 if (!dwellAnim.running
                         || Math.abs(mouse.x - dwellArea.dwellX) > 8
@@ -1509,7 +1635,7 @@ Window {
     }
     Shortcut { sequence: "Escape"; enabled: win.openMenu !== ""
                onActivated: if (win.submenu.length > 0) {
-                                win.submenu = []; win.submenuFor = ""
+                                win.submenu = []; win.submenuFor = ""; win.submenuForIndex = -1
                                 win.subHighlight = -1
                             } else win.closeAll() }
     Shortcut { sequence: "Down"; enabled: win.openMenu !== ""
@@ -1523,12 +1649,18 @@ Window {
         var i = -1
         for (var k = 0; k < win.titles.length; ++k)
             if (win.titles[k].id === win.openMenu) i = k
-        if (i < 0) return
-        i = (i + dir + win.titles.length) % win.titles.length
+        // Focus/DisplayModes are not titles: Left/Right/Tab
+        // enter the title row at its near end instead of dying.
+        if (i < 0) i = dir > 0 ? -1 : 0
+        for (var step = 0; step < win.titles.length; ++step) {
+            i = (i + dir + win.titles.length) % win.titles.length
+            if (win.itemsFor(win.titles[i].id).length > 0) break
+        }
         win.openMenu = win.titles[i].id
         var title = win.titleItemFor(win.titles[i].id)
-        if (title) { win.menuX = 12 + title.x
-                     win.titlePillX = 12 + title.x
+        if (title) { var ax = title.mapToItem(null, 0, 0).x
+                     win.menuX = ax
+                     win.titlePillX = ax
                      win.titlePillW = title.width
                      win.titlePillShown = true }
         var items = win.shownItems
@@ -1540,15 +1672,16 @@ Window {
     Shortcut { sequence: "Right"; enabled: win.openMenu !== ""
                onActivated: {
                    var it = win.shownItems[win.highlight]
-                   if (win.submenu.length === 0 && it && it.submenu)
+                   if (win.submenu.length === 0 && it && it.submenu
+                           && it.enabled !== false)
                        win.openSubmenu(it, win.highlight)
-                   else if (win.submenu.length === 0) win.trackTitle(1)
+                   else win.trackTitle(win.rtl ? -1 : 1)
                } }
     Shortcut { sequence: "Left"; enabled: win.openMenu !== ""
                onActivated: if (win.submenu.length > 0) {
-                                win.submenu = []; win.submenuFor = ""
+                                win.submenu = []; win.submenuFor = ""; win.submenuForIndex = -1
                                 win.subHighlight = -1
-                            } else win.trackTitle(-1) }
+                            } else win.trackTitle(win.rtl ? 1 : -1) }
     function activateHighlight() {
         if (win.submenu.length > 0 && win.subHighlight >= 0) {
             var sub = win.submenu[win.subHighlight]
@@ -1557,7 +1690,8 @@ Window {
             return
         }
         var it = win.shownItems[win.highlight]
-        if (it && it.submenu) win.openSubmenu(it, win.highlight)
+        if (it && it.submenu && it.enabled !== false)
+            win.openSubmenu(it, win.highlight)
         else if (it && it.enabled !== false && it.action)
             win.run(it.action, it.dbusId)
     }
@@ -1570,6 +1704,18 @@ Window {
                onActivated: win.jumpHighlight(false) }
     Shortcut { sequence: "End"; enabled: win.openMenu !== ""
                onActivated: win.jumpHighlight(true) }
+    Shortcut { sequence: "Space"; enabled: win.openMenu !== ""
+               onActivated: win.activateHighlight() }
+    Shortcut { sequence: "Tab"; enabled: win.openMenu !== ""
+               onActivated: win.trackTitle(win.rtl ? -1 : 1) }
+    Shortcut { sequence: "Shift+Tab"; enabled: win.openMenu !== ""
+               onActivated: win.trackTitle(win.rtl ? 1 : -1) }
+    Shortcut { sequence: "PgDown"; enabled: win.openMenu !== ""
+               onActivated: win.pageHighlight(1) }
+    Shortcut { sequence: "PgUp"; enabled: win.openMenu !== ""
+               onActivated: win.pageHighlight(-1) }
+    Shortcut { sequence: "Backspace"; enabled: win.openMenu !== ""
+               onActivated: win.typeBackspace() }
     // Type-ahead keys: only while a menu is open and this surface
     // holds keyboard focus, so idle typing stays with the app.
     Shortcut { sequence: "a"; enabled: win.openMenu !== ""
@@ -1624,6 +1770,34 @@ Window {
                onActivated: win.typeAhead("y") }
     Shortcut { sequence: "z"; enabled: win.openMenu !== ""
                onActivated: win.typeAhead("z") }
+    Shortcut { sequence: "0"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("0") }
+    Shortcut { sequence: "1"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("1") }
+    Shortcut { sequence: "2"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("2") }
+    Shortcut { sequence: "3"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("3") }
+    Shortcut { sequence: "4"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("4") }
+    Shortcut { sequence: "5"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("5") }
+    Shortcut { sequence: "6"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("6") }
+    Shortcut { sequence: "7"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("7") }
+    Shortcut { sequence: "8"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("8") }
+    Shortcut { sequence: "9"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("9") }
+    Shortcut { sequence: "-"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("-") }
+    Shortcut { sequence: "."; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead(".") }
+    Shortcut { sequence: "/"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("/") }
+    Shortcut { sequence: ","; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead(",") }
     // While a menu is open the surface holds keyboard focus
     // (main.cpp flips interactivity with openMenu); clicking
     // into an app or a panel takes focus away, and the menu
@@ -1662,9 +1836,16 @@ Window {
     MouseArea { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 4; z: 10
                 hoverEnabled: true; acceptedButtons: Qt.NoButton
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Show menu bar")
+                Accessible.onPressAction: if (!ShellState.locked)
+                    win.barRevealed = true
                 onEntered: { win.barRevealed = true; barHideTimer.stop() } }
     Item { id: barContent; width: win.width; height: 28
-           enabled: win.barShown
+           LayoutMirroring.enabled: win.rtl
+           LayoutMirroring.childrenInherit: true
+           Accessible.ignored: !win.barShown || ShellState.locked
+           enabled: win.barShown && !ShellState.locked
            opacity: win.barShown ? 1 : 0
            transform: Translate {
                y: win.barShown ? 0 : -28
@@ -1699,15 +1880,13 @@ Window {
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 28
-                color: win.showBackground ? Theme.menuBarGlass
-                                          : "transparent"
+                color: win.solidBar || win.showBackground
+                       ? Theme.menuBarGlass : "transparent"
         // Liquid Glass bar material: light falloff from the top
         // edge, specular rim along the very top, hairline below.
         // Flat under Reduce Transparency / no-background mode.
         Rectangle { anchors.fill: parent
-                    visible: win.showBackground
-                             && (Theme.reduceTransparency
-                                 || Theme.increaseContrast)
+                    visible: win.solidBar
                     gradient: Gradient {
                         GradientStop { position: 0.0
                             color: Theme.glassSheenTop }
@@ -1719,9 +1898,7 @@ Window {
         // No top rim, no bottom hairline: bar is fully
         // transparent in Clear mode (screenshot study).
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
-                    visible: win.showBackground
-                             && (Theme.reduceTransparency
-                                 || Theme.increaseContrast)
+                    visible: win.solidBar
                     color: Theme.hairline } }
     // Click-away covers the whole (grown) surface, not just the
     // 28px barContent wrapper. BOTH buttons: right-click inside
@@ -1732,7 +1909,7 @@ Window {
     // (Dec 23 crash report). Right-click dismisses like macOS.
     MouseArea { width: win.width; height: win.height
                 visible: win.openMenu !== ""
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 onClicked: win.closeAll() }
     // Tracking pill sits behind the open/hovered title. It SNAPS:
     // the old spring glide (x+width) lagged the pointer by up to
@@ -1755,7 +1932,13 @@ Window {
                        && !win.titlePillShown
                        ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                Text { id: titleText; anchors.centerIn: parent
+                // batch866: menu titles/labels/shortcuts are
+                // the focused app's dbusmenu text verbatim
+                // (cleanLabel strips only "_"), tray/full-name/
+                // dictation text likewise external -- PlainText
+                // on every sink, never AutoText markup that
+                // would fetch an <img> URL with no click.
+                Text { textFormat: Text.PlainText; id: titleText; anchors.centerIn: parent
                        text: title.modelData.label
                        style: win.barTextStyle; styleColor: win.barHalo
                        color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -1765,13 +1948,17 @@ Window {
                 HoverHandler { id: titleHover
                     onHoveredChanged: {
                         if (hovered) {
-                            win.titlePillX = 12 + title.x
+                            win.titlePillX = title.mapToItem(null, 0, 0).x
                             win.titlePillW = title.width
                             win.titlePillShown = true
                         } else if (win.openMenu === "")
                             win.titlePillShown = false } }
                 Accessible.role: Accessible.Button
-                Accessible.name: title.modelData.label + " menu"
+                Accessible.name: (title.modelData.label || qsTr("App"))
+                                 + " menu"
+                Accessible.description: win.openMenu
+                    === title.modelData.id ? qsTr("Expanded")
+                                           : qsTr("Collapsed")
                 Accessible.onPressAction: win.toggleTitle(
                     title.modelData.id, title.x, titleHover.hovered,
                     title.width)
@@ -1782,24 +1969,37 @@ Window {
                     dwellArmed: win.openMenu !== title.modelData.id
                     onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData.id) {
                                    win.openMenu = title.modelData.id
-                                   win.menuX = 12 + title.x
-                                   win.titlePillX = 12 + title.x
+                                   win.menuX = title.mapToItem(null, 0, 0).x
+                                   win.titlePillX = title.mapToItem(null, 0, 0).x
                                    win.titlePillW = title.width
                                    win.titlePillShown = true
                                    win.highlight = -1 }
                     onDwellActivated: win.toggleTitle(
                         title.modelData.id, title.x,
                         titleHover.hovered, title.width)
-                    onClicked: win.toggleTitle(
+                    onPressed: function(mouse) { win.pressTitle(
                         title.modelData.id, title.x,
                         titleHover.hovered, title.width) }
+                    onPositionChanged: function(mouse) {
+                        win.dragTitle(title, mouse) }
+                    onReleased: function(mouse) {
+                        win.releaseTitle(title, mouse) }
+                    onClicked: { if (win._suppressTitleClick) {
+                                     win._suppressTitleClick = false
+                                     return }
+                                 win.toggleTitle(
+                        title.modelData.id, title.x,
+                        titleHover.hovered, title.width) } }
             } }
     }
-        Row { anchors.right: parent.right; anchors.rightMargin: 8; anchors.top: parent.top; height: 28; spacing: 8
+        Row { id: statusRow; anchors.right: parent.right; anchors.rightMargin: 8; anchors.top: parent.top; height: 28; spacing: 8
             // Tray menu extras (StatusNotifier host): foreign apps'
             // tray icons live in the bar like macOS menu extras.
             Repeater { model: TrayHost.items
-                Rectangle { width: 24; height: 22; radius: 11
+                Rectangle { required property var modelData
+                            required property int index
+                    visible: index < win.maxTrayItems
+                    width: 24; height: 22; radius: 11
                     anchors.verticalCenter: parent.verticalCenter
                     color: trayHover.hovered ? win.barHover : "transparent"
                     GlassUI.GlassIcon { anchors.centerIn: parent
@@ -1817,7 +2017,8 @@ Window {
                         shown: trayHover.hovered; above: false }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.tooltip
-                        || modelData.title || modelData.id || "Tray item"
+                        || modelData.appName || modelData.title
+                        || modelData.id || "Tray item"
                     Accessible.onPressAction: TrayHost.activate(
                         modelData.service, modelData.path, 0, 28)
                     DwellArea { anchors.fill: parent
@@ -1843,7 +2044,7 @@ Window {
                     GlassUI.GlassIcon { name: "vpn"; width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
                         color: Theme.text }
-                    Text { id: vpnText
+                    Text { textFormat: Text.PlainText; id: vpnText
                     text: "VPN"; color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.caption
                     font.weight: Font.DemiBold } }
@@ -1921,7 +2122,7 @@ Window {
                          && !win.batteryWarnDismissed
                 color: Theme.card
                 border.color: Theme.danger; border.width: 1
-                Text { id: battWarnText; anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; id: battWarnText; anchors.centerIn: parent
                     text: qsTr("Battery low · %1%").arg(
                         System.battery)
                     color: Theme.danger; font.family: Theme.font
@@ -1950,7 +2151,7 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.battery <= 20 ? Theme.danger
                                                      : win.barInk }
-                    Text { text: System.battery + "%"
+                    Text { textFormat: Text.PlainText; text: System.battery + "%"
                            visible: win.showBatteryPct
                            anchors.verticalCenter: parent.verticalCenter
                            style: win.barTextStyle; styleColor: win.barHalo
@@ -1983,7 +2184,7 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.dictationState === "recording"
                             ? Theme.accentInk : win.barInk }
-                    Text { anchors.verticalCenter: parent.verticalCenter
+                    Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                         visible: System.dictationState !== "idle"
                         text: System.dictationStatus
                         style: win.barTextStyle; styleColor: win.barHalo
@@ -2198,7 +2399,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                          && win.inputLayoutCode !== ""
                 color: hoverInput.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                Text { id: inputCode; anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; id: inputCode; anchors.centerIn: parent
                        text: win.inputLayoutCode; color: win.barInk
                        style: win.barTextStyle; styleColor: win.barHalo
                        font.family: Theme.font
@@ -2225,7 +2426,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         anchors.verticalCenter: parent.verticalCenter
                         visible: win.fastUserStyle === "Icon"
                         color: win.barInk }
-                    Text { text: win.fastUserStyle === "Full name"
+                    Text { textFormat: Text.PlainText; text: win.fastUserStyle === "Full name"
                                  && ShellPrefs.userFullName() !== ""
                                  ? ShellPrefs.userFullName()
                                  : System.userName
@@ -2277,7 +2478,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                             parent.verticalCenter
                         color: win.clockItemFinished
                                ? Theme.accent : win.barInk }
-                    Text { text: win.clockItemText
+                    Text { textFormat: Text.PlainText; text: win.clockItemText
                            color: win.clockItemFinished
                                   ? Theme.accent : win.barInk
                            style: win.barTextStyle
@@ -2292,7 +2493,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     // last lap, current lap ticking locally.
                     // No pill/background of its own — the bar
                     // stays transparent, text on wallpaper.
-                    Text { text: win.clockItemLapText
+                    Text { textFormat: Text.PlainText; text: win.clockItemLapText
                            visible: win.clockItemLapsShown
                            color: win.barInkDim
                            style: win.barTextStyle
@@ -2301,13 +2502,14 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            font.pixelSize: Theme.caption
                            anchors.verticalCenter:
                                parent.verticalCenter }
-                    Text { text: win.clockItemLabel
+                    Text { textFormat: Text.PlainText; text: win.clockItemLabel
                            visible: win.clockItemLabel !== ""
                            color: win.barInkDim
                            style: win.barTextStyle
                            styleColor: win.barHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
+                           width: 90
                            elide: Text.ElideRight
                            anchors.verticalCenter:
                                parent.verticalCenter } } }
@@ -2359,7 +2561,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            ctx.lineTo(cx + Math.cos(ma) * 6.5,
                                       cy + Math.sin(ma) * 6.5); ctx.stroke()
                        } } }
-                Text { id: clock; color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                Text { textFormat: Text.PlainText; id: clock; color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize
                        style: win.barTextStyle; styleColor: win.barHalo
                        font.bold: win.clockStyle === "Bold"
                        anchors.verticalCenter: parent.verticalCenter
@@ -2405,6 +2607,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         }
     } // barContent
     GlassPanel { id: menuPanel
+        LayoutMirroring.enabled: win.rtl
+        LayoutMirroring.childrenInherit: true
         backdropSurface: "menubar"; backdropAnchor: "full"
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
@@ -2418,13 +2622,15 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         color: Theme.glass
         opacity: win.openMenu !== "" ? 1 : 0
         scale: win.openMenu !== "" ? 1 : 0.97
-        transformOrigin: Item.TopLeft
+        transformOrigin: win.menuX <= x + 1 ? Item.TopLeft
+                                            : Item.TopRight
         // x/height SNAP on title switch (no spring glide): the
         // gliding panel + its shadow/backdrop trailed ~190px
         // behind the hover at VM frame rates (black trail,
         // Pratik Dec 20). macOS menus track instantly.
         Behavior on opacity { NumberAnimation {
-            duration: win.openMenu !== "" ? Theme.popInMs : Theme.popOutMs
+            duration: Theme.reduceMotion ? 0
+                : win.openMenu !== "" ? Theme.popInMs : Theme.popOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             NumberAnimation { duration: win.openMenu !== ""
@@ -2442,7 +2648,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                      && win.shownItems[win.highlight].enabled !== false
                      ? 1 : 0
             Behavior on opacity { NumberAnimation {
-                duration: Theme.hoverMs } } }
+                duration: Theme.reduceMotion ? 0 : Theme.hoverMs } } }
         Flickable { id: menuFlick; anchors.fill: parent
             anchors.margins: 6; clip: true
             contentHeight: menuCol.implicitHeight
@@ -2467,7 +2673,9 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     // takes keyboard only while a menu is open,
                     // and arrows/type-ahead own it then.
                     function activate() {
-                        if (menuItem.modelData.sep) return
+                        if (menuItem.modelData.sep
+                                || ShellState.locked) return
+                        if (menuItem.modelData.enabled === false) return
                         if (menuItem.modelData.submenu)
                             win.openSubmenu(menuItem.modelData,
                                             menuItem.index)
@@ -2496,6 +2704,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                 && menuItem.modelData.enabled !== false)
                             parts.push(qsTr("Highlighted"))
                         return parts.join(", ") }
+                    Accessible.focusable: true
+                    Accessible.focused: win.highlight === menuItem.index
                     Accessible.onPressAction: menuItem.activate()
                     Rectangle { anchors.centerIn: parent; width: parent.width - 16
                         height: 1; color: Theme.hairline
@@ -2528,7 +2738,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                color: win.highlight === menuItem.index
                                       && menuItem.modelData.enabled !== false
                                       ? "white" : Theme.text } }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 48
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 48
                            anchors.right: parent.right
                            anchors.rightMargin: menuItem.modelData.submenu
                                                 ? 30 : 64
@@ -2550,7 +2760,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            anchors.verticalCenter: parent.verticalCenter
                            active: !!menuItem.modelData.submenu
                            sourceComponent: GlassUI.GlassIcon {
-                               name: "chevron-right"; width: 13; height: 13
+                               name: win.rtl ? "chevron-left" : "chevron-right"; width: 13; height: 13
                                haloColor: win.highlight === menuItem.index
                                       && menuItem.modelData.enabled !== false
                                       ? "transparent" : win.menuHalo
@@ -2558,8 +2768,10 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                       ? Theme.text
                                       : win.highlight === menuItem.index
                                       ? "white" : win.menuMuted } }
-                    Text { anchors.right: parent.right; anchors.rightMargin: 10
+                    Text { textFormat: Text.PlainText; anchors.right: parent.right; anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
+                           width: 54; elide: Text.ElideRight
+                           horizontalAlignment: Text.AlignRight
                            visible: !menuItem.modelData.sep
                                     && !menuItem.modelData.submenu
                            text: menuItem.modelData.shortcut || menuItem.modelData.detail || ""
@@ -2584,16 +2796,15 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                             && !menuItem.modelData.sep
                             && menuItem.modelData.enabled !== false
                             && (!menuItem.modelData.submenu
-                                || win.submenuFor
-                                   !== menuItem.modelData.label)
+                                || win.submenuForIndex
+                                   !== menuItem.index)
                         // White on the accent highlight pill.
                         dwellBarColor: win.highlight === menuItem.index
                                        ? "white" : Theme.focusRing
-                        onEntered: { // Disabled rows never take the
-                            // highlight (white text, no pill).
-                            win.highlight =
-                                menuItem.modelData.enabled === false
-                                ? -1 : menuItem.index
+                        onEntered: { // F5: disabled rows are inert:
+                            // highlight + open submenu untouched.
+                            if (menuItem.modelData.enabled === false) return
+                            win.highlight = menuItem.index
                             if (menuItem.modelData.submenu)
                                 win.hoverSubmenu(menuItem.modelData,
                                                  menuItem.index)
@@ -2603,6 +2814,20 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                 } }
         }
         }
+        Rectangle { anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.top; height: 22; radius: Theme.radiusMenu
+            visible: menuFlick.contentHeight > menuFlick.height
+                     && menuFlick.contentY > 2
+            gradient: Gradient {
+                GradientStop { position: 0; color: Theme.glass }
+                GradientStop { position: 1; color: "transparent" } }
+            GlassUI.GlassIcon { name: "chevron-up"; width: 12; height: 12
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top; anchors.topMargin: 3
+                haloColor: win.menuHalo; color: win.menuMuted }
+            MouseArea { anchors.fill: parent
+                onClicked: menuFlick.contentY = Math.max(0,
+                    menuFlick.contentY - menuFlick.height + 28) } }
         // Bottom fade + chevron when more rows sit below (S5).
         Rectangle { anchors.left: parent.left; anchors.right: parent.right
             anchors.bottom: parent.bottom; height: 22; radius: Theme.radiusMenu
@@ -2616,24 +2841,37 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 3
                 haloColor: win.menuHalo
-                color: win.menuMuted } }
+                color: win.menuMuted }
+            MouseArea { anchors.fill: parent
+                onClicked: menuFlick.contentY = Math.min(
+                    menuFlick.contentHeight - menuFlick.height,
+                    menuFlick.contentY + menuFlick.height - 28) } }
     }
 
     GlassPanel { id: submenuPanel
+        LayoutMirroring.enabled: win.rtl
+        LayoutMirroring.childrenInherit: true
         backdropSurface: "menubar"; backdropAnchor: "full"
         visible: win.submenu.length > 0 || opacity > 0.01
-        x: menuPanel.x + menuPanel.width - 4 + width <= win.width - 6
-           ? menuPanel.x + menuPanel.width - 4
-           : Math.max(6, menuPanel.x - width + 4)
-        y: win.submenuY
-        width: 244; height: subCol.implicitHeight + 12; radius: Theme.radiusMenu
+        readonly property bool opensLeft: win.rtl
+            ? menuPanel.x - width + 4 >= 6
+            : menuPanel.x + menuPanel.width - 4 + width > win.width - 6
+        x: opensLeft ? Math.max(6, menuPanel.x - width + 4)
+                     : menuPanel.x + menuPanel.width - 4
+        y: Math.max(32, Math.min(win.submenuY,
+                   Screen.height - submenuPanel.height - 6))
+        width: 244
+        height: Math.min(subCol.implicitHeight + 12,
+                         Math.max(120, Screen.height - 48))
+        radius: Theme.radiusMenu
         color: Theme.glass
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
-        transformOrigin: Item.TopLeft
+        transformOrigin: opensLeft ? Item.TopRight : Item.TopLeft
         // Geometry snaps (see menuPanel: no glide trail).
         Behavior on opacity { NumberAnimation {
-            duration: win.submenu.length > 0 ? Theme.popInMs : Theme.popOutMs
+            duration: Theme.reduceMotion ? 0
+                : win.submenu.length > 0 ? Theme.popInMs : Theme.popOutMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             NumberAnimation { duration: win.submenu.length > 0
@@ -2642,23 +2880,29 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         Rectangle { id: subPill; x: 6; width: submenuPanel.width - 12
             height: 28
             radius: Theme.radiusChip; color: Theme.accent
-            y: 6 + win.subHighlightRow * 28
+            y: 6 + win.itemY(win.shownSubmenu, win.subHighlightRow)
+               - subFlick.contentY
             opacity: win.submenu.length > 0 && win.subHighlight >= 0 ? 1 : 0
             Behavior on opacity { NumberAnimation {
-                duration: Theme.hoverMs } } }
-        Column { id: subCol; anchors.left: parent.left
-                 anchors.right: parent.right; anchors.top: parent.top
-                 anchors.margins: 6; spacing: 0
+                duration: Theme.reduceMotion ? 0 : Theme.hoverMs } } }
+        Flickable { id: subFlick; anchors.fill: parent
+            anchors.margins: 6; clip: true
+            contentHeight: subCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+        Column { id: subCol; width: subFlick.width; spacing: 0
             Repeater { model: win.shownSubmenu
                 Item { id: subItem; required property var modelData
                        required property int index
-                    width: subCol.width; height: 28
+                    width: subCol.width
+                    height: subItem.modelData.sep ? 9 : 28
                     opacity: subItem.modelData.enabled === false
                              ? Theme.menuDisabledOpacity : 1
                     // Same Accessible treatment as the main menu
                     // rows above; press and click share activate().
                     function activate() {
-                        if (subItem.modelData.enabled !== false)
+                        if (subItem.modelData.enabled !== false
+                                && !subItem.modelData.sep
+                                && !ShellState.locked)
                             win.run(subItem.modelData.action,
                                     subItem.modelData.dbusId) }
                     Accessible.role: Accessible.MenuItem
@@ -2677,6 +2921,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                 && subItem.modelData.enabled !== false)
                             parts.push(qsTr("Highlighted"))
                         return parts.join(", ") }
+                    Accessible.focusable: true
+                    Accessible.focused: win.subHighlight === subItem.index
                     Accessible.onPressAction: subItem.activate()
                     Loader { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
@@ -2701,7 +2947,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                color: win.subHighlight === subItem.index
                                       && subItem.modelData.enabled !== false
                                       ? "white" : Theme.text } }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 48
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 48
                            anchors.right: parent.right
                            anchors.rightMargin: 84; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
@@ -2715,8 +2961,10 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            styleColor: win.menuHalo
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            font.weight: Font.Normal }
-                    Text { anchors.right: parent.right; anchors.rightMargin: 10
+                    Text { textFormat: Text.PlainText; anchors.right: parent.right; anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
+                           width: 74; elide: Text.ElideRight
+                           horizontalAlignment: Text.AlignRight
                            text: subItem.modelData.shortcut
                                  || subItem.modelData.detail || ""
                            color: subItem.modelData.enabled === false
@@ -2731,16 +2979,19 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            font.weight: win.menuMutedWeight }
                     DwellArea { anchors.fill: parent
                         enabled: win.submenu.length > 0
+                                 && !subItem.modelData.sep
                         dwellArmed: win.submenu.length > 0
                             && subItem.modelData.enabled !== false
                         dwellBarColor: win.subHighlight === subItem.index
                                        ? "white" : Theme.focusRing
-                        onEntered: { submenuCloseTimer.stop()
-                                     win.subHighlight =
-                            subItem.modelData.enabled === false
-                            ? -1 : subItem.index }
+                        onEntered: { if (subItem.modelData.enabled
+                                             === false
+                                         || subItem.modelData.sep) return
+                                     submenuCloseTimer.stop()
+                                     win.subHighlight = subItem.index }
                         onDwellActivated: subItem.activate()
                         onClicked: subItem.activate() } } }
+        }
         }
     }
 }

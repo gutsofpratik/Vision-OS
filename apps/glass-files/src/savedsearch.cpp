@@ -16,30 +16,78 @@ QStringList kindCategories() {
 
 QString kindCategory(const QFileInfo& fi) {
     if (fi.isDir()) return QStringLiteral("folder");
+    // Backend batch858: these sets lagged the app's own Kind
+    // column (filekind.cpp), so a saved search for Archives
+    // missed backup.tgz, Audio missed an .m4b audiobook, Images
+    // missed an iPhone .heif and Code missed main.tsx -- files
+    // the same window labels Archive/Audio/Image/Code. The
+    // coarse categories are unchanged (jo hai wahi kro, no new
+    // kind); the extensions now mirror filekind's, with its
+    // Book/Text/Spreadsheet/Presentation folded into document.
+    // Design/Font/Disk Image/Application have no saved-search
+    // category and stay "other", as before.
+    const QString name = fi.fileName();
+    static const QSet<QString> codeNames = {
+        QStringLiteral("Makefile"), QStringLiteral("Dockerfile"),
+        QStringLiteral("CMakeLists.txt"),
+        QStringLiteral("meson.build"),
+        QStringLiteral(".gitignore"),
+        QStringLiteral(".dockerignore"),
+        QStringLiteral(".editorconfig"),
+        QStringLiteral(".gitattributes")};
+    if (codeNames.contains(name)) return QStringLiteral("code");
+    static const QSet<QString> textNames = {
+        QStringLiteral("LICENSE"), QStringLiteral("LICENCE"),
+        QStringLiteral("COPYING"), QStringLiteral("README"),
+        QStringLiteral("CHANGELOG"), QStringLiteral("AUTHORS"),
+        QStringLiteral("NOTICE")};
+    if (textNames.contains(name)) return QStringLiteral("document");
     const QString e = fi.suffix().toLower();
     static const QSet<QString> image = {
         QStringLiteral("png"), QStringLiteral("jpg"), QStringLiteral("jpeg"),
         QStringLiteral("gif"), QStringLiteral("webp"), QStringLiteral("bmp"),
         QStringLiteral("svg"), QStringLiteral("avif"), QStringLiteral("heic"),
-        QStringLiteral("tiff"), QStringLiteral("tif")};
+        QStringLiteral("heif"), QStringLiteral("tiff"), QStringLiteral("tif"),
+        QStringLiteral("ico"), QStringLiteral("icns"),
+        QStringLiteral("jxl"), QStringLiteral("qoi")};
     static const QSet<QString> document = {
         QStringLiteral("pdf"), QStringLiteral("doc"), QStringLiteral("docx"),
         QStringLiteral("odt"), QStringLiteral("pages"), QStringLiteral("rtf"),
         QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("log"),
         QStringLiteral("xls"), QStringLiteral("xlsx"), QStringLiteral("ods"),
         QStringLiteral("csv"), QStringLiteral("ppt"), QStringLiteral("pptx"),
-        QStringLiteral("odp"), QStringLiteral("epub")};
+        QStringLiteral("odp"), QStringLiteral("epub"),
+        QStringLiteral("markdown"), QStringLiteral("tex"),
+        QStringLiteral("org"), QStringLiteral("rst"),
+        QStringLiteral("adoc"), QStringLiteral("wpd"),
+        QStringLiteral("tsv"), QStringLiteral("numbers"),
+        QStringLiteral("key"), QStringLiteral("mobi"),
+        QStringLiteral("azw"), QStringLiteral("azw3"),
+        QStringLiteral("cbz"), QStringLiteral("cbr"),
+        QStringLiteral("fb2")};
     static const QSet<QString> audio = {
         QStringLiteral("mp3"), QStringLiteral("wav"), QStringLiteral("flac"),
         QStringLiteral("ogg"), QStringLiteral("oga"), QStringLiteral("m4a"),
-        QStringLiteral("aac"), QStringLiteral("opus")};
+        QStringLiteral("aac"), QStringLiteral("opus"),
+        QStringLiteral("m4b"), QStringLiteral("aif"),
+        QStringLiteral("aiff"), QStringLiteral("mid"),
+        QStringLiteral("midi"), QStringLiteral("wma"),
+        QStringLiteral("ape"), QStringLiteral("alac")};
     static const QSet<QString> video = {
         QStringLiteral("mp4"), QStringLiteral("mkv"), QStringLiteral("mov"),
-        QStringLiteral("webm"), QStringLiteral("avi"), QStringLiteral("m4v")};
+        QStringLiteral("webm"), QStringLiteral("avi"), QStringLiteral("m4v"),
+        QStringLiteral("wmv"), QStringLiteral("flv"),
+        QStringLiteral("mpg"), QStringLiteral("mpeg"),
+        QStringLiteral("3gp"), QStringLiteral("ts"),
+        QStringLiteral("mts")};
     static const QSet<QString> archive = {
         QStringLiteral("zip"), QStringLiteral("tar"), QStringLiteral("gz"),
         QStringLiteral("xz"), QStringLiteral("7z"), QStringLiteral("rar"),
-        QStringLiteral("bz2"), QStringLiteral("zst")};
+        QStringLiteral("bz2"), QStringLiteral("zst"),
+        QStringLiteral("tgz"), QStringLiteral("txz"),
+        QStringLiteral("tbz2"), QStringLiteral("lz4"),
+        QStringLiteral("jar"), QStringLiteral("war"),
+        QStringLiteral("cab")};
     static const QSet<QString> code = {
         QStringLiteral("cpp"), QStringLiteral("h"), QStringLiteral("hpp"),
         QStringLiteral("c"), QStringLiteral("qml"), QStringLiteral("py"),
@@ -47,7 +95,20 @@ QString kindCategory(const QFileInfo& fi) {
         QStringLiteral("go"), QStringLiteral("java"), QStringLiteral("sh"),
         QStringLiteral("html"), QStringLiteral("css"), QStringLiteral("json"),
         QStringLiteral("xml"), QStringLiteral("toml"), QStringLiteral("yaml"),
-        QStringLiteral("yml")};
+        QStringLiteral("yml"), QStringLiteral("cc"),
+        QStringLiteral("cxx"), QStringLiteral("mjs"),
+        QStringLiteral("cjs"), QStringLiteral("tsx"),
+        QStringLiteral("jsx"), QStringLiteral("vue"),
+        QStringLiteral("kt"), QStringLiteral("kts"),
+        QStringLiteral("scala"), QStringLiteral("swift"),
+        QStringLiteral("bash"), QStringLiteral("zsh"),
+        QStringLiteral("fish"), QStringLiteral("scss"),
+        QStringLiteral("less"), QStringLiteral("ini"),
+        QStringLiteral("conf"), QStringLiteral("sql"),
+        QStringLiteral("rb"), QStringLiteral("php"),
+        QStringLiteral("pl"), QStringLiteral("lua"),
+        QStringLiteral("proto"), QStringLiteral("cmake"),
+        QStringLiteral("gradle"), QStringLiteral("mk")};
     if (image.contains(e)) return QStringLiteral("image");
     if (document.contains(e)) return QStringLiteral("document");
     if (audio.contains(e)) return QStringLiteral("audio");

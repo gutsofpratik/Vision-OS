@@ -855,7 +855,11 @@ Window {
                         height: deskLabel.implicitHeight + 4
                         color: deskItem.selected ? Theme.accent
                                                  : "transparent"
-                        Text { id: deskLabel
+                        // batch861: desktop label is the on-disk
+                        // file name verbatim -- PlainText, never
+                        // AutoText markup that would fetch an
+                        // <img> URL at login with no click.
+                        Text { textFormat: Text.PlainText; id: deskLabel
                             anchors.centerIn: parent
                             width: Math.min(implicitWidth,
                                             win.deskLabelRight
@@ -888,7 +892,7 @@ Window {
                             font.family: Theme.font
                             font.weight: Font.DemiBold
                             font.pixelSize: win.deskTextSize } }
-                    Text { visible: win.deskShowInfo
+                    Text { textFormat: Text.PlainText; visible: win.deskShowInfo
                            x: win.deskLabelRight
                               ? deskLabelPill.x + 5
                               : (parent.width - width) / 2
@@ -1012,7 +1016,7 @@ Window {
                             haloColor: deskHover.hovered
                                        ? "transparent" : win.deskMenuHalo
                             color: deskHover.hovered ? "white" : Theme.text }
-                        Text { anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                anchors.leftMargin: 32
                                anchors.verticalCenter: parent.verticalCenter
                                text: deskCtxItem.modelData.label
@@ -1100,7 +1104,7 @@ Window {
             haloColor: deskMenuRow.lit
                        ? "transparent" : win.deskMenuHalo
             color: deskMenuRow.lit ? "white" : Theme.accent }
-        Text { visible: !deskMenuRow.modelData.sep
+        Text { textFormat: Text.PlainText; visible: !deskMenuRow.modelData.sep
             anchors.left: parent.left
             anchors.leftMargin: deskMenuRow.showGlyph ? 42 : 28
             anchors.right: parent.right; anchors.rightMargin: 24
@@ -1453,7 +1457,7 @@ Window {
                style: win.deskMenuTextStyle
                styleColor: win.deskMenuHalo
                font.family: Theme.font; font.pixelSize: Theme.callout }
-        Text { text: deskSlider.label; color: Theme.text
+        Text { textFormat: Text.PlainText; text: deskSlider.label; color: Theme.text
                anchors.left: deskSlider.rtl ? undefined : parent.left
                anchors.right: deskSlider.rtl ? parent.right : undefined
                width: parent.width - valueText.width - 8
@@ -1624,13 +1628,13 @@ Window {
                     Accessible.onPressAction: win.viewOptionsOpen = false
                     MouseArea { anchors.fill: parent; anchors.margins: -6
                         onClicked: win.viewOptionsOpen = false } }
-                Text { anchors.centerIn: parent; text: "Desktop"
+                Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "Desktop"
                        color: Theme.text
                        style: win.deskMenuTextStyle
                        styleColor: win.deskMenuHalo; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; font.bold: true } }
             Row { width: parent.width; spacing: 8
-                Text { text: "Stack By"; width: 76; color: Theme.text
+                Text { textFormat: Text.PlainText; text: "Stack By"; width: 76; color: Theme.text
                        style: win.deskMenuTextStyle
                        styleColor: win.deskMenuHalo
                        anchors.verticalCenter: parent.verticalCenter
@@ -1643,7 +1647,7 @@ Window {
                     Accessible.name: "Stack by "
                         + (win.deskStacks ? "Kind" : "None")
                     Accessible.onPressAction: stackArea.activate()
-                    Text { anchors.left: parent.left
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left
                            anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.deskStacks ? "Kind" : "None"
@@ -1663,7 +1667,7 @@ Window {
                             win.saveDeskPref("stacks", win.deskStacks) }
                         onClicked: activate() } } }
             Row { width: parent.width; spacing: 8
-                Text { text: "Sort By"; width: 76; color: Theme.text
+                Text { textFormat: Text.PlainText; text: "Sort By"; width: 76; color: Theme.text
                        style: win.deskMenuTextStyle
                        styleColor: win.deskMenuHalo
                        anchors.verticalCenter: parent.verticalCenter
@@ -1675,7 +1679,7 @@ Window {
                     Accessible.role: Accessible.Button
                     Accessible.name: "Sort by " + win.deskSort
                     Accessible.onPressAction: sortArea.activate()
-                    Text { anchors.left: parent.left
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left
                            anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.deskSort; color: Theme.text
@@ -1705,7 +1709,7 @@ Window {
                 onMoved: v => { win.deskGridSpacing = v }
                 onReleased: v => win.saveDeskPref("grid-spacing", v) }
             Row { width: parent.width; spacing: 8
-                Text { text: "Text size"; width: 76; color: Theme.text
+                Text { textFormat: Text.PlainText; text: "Text size"; width: 76; color: Theme.text
                        style: win.deskMenuTextStyle
                        styleColor: win.deskMenuHalo
                        anchors.verticalCenter: parent.verticalCenter
@@ -1714,7 +1718,7 @@ Window {
                 Rectangle { width: 64; height: 26; radius: 8
                     color: Theme.card; border.color: Theme.hairline
                     border.width: 1
-                    Text { anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent
                            text: win.deskTextSize; color: Theme.text
                            style: win.deskMenuTextStyle
                            styleColor: win.deskMenuHalo
@@ -1726,7 +1730,7 @@ Window {
                     Accessible.role: Accessible.Button
                     Accessible.name: "Smaller text"
                     Accessible.onPressAction: win.setDeskTextSize(-1)
-                    Text { anchors.centerIn: parent; text: "\u2212"
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "\u2212"
                            color: Theme.text
                     style: win.deskMenuTextStyle
                     styleColor: win.deskMenuHalo; font.family: Theme.font }
@@ -1738,13 +1742,13 @@ Window {
                     Accessible.role: Accessible.Button
                     Accessible.name: "Larger text"
                     Accessible.onPressAction: win.setDeskTextSize(1)
-                    Text { anchors.centerIn: parent; text: "+"
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: "+"
                            color: Theme.text
                     style: win.deskMenuTextStyle
                     styleColor: win.deskMenuHalo; font.family: Theme.font }
                     MouseArea { anchors.fill: parent
                         onClicked: win.setDeskTextSize(1) } } }
-            Text { text: "Label position"; color: Theme.text
+            Text { textFormat: Text.PlainText; text: "Label position"; color: Theme.text
                    style: win.deskMenuTextStyle
                    styleColor: win.deskMenuHalo
                    font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -1763,7 +1767,7 @@ Window {
                                 color: Theme.accent
                                 visible: (radioItem.modelData === "Right")
                                          === win.deskLabelRight } }
-                        Text { text: radioItem.modelData
+                        Text { textFormat: Text.PlainText; text: radioItem.modelData
                                color: Theme.text
                                style: win.deskMenuTextStyle
                                styleColor: win.deskMenuHalo
@@ -1803,7 +1807,7 @@ Window {
                             visible: checkItem.on
                             name: "check"; width: 11; height: 11
                             color: "white" } }
-                    Text { text: checkItem.modelData.label
+                    Text { textFormat: Text.PlainText; text: checkItem.modelData.label
                            color: Theme.text
                            style: win.deskMenuTextStyle
                            styleColor: win.deskMenuHalo
@@ -1861,7 +1865,7 @@ Window {
             width: tilePreviewLabel.implicitWidth + 24
             height: 24; radius: 12
             color: Qt.rgba(0, 0, 0, 0.55)
-            Text {
+            Text { textFormat: Text.PlainText;
                 id: tilePreviewLabel
                 anchors.centerIn: parent
                 text: FocusedApp.tilePreviewLabel

@@ -33,8 +33,16 @@
 //    the episode). Extension values are a fallback only, used
 //    when the core field is absent or empty; an empty core
 //    summary likewise does not block a later real one.
-// Episode cap (100), title-required, summary strip/truncate and
-// first-summary-wins are unchanged. Harness NOT VM.
+// Episode cap (100), title-required and summary strip/truncate
+// are unchanged. Harness NOT VM.
+// Backend batch868: episode notes that live only in
+// <content:encoded> (WordPress-style feeds), Atom <content>, or
+// <itunes:subtitle> never reached the summary row, and an empty
+// <description> blocked every fallback (blank row shown). A
+// non-empty description/summary wins regardless of element
+// order; content, then subtitle, fill in only when it is absent
+// or empty; all-empty notes carry no summary key, so QML hides
+// the row instead of showing a blank one.
 #include <QHash>
 #include <QRegularExpression>
 #include <QString>
@@ -81,6 +89,9 @@ inline QString decodeHtmlEntities(const QString& in) {
         {QStringLiteral("trade"), QStringLiteral("™")},
         {QStringLiteral("deg"), QStringLiteral("°")},
         {QStringLiteral("middot"), QStringLiteral("·")},
+    QString summaryText;
+    QString contentSummary;
+    QString subtitleSummary;
         {QStringLiteral("bull"), QStringLiteral("•")},
         {QStringLiteral("laquo"), QStringLiteral("«")},
         {QStringLiteral("raquo"), QStringLiteral("»")},
@@ -93,6 +104,9 @@ inline QString decodeHtmlEntities(const QString& in) {
         {QStringLiteral("auml"), QStringLiteral("ä")},
         {QStringLiteral("szlig"), QStringLiteral("ß")},
         {QStringLiteral("ntilde"), QStringLiteral("ñ")},
+                summaryText.clear();
+                contentSummary.clear();
+                subtitleSummary.clear();
     };
     QString out;
     out.reserve(in.size());
@@ -164,6 +178,12 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
     QString epFallbackTitle;
     QString epFallbackSummary;
     QString feedFallbackTitle;
+                const QString summary = !summaryText.isEmpty()
+                    ? summaryText
+                    : !contentSummary.isEmpty() ? contentSummary
+                                                : subtitleSummary;
+                if (!summary.isEmpty())
+                    ep[QStringLiteral("summary")] = summary;
     while (!xml.atEnd()) {
         xml.readNext();
         if (xml.isStartElement()) {

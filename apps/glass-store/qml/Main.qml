@@ -274,7 +274,7 @@ GlassWindow {
                               Theme.increaseContrast ? 0.85 : 0.38)
         Accessible.role: Accessible.StaticText
         Accessible.name: meaning
-        Text { id: badgeText; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: badgeText; anchors.centerIn: parent
                width: Math.min(implicitWidth, badge.width - 14)
                elide: Text.ElideRight; clip: true
                Accessible.ignored: true
@@ -518,7 +518,7 @@ GlassWindow {
                 running: ring.parent.spinning
                 from: 0; to: 360; duration: 1100
                 loops: Animation.Infinite } }
-        Text { anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                // Mini rings (34px toolbar) carry no % label, like
                // macOS; larger rings scale it (F5).
                visible: parent.shownValue >= 0
@@ -556,7 +556,7 @@ GlassWindow {
         color: !enabled ? Theme.disabledCapsule
                : pillArea.containsMouse ? Theme.capsuleHover
                : Theme.capsule
-        Text { id: pillText; anchors.centerIn: parent; text: parent.label
+        Text { textFormat: Text.PlainText; id: pillText; anchors.centerIn: parent; text: parent.label
                color: !parent.enabled ? Theme.disabledText
                       : parent.danger ? Theme.dangerText
                       : Theme.accentText
@@ -581,12 +581,12 @@ GlassWindow {
         property bool last: false
         width: parent ? parent.width : 400
         implicitHeight: Math.max(38, valueText.implicitHeight + 18)
-        Text { anchors.left: parent.left; anchors.leftMargin: 14
+        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 14
                anchors.verticalCenter: parent.verticalCenter; width: 110
                text: parent.label; color: Theme.muted; font.family: Theme.font
                elide: Text.ElideRight
                font.pixelSize: Theme.fontSize }
-        Text { id: valueText
+        Text { textFormat: Text.PlainText; id: valueText
                anchors.left: parent.left; anchors.leftMargin: 132
                anchors.right: parent.right; anchors.rightMargin: 14
                anchors.verticalCenter: parent.verticalCenter
@@ -650,7 +650,7 @@ GlassWindow {
                                           win.detailApp = null
                                           win.searching = true
                                           Store.search(query.text) } }
-                Text { visible: query.text.length === 0
+                Text { textFormat: Text.PlainText; visible: query.text.length === 0
                        anchors.left: parent.left; anchors.leftMargin: 30
                        anchors.right: parent.right; anchors.rightMargin: 10
                        elide: Text.ElideRight
@@ -783,7 +783,7 @@ GlassWindow {
                               || Store.busyLabel.indexOf("Updat") === 0
                               || Store.busyLabel.indexOf("Remov") === 0)
                       anchors.verticalCenter: parent.verticalCenter
-                Text { text: Store.busyLabel; color: Theme.muted
+                Text { textFormat: Text.PlainText; text: Store.busyLabel; color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
@@ -797,7 +797,7 @@ GlassWindow {
                              anchors.verticalCenter: parent.verticalCenter
                     GlassIconButton { icon: "x"; label: qsTr("Cancel")
                                       onClicked: Store.cancel() } } } }
-            Text { width: parent.width; elide: Text.ElideRight
+            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                    visible: !win.browsePage
                             || Store.status.indexOf("failed") >= 0
                             || Store.status.indexOf("timed out") >= 0
@@ -820,7 +820,7 @@ GlassWindow {
                     GlassIcon { name: "globe"; width: 16; height: 16
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.muted }
-                    Text { width: parent.width - 40
+                    Text { textFormat: Text.PlainText; width: parent.width - 40
                                   - (Store.queuedActions.length > 0 ? 124 : 0)
                                   - ((Store.resultsFromCache
                                       || Store.updatesFromCache) ? 124 : 0)
@@ -905,7 +905,7 @@ GlassWindow {
 
                 Flow { visible: win.page === "discover" && Store.recentSearches.length > 0
                        width: parent.width; spacing: 8
-                    Text { text: qsTr("Recent"); color: Theme.muted
+                    Text { textFormat: Text.PlainText; text: qsTr("Recent"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout
                            font.weight: Font.DemiBold }
                     Repeater { model: Store.recentSearches
@@ -919,7 +919,7 @@ GlassWindow {
                 Column { visible: win.browsePage; width: parent.width; spacing: 6
                     Row { width: parent.width; spacing: 12
                         Column { width: parent.width; spacing: 2
-                            Text { width: parent.width; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    text: win.page === "discover"
                                          ? qsTr("Apps")
                                          : (win.currentCategory
@@ -928,7 +928,7 @@ GlassWindow {
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.title2
                                    font.weight: Font.Bold }
-                            Text { width: parent.width; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    text: win.displayResults.length > 0
                                          ? qsTr("%1 apps").arg(win.displayResults.length)
                                          : Store.busy ? qsTr("Apps will appear here")
@@ -972,11 +972,13 @@ GlassWindow {
                                      anchors.right: parent.right
                                      anchors.rightMargin: 84; y: 16; spacing: 3
                                 Row { spacing: 8
-                                    Text { width: Math.min(implicitWidth,
+                                    Text { textFormat: Text.PlainText; width: Math.min(implicitWidth,
                                                Math.max(60, parent.parent.width
                                                    - (laneBadge.visible
                                                       ? laneBadge.width + 8 : 0)))
                                            elide: Text.ElideRight
+                                           // batch881: catalog name/description/developer are third-party
+                                           // AppStream strings -- PlainText only, never AutoText markup fetch.
                                            text: row.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
@@ -987,7 +989,7 @@ GlassWindow {
                                                 lane: row.modelData.lane
                                                 score: row.modelData.score
                                                 anchors.verticalCenter: parent.verticalCenter } }
-                                Text { width: parent.width; elide: Text.ElideRight
+                                Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                        text: row.modelData.description
                                              ? row.modelData.description
                                              : (row.modelData.developer || "")
@@ -1059,29 +1061,29 @@ GlassWindow {
                                               ? ((win.detailApp || {}).iconSource || "") : "" }
                         Column { width: parent.width - 104; spacing: 4
                                  anchors.verticalCenter: parent.verticalCenter
-                            Text { width: parent.width; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    text: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.title1
                                    font.weight: Font.Bold }
-                            Text { width: parent.width; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                    text: win.detailApp
                                          ? ((win.detailApp || {}).description || "") : ""
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            Text { width: parent.width; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    visible: !!((win.detailApp || {}).developer)
                                    text: (win.detailApp || {}).developer || ""
                                    color: Theme.accentText; font.family: Theme.font
                                    font.pixelSize: Theme.callout } } }
                     Column { width: parent.width; spacing: 10
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.35
                            text: (win.detailApp || {}).longDescription
                                  || (win.detailApp || {}).description
                                  || (win.detailApp || {}).appId || "" }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            visible: !!((win.detailApp || {}).developer
                                        || (win.detailApp || {}).license
                                        || (win.detailApp || {}).homepage)
@@ -1103,7 +1105,7 @@ GlassWindow {
                                 color: Theme.dark
                                        ? Qt.rgba(1, 1, 1, 0.10)
                                        : Qt.rgba(0, 0, 0, 0.06)
-                                Text { id: catChipText
+                                Text { textFormat: Text.PlainText; id: catChipText
                                        anchors.centerIn: parent
                                        text: catChip.modelData
                                        color: Theme.muted
@@ -1131,19 +1133,19 @@ GlassWindow {
                                                         || shotCol.modelData.url
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true; cache: true }
-                                        Text { anchors.centerIn: parent
+                                        Text { textFormat: Text.PlainText; anchors.centerIn: parent
                                                visible: shotImg.status !== Image.Ready
                                                text: qsTr("Screenshot unavailable")
                                                color: Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.subhead } }
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                            elide: Text.ElideRight
                                            text: shotCol.modelData.caption || ""
                                            color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.caption } } } } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            visible: !!((win.detailApp || {}).metadataNote)
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.caption
@@ -1160,7 +1162,7 @@ GlassWindow {
                                   value: (win.detailApp || {}).license || qsTr("Not listed") }
                         InfoRow { label: qsTr("Website"); last: true
                                   value: (win.detailApp || {}).homepage || qsTr("Not listed") } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            visible: !win.installable(win.detailApp)
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout
@@ -1196,7 +1198,7 @@ GlassWindow {
                                        label: Store.busyLabel ? Store.busyLabel
                                                               : qsTr("Working\u2026")
                                        visible: Store.busy }
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                text: Store.busyLabel; color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.callout } }
@@ -1217,13 +1219,13 @@ GlassWindow {
                                      anchors.rightMargin: 12
                                      anchors.verticalCenter: parent.verticalCenter
                                      spacing: 2
-                                Text { width: parent.width; elide: Text.ElideRight
+                                Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                        text: instRow.modelData.name + "  "
                                              + instRow.modelData.version
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold }
-                                Text { width: parent.width; elide: Text.ElideRight
+                                Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                        text: instRow.modelData.developer
                                              || instRow.modelData.description || ""
                                        color: Theme.muted; font.family: Theme.font
@@ -1260,7 +1262,7 @@ GlassWindow {
                     }
                     // Family sharing (Settings > Family):
                     // other accounts' shared libraries/remotes.
-                    Text { visible: Store.familyShared.length > 0
+                    Text { textFormat: Text.PlainText; visible: Store.familyShared.length > 0
                            width: parent.width
                            text: qsTr("Shared by family on this computer")
                            color: Theme.text; font.family: Theme.font
@@ -1276,7 +1278,7 @@ GlassWindow {
                                      anchors.rightMargin: 140
                                      anchors.verticalCenter: parent.verticalCenter
                                      spacing: 2
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                        elide: Text.ElideRight
                                        text: famRow.modelData.name
                                              + (famRow.modelData.version
@@ -1285,7 +1287,7 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                        elide: Text.ElideRight
                                        text: (famRow.modelData.kind === "app"
                                               ? qsTr("App library shared by %1 · %2")
@@ -1320,7 +1322,7 @@ GlassWindow {
                         GlassButton { label: qsTr("Install History")
                                       enabled: !Store.busy
                                       onClicked: Store.showHistory() }
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout
                                text: qsTr("Verbatim flatpak history, below.") } }
@@ -1330,11 +1332,11 @@ GlassWindow {
                         Flickable { anchors.fill: parent; anchors.margins: 14
                                     clip: true; contentWidth: width
                                     contentHeight: histText.implicitHeight
-                            Text { id: histText; width: parent.width
+                            Text { textFormat: Text.PlainText; id: histText; width: parent.width
                                    wrapMode: Text.Wrap; text: Store.jobOutput
                                    color: Theme.text; font.family: Theme.monoFont
                                    font.pixelSize: Theme.subhead; lineHeight: 1.4 } } }
-                    Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout
                            text: win.leftoverText
                                  || qsTr("Removing an app also deletes its data, after a leftover check.") } }
@@ -1359,14 +1361,14 @@ GlassWindow {
                                          anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 2
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                            elide: Text.ElideRight
                                            text: queueRow.modelData.label
                                            color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                            elide: Text.ElideRight
                                            color: Theme.muted
                                            font.family: Theme.font
@@ -1378,7 +1380,7 @@ GlassWindow {
                                                     : (queueRow.modelData.auto
                                                        ? qsTr("retries automatically when online")
                                                        : qsTr("needs your tap (admin authorisation)"))) }
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                            elide: Text.ElideRight
                                            visible: !!(queueRow.modelData.lastError)
                                            color: Theme.muted
@@ -1407,7 +1409,7 @@ GlassWindow {
                     // All only; otherwise (none / Arch-only /
                     // partial failure) -> Check only.
                     Row { spacing: 8
-                        Text { visible: Store.checkingUpdates
+                        Text { textFormat: Text.PlainText; visible: Store.checkingUpdates
                                text: qsTr("Checking for updates…")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout
@@ -1424,7 +1426,7 @@ GlassWindow {
                                           && Store.updates.filter(r => r.source === "Flatpak").length > 0
                                       enabled: !Store.busy
                                       onClicked: Store.applyUpdates() } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout
                            text: Store.updatesCheckedText }
@@ -1440,12 +1442,12 @@ GlassWindow {
                                          anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 2
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: updRow.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: updRow.modelData.version
                                                  ? qsTr("Version %1").arg(updRow.modelData.version) : ""
                                            color: Theme.muted; font.family: Theme.font
@@ -1493,7 +1495,7 @@ GlassWindow {
                         Column { width: parent.width; spacing: 6
                                  topPadding: 12; bottomPadding: 12
                                  leftPadding: 14; rightPadding: 14
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize; lineHeight: 1.35
                                    text: Store.pacmanAvailable
@@ -1501,7 +1503,7 @@ GlassWindow {
                                           ? qsTr("%1 Arch update(s)%2 available.").arg(Store.systemUpdates.filter(r => (r.source || "Arch") === "Arch").length).arg(Store.systemUpdates.some(r => r.source === "AUR") ? qsTr(" and %1 AUR update(s) (not applied by Update Now)").arg(Store.systemUpdates.filter(r => r.source === "AUR").length) : "")
                                           : qsTr("No system updates found at the last check."))
                                        : qsTr("System updates aren't available on this computer.") }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.snapshotStatus }
@@ -1509,7 +1511,7 @@ GlassWindow {
                             // Dec 22): honest banner + real Retry.
                             Row { visible: Store.autoUpdateFailed
                                   width: parent.width - 28; spacing: 8
-                                Text { width: parent.width - 110
+                                Text { textFormat: Text.PlainText; width: parent.width - 110
                                        wrapMode: Text.Wrap
                                        color: Theme.text
                                        font.family: Theme.font
@@ -1519,7 +1521,7 @@ GlassWindow {
                                 GlassButton { label: qsTr("Retry")
                                               enabled: !Store.busy
                                               onClicked: Store.retryAutoUpdate() } }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    visible: Store.rebootRecommended
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
@@ -1532,7 +1534,7 @@ GlassWindow {
                             // AUR-only / partial failure ->
                             // Check only.
                             Row { spacing: 8
-                                Text { visible: Store.checkingSystem
+                                Text { textFormat: Text.PlainText; visible: Store.checkingSystem
                                        text: qsTr("Checking for updates…")
                                        color: Theme.muted
                                        font.family: Theme.font
@@ -1558,12 +1560,12 @@ GlassWindow {
                                 Column { anchors.left: parent.left; anchors.leftMargin: 6
                                          anchors.right: parent.right; anchors.rightMargin: 110
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: sysRow.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: (sysRow.modelData.source || "Arch") + " · "
                                                  + sysRow.modelData.version
                                            color: Theme.muted; font.family: Theme.font
@@ -1591,7 +1593,7 @@ GlassWindow {
                                        label: Store.busyLabel ? Store.busyLabel
                                                               : qsTr("Working\u2026")
                                        visible: Store.busy }
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                text: Store.busyLabel; color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.callout } }
@@ -1600,7 +1602,7 @@ GlassWindow {
                 // ---------- Sources ----------
                 Column { visible: win.page === "sources"
                          width: parent.width; spacing: 16
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.35
                            text: qsTr("Apps install per-user from these Flatpak sources. Removing a source does not uninstall its apps; it only stops new installs and updates from there.") }
@@ -1612,12 +1614,12 @@ GlassWindow {
                                 Column { anchors.left: parent.left; anchors.leftMargin: 14
                                          anchors.right: removeBtn.left; anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: srcRow.modelData.name; color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: srcRow.modelData.url; color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout } }
@@ -1647,7 +1649,7 @@ GlassWindow {
                         Column { width: parent.width; spacing: 4
                                  topPadding: 12; bottomPadding: 12
                                  leftPadding: 14; rightPadding: 14
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize
                                    text: Store.pacmanAvailable
@@ -1655,7 +1657,7 @@ GlassWindow {
                                           ? Store.archReposText
                                           : qsTr("Reading /etc/pacman.conf…"))
                                        : qsTr("System package repositories aren't available on this computer.") }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: qsTr("Read-only here — edit /etc/pacman.conf to change repositories. Arch installs ask for admin authorisation and are never a partial upgrade.") } } }
@@ -1663,7 +1665,7 @@ GlassWindow {
                         Column { width: parent.width; spacing: 4
                                  topPadding: 12; bottomPadding: 12
                                  leftPadding: 14; rightPadding: 14
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize; lineHeight: 1.35
                                    text: Store.aurHelper
@@ -1673,11 +1675,11 @@ GlassWindow {
                         Column { width: parent.width; spacing: 8
                                  topPadding: 12; bottomPadding: 12
                                  leftPadding: 14; rightPadding: 14
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.appStreamStatus }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: qsTr("Names, icons, screenshots and categories are merged from local metainfo files, Flatpak appstream catalogs and app-info caches. Apps without metadata show package data only — nothing is invented.") }
@@ -1688,25 +1690,25 @@ GlassWindow {
                         Column { width: parent.width; spacing: 8
                                  topPadding: 12; bottomPadding: 12
                                  leftPadding: 14; rightPadding: 14
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.connectivityText }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.meteredText }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.offloadStatus }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: (Store.resultsCacheText
                                               ? Store.resultsCacheText + " " : "")
                                          + Store.updatesCheckedText }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: qsTr("The last search and update lists are kept on this device so the Store still works offline; they are always labelled with their age. Installs and updates still try when you appear offline; real network failures queue under Updates and retry — Flatpak automatically without giving up, Arch and system updates when you tap Retry.") }
@@ -1728,14 +1730,14 @@ GlassWindow {
                                               enabled: !Store.busy
                                               anchors.verticalCenter: parent.verticalCenter
                                               onClicked: Store.addRemote(srcName.text, srcUrl.text) } }
-                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                            Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout
                                    text: qsTr("Only add sources you trust — apps from a source run with the permissions shown at install time.") } } } }
                 // ---------- Compatibility ----------
                 Column { visible: win.page === "compat"
                          width: parent.width; spacing: 16
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.35
                            text: qsTr("Check an installer file before opening it. Vision rates how well it will run and names anything that will block it — Linux apps, Windows .exe/.msi, Android .apk and macOS .app/.dmg.") }
@@ -1805,13 +1807,13 @@ GlassWindow {
                                          anchors.rightMargin: 14
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 2
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: laneRow.modelData.name + " · "
                                                  + laneRow.modelData.tool
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width; elide: Text.ElideRight
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                            text: laneRow.modelData.note
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout } }
@@ -1821,7 +1823,7 @@ GlassWindow {
                                             anchors.leftMargin: 34
                                             anchors.right: parent.right; height: 1
                                             color: Theme.separator } } } }
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: qsTr("Apps that need kernel anti-cheat, banking checks or Metal graphics are refused rather than opened broken. Windows apps each get their own isolated environment.") } }
@@ -1867,19 +1869,19 @@ GlassWindow {
                                 ? (win.pendingInstall.iconSource || "") : "" }
                 Column { width: parent.width - 70; spacing: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    Text { width: parent.width; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                         text: win.pendingInstall
                               ? win.pendingInstall.name : ""
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.title2
                         font.weight: Font.Bold }
-                    Text { width: parent.width; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                         text: win.pendingInstall
                             ? (win.pendingInstall.developer
                                || win.pendingInstall.description || "") : ""
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.callout } } }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                 visible: win.pendingInstall !== null
                     && (win.pendingInstall.description || "").length > 0
                 text: win.pendingInstall
@@ -1896,7 +1898,7 @@ GlassWindow {
                                 ? (win.pendingInstall.screenshot || "") : ""
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: true } }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    visible: !!(win.pendingInstall
                                && ((win.pendingInstall.categories
                                     && win.pendingInstall.categories.length > 0)
@@ -1911,7 +1913,7 @@ GlassWindow {
             Rectangle { width: parent.width; radius: Theme.radiusMedia
                 color: Theme.grouped
                 height: installNoteText.implicitHeight + 24
-                Text { id: installNoteText
+                Text { textFormat: Text.PlainText; id: installNoteText
                     anchors.left: parent.left; anchors.leftMargin: 14
                     anchors.right: parent.right; anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
@@ -1921,11 +1923,11 @@ GlassWindow {
                     font.pixelSize: Theme.callout } }
             Column { width: parent.width; spacing: 6
                      visible: !win.installing
-                Text { text: qsTr("Permissions"); color: Theme.text
+                Text { textFormat: Text.PlainText; text: qsTr("Permissions"); color: Theme.text
                        font.family: Theme.font
                        font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.Wrap
+                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                        text: Store.permissionsBusy
                              ? qsTr("Reading permissions…")
                              : (Store.permissions.summary || "")
@@ -1940,7 +1942,7 @@ GlassWindow {
                                            ? Theme.dangerFill
                                            : permMini.modelData.level === "caution"
                                              ? "#e8a13a" : "#2f9e6e" }
-                        Text { width: parent.width - 16; elide: Text.ElideRight
+                        Text { textFormat: Text.PlainText; width: parent.width - 16; elide: Text.ElideRight
                                text: permMini.modelData.label
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout } } } }
@@ -1950,11 +1952,11 @@ GlassWindow {
                                label: qsTr("Downloading")
                                visible: win.installing }
                 Column { anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                    Text { text: qsTr("Downloading…"); color: Theme.text
+                    Text { textFormat: Text.PlainText; text: qsTr("Downloading…"); color: Theme.text
                            font.family: Theme.font
                            font.pixelSize: Theme.title3
                            font.weight: Font.DemiBold }
-                    Text { text: Store.busyLabel; color: Theme.muted
+                    Text { textFormat: Text.PlainText; text: Store.busyLabel; color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.callout } } }
             // Flow, right-aligned: Cancel+Permissions+Review+
@@ -1986,17 +1988,17 @@ GlassWindow {
     GlassSheet { id: permissionsSheet; title: qsTr("Permissions")
         sheetWidth: 560; sheetHeight: 580
         Column { spacing: 12; width: parent.width; height: parent.height
-            Text { id: permTitle; width: parent.width; elide: Text.ElideRight
+            Text { textFormat: Text.PlainText; id: permTitle; width: parent.width; elide: Text.ElideRight
                    text: Store.permissions.title || ""
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.title2; font.weight: Font.Bold }
-            Text { id: permSummary; width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; id: permSummary; width: parent.width; wrapMode: Text.Wrap
                    text: Store.permissionsBusy
                          ? qsTr("Reading permissions…")
                          : (Store.permissions.summary || "")
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize; lineHeight: 1.35 }
-            Text { id: permNote; width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; id: permNote; width: parent.width; wrapMode: Text.Wrap
                    visible: !!(Store.permissions.note)
                    text: Store.permissions.note || ""
                    color: Theme.muted; font.family: Theme.font
@@ -2010,7 +2012,7 @@ GlassWindow {
                         contentWidth: width
                         contentHeight: permCol.implicitHeight
                 Column { id: permCol; width: parent.width; spacing: 0
-                    Text { visible: !!(Store.permissions.editable)
+                    Text { textFormat: Text.PlainText; visible: !!(Store.permissions.editable)
                            width: parent.width; bottomPadding: 6
                            text: qsTr("Your overrides")
                            color: Theme.muted; font.family: Theme.font
@@ -2034,12 +2036,12 @@ GlassWindow {
                                      anchors.right: parent.right
                                      anchors.rightMargin: 62
                                      anchors.verticalCenter: parent.verticalCenter
-                                Text { width: parent.width; wrapMode: Text.Wrap
+                                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                        text: permToggleItem.modelData.label
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold }
-                                Text { width: parent.width; wrapMode: Text.Wrap
+                                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                        text: permToggleItem.modelData.detail
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout
@@ -2058,7 +2060,7 @@ GlassWindow {
                                         anchors.leftMargin: 22
                                         anchors.right: parent.right; height: 1
                                         color: Theme.separator } } }
-                    Text { visible: !!(Store.permissions.editable)
+                    Text { textFormat: Text.PlainText; visible: !!(Store.permissions.editable)
                            width: parent.width; topPadding: 10; bottomPadding: 6
                            text: qsTr("All permissions")
                            color: Theme.muted; font.family: Theme.font
@@ -2082,20 +2084,20 @@ GlassWindow {
                                      anchors.leftMargin: 22
                                      anchors.right: parent.right
                                      anchors.verticalCenter: parent.verticalCenter
-                                Text { width: parent.width; wrapMode: Text.Wrap
+                                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                        text: permRowItem.modelData.label
                                              + (permRowItem.modelData.level === "broad"
                                                 ? qsTr("  ·  broad access") : "")
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold }
-                                Text { width: parent.width; wrapMode: Text.Wrap
+                                Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                                        visible: !!(permRowItem.modelData.detail)
                                        text: permRowItem.modelData.detail || ""
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        lineHeight: 1.3 }
-                                Text { width: parent.width; elide: Text.ElideRight
+                                Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                        text: permRowItem.modelData.origin
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption } }
@@ -2113,7 +2115,7 @@ GlassWindow {
                                     anchors.margins: 12; clip: true
                                     contentWidth: width
                                     contentHeight: permRawText.implicitHeight
-                            Text { id: permRawText; width: parent.width
+                            Text { textFormat: Text.PlainText; id: permRawText; width: parent.width
                                    wrapMode: Text.Wrap
                                    text: Store.permissions.raw || ""
                                    color: Theme.text

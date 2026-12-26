@@ -437,21 +437,26 @@ void SettingsBackend::syncGreeterWallpaper() {
     GlassWallpaper::syncGreeterMirror();
 }
 QStringList SettingsBackend::panes() const {
+    // Stable untranslated pane ids (batch857): identity for
+    // routing, deep links and PaneIcon chips. Display labels
+    // are localised in Main.qml displayName(); returning tr()
+    // here collapsed every chip/routing check to the fallback
+    // in any non-English locale.
     // Video sidebar order (24:45): connections, personalisation
     // (Desktop & Dock before Displays before Menu Bar), then
     // sound/account, accounts, input. Internal names stay stable
     // for deep links; Main.qml displays Spotlight / Privacy &
     // Security / Users & Groups.
-    return {tr("Wi-Fi"), tr("Bluetooth"), tr("Network"), tr("Energy"),
-            tr("General"), tr("Accessibility"), tr("Appearance"),
-            tr("Desktop & Dock"), tr("Displays"), tr("Menu Bar"),
-            tr("Search"), tr("Wallpaper"), tr("Notifications"),
-            tr("Sound"), tr("Focus"), tr("Screen Time"),
-            tr("Lock Screen"), tr("Privacy"), tr("Security"),
-            tr("Users"), tr("Family"), tr("Internet Accounts"),
-            tr("Passwords & Keys"), tr("Apps"), tr("Devices"),
-            tr("VPN"), tr("Keyboard"), tr("Trackpad"), tr("Mouse"),
-            tr("Printers & Scanners"), tr("Advanced")};
+    return {QStringLiteral("Wi-Fi"), QStringLiteral("Bluetooth"), QStringLiteral("Network"), QStringLiteral("Energy"),
+            QStringLiteral("General"), QStringLiteral("Accessibility"), QStringLiteral("Appearance"),
+            QStringLiteral("Desktop & Dock"), QStringLiteral("Displays"), QStringLiteral("Menu Bar"),
+            QStringLiteral("Search"), QStringLiteral("Wallpaper"), QStringLiteral("Notifications"),
+            QStringLiteral("Sound"), QStringLiteral("Focus"), QStringLiteral("Screen Time"),
+            QStringLiteral("Lock Screen"), QStringLiteral("Privacy"), QStringLiteral("Security"),
+            QStringLiteral("Users"), QStringLiteral("Family"), QStringLiteral("Internet Accounts"),
+            QStringLiteral("Passwords & Keys"), QStringLiteral("Apps"), QStringLiteral("Devices"),
+            QStringLiteral("VPN"), QStringLiteral("Keyboard"), QStringLiteral("Trackpad"), QStringLiteral("Mouse"),
+            QStringLiteral("Printers & Scanners"), QStringLiteral("Advanced")};
 }
 QVariantList SettingsBackend::paneGroups() const {
     auto group = [](const QString& title, const QStringList& panes) {
@@ -461,26 +466,26 @@ QVariantList SettingsBackend::paneGroups() const {
     // Ref order (Pratik Dec 18): connections first, then the
     // personalisation block, then sound/account. Group titles are
     // quiet separators, not macOS copy.
-    return {group(QString(), {tr("Wi-Fi"), tr("Bluetooth"),
-                              tr("Network"), tr("Energy")}),
-            group(QString(), {tr("General"), tr("Accessibility"),
-                              tr("Appearance"), tr("Desktop & Dock"),
-                              tr("Displays"), tr("Menu Bar"),
-                              tr("Search"), tr("Wallpaper")}),
+    return {group(QString(), {QStringLiteral("Wi-Fi"), QStringLiteral("Bluetooth"),
+                              QStringLiteral("Network"), QStringLiteral("Energy")}),
+            group(QString(), {QStringLiteral("General"), QStringLiteral("Accessibility"),
+                              QStringLiteral("Appearance"), QStringLiteral("Desktop & Dock"),
+                              QStringLiteral("Displays"), QStringLiteral("Menu Bar"),
+                              QStringLiteral("Search"), QStringLiteral("Wallpaper")}),
             // Notifications heads the Sound/Focus section
             // (frame f-1486 grouping, Dec 23 audit).
-            group(QString(), {tr("Notifications"), tr("Sound"),
-                              tr("Focus"),
-                              tr("Screen Time"), tr("Lock Screen"),
-                              tr("Privacy"), tr("Security"),
-                              tr("Users"), tr("Family")}),
-            group(QString(), {tr("Internet Accounts"),
-                              tr("Passwords & Keys"), tr("Apps"),
-                              tr("Devices"), tr("VPN")}),
-            group(QString(), {tr("Keyboard"), tr("Trackpad"),
-                              tr("Mouse"),
-                              tr("Printers & Scanners"),
-                              tr("Advanced")})};
+            group(QString(), {QStringLiteral("Notifications"), QStringLiteral("Sound"),
+                              QStringLiteral("Focus"),
+                              QStringLiteral("Screen Time"), QStringLiteral("Lock Screen"),
+                              QStringLiteral("Privacy"), QStringLiteral("Security"),
+                              QStringLiteral("Users"), QStringLiteral("Family")}),
+            group(QString(), {QStringLiteral("Internet Accounts"),
+                              QStringLiteral("Passwords & Keys"), QStringLiteral("Apps"),
+                              QStringLiteral("Devices"), QStringLiteral("VPN")}),
+            group(QString(), {QStringLiteral("Keyboard"), QStringLiteral("Trackpad"),
+                              QStringLiteral("Mouse"),
+                              QStringLiteral("Printers & Scanners"),
+                              QStringLiteral("Advanced")})};
 }
 QString SettingsBackend::paneSubtitle(const QString& pane) const {
     static const QMap<QString, QString> subs = {

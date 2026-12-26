@@ -1703,8 +1703,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 spacing: 10
                 Item { width: parent.width
                        implicitHeight: heroText.implicitHeight
-                    PaneIcon { pane: root.pane; width: 38; height: 38
-                        radius: 10
+                    PaneIcon { pane: root.pane; chipSize: 38
+                        windowActive: root.Window.window
+                                      ? root.Window.window.active : true
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter }
                     Column { id: heroText
