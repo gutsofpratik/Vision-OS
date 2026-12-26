@@ -52,7 +52,7 @@ Item {
         Text {
             id: label
             anchors.centerIn: parent
-            text: root.text
+            text: root.text; textFormat: Text.PlainText
             color: Theme.text
             font.family: Theme.font
             font.pixelSize: 11

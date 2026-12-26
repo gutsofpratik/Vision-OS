@@ -89,6 +89,42 @@ QString cleanMailtoBody(const QString& in) {
                              "body was too long.]");
     return out;
 }
+// batch622 (F7/F8): compose/account saves get the same
+// header-safety the mailto intake already had -- a typed
+// recipient/subject must not reopen the CR/LF header-injection
+// hole for the future transport, and account fields are
+// validated before they overwrite the stored account.
+bool validHost(const QString& in) {
+    if (in.isEmpty()) return true;
+    if (in.size() > 253 || in.startsWith(QLatin1Char('.'))
+        || in.endsWith(QLatin1Char('.'))
+        || in.contains(QStringLiteral("..")))
+        return false;
+    for (const QString& label : in.split(QLatin1Char('.'))) {
+        if (label.isEmpty() || label.size() > 63
+            || label.startsWith(QLatin1Char('-'))
+            || label.endsWith(QLatin1Char('-')))
+            return false;
+        for (const QChar c : label)
+            if (!c.isLetterOrNumber() && c != QLatin1Char('-'))
+                return false;
+    }
+    return true;
+}
+bool cleanComposeBody(const QString& in, QString& out) {
+    out.clear();
+    out.reserve(in.size());
+    for (const QChar c : in) {
+        const ushort u = c.unicode();
+        if (u == 0x0d) continue;
+        if ((u < 0x20 && c != QLatin1Char('\n')
+             && c != QLatin1Char('\t')) || u == 0x7f
+            || isBidiControl(u))
+            continue;
+        out += c;
+    }
+    return out.size() <= 262144;
+}
 } // namespace
 
 MailBackend::MailBackend(QObject* parent) : QObject(parent) {
@@ -153,41 +189,125 @@ MailBackend::MailBackend(QObject* parent) : QObject(parent) {
         break;
     }
 }
-void MailBackend::persist() {
+bool MailBackend::persist() {
     bool ok = saveList(QStringLiteral("drafts.json"), m_drafts)
            && saveList(QStringLiteral("account.json"),
                        m_account.isEmpty() ? QVariantList{} : QVariantList{m_account});
     m_error = ok ? QString() : QStringLiteral("Could not write mail data in the app data folder.");
     emit changed();
+    return ok;
 }
 QString MailBackend::saveDraft(const QString& id, const QString& to,
                                const QString& subject, const QString& body) {
-    QString useId = id.isEmpty() ? newId() : id;
+    const QString cleanTo = stripHeaderUnsafe(to).trimmed();
+    const QString cleanSubject =
+        stripHeaderUnsafe(subject).trimmed().left(512);
+    QString cleanBody;
+    if (!cleanComposeBody(body, cleanBody)) {
+        m_error = QStringLiteral(
+            "That draft body is too long to save.");
+        emit changed(); return QString();
+    }
+    if (cleanTo.isEmpty() && cleanSubject.isEmpty()
+        && cleanBody.trimmed().isEmpty()) {
+        m_error = QStringLiteral(
+            "Nothing to save — the draft is empty.");
+        emit changed(); return QString();
+    }
+    if (!validRecipientList(cleanTo)) {
+        m_error = QStringLiteral(
+            "That recipient is not a valid email address, so "
+            "the draft was not saved.");
+        emit changed(); return QString();
+    }
+    // batch622 F12: an exact duplicate of an existing draft
+    // updates that draft instead of piling up indistinguishable
+    // rows.
+    QString useId = id;
+    if (useId.isEmpty())
+        for (const QVariant& v : m_drafts) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("to")).toString() == cleanTo
+                && m.value(QStringLiteral("subject")).toString()
+                       == cleanSubject
+                && m.value(QStringLiteral("body")).toString()
+                       == cleanBody) {
+                useId = m.value(QStringLiteral("id")).toString();
+                break;
+            }
+        }
+    if (useId.isEmpty()) useId = newId();
     QVariantMap row{{QStringLiteral("id"), useId},
-        {QStringLiteral("to"), to}, {QStringLiteral("subject"), subject},
-        {QStringLiteral("body"), body},
+        {QStringLiteral("to"), cleanTo},
+        {QStringLiteral("subject"), cleanSubject},
+        {QStringLiteral("body"), cleanBody},
         {QStringLiteral("updated"),
          QDateTime::currentDateTime().toString(Qt::ISODate)}};
+    const QVariantList before = m_drafts;
     bool found = false;
     for (QVariant& v : m_drafts)
         if (v.toMap().value(QStringLiteral("id")).toString() == useId) {
             v = row; found = true; break; }
     if (!found) m_drafts.prepend(row);
-    persist(); return useId;
+    if (!persist()) { // F2: never fake a save that did not land
+        m_drafts = before;
+        emit changed();
+        return QString();
+    }
+    return useId;
 }
-void MailBackend::removeDraft(const QString& id) {
+bool MailBackend::removeDraft(const QString& id) {
+    const QVariantList before = m_drafts;
     for (int i = 0; i < m_drafts.size(); ++i)
         if (m_drafts[i].toMap().value(QStringLiteral("id")).toString() == id) {
             m_drafts.removeAt(i); break; }
-    persist();
+    if (m_drafts.size() == before.size()) return false;
+    if (!persist()) {
+        m_drafts = before;
+        emit changed();
+        return false;
+    }
+    return true;
 }
-void MailBackend::saveAccount(const QString& name, const QString& email,
+bool MailBackend::saveAccount(const QString& name, const QString& email,
                               const QString& imapHost, const QString& smtpHost) {
     // No password field anywhere: credentials belong in a keyring flow
     // that does not exist yet, so we never collect one here.
-    m_account = QVariantMap{{QStringLiteral("name"), name.trimmed()},
-        {QStringLiteral("email"), email.trimmed()},
-        {QStringLiteral("imap"), imapHost.trimmed()},
-        {QStringLiteral("smtp"), smtpHost.trimmed()}};
-    persist();
+    const QString cleanName =
+        stripHeaderUnsafe(name).trimmed().left(128);
+    const QString cleanEmail = stripHeaderUnsafe(email).trimmed();
+    const QString cleanImap = stripHeaderUnsafe(imapHost).trimmed();
+    const QString cleanSmtp = stripHeaderUnsafe(smtpHost).trimmed();
+    if (cleanName.isEmpty() && cleanEmail.isEmpty()
+        && cleanImap.isEmpty() && cleanSmtp.isEmpty()) {
+        m_error = QStringLiteral(
+            "Nothing to save — all account fields are empty, so "
+            "the stored account was kept.");
+        emit changed(); return false;
+    }
+    if (!cleanEmail.isEmpty()
+        && (!validRecipientList(cleanEmail)
+            || cleanEmail.contains(QLatin1Char(',')))) {
+        m_error = QStringLiteral(
+            "That email address is not valid, so the account "
+            "was not saved.");
+        emit changed(); return false;
+    }
+    if (!validHost(cleanImap) || !validHost(cleanSmtp)) {
+        m_error = QStringLiteral(
+            "That mail server host is not valid, so the account "
+            "was not saved.");
+        emit changed(); return false;
+    }
+    const QVariantMap before = m_account;
+    m_account = QVariantMap{{QStringLiteral("name"), cleanName},
+        {QStringLiteral("email"), cleanEmail},
+        {QStringLiteral("imap"), cleanImap},
+        {QStringLiteral("smtp"), cleanSmtp}};
+    if (!persist()) {
+        m_account = before;
+        emit changed();
+        return false;
+    }
+    return true;
 }

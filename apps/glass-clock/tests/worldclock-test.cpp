@@ -185,6 +185,35 @@ int main(int argc, char** argv) {
               && meetingRow(meet, "Asia/Kolkata")
                          .value("time").toString() == "11:00",
           "worldclock meeting DST overlap first occurrence");
+    // Half-hour step (batch623): Lord Howe falls back 30m on
+    // 5 Apr 2026, so 01:45 occurs twice; the first (+11:00,
+    // DST) converts, and the 02:15 spring gap on 4 Oct 2026
+    // (02:00 -> 02:30) is refused.
+    meet = WorldClock::meetingTimes(
+        {QStringLiteral("Australia/Lord_Howe"),
+         QStringLiteral("Asia/Kolkata")},
+        QStringLiteral("Australia/Lord_Howe"),
+        QDate(2026, 4, 5), QTime(1, 45));
+    check(meet.value("ok").toBool()
+              && meet.value("note").toString()
+                     .contains(QStringLiteral("occurs twice"))
+              && meetingRow(meet, "Australia/Lord_Howe")
+                         .value("offset").toString() == "+11:00"
+              && meetingRow(meet, "Australia/Lord_Howe")
+                         .value("dst").toBool(),
+          "worldclock meeting Lord Howe overlap first occurrence");
+    check(!WorldClock::meetingTimes(
+               cities, QStringLiteral("Australia/Lord_Howe"),
+               QDate(2026, 10, 4), QTime(2, 15))
+               .value("ok").toBool(),
+          "worldclock meeting Lord Howe half-hour gap refused");
+    // Whole skipped day (batch623): Samoa jumped the dateline
+    // on 30 Dec 2011, so no wall time that day occurs in Apia.
+    check(!WorldClock::meetingTimes(
+               cities, QStringLiteral("Pacific/Apia"),
+               QDate(2011, 12, 30), QTime(12, 0))
+               .value("ok").toBool(),
+          "worldclock meeting skipped day refused");
     // Duplicates/invalid ids dropped; junk inputs refused.
     meet = WorldClock::meetingTimes(
         {QStringLiteral("Asia/Kolkata"),

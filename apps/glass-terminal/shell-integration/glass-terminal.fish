@@ -14,9 +14,29 @@ if set -q _glass_terminal_integration
 end
 set -g _glass_terminal_integration 1
 
+# Percent-encode a path/host for the OSC 7 file:// URL
+# (security batch656, see the bash integration): a directory
+# name carrying BEL/ESC printed raw terminated the OSC 7
+# early and injected the rest as terminal escape sequences
+# at every prompt. Unreserved bytes and '/' stay literal.
+function __glass_terminal_encode
+    for b in (printf %s $argv[1] | od -An -tu1 | string match -ra '[0-9]+')
+        if test $b -eq 45 -o $b -eq 46 -o $b -eq 47 -o $b -eq 95 -o $b -eq 126
+            or test $b -ge 48 -a $b -le 57
+            or test $b -ge 65 -a $b -le 90
+            or test $b -ge 97 -a $b -le 122
+            printf '%s' (printf '\\x%02x' $b)
+        else
+            printf '%%%02X' $b
+        end
+    end
+end
+
 function __glass_terminal_prompt --on-event fish_prompt
     printf '\033]133;A\a'
-    printf '\033]7;file://%s%s\a' (hostname) $PWD
+    printf '\033]7;file://%s%s\a' \
+        (__glass_terminal_encode (hostname)) \
+        (__glass_terminal_encode $PWD)
 end
 function __glass_terminal_preexec --on-event fish_preexec
     printf '\033]133;C\a'

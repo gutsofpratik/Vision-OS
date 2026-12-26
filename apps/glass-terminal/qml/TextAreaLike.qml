@@ -59,6 +59,10 @@ Rectangle {
             Math.max(0, flick.contentHeight - flick.height))) }
     signal clicked()
     function selectAll() { area.selectAll() }
+    // batch637 F4: rendered plain text -- find offsets and
+    // TextEdit selection share this coordinate space (rich
+    // span markup never shifts them).
+    function plainText() { return area.getText(0, area.length) }
     // Scroll so plainText line `line` is at the top (prompt-mark
     // jump). Line height is the same estimate the inline input uses.
     function scrollToLine(line) {

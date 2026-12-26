@@ -166,25 +166,38 @@ QVariantMap parseTiff(const QByteArray& payload) {
     }
 
     if (exif) {
+        // Backend batch638: EXIF rationals are file-controlled, so
+        // range-check them before formatting. The exposure
+        // reciprocal went through qRound (int), so a denominator
+        // past INT_MAX wrapped to "1/-2147483648 s"; absurd
+        // aperture/focal/ISO values were shown as fact. Ceilings
+        // are generous physical bounds, far past any real camera;
+        // a value past one is corrupt, so the field is omitted
+        // like a zero-divisor rational already is.
         const QList<double> exposure = t.rationals(exif, 0x829A);
-        if (!exposure.isEmpty() && exposure.first() > 0) {
+        if (!exposure.isEmpty() && exposure.first() > 0
+                && exposure.first() <= 7 * 24 * 3600) {
             const double v = exposure.first();
             out[QStringLiteral("exposure")] = v >= 1.0
                 ? QStringLiteral("%1 s").arg(trimNum(v, 1))
-                : QStringLiteral("1/%1 s").arg(qRound(1.0 / v));
+                : QStringLiteral("1/%1 s")
+                      .arg(qint64(std::llround(1.0 / v)));
         }
         const QList<double> aperture = t.rationals(exif, 0x829D);
-        if (!aperture.isEmpty() && aperture.first() > 0)
+        if (!aperture.isEmpty() && aperture.first() > 0
+                && aperture.first() <= 1024)
             out[QStringLiteral("aperture")] =
                 QStringLiteral("ƒ/%1").arg(trimNum(aperture.first(), 1));
         const qint64 iso = t.integer(exif, 0x8827);
-        if (iso > 0) out[QStringLiteral("iso")] = QString::number(iso);
+        if (iso > 0 && iso <= 10000000)
+            out[QStringLiteral("iso")] = QString::number(iso);
         const QList<double> focal = t.rationals(exif, 0x920A);
-        if (!focal.isEmpty() && focal.first() > 0)
+        if (!focal.isEmpty() && focal.first() > 0
+                && focal.first() <= 100000)
             out[QStringLiteral("focalLength")] =
                 QStringLiteral("%1 mm").arg(trimNum(focal.first(), 1));
         const qint64 focal35 = t.integer(exif, 0xA405);
-        if (focal35 > 0)
+        if (focal35 > 0 && focal35 <= 100000)
             out[QStringLiteral("focalLength35")] =
                 QStringLiteral("%1 mm").arg(focal35);
         const qint64 flash = t.integer(exif, 0x9209);
@@ -208,9 +221,14 @@ QVariantMap parseTiff(const QByteArray& payload) {
         const QString lonRef = t.ascii(gps, 0x0003);
         const QList<double> lat = t.rationals(gps, 0x0002);
         const QList<double> lon = t.rationals(gps, 0x0004);
+        // Backend batch638: minutes/seconds are sexagesimal -- a
+        // file claiming 80° 90' is corrupt, not 81.5°, so it must
+        // not place the photo (or feed Map grouping) at all.
         auto decimal = [](const QList<double>& dms) -> double {
-            return dms.size() == 3
-                ? dms[0] + dms[1] / 60.0 + dms[2] / 3600.0 : -1.0;
+            if (dms.size() != 3 || dms[0] < 0 || dms[1] < 0
+                    || dms[1] >= 60 || dms[2] < 0 || dms[2] >= 60)
+                return -1.0;
+            return dms[0] + dms[1] / 60.0 + dms[2] / 3600.0;
         };
         const double la = decimal(lat), lo = decimal(lon);
         if (la >= 0 && la <= 90 && lo >= 0 && lo <= 180
@@ -227,7 +245,8 @@ QVariantMap parseTiff(const QByteArray& payload) {
                 lonRef == QLatin1String("W") ? -lo : lo;
         }
         const QList<double> alt = t.rationals(gps, 0x0006);
-        if (!alt.isEmpty()) {
+        if (!alt.isEmpty() && alt.first() >= 0
+                && alt.first() <= 100000) {
             const bool below = t.integer(gps, 0x0005) == 1;
             out[QStringLiteral("altitude")] = QStringLiteral("%1 m")
                 .arg(trimNum(below ? -alt.first() : alt.first(), 0));

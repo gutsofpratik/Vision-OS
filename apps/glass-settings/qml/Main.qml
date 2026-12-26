@@ -183,6 +183,34 @@ GlassWindow {
         win.pane = win.history[win.history.length - 1]
         win.history = win.history.slice(0, -1)
     }
+    // batch642 F4/F6: history labels + multi-step jump.
+    function backHistoryList() {
+        var out = []
+        if (win.activeSub.length > 0)
+            out.push({ label: win.displayName(win.pane), id: "0" })
+        for (var i = win.history.length - 1; i >= 0; --i)
+            out.push({ label: win.displayName(win.history[i]),
+                       id: String(out.length) })
+        return out
+    }
+    function forwardHistoryList() {
+        var out = []
+        for (var i = win.forwardStack.length - 1; i >= 0; --i) {
+            var e = win.forwardStack[i]
+            out.push({ label: e.title && e.title.length > 0 ? e.title
+                        : win.displayName(e.pane), id: String(out.length) })
+        }
+        return out
+    }
+    function jumpBack(index) {
+        for (var i = 0; i <= index
+             && (win.history.length > 0 || win.activeSub.length > 0); ++i)
+            win.goBack()
+    }
+    function jumpForward(index) {
+        for (var i = 0; i <= index && win.forwardStack.length > 0; ++i)
+            win.goForward()
+    }
     function goForward() {
         if (win.forwardStack.length === 0) return
         var next = win.forwardStack[win.forwardStack.length - 1]
@@ -195,6 +223,12 @@ GlassWindow {
                 && win.activePaneItem.pane === win.pane)
             win.activePaneItem.goSub(next.title, next.sub)
     }
+    Shortcut { sequence: "Ctrl+[" // batch642 F1
+               enabled: win.history.length > 0 || win.activeSub.length > 0
+               onActivated: win.goBack() }
+    Shortcut { sequence: "Ctrl+]"
+               enabled: win.forwardStack.length > 0
+               onActivated: win.goForward() }
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = "#0a84ff" // Settings blue (frame)
         Theme.glassAlpha = Prefs.glassAlpha
@@ -537,10 +571,21 @@ GlassWindow {
                 canBack: win.history.length > 0
                          || win.activeSub.length > 0
                 canForward: win.forwardStack.length > 0
+                backDestination: win.activeSub.length > 0
+                    ? win.displayName(win.pane)
+                    : win.history.length > 0
+                      ? win.displayName(win.history[win.history.length - 1]) : ""
+                forwardDestination: win.forwardStack.length > 0
+                    ? (win.forwardStack[win.forwardStack.length - 1].title
+                       || win.displayName(win.forwardStack[win.forwardStack.length - 1].pane)) : ""
+                backHistory: win.backHistoryList()
+                forwardHistory: win.forwardHistoryList()
                 onBack: win.goBack()
-                onForward: win.goForward() }
+                onForward: win.goForward()
+                onBackHistoryChosen: index => win.jumpBack(index)
+                onForwardHistoryChosen: index => win.jumpForward(index) }
             Text { text: win.displayName(win.pane); color: Theme.text
-                   width: Math.min(implicitWidth, 420)
+                   width: Math.min(implicitWidth, 420, Math.max(0, win.width - 320)) // batch642 F12
                    elide: Text.ElideRight
                    anchors.verticalCenter: parent.verticalCenter
                    font.family: Theme.font; font.pixelSize: 14

@@ -294,6 +294,41 @@ int main(int argc, char** argv) {
               QStringLiteral("epoch-convert"))
                .ok,
           "epoch garbage refused");
+    // Batch648: a huge plain number must be refused, never cast
+    // double->qint64 out of range (UB) or shown as a fake date;
+    // fractional seconds must survive both directions.
+    check(!op(QStringLiteral("999999999999999999999999"),
+              QStringLiteral("epoch-convert"))
+               .ok,
+          "epoch huge millis refused");
+    check(!op(QStringLiteral("-999999999999999999999999"),
+              QStringLiteral("epoch-convert"))
+               .ok,
+          "epoch huge negative refused");
+    check(!op(QString(400, QLatin1Char('9')),
+              QStringLiteral("epoch-convert"))
+               .ok,
+          "epoch overflow-to-inf refused");
+    check(op(QStringLiteral("1700000000.5"),
+             QStringLiteral("epoch-convert"))
+                  .replacement
+              == QStringLiteral("2023-11-14T22:13:20.500Z"),
+          "epoch fractional seconds kept");
+    check(op(QStringLiteral("2023-11-14T22:13:20.500Z"),
+             QStringLiteral("epoch-convert"))
+                  .replacement
+              == QStringLiteral("1700000000.500"),
+          "ISO fractional to epoch seconds");
+    check(op(QStringLiteral("1969-12-31T23:59:59.500Z"),
+             QStringLiteral("epoch-convert"))
+                  .replacement
+              == QStringLiteral("-0.500"),
+          "ISO negative fractional to epoch seconds");
+    check(op(QStringLiteral("-0.5"),
+             QStringLiteral("epoch-convert"))
+                  .replacement
+              == QStringLiteral("1969-12-31T23:59:59.500Z"),
+          "epoch negative fractional kept");
 
     // Colour both ways, short hex, alpha.
     check(op(QStringLiteral("#3a7bd5"), QStringLiteral("color-convert"))

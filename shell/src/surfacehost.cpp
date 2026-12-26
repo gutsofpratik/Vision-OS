@@ -1,4 +1,5 @@
 #include "surfacehost.h"
+#include <QGuiApplication>
 #include "glasswallpaper.h"
 #include "surfaces.h"
 #include <QDebug>
@@ -164,7 +165,12 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
         // menu bar is QML padding inside the surface, so no layer-shell
         // margin API is needed.
         ls->setLayer(LS::LayerOverlay);
-        ls->setAnchors({LS::AnchorTop, LS::AnchorRight});
+        // Batch652 F11: banners mirror to top-left in RTL
+        // locales (panels keep the NC/CC right column).
+        const bool rtlBanners = name == QLatin1String("banners")
+            && QGuiApplication::layoutDirection() == Qt::RightToLeft;
+        ls->setAnchors({LS::AnchorTop,
+                        rtlBanners ? LS::AnchorLeft : LS::AnchorRight});
         ls->setExclusiveZone(-1);
     } else if (name == QLatin1String("lock")
                || name == QLatin1String("welcome")

@@ -10,6 +10,11 @@ Rectangle {
     // Empty keeps the label as the name.
     property string accessibleName: ""
     property string accessibleDescription: ""
+    // Batch652 F2/F4: painted-hidden pills (banner rest
+    // state) stay in the AT tree; inputEnabled gates only
+    // pointer/keyboard so AT press still reaches them.
+    property bool inputEnabled: true
+    property int maxWidth: 0 // 0 = unbounded (F3 elide cap)
     property bool primary: false
     // Floating pill (Edit Widgets / Clear all footer): sits
     // directly on the wallpaper, no plate under it, so the
@@ -48,8 +53,11 @@ Rectangle {
     readonly property bool qaHover: root.qaPillState === "hover"
     readonly property bool qaFocus: root.qaPillState === "focus"
     signal clicked()
-    width: labelText.implicitWidth
-           + (root.floating && !root.compact ? 36 : 20)
+    width: root.maxWidth > 0
+           ? Math.min(root.maxWidth, labelText.implicitWidth
+                      + (root.floating && !root.compact ? 36 : 20))
+           : labelText.implicitWidth
+             + (root.floating && !root.compact ? 36 : 20)
     height: root.floating && !root.compact ? 30 : 24
     radius: height / 2
     // Batch71: primary was the one pill with no hover
@@ -101,7 +109,7 @@ Rectangle {
     Accessible.description: root.accessibleDescription
     Accessible.onPressAction: root.clicked()
     // Full Keyboard Access / Keyboard navigation (Theme, live).
-    activeFocusOnTab: Theme.keyboardNavigation
+    activeFocusOnTab: Theme.keyboardNavigation && root.inputEnabled
     Keys.onSpacePressed: root.clicked()
     Keys.onReturnPressed: root.clicked()
     Keys.onEnterPressed: root.clicked() // keypad Enter
@@ -157,6 +165,8 @@ Rectangle {
         sourceComponent: Rectangle {
             radius: root.radius; color: Theme.pressedShade } }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
+           width: Math.min(implicitWidth, root.width - 16)
+           elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            Accessible.ignored: true // name lives on the pill
            // Batch65: floating pill sits on wallpaper under a
            // translucent ccGlass veil -- its white label washed
@@ -188,6 +198,7 @@ Rectangle {
             x: 10; y: parent.height - 4
             width: (parent.width - 20) * root.dwellProgress } } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+                enabled: root.inputEnabled
                 onEntered: root.dwellStart(mouseX, mouseY)
                 onExited: root.dwellCancel()
                 onPositionChanged: mouse => {

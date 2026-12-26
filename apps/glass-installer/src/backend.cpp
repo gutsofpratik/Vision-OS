@@ -351,11 +351,19 @@ void InstallerBackend::runSelfUpdateStep(int phase,
                "Continuing with this version — installing "
                "still works.").arg(why));
     };
+    // Security batch631: every curl below starts with -q
+    // (ignore ~/.curlrc, which could add insecure/proxy/output)
+    // and pins --proto/--proto-redir to https: the manifest is
+    // unsigned and carries the package sha256 values, so TLS is
+    // the only authenticity; bare -L would follow an https ->
+    // http/ftp redirect downgrade. Same pinning at the install
+    // fetch/download steps and the Settings autotz root script.
     QString exe;
     QStringList args;
     if (phase == 0) {
         exe = trustedExe(QStringLiteral("curl"));
-        args = {"-fsSL", "--connect-timeout", "10",
+        args = {"-q", "-fsSL", "--proto", "=https",
+                "--proto-redir", "=https", "--connect-timeout", "10",
                 "--max-time", "30", "-o",
                 workDir + QStringLiteral("/manifest.json"),
                 manifestUrl};
@@ -364,7 +372,8 @@ void InstallerBackend::runSelfUpdateStep(int phase,
         // detail = newline-joined "file\turl" pairs, validated
         // by safety.h parsing before they reach here.
         exe = trustedExe(QStringLiteral("curl"));
-        args = {"-fsSL", "--parallel", "--parallel-max", "3",
+        args = {"-q", "-fsSL", "--proto", "=https",
+                "--proto-redir", "=https", "--parallel", "--parallel-max", "3",
                 "--connect-timeout", "10", "--max-time", "300"};
         for (const QString& pair :
              detail.split('\n', Qt::SkipEmptyParts)) {
@@ -1379,7 +1388,8 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         s << st;
         Step fetch;
         fetch.label = tr("Preparing installation files");
-        fetch.argv = {"curl", "-fsSL", "--retry", "3",
+        fetch.argv = {"curl", "-q", "-fsSL", "--proto", "=https",
+                      "--proto-redir", "=https", "--retry", "3",
                       "--retry-all-errors", "--retry-delay", "3",
                       "--connect-timeout", "10", "-o",
                       "/var/cache/glass-installer/install-dependencies.json",
@@ -2015,7 +2025,8 @@ void InstallerBackend::appendLog(const QString& line) {
 void InstallerBackend::insertFetchManifestStep() {
     Step fetch;
     fetch.label = tr("Preparing installation files");
-    fetch.argv = {"curl", "-fsSL", "--retry", "3",
+    fetch.argv = {"curl", "-q", "-fsSL", "--proto", "=https",
+                      "--proto-redir", "=https", "--retry", "3",
                   "--retry-all-errors", "--retry-delay", "3",
                   "--connect-timeout", "10", "-o",
                   "/var/cache/glass-installer/install-dependencies.json",
@@ -2061,7 +2072,8 @@ void InstallerBackend::planManifestSteps(
             // is byte-polled); stall detection aborts a dead
             // connection (<1 KB/s for 30 s) into --retry
             // instead of hanging forever.
-            dl.argv = {"curl", "-fsSL", "--parallel",
+            dl.argv = {"curl", "-q", "-fsSL", "--proto", "=https",
+                      "--proto-redir", "=https", "--parallel",
                        "--parallel-max", "10", "--retry", "3",
                        "--retry-all-errors", "--retry-delay", "3",
                        "--connect-timeout", "10",
@@ -2308,7 +2320,8 @@ void InstallerBackend::runNextStep() {
                 m_triedMirror = true;
                 Step dl;
                 dl.label = tr("Downloading installation files");
-                dl.argv = {"curl", "-fsSL", "--parallel",
+                dl.argv = {"curl", "-q", "-fsSL", "--proto", "=https",
+                      "--proto-redir", "=https", "--parallel",
                            "--parallel-max", "10", "--retry", "3",
                            "--retry-all-errors", "--retry-delay",
                            "3", "--connect-timeout", "10",

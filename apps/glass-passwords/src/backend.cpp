@@ -1,6 +1,8 @@
 #include "backend.h"
 #include "totp.h"
 #include <QCryptographicHash>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QFile>
 
 #include <QDateTime>
@@ -259,7 +261,7 @@ bool PasswordsBackend::unlock(const QString& pass) {
     m_locked = false; m_error.clear(); emit changed(); return true;
 }
 void PasswordsBackend::lock() { m_locked = true; m_error.clear(); emit changed(); }
-void PasswordsBackend::persist() {
+bool PasswordsBackend::persist() {
     bool ok = saveList(QStringLiteral("vault.json"), m_entries)
         && saveList(QStringLiteral("deleted.json"), m_deleted);
     if (ok) {
@@ -269,27 +271,81 @@ void PasswordsBackend::persist() {
     m_error = ok ? QString()
         : QStringLiteral("Could not write vault.json in the app data folder.");
     emit changed();
+    return ok;
 }
-void PasswordsBackend::addEntry(const QString& title, const QString& username,
+bool PasswordsBackend::copyText(const QString& text) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip) return false;
+    clip->setText(text);
+    return true;
+}
+QString PasswordsBackend::addEntry(const QString& title, const QString& username,
                                 const QString& secret, const QString& notes,
                                 const QString& totpSecret) {
-    if (m_locked || title.trimmed().isEmpty()) return;
+    // batch627 F2: never silently eat the form -- empty
+    // title/secret is a visible error and nothing is stored.
+    if (m_locked) {
+        m_error = QStringLiteral("The vault is locked."); emit changed();
+        return QString();
+    }
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the entry a title first.");
+        emit changed(); return QString();
+    }
+    if (secret.isEmpty()) {
+        m_error = QStringLiteral("Give the entry a password or secret first.");
+        emit changed(); return QString();
+    }
     if (!totpSecret.trimmed().isEmpty()
         && !Totp::parse(totpSecret).valid()) {
         m_error = QStringLiteral(
             "That verification-code secret is not valid base32 "
             "or an otpauth:// URL; entry not added.");
-        emit changed(); return;
+        emit changed(); return QString();
     }
-    QVariantMap entry{{QStringLiteral("id"), newId()},
+    const QString id = newId();
+    QVariantMap entry{{QStringLiteral("id"), id},
         {QStringLiteral("title"), title.trimmed()},
         {QStringLiteral("username"), username},
         {QStringLiteral("secret"), secret},
         {QStringLiteral("notes"), notes}};
     if (!totpSecret.trimmed().isEmpty())
         entry[QStringLiteral("totp")] = totpSecret.trimmed();
+    const QVariantList before = m_entries;
     m_entries.prepend(entry);
-    persist();
+    if (!persist()) { m_entries = before; emit changed(); return QString(); }
+    return id;
+}
+bool PasswordsBackend::updateEntry(const QString& id, const QString& title,
+                                   const QString& username,
+                                   const QString& secret,
+                                   const QString& notes) {
+    if (m_locked) {
+        m_error = QStringLiteral("The vault is locked."); emit changed();
+        return false;
+    }
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the entry a title first.");
+        emit changed(); return false;
+    }
+    if (secret.isEmpty()) {
+        m_error = QStringLiteral("Give the entry a password or secret first.");
+        emit changed(); return false;
+    }
+    for (int i = 0; i < m_entries.size(); ++i) {
+        QVariantMap e = m_entries[i].toMap();
+        if (e.value(QStringLiteral("id")).toString() != id) continue;
+        const QVariantList before = m_entries;
+        e[QStringLiteral("title")] = title.trimmed();
+        e[QStringLiteral("username")] = username;
+        e[QStringLiteral("secret")] = secret;
+        e[QStringLiteral("notes")] = notes;
+        m_entries[i] = e;
+        if (!persist()) { m_entries = before; emit changed(); return false; }
+        return true;
+    }
+    m_error = QStringLiteral("That entry no longer exists.");
+    emit changed(); return false;
 }
 QVariantMap PasswordsBackend::totpCode(const QString& id) const {
     if (m_locked) return {};
@@ -323,18 +379,21 @@ bool PasswordsBackend::setEntryTotp(const QString& id,
         QVariantMap e = m_entries[i].toMap();
         if (e.value(QStringLiteral("id")).toString() != id)
             continue;
+        const QVariantList before = m_entries;
         if (totpSecret.trimmed().isEmpty())
             e.remove(QStringLiteral("totp"));
         else
             e[QStringLiteral("totp")] = totpSecret.trimmed();
         m_entries[i] = e;
-        persist();
+        if (!persist()) { m_entries = before; emit changed(); return false; }
         return true;
     }
-    return false;
+    m_error = QStringLiteral("That entry no longer exists.");
+    emit changed(); return false;
 }
 void PasswordsBackend::removeEntry(const QString& id) {
     if (m_locked) return;
+    const QVariantList beforeE = m_entries, beforeD = m_deleted;
     for (int i = 0; i < m_entries.size(); ++i)
         if (m_entries[i].toMap().value(QStringLiteral("id")).toString() == id) {
             QVariantMap gone = m_entries[i].toMap();
@@ -342,22 +401,24 @@ void PasswordsBackend::removeEntry(const QString& id) {
                 QDateTime::currentDateTime().toString(Qt::ISODate);
             m_deleted.prepend(gone);
             m_entries.removeAt(i); break; }
-    persist();
+    if (!persist()) { m_entries = beforeE; m_deleted = beforeD; emit changed(); }
 }
 void PasswordsBackend::restoreEntry(const QString& id) {
     if (m_locked) return;
+    const QVariantList beforeE = m_entries, beforeD = m_deleted;
     for (int i = 0; i < m_deleted.size(); ++i)
         if (m_deleted[i].toMap().value(QStringLiteral("id")).toString() == id) {
             QVariantMap back = m_deleted[i].toMap();
             back.remove(QStringLiteral("deletedAt"));
             m_entries.prepend(back);
             m_deleted.removeAt(i); break; }
-    persist();
+    if (!persist()) { m_entries = beforeE; m_deleted = beforeD; emit changed(); }
 }
 void PasswordsBackend::purgeDeleted(const QString& id) {
     if (m_locked) return;
+    const QVariantList beforeE = m_entries, beforeD = m_deleted;
     for (int i = 0; i < m_deleted.size(); ++i)
         if (m_deleted[i].toMap().value(QStringLiteral("id")).toString() == id) {
             m_deleted.removeAt(i); break; }
-    persist();
+    if (!persist()) { m_entries = beforeE; m_deleted = beforeD; emit changed(); }
 }

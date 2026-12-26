@@ -354,7 +354,13 @@ inline EditResult sortKeyValueLines(const QString& text, int selStart,
 // ---- word / punctuation ops -----------------------------------------
 // Collapse immediately repeated words ("the the" -> "the",
 // case-insensitive, first spelling kept). Punctuation between
-// the copies ("the, the") is left alone.
+// the copies ("the, the") is left alone, and so is a blank
+// line: batch658, the old \s+ separator crossed paragraph
+// boundaries, so a paragraph ending in the word the next
+// paragraph starts with ("Notes\n\nNotes are below.") lost
+// the boundary and the second word, merging the paragraphs.
+// The separator is spaces/tabs plus at most one line break
+// (a wrapped line), never a blank line.
 inline EditResult collapseRepeatedWords(const QString& text,
                                         int selStart, int selEnd) {
     EditResult r;
@@ -367,7 +373,9 @@ inline EditResult collapseRepeatedWords(const QString& text,
     }
     static const QRegularExpression repeated(
         QStringLiteral(
-            "\\b([\\p{L}][\\p{L}\\p{M}'\\x{2019}-]*)\\s+\\1\\b"),
+            "\\b([\\p{L}][\\p{L}\\p{M}'\\x{2019}-]*)"
+            "(?:[^\\S\\r\\n]+|[^\\S\\r\\n]*\\r?\\n[^\\S\\r\\n]*)"
+            "\\1\\b"),
         QRegularExpression::CaseInsensitiveOption);
     int affected = 0;
     while (true) {

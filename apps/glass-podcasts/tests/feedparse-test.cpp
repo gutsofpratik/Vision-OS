@@ -55,15 +55,42 @@ int main(int argc, char** argv) {
         "<pubDate>Fri, 02 Jan 2026 00:00:00 GMT</pubDate>"
         "<description>Hello</description></item>"
         "</channel></rss>");
+    // Backend batch618: extension-namespace elements share local
+    // names with core RSS fields (itunes:title/summary/subtitle).
+    // Core title/description must win regardless of element order;
+    // extension values are only a fallback when core is absent or
+    // empty, so a feed carrying only itunes fields still lists.
+    const QByteArray ns = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?>"
+        "<rss version=\"2.0\" "
+        "xmlns:itunes=\"http://www.itunes.com/dtds/podcast-1.0.dtd\">"
+        "<channel>"
+        "<itunes:title>Extension Show</itunes:title>"
+        "<title>Core Show</title>"
+        "<item><title>Core Ep</title>"
+        "<itunes:title>Extension Ep</itunes:title>"
+        "<itunes:summary>Extension summary</itunes:summary>"
+        "<description>Core summary</description></item>"
+        "<item><itunes:title>Only Extension Ep</itunes:title>"
+        "<itunes:summary>Only extension summary</itunes:summary>"
+        "</item>"
+        "<item><itunes:title>Fallback Ep</itunes:title><title></title>"
+        "<description></description>"
+        "<itunes:summary>Fallback summary</itunes:summary></item>"
+        "<item><title>Empty First Ep</title>"
+        "<description></description>"
+        "<description>Real summary</description></item>"
+        "</channel></rss>");
 
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost, 0)) return 2;
     QObject::connect(&server, &QTcpServer::newConnection, [&] {
         QTcpSocket* s = server.nextPendingConnection();
-        QObject::connect(s, &QTcpSocket::readyRead, [s, atom, rss] {
+        QObject::connect(s, &QTcpSocket::readyRead, [s, atom, rss, ns] {
             const QByteArray req = s->readAll();
             if (!req.contains("\r\n\r\n")) return;
-            const QByteArray& body = req.contains("/rss") ? rss : atom;
+            const QByteArray& body = req.contains("/ns") ? ns
+                : req.contains("/rss") ? rss : atom;
             s->write("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\n"
                      "Content-Length: " + QByteArray::number(body.size())
                      + "\r\nConnection: close\r\n\r\n" + body);
@@ -111,6 +138,37 @@ int main(int argc, char** argv) {
         check(e.value(QStringLiteral("date")).toString()
                   .startsWith(QStringLiteral("Fri, 02 Jan 2026")),
               "rss pubDate kept");
+    }
+
+    b.openFeed(base + QStringLiteral("/ns/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000), "ns fetch finishes");
+    check(b.feedTitle() == QStringLiteral("Core Show"),
+          "core channel title wins over earlier itunes:title");
+    check(b.episodes().size() == 4, "ns four episodes kept");
+    if (b.episodes().size() == 4) {
+        const QVariantMap n1 = b.episodes().at(0).toMap();
+        const QVariantMap n2 = b.episodes().at(1).toMap();
+        const QVariantMap n3 = b.episodes().at(2).toMap();
+        const QVariantMap n4 = b.episodes().at(3).toMap();
+        check(n1.value(QStringLiteral("title")).toString()
+                  == QStringLiteral("Core Ep"),
+              "core episode title wins over later itunes:title");
+        check(n1.value(QStringLiteral("summary")).toString()
+                  == QStringLiteral("Core summary"),
+              "core description wins over earlier itunes:summary");
+        check(n2.value(QStringLiteral("title")).toString()
+                  == QStringLiteral("Only Extension Ep")
+                  && n2.value(QStringLiteral("summary")).toString()
+                      == QStringLiteral("Only extension summary"),
+              "itunes-only episode kept via fallback");
+        check(n3.value(QStringLiteral("title")).toString()
+                  == QStringLiteral("Fallback Ep")
+                  && n3.value(QStringLiteral("summary")).toString()
+                      == QStringLiteral("Fallback summary"),
+              "empty core title/description fall back to itunes");
+        check(n4.value(QStringLiteral("summary")).toString()
+                  == QStringLiteral("Real summary"),
+              "empty first description does not block real one");
     }
 
     std::printf("%d failure(s)\n", failures);

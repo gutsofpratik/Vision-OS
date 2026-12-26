@@ -14,6 +14,7 @@
 #include "vtgrid.h"
 #include <QCoreApplication>
 #include <cstdio>
+#include <unistd.h>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const char* what) {
@@ -218,6 +219,38 @@ int main(int argc, char** argv) {
         g.feed(QByteArray("\x1b]133;A\x1b\\"));
         g.feed("$ ");
         check(g.promptMarks().size() == 1, "ST-terminated mark parses");
+    }
+
+    // OSC 7 cwd (security batch646): only a local report may steer
+    // the next tab/split shell. Output from ssh/a hostile file can
+    // print OSC 7 too; a foreign host must never become the local
+    // cwd, and neither may a non-file scheme or a relative path.
+    {
+        VtGrid g(40, 6);
+        g.feed(esc("7;file://evil.example/home/victim/project"));
+        check(g.takeEvents().cwds.isEmpty(),
+              "batch646 OSC 7 foreign host not taken as local cwd");
+        g.feed(esc("7;file:///home/victim/project"));
+        auto ev = g.takeEvents();
+        check(ev.cwds.size() == 1
+                  && ev.cwds[0] == "/home/victim/project",
+              "batch646 OSC 7 empty host accepted");
+        g.feed(esc("7;file://localhost/home/victim/project"));
+        check(g.takeEvents().cwds.size() == 1,
+              "batch646 OSC 7 localhost accepted");
+        char host[256] = {};
+        if (::gethostname(host, sizeof(host) - 1) == 0 && host[0]) {
+            g.feed(QByteArray("\x1b]7;file://") + host
+                   + "/home/victim/project\a");
+            check(g.takeEvents().cwds.size() == 1,
+                  "batch646 OSC 7 local hostname accepted");
+        }
+        g.feed(esc("7;https://evil.example/home/victim"));
+        check(g.takeEvents().cwds.isEmpty(),
+              "batch646 OSC 7 non-file scheme rejected");
+        g.feed(esc("7;file:relative/path"));
+        check(g.takeEvents().cwds.isEmpty(),
+              "batch646 OSC 7 relative path rejected");
     }
 
     // Wide chars: CJK/kana/Hangul/fullwidth/emoji take two cells,

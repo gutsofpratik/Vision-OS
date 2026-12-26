@@ -30,9 +30,16 @@ install(FILES data/org.glassos.Files.metainfo.xml
 
 # File-chooser portal backend (Dec 23 2026): foreign apps'
 # Open/Save/Save-Image-As through xdg-desktop-portal get the
-# Vision picker instead of the raw KDE/GTK chooser. Same QML
-# module (PortalPicker.qml above), own D-Bus service binary.
+# Vision picker instead of the raw KDE/GTK chooser. Own D-Bus
+# service binary; PortalPicker.qml is embedded in THIS binary
+# as qrc:/GlassFiles/qml/PortalPicker.qml (batch644 F1: it was
+# in no target at all, so the service exited on empty
+# rootObjects and the portal fell back to the KDE chooser).
 qt_add_executable(glass-file-portal src/portalmain.cpp)
+qt_add_resources(glass-file-portal "portal-picker"
+    PREFIX "/GlassFiles/qml"
+    BASE "qml"
+    FILES qml/PortalPicker.qml)
 target_include_directories(glass-file-portal PRIVATE src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../common)
 target_link_libraries(glass-file-portal PRIVATE

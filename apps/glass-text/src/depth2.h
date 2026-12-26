@@ -666,8 +666,23 @@ inline EditResult epochConvert(const QString& text, int selStart,
         QStringLiteral("^-?\\d+(\\.\\d+)?$"));
     if (numeric && plainNumber.match(in).hasMatch()) {
         const bool millis = std::abs(value) >= 1e12;
-        const qint64 ms = millis ? qint64(value)
-                                 : qint64(value * 1000.0);
+        const double msValue = millis ? value : value * 1000.0;
+        // Batch648: refuse before the cast. A plain number with
+        // enough digits (999999999999999999999999, or 400 digits
+        // overflowing to inf) cast double->qint64 out of range --
+        // undefined behaviour, not an error -- and in practice
+        // produced a fabricated in-range date. The existing
+        // out-of-range refusal is the honest answer; the
+        // QDateTime validity check below still bounds the
+        // representable calendar range.
+        if (!std::isfinite(msValue)
+            || msValue < -9223372036854775808.0 // -2^63
+            || msValue >= 9223372036854775808.0) { // 2^63
+            r.ok = false;
+            r.error = QStringLiteral("that timestamp is out of range");
+            return r;
+        }
+        const qint64 ms = qint64(msValue);
         const QDateTime dt =
             QDateTime::fromMSecsSinceEpoch(ms, QTimeZone::utc());
         if (!dt.isValid()) {
@@ -675,9 +690,15 @@ inline EditResult epochConvert(const QString& text, int selStart,
             r.error = QStringLiteral("that timestamp is out of range");
             return r;
         }
+        // Fractional seconds are real input (1700000000.5):
+        // keep the milliseconds instead of silently dropping
+        // them from the converted date.
         return d::finish(r, text,
-                         dt.toString(QStringLiteral(
-                             "yyyy-MM-ddTHH:mm:ssZ")));
+                         dt.toString(dt.time().msec() != 0
+                             ? QStringLiteral(
+                                   "yyyy-MM-ddTHH:mm:ss.zzzZ")
+                             : QStringLiteral(
+                                   "yyyy-MM-ddTHH:mm:ssZ")));
     }
     QDateTime dt = QDateTime::fromString(in, Qt::ISODate);
     if (!dt.isValid())
@@ -694,6 +715,22 @@ inline EditResult epochConvert(const QString& text, int selStart,
     if (dt.timeZone() == QTimeZone::systemTimeZone()
         && !in.endsWith(QLatin1Char('Z')))
         dt.setTimeZone(QTimeZone::utc()); // naive input read as UTC
+    // Batch648: an ISO time with milliseconds converts to
+    // fractional epoch seconds, never truncated to whole
+    // seconds (and the numeric branch reads it back exactly,
+    // at any date -- epoch millis would fall under its 1e12
+    // seconds/millis threshold before 2001).
+    if (dt.time().msec() != 0) {
+        const qint64 msTotal = dt.toMSecsSinceEpoch();
+        const qint64 absMs = msTotal < 0 ? -msTotal : msTotal;
+        return d::finish(r, text,
+                         QStringLiteral("%1%2.%3")
+                             .arg(msTotal < 0 ? QStringLiteral("-")
+                                              : QString())
+                             .arg(absMs / 1000)
+                             .arg(absMs % 1000, 3, 10,
+                                  QLatin1Char('0')));
+    }
     return d::finish(r, text,
                      QString::number(dt.toSecsSinceEpoch()));
 }

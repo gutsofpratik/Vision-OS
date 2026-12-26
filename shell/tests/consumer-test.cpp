@@ -1430,9 +1430,12 @@ int main(int argc, char** argv) {
 
     // Use watch/phone to unlock: fixture kdeconnect-cli.
     const QString kcFixture = conf + "/kdeconnect-fixture.sh";
+    const QString kcMarker = conf + "/kdeconnect-fixture.ran";
     writeFile(kcFixture,
-              "#!/bin/sh\n"
-              "echo '- Phone: abc123 (paired and reachable)'\n");
+              ("#!/bin/sh\n"
+               "echo ran > '" + kcMarker + "'\n"
+               "echo '- Phone: abc123 (paired and reachable)'\n")
+                  .toUtf8());
     QFile::setPermissions(kcFixture,
         QFileDevice::ReadOwner | QFileDevice::WriteOwner
             | QFileDevice::ExeOwner);
@@ -1440,7 +1443,26 @@ int main(int argc, char** argv) {
     sharedSet("customize/handoff-unlock", false);
     expect(!sys.checkPhonePresence() && !sys.phoneNearby(),
            "handoff-unlock off: no presence, no inhibitor");
+    // Security batch641: the fixture hook is harness-only. A
+    // planted GLASS_SHELL_KDECONNECT_CLI in the session env
+    // must never run in production (resolveForSpawn returns a
+    // non-trusted path verbatim, so ungated it exec'd as-is
+    // every phone-presence tick).
+    qunsetenv("GLASS_SHELL_TEST_HARNESS");
+    QFile::remove(kcMarker);
     sharedSet("customize/handoff-unlock", true);
+    sys.checkPhonePresence();
+    spin(600);
+    expect(!QFile::exists(kcMarker),
+           "batch641 planted kdeconnect fixture not run "
+           "without harness opt-in");
+    qputenv("GLASS_SHELL_TEST_HARNESS", "1");
+    QFile::remove(kcMarker);
+    sys.checkPhonePresence();
+    spin(600);
+    expect(QFile::exists(kcMarker),
+           "batch641 temp kdeconnect fixture runs under "
+           "harness opt-in");
     // systemd-inhibit may be absent in the harness sandbox;
     // presence then honestly reports false. Either way the
     // reachable phone must be detected when the inhibitor

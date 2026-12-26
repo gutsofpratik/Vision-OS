@@ -335,7 +335,7 @@ QtObject {
     // disabledText (which is for legible disabled labels).
     // Increase Contrast lifts it, never to full ink.
     readonly property color disabledGlyph: increaseContrast
-        ? (dark ? Qt.rgba(1,1,1,0.52) : Qt.rgba(0,0,0,0.50))
+        ? (dark ? Qt.rgba(1,1,1,0.62) : Qt.rgba(0,0,0,0.62)) // batch642 F8
         : (dark ? Qt.rgba(1,1,1,0.30) : Qt.rgba(0,0,0,0.28))
     // Disabled MENU rows (context/share/popup menus) fade to
     // this opacity of primary ink, mac grammar (Pratik

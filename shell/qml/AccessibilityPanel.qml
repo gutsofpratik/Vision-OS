@@ -182,6 +182,10 @@ Window {
         // Capped height: the scanned control may sit below
         // the fold; scroll it into view before focusing, or
         // switch control highlighted an invisible tile.
+        win.scrollTargetIntoView(target)
+        target.forceActiveFocus()
+    }
+    function scrollTargetIntoView(target) {
         var p = target.mapToItem(mainCol, 0, 0)
         var maxY = Math.max(0, flick.contentHeight - flick.height)
         if (p.y < flick.contentY)
@@ -190,7 +194,54 @@ Window {
                  > flick.contentY + flick.height)
             flick.contentY = Math.min(
                 maxY, p.y + target.height - flick.height + 8)
+    }
+    // Batch657 F4: Full Keyboard Access arrow chain. Arrows
+    // used to scroll the column while focus stayed on tile 1
+    // and type-ahead did nothing. Arrows/Home/End now move
+    // through the same panel order the switch scan uses,
+    // scroll follows focus, type-ahead cycles tiles by label
+    // initial. No new options -- focus movement only.
+    readonly property bool anyTileFocused:
+        screenReaderTile.activeFocus || zoomTile.activeFocus
+        || colourTile.activeFocus || reduceMotionTile.activeFocus
+        || voiceTile.activeFocus
+    readonly property bool anyTileSpaceHeld:
+        screenReaderTile.spaceHeld || zoomTile.spaceHeld
+        || colourTile.spaceHeld || reduceMotionTile.spaceHeld
+        || voiceTile.spaceHeld
+    function focusTargets() {
+        var all = win.scanTargets(); var out = []
+        for (var i = 0; i < all.length; ++i)
+            if (all[i].enabled !== false) out.push(all[i])
+        return out
+    }
+    function moveFocus(from, delta) {
+        var targets = win.focusTargets()
+        var i = targets.indexOf(from)
+        if (i < 0) return
+        var j = Math.max(0, Math.min(targets.length - 1, i + delta))
+        win.scrollTargetIntoView(targets[j])
+        targets[j].forceActiveFocus()
+    }
+    function focusEdge(last) {
+        var targets = win.focusTargets()
+        if (targets.length === 0) return
+        var target = last ? targets[targets.length - 1] : targets[0]
+        win.scrollTargetIntoView(target)
         target.forceActiveFocus()
+    }
+    function typeAheadTo(from, text) {
+        var tiles = [screenReaderTile, zoomTile, colourTile,
+                     reduceMotionTile, voiceTile]
+        var start = tiles.indexOf(from)
+        for (var k = 1; k <= tiles.length; ++k) {
+            var tile = tiles[(start + k) % tiles.length]
+            if (tile.visible && tile.enabled
+                    && tile.label.toLowerCase().indexOf(
+                           text.toLowerCase()) === 0) {
+                win.scrollTargetIntoView(tile)
+                tile.forceActiveFocus(); return }
+        }
     }
     Timer { id: scanTimer; interval: 1600; repeat: true
             running: win.open && win.switchControl
@@ -265,6 +316,9 @@ Window {
                        font.pixelSize: Theme.title2; font.bold: true
                        anchors.verticalCenter: parent.verticalCenter } }
             ToggleTile { id: screenReaderTile; width: parent.width
+                onNavigate: delta => win.moveFocus(screenReaderTile, delta)
+                onNavigateEdge: last => win.focusEdge(last)
+                onTypeAhead: text => win.typeAheadTo(screenReaderTile, text)
                 visible: win.showScreenReader
                 label: "Screen reader"; subtitle: "Orca"
                 icon: "sound"; on: win.screenReaderOn
@@ -275,6 +329,9 @@ Window {
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { id: zoomTile; width: parent.width
+                onNavigate: delta => win.moveFocus(zoomTile, delta)
+                onNavigateEdge: last => win.focusEdge(last)
+                onTypeAhead: text => win.typeAheadTo(zoomTile, text)
                 visible: win.showZoom
                 label: "Zoom"
                 subtitle: "Meta + = / Meta + −"
@@ -285,6 +342,9 @@ Window {
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { id: colourTile; width: parent.width
+                onNavigate: delta => win.moveFocus(colourTile, delta)
+                onNavigateEdge: last => win.focusEdge(last)
+                onTypeAhead: text => win.typeAheadTo(colourTile, text)
                 visible: win.showColourFilters
                 label: "Colour filters"
                 subtitle: "KWin colour-blindness correction"
@@ -295,6 +355,9 @@ Window {
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { id: reduceMotionTile; width: parent.width
+                onNavigate: delta => win.moveFocus(reduceMotionTile, delta)
+                onNavigateEdge: last => win.focusEdge(last)
+                onTypeAhead: text => win.typeAheadTo(reduceMotionTile, text)
                 visible: win.showReduceMotion
                 label: "Reduce motion"
                 subtitle: "Calmer shell animations"
@@ -305,6 +368,9 @@ Window {
                                          value ? "1" : "0")
                     Theme.reduceMotion = value } }
             ToggleTile { id: voiceTile; width: parent.width
+                onNavigate: delta => win.moveFocus(voiceTile, delta)
+                onNavigateEdge: last => win.focusEdge(last)
+                onTypeAhead: text => win.typeAheadTo(voiceTile, text)
                 visible: win.showVoiceControl
                 label: "Voice control"
                 subtitle: "Say lock, show desktop, mute, open…"
@@ -398,7 +464,8 @@ Window {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 16 }
     }
-    Shortcut { sequence: "Escape"; enabled: win.open
+    Shortcut { sequence: "Escape"
+               enabled: win.open && !win.anyTileSpaceHeld
                onActivated: ShellState.closePanel("accessibility") }
     // Keyboard scrolling (NC/Widgets grammar) for the capped
     // column; off while the type-to-speak field holds focus,
@@ -410,20 +477,26 @@ Window {
     }
     Shortcut { sequence: "Down"
                enabled: win.open && !field.fieldFocused
+                       && !win.anyTileFocused
                onActivated: win.scrollBy(56) }
     Shortcut { sequence: "Up"
                enabled: win.open && !field.fieldFocused
+                       && !win.anyTileFocused
                onActivated: win.scrollBy(-56) }
     Shortcut { sequence: "PgDown"
                enabled: win.open && !field.fieldFocused
+                       && !win.anyTileFocused
                onActivated: win.scrollBy(flick.height * 0.9) }
     Shortcut { sequence: "PgUp"
                enabled: win.open && !field.fieldFocused
+                       && !win.anyTileFocused
                onActivated: win.scrollBy(-flick.height * 0.9) }
     Shortcut { sequence: "Home"
                enabled: win.open && !field.fieldFocused
+                       && !win.anyTileFocused
                onActivated: flick.contentY = 0 }
     Shortcut { sequence: "End"
                enabled: win.open && !field.fieldFocused
+                       && !win.anyTileFocused
                onActivated: win.scrollBy(flick.contentHeight) }
 }

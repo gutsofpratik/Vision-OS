@@ -126,6 +126,11 @@ public:
     Q_INVOKABLE void clearAll();
     Q_INVOKABLE void snooze(uint id, int minutes);
     Q_INVOKABLE void dismissBanner(uint id);    // toast only; stays in centre
+    // Batch652 F1/F8: hover/press and lock hold a banner's
+    // expiry (mac holds while hovered / on the lock screen);
+    // remaining time is stored and resumed, never reset.
+    Q_INVOKABLE void setBannerHeld(uint id, bool held);
+    Q_INVOKABLE void setBannersLocked(bool locked);
     Q_INVOKABLE void invokeAction(uint id, const QString& key);
     // Card-body click: invoke the sender's "default" action (opens the
     // app) when it declared one. Returns false when there is none, so
@@ -154,6 +159,9 @@ private:
         QVariantList actions; // [{key,label}]
         qint64 createdMs = 0;
         qint64 bannerDeadlineMs = 0; // 0 = banner does not auto-expire
+        qint64 bannerRemainingMs = -1; // >=0 while expiry held (F1/F8)
+        bool hoverHeld = false, lockHeld = false;
+        qint64 lastInvokeMs = 0; QString lastInvokeKey; // F7 debounce
         qint64 snoozedUntilMs = 0;   // 0 = not snoozed
         int urgency = 1;             // 0 low, 1 normal, 2 critical
         bool resident = false;
@@ -188,6 +196,8 @@ private:
     uint nextId(); // never 0 (spec-invalid)
     QVariantMap toMap(const Item& it, bool forLock = false) const;
     void addBanner(uint id);
+    void applyBannerHold(Item& it); // F1/F8 deadline pause/resume
+    bool m_bannersLocked = false;
     void removeBanner(uint id);
     void removeItem(uint id, uint reason);
     void tick();

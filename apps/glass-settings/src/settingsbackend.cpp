@@ -35,6 +35,8 @@
 #include <QTimer>
 #include <QVariantMap>
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -4250,6 +4252,66 @@ static bool writeTextFile(const QString& path, const QString& content,
     f.close();
     return true;
 }
+// Security batch626: a login-item entry is replaced itself,
+// never written through. QFile::exists follows links, so a
+// dangling autostart symlink read as absent and the old
+// truncating write created its target outside the autostart
+// folder; a link to an existing file was truncated in place
+// when the user merely toggled the login item. Write a temp
+// file in the autostart folder and rename/link it over the
+// entry name: rename replaces a symlink itself, link refuses
+// to replace anything that appeared after the add check, and
+// either way a link target is never touched.
+static bool autostartEntryExists(const QString& path) {
+    const QFileInfo info(path);
+    return info.exists() || info.isSymLink();
+}
+static bool writeLoginItemFile(const QString& path,
+                               const QString& content,
+                               bool replaceExisting,
+                               QString& error) {
+    const QString dir = QFileInfo(path).absolutePath();
+    if (!QDir().mkpath(dir)) {
+        error = QObject::tr("Writing %1 failed: could not create %2")
+                    .arg(path, dir);
+        return false;
+    }
+    mode_t mode = 0644;
+    struct stat st {};
+    if (::lstat(path.toUtf8().constData(), &st) == 0
+            && S_ISREG(st.st_mode))
+        mode = st.st_mode & 0777;
+    QByteArray tmpl = (dir + QStringLiteral(
+        "/.vision-login-item-XXXXXX")).toUtf8();
+    const int fd = ::mkstemp(tmpl.data());
+    if (fd < 0) {
+        error = QObject::tr("Writing %1 failed: %2")
+                    .arg(path, QString::fromUtf8(std::strerror(errno)));
+        return false;
+    }
+    const QByteArray bytes = content.toUtf8();
+    qint64 done = 0;
+    bool ok = ::fchmod(fd, mode) == 0;
+    while (ok && done < bytes.size()) {
+        const ssize_t n = ::write(fd, bytes.constData() + done,
+                                  size_t(bytes.size() - done));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) ok = false;
+        else done += n;
+    }
+    if (::close(fd) != 0) ok = false;
+    if (ok) {
+        const QByteArray dest = path.toUtf8();
+        ok = replaceExisting
+            ? ::rename(tmpl.constData(), dest.constData()) == 0
+            : ::link(tmpl.constData(), dest.constData()) == 0;
+    }
+    if (!ok)
+        error = QObject::tr("Writing %1 failed: %2")
+                    .arg(path, QString::fromUtf8(std::strerror(errno)));
+    ::unlink(tmpl.constData());
+    return ok;
+}
 void SettingsBackend::refreshLoginItems() {
     m_loginError.clear();
     QMap<QString, QVariantMap> byFile; // user shadows system
@@ -4301,7 +4363,10 @@ void SettingsBackend::setLoginItemEnabled(const QString& fileName, bool on) {
         emit loginChanged(); return;
     }
     const QString path = userAutostartDir() + QLatin1Char('/') + fileName;
-    if (!QFile::exists(path)) {
+    struct stat st {};
+    if (!autostartEntryExists(path)
+            || ::stat(path.toUtf8().constData(), &st) != 0
+            || !S_ISREG(st.st_mode)) {
         m_loginError = tr("%1 is not a user login item — system items "
                           "in /etc/xdg/autostart are read-only here.")
                            .arg(fileName);
@@ -4320,7 +4385,7 @@ void SettingsBackend::setLoginItemEnabled(const QString& fileName, bool on) {
         {QStringLiteral("X-GNOME-Autostart-enabled"),
          on ? QStringLiteral("true") : QStringLiteral("false")}});
     QString error;
-    if (!writeTextFile(path, updated, error)) {
+    if (!writeLoginItemFile(path, updated, true, error)) {
         m_loginError = error; emit loginChanged(); return;
     }
     refreshLoginItems(); // re-read confirm; error below if it disagrees
@@ -4342,7 +4407,7 @@ void SettingsBackend::removeLoginItem(const QString& fileName) {
         emit loginChanged(); return;
     }
     const QString path = userAutostartDir() + QLatin1Char('/') + fileName;
-    if (!QFile::exists(path)) {
+    if (!autostartEntryExists(path)) {
         m_loginError = tr("%1 is not a user login item — system items "
                           "in /etc/xdg/autostart are read-only here.")
                            .arg(fileName);
@@ -4394,7 +4459,11 @@ void SettingsBackend::addLoginItem(const QString& desktopId) {
         {QStringLiteral("X-GNOME-Autostart-enabled"),
          QStringLiteral("true")}});
     QString error;
-    if (!writeTextFile(dest, updated, error)) {
+    // A dangling link is the only pre-existing entry that may
+    // be replaced here (a live entry returned above); with no
+    // entry at all, link() refuses to overwrite a racer.
+    if (!writeLoginItemFile(dest, updated,
+                            QFileInfo(dest).isSymLink(), error)) {
         m_loginError = error; emit loginChanged(); return;
     }
     refreshLoginItems();
@@ -11097,6 +11166,27 @@ void SettingsBackend::refreshSharingExtras() {
     readSharingExtras({});
 }
 void SettingsBackend::readSharingExtras(std::function<void()> done) {
+    // Batch621: surface the existing wayvnc password (if Screen
+    // Sharing ran before) so the Sharing row can show it
+    // without a toggle first. Regular file only, bounded read.
+    {
+        const QString confPath = configBaseDir()
+            + QStringLiteral("/glass-screen-sharing/wayvnc.conf");
+        const QFileInfo confInfo(confPath);
+        if (confInfo.isFile() && !confInfo.isSymLink()
+                && confInfo.size() <= 4096) {
+            QFile f(confPath);
+            if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                const QStringList lines = QString::fromUtf8(
+                    f.readAll()).split(QLatin1Char('\n'));
+                for (const QString& line : lines)
+                    if (line.startsWith(
+                            QStringLiteral("password=")))
+                        m_screenSharingPassword =
+                            line.mid(9).trimmed();
+            }
+        }
+    }
     auto finish = [this, done] {
         emit networkChanged();
         if (done) done();
@@ -12617,13 +12707,87 @@ void SettingsBackend::setScreenSharing(bool on) {
             emit networkChanged();
             return;
         }
+        // Security batch621: bare wayvnc listens on all
+        // interfaces with NO authentication -- anyone on the
+        // network could view and control this desktop. The
+        // fallback therefore always runs with an explicit
+        // config requiring auth: a generated password kept in
+        // an owner-only file (reused across toggles so VNC
+        // clients keep working, surfaced in the Sharing row
+        // like the hotspot password), never a bare ExecStart.
+        // A planted symlink at the config path is refused,
+        // never written through.
+        const QString confDir = configBaseDir()
+            + QStringLiteral("/glass-screen-sharing");
+        const QString confPath = confDir
+            + QStringLiteral("/wayvnc.conf");
+        QString password;
+        const QFileInfo confInfo(confPath);
+        if (confInfo.isSymLink()
+                || (confInfo.exists() && !confInfo.isFile())) {
+            m_networkBusy = false;
+            m_networkError = tr(
+                "Screen sharing was not turned %1: %2 is not a "
+                "regular file, so no authenticated wayvnc "
+                "config can be kept there.")
+                .arg(on ? tr("on") : tr("off"), confPath);
+            emit networkChanged();
+            return;
+        }
+        if (confInfo.exists()) {
+            QFile existing(confPath);
+            if (existing.open(QIODevice::ReadOnly
+                              | QIODevice::Text)) {
+                const QStringList lines = QString::fromUtf8(
+                    existing.readAll()).split(QLatin1Char('\n'));
+                for (const QString& line : lines)
+                    if (line.startsWith(
+                            QStringLiteral("password=")))
+                        password = line.mid(9).trimmed();
+            }
+        }
+        if (password.size() < 12) {
+            static const char chars[] =
+                "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
+                "23456789";
+            password.clear();
+            for (int i = 0; i < 16; ++i)
+                password += QLatin1Char(
+                    chars[QRandomGenerator::system()->bounded(
+                        int(sizeof(chars) - 1))]);
+        }
+        QDir().mkpath(confDir);
+        QFile::setPermissions(confDir,
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner);
+        const QString conf = QStringLiteral(
+            "# Managed by Vision Settings: screen sharing.\n"
+            "enable_auth=true\nusername=vision\n"
+            "password=%1\n").arg(password);
+        QString confError;
+        if (!writeTextFile(confPath, conf, confError)
+                || !QFile::setPermissions(confPath,
+                    QFileDevice::ReadOwner
+                    | QFileDevice::WriteOwner)) {
+            m_networkBusy = false;
+            m_networkError = confError.isEmpty()
+                ? tr("Screen sharing was not turned %1: the "
+                     "wayvnc password config could not be made "
+                     "owner-only.").arg(on ? tr("on")
+                                           : tr("off"))
+                : confError;
+            emit networkChanged();
+            return;
+        }
+        m_screenSharingPassword = password;
         const QString service = QStringLiteral(
             "[Unit]\nDescription=Vision: screen sharing "
             "(wayvnc)\nAfter=graphical-session.target\n\n"
-            "[Service]\nExecStart=%1\nRestart=on-failure\n"
+            "[Service]\nExecStart=%1 --config=%2\n"
+            "Restart=on-failure\n"
             "RestartSec=5\n\n"
             "[Install]\nWantedBy=default.target\n")
-            .arg(wayvnc);
+            .arg(wayvnc, systemdQuotedPath(confPath));
         setUserService(QStringLiteral("glass-screen-sharing"
                                       ".service"),
                        service, on, settle);

@@ -35,9 +35,17 @@ public:
     Q_INVOKABLE bool setPassphrase(const QString& pass);
     Q_INVOKABLE bool unlock(const QString& pass);
     Q_INVOKABLE void lock();
-    Q_INVOKABLE void addEntry(const QString& title, const QString& username,
+    // batch627: returns the new entry id, or "" with a visible
+    // error (empty title/secret, bad TOTP, write failure rolled
+    // back) so the form is only cleared on confirmed success.
+    Q_INVOKABLE QString addEntry(const QString& title, const QString& username,
                               const QString& secret, const QString& notes,
                               const QString& totpSecret = QString());
+    Q_INVOKABLE bool updateEntry(const QString& id, const QString& title,
+                                 const QString& username,
+                                 const QString& secret,
+                                 const QString& notes);
+    Q_INVOKABLE bool copyText(const QString& text);
     // Verification code for an entry: {code, secondsRemaining}
     // or an empty map when the entry has no (valid) TOTP secret
     // or the vault is locked. The secret itself never leaves
@@ -53,7 +61,7 @@ public:
     Q_INVOKABLE void purgeDeleted(const QString& id);
 signals: void changed();
 private:
-    void persist();
+    bool persist();
     QVariantList m_entries; QVariantList m_deleted;
     QString m_error; bool m_locked = true;
 };

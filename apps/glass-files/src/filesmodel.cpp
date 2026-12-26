@@ -1310,7 +1310,7 @@ void FilesModel::navigate(const QString& path) {
         // An archive (or a folder inside one) opens as a folder.
         if (!enterArchive(archive, inner)) return;
         if (plain && before != currentLocation()) {
-            m_back.append(before);
+            m_back.append(before); trimHistory();
             m_forward.clear();
             emit pathChanged(); // canGoBack changed after reload
         }
@@ -1322,7 +1322,7 @@ void FilesModel::navigate(const QString& path) {
         return;
     }
     if (plain && next.absolutePath() != before) {
-        m_back.append(before);
+        m_back.append(before); trimHistory();
         m_forward.clear();
     }
     leaveArchive();
@@ -1386,7 +1386,7 @@ void FilesModel::openPath(const QString& path) {
             const QString before = currentLocation();
             if (!enterArchive(temp, QString(), crumbs)) return;
             if (plain && before != currentLocation()) {
-                m_back.append(before);
+                m_back.append(before); trimHistory();
                 m_forward.clear();
                 emit pathChanged();
             }
@@ -1737,6 +1737,51 @@ void FilesModel::goUp() {
     QDir up = m_dir;
     if (up.cdUp()) navigate(up.absolutePath());
 }
+// batch642 (testing639 F4/F6/F12)
+void FilesModel::trimHistory() {
+    while (m_back.size() > 50) m_back.removeFirst();
+    while (m_forward.size() > 50) m_forward.removeFirst();
+}
+static QVariantList historyList(const QStringList& stack) {
+    QVariantList out;
+    for (int i = stack.size() - 1; i >= 0; --i) {
+        QVariantMap e;
+        e[QStringLiteral("label")] = displayPathName(stack.at(i));
+        e[QStringLiteral("id")] = QString::number(stack.size() - 1 - i);
+        out.append(e);
+    }
+    return out;
+}
+QVariantList FilesModel::backHistory() const { return historyList(m_back); }
+QVariantList FilesModel::forwardHistory() const { return historyList(m_forward); }
+QString FilesModel::backDestination() const {
+    if (!m_tagFilter.isEmpty() || !m_special.isEmpty())
+        return tr("All files");
+    if (!m_back.isEmpty()) return displayPathName(m_back.last());
+    if (inArchive()) return displayPathName(m_dir.absolutePath());
+    return QString();
+}
+QString FilesModel::forwardDestination() const {
+    return m_forward.isEmpty() ? QString()
+                               : displayPathName(m_forward.last());
+}
+void FilesModel::jumpBack(int index) {
+    // index 0 = nearest; repeated goBack keeps intermediates on
+    // the forward stack. Failed applyLocation emits error()
+    // (F12: never silent) and stops the jump.
+    for (int i = 0; i <= index && canGoBack(); ++i) {
+        const QString before = currentLocation();
+        goBack();
+        if (currentLocation() == before) break;
+    }
+}
+void FilesModel::jumpForward(int index) {
+    for (int i = 0; i <= index && canGoForward(); ++i) {
+        const QString before = currentLocation();
+        goForward();
+        if (currentLocation() == before) break;
+    }
+}
 void FilesModel::goBack() {
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
         m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload(); return;
@@ -1749,7 +1794,7 @@ void FilesModel::goBack() {
     const QString before = currentLocation();
     if (!applyLocation(target)) return;
     if (!m_back.isEmpty()) m_back.removeLast();
-    m_forward.append(before);
+    m_forward.append(before); trimHistory();
     emit pathChanged();
 }
 void FilesModel::goForward() {
@@ -1757,7 +1802,7 @@ void FilesModel::goForward() {
     const QString before = currentLocation();
     if (!applyLocation(m_forward.last())) return;
     m_forward.removeLast();
-    m_back.append(before);
+    m_back.append(before); trimHistory();
     emit pathChanged();
 }
 void FilesModel::showRecents() {
@@ -3818,7 +3863,7 @@ bool FilesModel::showSavedSearch(const QString& name) {
         // Go Up / clearing the view lands in the searched folder.
         if (m_tagFilter.isEmpty() && m_special.isEmpty()
             && c.scope != m_dir.absolutePath()) {
-            m_back.append(m_dir.absolutePath());
+            m_back.append(m_dir.absolutePath()); trimHistory();
             m_forward.clear();
         }
         leaveArchive();

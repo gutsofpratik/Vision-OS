@@ -4,6 +4,7 @@
 #include <QFileInfo>
 #include <QStringDecoder>
 #include <algorithm>
+#include <limits>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -44,9 +45,14 @@ bool openRegularFile(QFile& file, const QString& path) {
 }
 
 bool allDigits(const QString& s) {
+    // ASCII only (batch628): QChar::isDigit() also accepts
+    // non-ASCII decimal digits, which QString::toInt() then
+    // reads as 0 -- an Arabic-Indic stamp silently synced its
+    // line at 0:00 instead of not being a timestamp at all.
     if (s.isEmpty()) return false;
     for (QChar c : s)
-        if (!c.isDigit()) return false;
+        if (c < QLatin1Char('0') || c > QLatin1Char('9'))
+            return false;
     return true;
 }
 
@@ -697,8 +703,20 @@ Document parseText(const QString& raw) {
         if (!anyText) return {};
         // [offset:+500] shifts lyrics 500 ms earlier (the LRC
         // convention); clamp so no line starts before the track.
-        for (Line& line : syncedLines)
-            line.timeMs = qMax<qint64>(0, line.timeMs - offsetMs);
+        // Saturate the shift (batch628): offsetMs is file-
+        // controlled, and timeMs - LLONG_MIN signed-overflowed
+        // (UB) and wrapped to a clamped 0, syncing every line
+        // to the track start instead of far past its end.
+        for (Line& line : syncedLines) {
+            const qint64 shifted =
+                offsetMs < 0
+                        && line.timeMs
+                               > std::numeric_limits<qint64>::max()
+                                     + offsetMs
+                    ? std::numeric_limits<qint64>::max()
+                    : line.timeMs - offsetMs;
+            line.timeMs = qMax<qint64>(0, shifted);
+        }
         std::stable_sort(syncedLines.begin(), syncedLines.end(),
             [](const Line& a, const Line& b) {
                 return a.timeMs < b.timeMs;

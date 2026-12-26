@@ -3704,10 +3704,27 @@ bool SystemController::checkPhonePresence(){
         setPhoneNearby(false);
         return false;
     }
-    // GLASS_SHELL_KDECONNECT_CLI is the harness fixture hook
-    // (same pattern as the IIO/sharing ones); inert when unset.
-    QString cli=qEnvironmentVariable("GLASS_SHELL_KDECONNECT_CLI");
-    if(cli.isEmpty()) cli=QStringLiteral("kdeconnect-cli");
+    // GLASS_SHELL_KDECONNECT_CLI is a harness fixture hook
+    // only (security batch641, the sibling batch331 noted for
+    // Mirror): honoured ONLY under explicit
+    // GLASS_SHELL_TEST_HARNESS=1 and only for a canonical
+    // temp path. Ungated, a planted session-env value ran
+    // verbatim every presence tick -- resolveForSpawn returns
+    // a non-trusted path as-is, so the trusted-tool gate
+    // never saw it -- and its "(paired and reachable)" line
+    // held the idle inhibitor, suppressing auto-lock.
+    // Production always resolves the real kdeconnect-cli in
+    // trusted dirs via startProbe.
+    QString cli=QStringLiteral("kdeconnect-cli");
+    if(qEnvironmentVariable("GLASS_SHELL_TEST_HARNESS")
+           ==QStringLiteral("1")){
+        const QString canon=QFileInfo(qEnvironmentVariable(
+            "GLASS_SHELL_KDECONNECT_CLI")).canonicalFilePath();
+        if(!canon.isEmpty()
+           && GlassTrusted::exeIsHarnessFake(canon)
+           && QFileInfo(canon).isExecutable())
+            cli=canon;
+    }
     startAsync(this,cli,{QStringLiteral("--list-available")},
         [this](bool ok,const QString& out){
             bool reachable=false;

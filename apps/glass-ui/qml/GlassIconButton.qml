@@ -24,6 +24,20 @@ Rectangle {
     // honoured as the preferred side via anchors below.
     property string toolTip: root.label
     property bool toolTipAbove: false
+    // batch642 (testing639): destination/disabled reason for AT,
+    // focus never dropped when this button disables/hides (F2:
+    // move to focusFallback, else next/prev in chain), opt-out
+    // of keyboard focus (Presentation presenting, F3), wheel
+    // swallowed over toolbar chrome (F11), long-press/right/
+    // mouse side buttons for history navigation (F1/F4).
+    property string accessibleDescription: ""
+    property var focusFallback: null
+    property bool keyboardFocusable: true
+    property bool swallowWheel: false
+    signal longPressed()
+    signal rightClicked()
+    signal extraBack()
+    signal extraForward()
     // enabled is Item.enabled: ancestor disable propagates.
     // visible does NOT propagate to children, so liveness walks
     // the ancestor chain (batch357 F3).
@@ -81,15 +95,22 @@ Rectangle {
             if (n.activeFocusOnTab && n.visible && n.enabled
                     && n.width > 0 && n.height > 0) {
                 n.forceActiveFocus()
-                return
+                return true
             }
             n = n.nextItemInFocusChain(dir > 0)
         }
+        return false
     }
     on_LiveChanged: {
         if (root._ready && !root._live) {
             root._heldKey = 0
-            if (root.activeFocus) root.focus = false
+            if (root.activeFocus) {
+                var fb = root.focusFallback
+                if (fb && fb.visible && fb.enabled)
+                    fb.forceActiveFocus()
+                else if (!root._moveFocus(1) && !root._moveFocus(-1))
+                    root.focus = false
+            }
         }
     }
     onParentChanged: if (root._ready) root._rewireLive()
@@ -130,7 +151,7 @@ Rectangle {
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
-    activeFocusOnTab: root._live
+    activeFocusOnTab: root._live && root.keyboardFocusable
     onActiveFocusChanged: {
         if (root.activeFocus) Theme.noteFocusArrival()
         else root._heldKey = 0
@@ -144,12 +165,15 @@ Rectangle {
             if (root._keyHeld) root._heldKey = 0
             else root.focus = false
             event.accepted = true
-        } else if (event.key === Qt.Key_Right
-                   || event.key === Qt.Key_Down) {
+        } else if (event.key === Qt.Key_Down) {
             root._moveFocus(1); event.accepted = true
-        } else if (event.key === Qt.Key_Left
-                   || event.key === Qt.Key_Up) {
+        } else if (event.key === Qt.Key_Up) {
             root._moveFocus(-1); event.accepted = true
+        } else if (event.key === Qt.Key_Right
+                   || event.key === Qt.Key_Left) {
+            var rtl = LayoutMirroring.enabled
+            var dir = (event.key === Qt.Key_Right) !== rtl ? 1 : -1
+            root._moveFocus(dir); event.accepted = true
         } else if (event.key === Qt.Key_Space
                    || event.key === Qt.Key_Return
                    || event.key === Qt.Key_Enter) {
@@ -178,11 +202,25 @@ Rectangle {
                 preventStealing: true
                 hoverEnabled: root._live // no hover while inert
                 enabled: root._live
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                 | Qt.BackButton | Qt.ForwardButton
+                pressAndHoldInterval: 450
                 cursorShape: Qt.ArrowCursor
                 onExited: root._tipSuppressed = false
-                onClicked: { Theme.noteMouseFocus()
-                             if (!root.activeFocus) root.forceActiveFocus()
-                             root._activate() } }
+                onWheel: wheel => { if (root.swallowWheel)
+                                        wheel.accepted = true }
+                onPressAndHold: root.longPressed()
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        root.rightClicked(); return }
+                    if (mouse.button === Qt.BackButton) {
+                        root.extraBack(); return }
+                    if (mouse.button === Qt.ForwardButton) {
+                        root.extraForward(); return }
+                    Theme.noteMouseFocus()
+                    if (root.keyboardFocusable && !root.activeFocus)
+                        root.forceActiveFocus()
+                    root._activate() } }
     // Icon-only controls name themselves on hover (label was
     // Accessible-only before: 130 toolbar buttons, no tooltip).
     GlassTooltip { text: root.toolTip
@@ -190,7 +228,9 @@ Rectangle {
                           && !root._tipSuppressed
                           && root.toolTip.length > 0
                    above: root.toolTipAbove }
-    Accessible.role: Accessible.Button; Accessible.name: root.label
-    Accessible.focusable: root._live
+    Accessible.role: Accessible.Button
+    Accessible.name: root.label.length > 0 ? root.label : root.toolTip
+    Accessible.description: root.accessibleDescription
+    Accessible.focusable: root._live && root.keyboardFocusable
     Accessible.onPressAction: root._activate()
 }

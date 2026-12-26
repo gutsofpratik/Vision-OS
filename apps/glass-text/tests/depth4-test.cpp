@@ -162,6 +162,34 @@ int main(int argc, char** argv) {
     check(!op(QStringLiteral(" "),
               QStringLiteral("collapse-repeated-words")).ok,
           "collapse repeated empty refused");
+    // batch658: a blank line is a paragraph boundary, not the
+    // space between a doubled word. The old \s+ separator ate
+    // the boundary (and the next paragraph's first word) when
+    // a paragraph happened to end with the word the next one
+    // starts with -- a heading over its own body included.
+    t = QStringLiteral("Notes\n\nNotes are below.");
+    r = op(t, QStringLiteral("collapse-repeated-words"));
+    check(r.ok && !r.changed && applied(t, r) == t,
+          "collapse keeps paragraph boundary");
+    t = QStringLiteral("ends with the\n  \nThe next part");
+    r = op(t, QStringLiteral("collapse-repeated-words"));
+    check(r.ok && !r.changed && applied(t, r) == t,
+          "collapse keeps spaced blank line");
+    t = QStringLiteral("ends with the\r\n\r\nThe next part");
+    r = op(t, QStringLiteral("collapse-repeated-words"));
+    check(r.ok && !r.changed && applied(t, r) == t,
+          "collapse keeps CRLF paragraph boundary");
+    // A repeat inside a paragraph still collapses, including
+    // across one wrapped line, and a real double before a
+    // boundary collapses without touching the boundary.
+    t = QStringLiteral("the\nthe cat\n\ncat nap");
+    check(applied(t, op(t, QStringLiteral("collapse-repeated-words")))
+              == QStringLiteral("the cat\n\ncat nap"),
+          "collapse wrapped line, boundary kept");
+    t = QStringLiteral("the the end\n\nEnd of it");
+    check(applied(t, op(t, QStringLiteral("collapse-repeated-words")))
+              == QStringLiteral("the end\n\nEnd of it"),
+          "collapse double before boundary only");
 
     // Normalise punctuation.
     t = QString::fromUtf8("“Hi,” she said — it’s fine… 3–4");

@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QClipboard>
+#include <QSet>
 #include <QDebug>
 #include <QGuiApplication>
 #include <functional>
@@ -458,7 +459,18 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
                    && m_sharingActive && !m_allowWhileSharing) {
             stored->sharingHeld = true; // banners when sharing ends
         } else if (item.showDesktop) {
-            addBanner(item.id);
+            // Batch652 F10: empty summary+body is centre-only,
+            // never a blank icon-only banner card.
+            const bool emptyText = item.summary.isEmpty()
+                                   && item.body.isEmpty();
+            if (!emptyText) {
+                addBanner(item.id);
+                // F8: arrived while locked -> held until unlock.
+                if (m_bannersLocked)
+                    if (Item* s2 = find(item.id)) {
+                        s2->lockHeld = true; applyBannerHold(*s2);
+                    }
+            }
         }
         speakAnnouncement(item);
     }
@@ -551,9 +563,47 @@ void NotificationServer::snooze(uint id, int minutes) {
     scheduleTick();
 }
 void NotificationServer::dismissBanner(uint id) { removeBanner(id); }
+void NotificationServer::applyBannerHold(Item& it) {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool held = it.hoverHeld || it.lockHeld;
+    if (held && it.bannerDeadlineMs != 0
+            && it.bannerRemainingMs < 0) {
+        it.bannerRemainingMs = qMax<qint64>(0,
+                                            it.bannerDeadlineMs - now);
+        it.bannerDeadlineMs = 0; // tick cannot expire it held
+    } else if (!held && it.bannerRemainingMs >= 0) {
+        // Resume with at least a short grace so unhover/unlock
+        // never expires the banner in the same frame (F1).
+        it.bannerDeadlineMs = now
+            + qMax<qint64>(1500, it.bannerRemainingMs);
+        it.bannerRemainingMs = -1;
+    }
+    scheduleTick();
+}
+void NotificationServer::setBannerHeld(uint id, bool held) {
+    Item* it = find(id);
+    if (!it || it->hoverHeld == held) return;
+    it->hoverHeld = held;
+    applyBannerHold(*it);
+}
+void NotificationServer::setBannersLocked(bool locked) {
+    if (m_bannersLocked == locked) return;
+    m_bannersLocked = locked;
+    for (uint id : m_bannerIds)
+        if (Item* it = find(id)) {
+            it->lockHeld = locked;
+            applyBannerHold(*it);
+        }
+}
 void NotificationServer::invokeAction(uint id, const QString& key) {
     Item* it = find(id);
     if (!it) return;
+    // Batch652 F7: second click of a double-click (resident
+    // banners survive the first) must not invoke twice.
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (it->lastInvokeKey == key && nowMs - it->lastInvokeMs < 600)
+        return;
+    it->lastInvokeKey = key; it->lastInvokeMs = nowMs;
     if (key == QLatin1String("vision-copy-code")) {
         // The user asked for the copy; the 30s delete-after-use
         // clear applies unless the policy is Keep.

@@ -307,6 +307,29 @@ int main(int argc, char** argv) {
     expectNum("offset applied", d.lines[1].timeMs, 500);
     d = Lyrics::parseText("[offset:-250]\n[00:01.00]a\n");
     expectNum("offset negative", d.lines[0].timeMs, 1250);
+    // Batch628: a hostile/corrupt offset at the qint64 edge must
+    // saturate, never signed-overflow into a wrapped (clamped-to-0)
+    // time; the opposite edge clamps to 0 as before.
+    d = Lyrics::parseText(
+        "[offset:-9223372036854775808]\n[00:01.00]a\n");
+    expectTrue("offset extreme saturates",
+               d.synced && d.lines.size() == 1
+                   && d.lines[0].timeMs > 1000);
+    d = Lyrics::parseText(
+        "[offset:+9223372036854775807]\n[00:01.00]a\n");
+    expectNum("offset extreme clamps", d.lines[0].timeMs, 0);
+    // Batch628: LRC stamps are ASCII digits. Non-ASCII decimal
+    // digits (Arabic-Indic here) used to pass QChar::isDigit()
+    // then toInt() to 0, silently syncing the line at 0:00
+    // instead of leaving the row as plain text.
+    d = Lyrics::parseText(
+        QString::fromUtf8("[\xd9\xa1\xd9\xa2:\xd9\xa3\xd9\xa4]nope\n"
+                          "plain words\n"));
+    expectTrue("non-ascii stamp unsynced", !d.synced);
+    expectNum("non-ascii stamp lines", d.lines.size(), 2);
+    d = Lyrics::parseText(
+        QString::fromUtf8("[00:01.\xd9\xa5]nope\nplain words\n"));
+    expectTrue("non-ascii fraction unsynced", !d.synced);
 
     // Enhanced word tags stripped; instrumental (empty) line kept;
     // untimestamped credit rows dropped in a synced document.

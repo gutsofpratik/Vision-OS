@@ -28,21 +28,35 @@ GlassWindow {
     // Overlay = transparent body over the real screen; the opaque
     // GlassWindow body was the black slab in Pratik's Dec 23 photo.
     bodyTransparent: win.captureOverlay
-    minimumWidth: 1020; minimumHeight: 600
-    color: "transparent"
-    Component.onCompleted: {
+    minimumWidth: 760; minimumHeight: 600
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
+    onActiveChanged: if (active && !win.captureOverlay) Shot.refreshRecents()
+    function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+    }
+    Connections { target: Prefs
+        function onDarkChanged() { win.applyPrefs() }
+        function onAccentChanged() { win.applyPrefs() }
+        function onGlassAlphaChanged() { win.applyPrefs() }
+        function onReduceTransparencyChanged() { win.applyPrefs() }
+        function onIncreaseContrastChanged() { win.applyPrefs() }
+        function onReduceMotionChanged() { win.applyPrefs() } }
+    color: "transparent"
+    Component.onCompleted: {
+        win.applyPrefs()
         var args = Qt.application.arguments
         var qaOptions = false
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--crop") win.tool = "crop" // QA render
             else if (args[i] === "--overlay") { /* QA: overlay is the launch default */ }
             else if (args[i] === "--options") qaOptions = true // QA render
-            else { Shot.openExisting(args[i]); win.openedFile = true }
+            else if (args[i].indexOf("--") === 0) { /* unknown flag: ignore */ }
+            else if (!win.openedFile) { Shot.openExisting(args[i]); win.openedFile = true }
         }
         if (win.openedFile || qaOptions) {
             win.visible = true
@@ -104,8 +118,9 @@ GlassWindow {
     property int delay: 0
     property int countdown: 0
     property string tool: "pen" // pen | highlight | rect | ellipse | arrow | text | crop
-    onToolChanged: if (win.tool === "crop" && Shot.lastFile.length > 0)
-                       cropOverlay.forceActiveFocus()
+    onToolChanged: { if (win.tool !== "text") win.commitTextDraft()
+                     if (win.tool === "crop" && Shot.lastFile.length > 0)
+                         cropOverlay.forceActiveFocus() }
     property var textDraft: null   // {x, y} while typing a label
     property string ink: "#e5484d"
     property int strokeWidth: 4
@@ -114,7 +129,7 @@ GlassWindow {
     property var currentStroke: null
     function redraw() { canvas.requestPaint() }
     function startCapture() {
-        if (Shot.busy || win.capturing) return
+        if (Shot.busy || win.capturing || !Shot.available) return
         win.countdown = Shot.onClick ? 0 : win.delay
         win.capturing = true
         optionsPopover.close()
@@ -171,6 +186,10 @@ GlassWindow {
                                     && Shot.lastFile.length > 0 })
             toolSeg.forceActiveFocus()
             var ok = result.saveToFile(dest)
+                     && Shot.cropToFile(dest, dest,
+                         win.imgX / stage.width, win.imgY / stage.height,
+                         shotImg.paintedWidth / stage.width,
+                         shotImg.paintedHeight / stage.height, false)
             Shot.noteSaved(dest, ok)
             if (ok && thenCopy) Shot.copyToClipboard(dest)
         })
@@ -295,6 +314,47 @@ GlassWindow {
     // button/field/segmented owns Space/Return/arrows instead.
     function focusIsBare() { return win.roleOf(win.activeFocusItem)
                                     === Accessible.NoRole }
+    readonly property bool imageReady: Shot.lastFile.length > 0
+                                       && shotImg.status !== Image.Error
+                                       && shotImg.paintedWidth > 0
+    function focusSibling(item, dir) {
+        if (!item || !item.parent) return
+        var sibs = []
+        for (var i = 0; i < item.parent.children.length; i++) {
+            var c = item.parent.children[i]
+            if (c.activeFocusOnTab && c.visible) sibs.push(c)
+        }
+        var at = sibs.indexOf(item)
+        if (at < 0 || sibs.length === 0) return
+        sibs[(at + dir + sibs.length) % sibs.length].forceActiveFocus()
+    }
+    function focusRecent(i) {
+        if (i < 0 || i >= Shot.recents.length) return
+        recentsList.positionViewAtIndex(i, ListView.Contain)
+        var col = recentsList.itemAtIndex(i)
+        if (col && col.children.length > 0) col.children[0].forceActiveFocus()
+    }
+    function textInputFocused() {
+        return win.roleOf(win.activeFocusItem) === Accessible.EditableText }
+    function commitTextDraft() {
+        if (!win.textDraft) return
+        var label = textField.text.trim()
+        if (label.length > 0) {
+            var ax = Math.max(win.imgX, Math.min(
+                win.imgX + shotImg.paintedWidth - 8, win.textDraft.x))
+            var ay = Math.max(win.imgY + 16, Math.min(
+                win.imgY + shotImg.paintedHeight - 4, win.textDraft.y))
+            win.strokes = win.strokes.concat([{
+                tool: "text", color: win.ink, width: win.strokeWidth,
+                text: label,
+                points: [{ x: (ax - win.imgX)
+                              / Math.max(1, shotImg.paintedWidth),
+                           y: (ay - win.imgY)
+                              / Math.max(1, shotImg.paintedHeight) }] }])
+            win.redoStack = []; win.redraw()
+        }
+        win.textDraft = null
+    }
     function roleOf(item: Item): int {
         // qmllint disable plugin
         return item ? item.Accessible.role : Accessible.NoRole
@@ -328,18 +388,19 @@ GlassWindow {
                    text: Shot.lastName + " · " + Shot.lastInfo
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
-                   elide: Text.ElideRight; width: 340 } }
+                   elide: Text.ElideRight; width: 340
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: Shot.lastName + " · " + Shot.lastInfo } }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "folder"
                               label: qsTr("Show %1").arg(Shot.saveLocationLabel)
                               onClicked: Shot.openSaveFolder() }
             GlassIconButton { icon: "copy"; label: qsTr("Copy to Clipboard")
-                              enabled: Shot.lastFile.length > 0
+                              visible: win.imageReady
                               onClicked: win.copyCurrent() }
             GlassIconButton { icon: "save"; label: qsTr("Save Annotated Copy")
-                              enabled: Shot.lastFile.length > 0
-                                       && win.strokes.length > 0
+                              visible: win.imageReady && win.strokes.length > 0
                               onClicked: win.saveAnnotated(false) } }
     }
 
@@ -393,7 +454,8 @@ GlassWindow {
                height: parent.height - (Shot.recents.length > 0
                                         ? (win.height < 680 ? 230 : 270)
                                         : 152)
-               Behavior on height { NumberAnimation { duration: Theme.springMs
+               Behavior on height { NumberAnimation {
+                                      duration: Theme.reduceMotion ? 0 : Theme.springMs
                                                       easing.type: Easing.OutCubic } }
             // Plain stage when empty (no office card); the
             // grouped plate only frames a real capture.
@@ -406,17 +468,24 @@ GlassWindow {
                     fillMode: Image.PreserveAspectFit; asynchronous: true
                     source: Theme.fileUrl(Shot.lastFile)
                     Accessible.role: Accessible.Graphic
-                    Accessible.name: Shot.lastName
+                    Accessible.name: shotImg.sourceSize.width > 0
+                        ? qsTr("%1, %2 by %3 pixels").arg(Shot.lastName)
+                              .arg(shotImg.sourceSize.width)
+                              .arg(shotImg.sourceSize.height)
+                        : Shot.lastName
                     onSourceChanged: { win.strokes = []; win.redoStack = []
                                        win.textDraft = null
                                        win.cropSel = { x: 0, y: 0, w: 1, h: 1 }
                                        win.redraw(); shotFade.restart() }
                     NumberAnimation { id: shotFade; target: shotImg
                         property: "opacity"; from: 0.35; to: 1
-                        duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+                        easing.type: Easing.OutCubic } }
             EmptyState { anchors.centerIn: parent; visible: !Shot.lastFile
                          icon: "screenshot"; title: qsTr("Nothing captured yet")
-                         detail: qsTr("Choose a mode and Capture, open an existing image, or pick a recent capture below.") }
+                         detail: Shot.recents.length > 0
+                             ? qsTr("Choose a mode and Capture, open an existing image, or pick a recent capture below.")
+                             : qsTr("Choose a mode and Capture, or open an existing image below.") }
             EmptyState { anchors.centerIn: parent
                          visible: Shot.lastFile.length > 0
                                   && shotImg.status === Image.Error
@@ -442,7 +511,13 @@ GlassWindow {
                         from: Theme.reduceMotion ? 1 : 1.22; to: 1
                         duration: Theme.reduceMotion ? 0 : 320
                         easing.type: Easing.OutCubic } } }
-            Canvas { id: canvas; anchors.fill: parent
+            Canvas { id: canvas
+                x: win.imgX; y: win.imgY
+                width: shotImg.paintedWidth; height: shotImg.paintedHeight
+                Accessible.role: Accessible.Graphic
+                Accessible.name: win.strokes.length === 1
+                    ? qsTr("Markup canvas, 1 mark")
+                    : qsTr("Markup canvas, %1 marks").arg(win.strokes.length)
                 onWidthChanged: requestPaint()
                 onHeightChanged: requestPaint()
                 onPaint: {
@@ -455,7 +530,7 @@ GlassWindow {
                     for (var i = 0; i < all.length; i++) {
                         var s = all[i]
                         if (s.points.length === 0) continue
-                        // Points are normalised to the stage.
+                        // Points are normalised to the painted image.
                         var pts = []
                         for (var k = 0; k < s.points.length; k++)
                             pts.push({ x: s.points[k].x * width,
@@ -463,12 +538,29 @@ GlassWindow {
                         if (s.tool === "text") {
                             ctx.globalAlpha = 1
                             ctx.fillStyle = s.color
-                            ctx.font = "600 " + (15 + s.width * 3)
-                                       + "px " + Theme.font
-                            ctx.fillText(s.text, pts[0].x, pts[0].y)
+                            var fs = 15 + s.width * 3
+                            ctx.font = "600 " + fs + "px " + Theme.font
+                            var maxW = Math.max(60, width - 16)
+                            var words = s.text.split(" "), lines = [], cur = ""
+                            for (var w = 0; w < words.length; w++) {
+                                var trial = cur ? cur + " " + words[w] : words[w]
+                                if (cur && ctx.measureText(trial).width > maxW) {
+                                    lines.push(cur); cur = words[w]
+                                } else cur = trial
+                            }
+                            if (cur) lines.push(cur)
+                            var lw = 0
+                            for (var li = 0; li < lines.length; li++)
+                                lw = Math.max(lw, ctx.measureText(lines[li]).width)
+                            var tx = Math.max(8, Math.min(pts[0].x, width - lw - 8))
+                            var ty = Math.max(fs, Math.min(pts[0].y,
+                                        height - (lines.length - 1) * (fs + 4) - 4))
+                            for (var lj = 0; lj < lines.length; lj++)
+                                ctx.fillText(lines[lj], tx, ty + lj * (fs + 4))
                             continue
                         }
-                        ctx.globalAlpha = s.tool === "highlight" ? 0.35 : 1
+                        ctx.globalAlpha = s.tool === "highlight"
+                            ? (Theme.increaseContrast ? 0.55 : 0.35) : 1
                         ctx.strokeStyle = s.color
                         ctx.lineWidth = s.tool === "highlight"
                                         ? s.width * 3 : s.width
@@ -509,10 +601,21 @@ GlassWindow {
                     ctx.globalAlpha = 1
                 }
                 MouseArea { anchors.fill: parent
-                            enabled: Shot.lastFile.length > 0
+                            enabled: win.imageReady && win.tool !== "crop"
+                            acceptedButtons: Qt.LeftButton
+                    property real lastPressMs: 0
+                    property real lastPressX: -999
+                    property real lastPressY: -999
                     onPressed: function(mouse) {
+                        var now = Date.now()
+                        if (win.tool !== "text" && now - lastPressMs < 350
+                            && Math.abs(mouse.x - lastPressX) < 6
+                            && Math.abs(mouse.y - lastPressY) < 6) return
+                        lastPressMs = now; lastPressX = mouse.x; lastPressY = mouse.y
+                        win.commitTextDraft()
                         if (win.tool === "text") {
-                            win.textDraft = { x: mouse.x, y: mouse.y }
+                            win.textDraft = { x: win.imgX + mouse.x,
+                                              y: win.imgY + mouse.y }
                             textField.text = ""
                             // GlassTextField wraps its TextInput;
                             // focus the inner input so typing lands.
@@ -529,11 +632,16 @@ GlassWindow {
                     onPositionChanged: function(mouse) {
                         if (!win.currentStroke) return
                         var s = win.currentStroke
-                        s.points = s.points.concat(
-                            [{ x: mouse.x / canvas.width,
-                               y: mouse.y / canvas.height }])
+                        if (s.points.length >= 2000) return
+                        var nx = Math.max(0, Math.min(1, mouse.x / canvas.width))
+                        var ny = Math.max(0, Math.min(1, mouse.y / canvas.height))
+                        var last = s.points[s.points.length - 1]
+                        if (Math.abs(nx - last.x) * canvas.width < 2
+                            && Math.abs(ny - last.y) * canvas.height < 2) return
+                        s.points = s.points.concat([{ x: nx, y: ny }])
                         win.currentStroke = s; win.redraw()
                     }
+                    onCanceled: { win.currentStroke = null; win.redraw() }
                     onReleased: {
                         if (!win.currentStroke) return
                         win.strokes = win.strokes.concat([win.currentStroke])
@@ -548,20 +656,8 @@ GlassWindow {
                 y: win.textDraft ? Math.max(8, win.textDraft.y - 40) : 0
                 width: 220; height: Theme.fieldH; z: 20
                 placeholder: qsTr("Label, then Return")
-                onAccepted: {
-                    if (textField.text.trim().length > 0 && win.textDraft) {
-                        win.strokes = win.strokes.concat([{
-                            tool: "text", color: win.ink,
-                            width: win.strokeWidth,
-                            text: textField.text.trim(),
-                            points: [{ x: win.textDraft.x / stage.width,
-                                       y: win.textDraft.y / stage.height }] }])
-                        win.redoStack = []
-                        win.redraw()
-                    }
-                    win.textDraft = null
-                    toolSeg.forceActiveFocus()
-                }
+                onAccepted: { win.commitTextDraft()
+                              toolSeg.forceActiveFocus() }
                 Keys.onEscapePressed: { win.textDraft = null
                                         toolSeg.forceActiveFocus() }
             }
@@ -588,6 +684,15 @@ GlassWindow {
                 Keys.onEnterPressed: if (win.tool === "crop")
                                          win.applyCrop()
                 Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Home || event.key === Qt.Key_End
+                        || event.key === Qt.Key_Delete) {
+                        var hs = { x: win.cropSel.x, y: win.cropSel.y,
+                                   w: win.cropSel.w, h: win.cropSel.h }
+                        if (event.key === Qt.Key_Delete) win.resetCrop()
+                        else if (event.key === Qt.Key_Home) { hs.x = 0; hs.y = 0; win.setCrop(hs) }
+                        else { hs.x = 1 - hs.w; hs.y = 1 - hs.h; win.setCrop(hs) }
+                        event.accepted = true; return
+                    }
                     var step = event.modifiers & Qt.ShiftModifier ? 10 : 1
                     var dx = 0, dy = 0
                     if (event.key === Qt.Key_Left) dx = -step
@@ -616,22 +721,22 @@ GlassWindow {
                 Rectangle { x: win.imgX; y: win.imgY
                             width: shotImg.paintedWidth
                             height: cropOverlay.sy - win.imgY
-                            color: Qt.rgba(0, 0, 0, 0.45) }
+                            color: Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.62 : 0.45) }
                 Rectangle { x: win.imgX; y: cropOverlay.sy + cropOverlay.sh
                             width: shotImg.paintedWidth
                             height: win.imgY + shotImg.paintedHeight
                                     - (cropOverlay.sy + cropOverlay.sh)
-                            color: Qt.rgba(0, 0, 0, 0.45) }
+                            color: Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.62 : 0.45) }
                 Rectangle { x: win.imgX; y: cropOverlay.sy
                             width: cropOverlay.sx - win.imgX
                             height: cropOverlay.sh
-                            color: Qt.rgba(0, 0, 0, 0.45) }
+                            color: Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.62 : 0.45) }
                 Rectangle { x: cropOverlay.sx + cropOverlay.sw
                             y: cropOverlay.sy
                             width: win.imgX + shotImg.paintedWidth
                                    - (cropOverlay.sx + cropOverlay.sw)
                             height: cropOverlay.sh
-                            color: Qt.rgba(0, 0, 0, 0.45) }
+                            color: Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.62 : 0.45) }
                 Rectangle { x: cropOverlay.sx; y: cropOverlay.sy
                             width: cropOverlay.sw; height: cropOverlay.sh
                             color: "transparent"
@@ -656,7 +761,8 @@ GlassWindow {
                         required property var modelData
                         x: cropOverlay.sx + cropOverlay.sw * modelData[0] - 5
                         y: cropOverlay.sy + cropOverlay.sh * modelData[1] - 5
-                        width: 10; height: 10; radius: 2; color: "white"
+                        width: 10; height: 10; radius: 2
+                        color: Theme.contentSurface
                         border.width: 1; border.color: Theme.accentText } }
                 Rectangle { id: cropSizePill
                             x: Math.max(win.imgX, Math.min(
@@ -675,11 +781,13 @@ GlassWindow {
                     Text { id: cropSizeText; anchors.centerIn: parent
                            color: "white"; font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           text: qsTr("%1 × %2")
+                           text: shotImg.sourceSize.width > 0
+                                 ? qsTr("%1 × %2")
                                  .arg(Math.round(win.cropSel.w
                                       * shotImg.sourceSize.width))
                                  .arg(Math.round(win.cropSel.h
-                                      * shotImg.sourceSize.height)) } }
+                                      * shotImg.sourceSize.height))
+                                 : qsTr("—") } }
                 MouseArea { id: cropArea; anchors.fill: parent
                             hoverEnabled: true
                     property string mode: ""
@@ -796,7 +904,9 @@ GlassWindow {
                         }
                         win.setCrop(s)
                     }
-                    onReleased: cropArea.mode = "" } }
+                    onReleased: cropArea.mode = ""
+                    onCanceled: { if (cropArea.startSel) win.cropSel = cropArea.startSel
+                                  cropArea.mode = "" } } }
             // Crop bar: aspect presets + apply/cancel (Preview grammar).
             Rectangle { anchors.fill: cropBar; anchors.margins: -2
                         anchors.topMargin: 3; anchors.bottomMargin: -5
@@ -805,6 +915,9 @@ GlassWindow {
                         visible: cropBar.visible
                         opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassGroup { id: cropBar; z: 18
+                         scale: Math.min(1, (stage.width - 16)
+                                         / Math.max(1, implicitWidth))
+                         transformOrigin: Item.Top
                          visible: win.tool === "crop"
                                   && Shot.lastFile.length > 0
                          anchors.horizontalCenter: parent.horizontalCenter
@@ -841,8 +954,12 @@ GlassWindow {
             DropArea {
                 anchors.fill: parent; z: 15
                 onDropped: drop => {
-                    if (drop.urls.length > 0)
-                        Shot.openExisting(String(drop.urls[0]))
+                    for (var i = 0; i < drop.urls.length; i++) {
+                        var u = String(drop.urls[i]).toLowerCase()
+                        if (u.match(/\.(png|jpe?g|webp|gif|bmp|tiff?)$/)) {
+                            Shot.openExisting(String(drop.urls[i])); break
+                        }
+                    }
                     drop.accept()
                 }
                 Rectangle {
@@ -870,7 +987,10 @@ GlassWindow {
                                  * (Theme.reduceTransparency ? 0 : 0.55) }
             GlassGroup { id: markupCapsule
                          visible: opacity > 0.01
-                         opacity: Shot.lastFile.length > 0 ? 1 : 0
+                         opacity: win.imageReady ? 1 : 0
+                         scale: Math.min(1, (stage.width - 16)
+                                         / Math.max(1, implicitWidth))
+                         transformOrigin: Item.Bottom
                          Behavior on opacity { NumberAnimation {
                              duration: Theme.fadeMs
                              easing.type: Easing.OutCubic } }
@@ -878,7 +998,7 @@ GlassWindow {
                          anchors.bottom: parent.bottom
                          anchors.bottomMargin: Shot.lastFile.length > 0 ? 14 : 4
                          Behavior on anchors.bottomMargin { NumberAnimation {
-                             duration: Theme.springMs
+                             duration: Theme.reduceMotion ? 0 : Theme.springMs
                              easing.type: Easing.OutCubic } }
                          pad: 6; implicitHeight: 44
                 GlassSegmented { id: toolSeg; equalWidths: false
@@ -910,6 +1030,8 @@ GlassWindow {
                             color: swatch.modelData.hex
                             objectName: "localFocus"
                             activeFocusOnTab: true
+                            Keys.onLeftPressed: win.focusSibling(swatch, -1)
+                            Keys.onRightPressed: win.focusSibling(swatch, 1)
                             Keys.onSpacePressed: win.ink = swatch.modelData.hex
                             Keys.onReturnPressed: win.ink = swatch.modelData.hex
                             Keys.onEnterPressed: win.ink = swatch.modelData.hex
@@ -960,17 +1082,17 @@ GlassWindow {
                 GlassIconButton { id: undoBtn; icon: "undo"
                                   label: qsTr("Undo"); toolTipAbove: true
                                   anchors.verticalCenter: parent.verticalCenter
-                                  enabled: win.strokes.length > 0
+                                  visible: win.strokes.length > 0
                                   onClicked: win.undoMark() }
                 GlassIconButton { icon: "redo"; label: qsTr("Redo")
                                   toolTipAbove: true
                                   anchors.verticalCenter: parent.verticalCenter
-                                  enabled: win.redoStack.length > 0
+                                  visible: win.redoStack.length > 0
                                   onClicked: win.redoMark() }
                 GlassIconButton { icon: "trash"; label: qsTr("Clear Marks")
                                   toolTipAbove: true
                                   anchors.verticalCenter: parent.verticalCenter
-                                  enabled: win.strokes.length > 0
+                                  visible: win.strokes.length > 0
                                   onClicked: clearMarksDialog.open() }
             }
         }
@@ -1012,6 +1134,14 @@ GlassWindow {
                        visible: Shot.recents.length > 0
                        orientation: ListView.Horizontal; spacing: 12; clip: true
                        model: Shot.recents
+                WheelHandler { acceptedDevices: PointerDevice.Mouse
+                               | PointerDevice.TouchPad
+                    onWheel: function(event) {
+                        recentsList.contentX = Math.max(0, Math.min(
+                            recentsList.contentWidth - recentsList.width,
+                            recentsList.contentX - event.angleDelta.y
+                                - event.angleDelta.x))
+                        event.accepted = true } }
                 delegate: Column { id: recent; required property var modelData
                     required property int index
                     width: 148; spacing: 4
@@ -1022,6 +1152,17 @@ GlassWindow {
                                 color: Theme.grouped; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
+                                Keys.onLeftPressed: win.focusRecent(recent.index - 1)
+                                Keys.onRightPressed: win.focusRecent(recent.index + 1)
+                                Keys.onPressed: function(event) {
+                                    if (event.key === Qt.Key_Home) {
+                                        win.focusRecent(0); event.accepted = true }
+                                    else if (event.key === Qt.Key_End) {
+                                        win.focusRecent(Shot.recents.length - 1)
+                                        event.accepted = true } }
+                                Keys.onDeletePressed: {
+                                    trashRecentDialog.path = recent.modelData.path
+                                    trashRecentDialog.open() }
                                 Keys.onSpacePressed: Shot.openExisting(
                                     recent.modelData.path)
                                 Keys.onReturnPressed: Shot.openExisting(
@@ -1035,10 +1176,10 @@ GlassWindow {
                                         recentsList.positionViewAtIndex(
                                             recent.index,
                                             ListView.Contain)
-                                Accessible.role: Accessible.Button
-                                Accessible.name: recent.modelData.name
-                                Accessible.checkable: true
-                                Accessible.checked: Shot.lastFile
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: recent.modelData.name + ", "
+                                    + recent.modelData.path
+                                Accessible.selected: Shot.lastFile
                                                     === recent.modelData.path
                                 Accessible.onPressAction: Shot.openExisting(
                                     recent.modelData.path)
@@ -1095,6 +1236,7 @@ GlassWindow {
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton
                                                      | Qt.RightButton
+                                                     | Qt.MiddleButton
                                     onClicked: mouse => {
                                         if (mouse.button === Qt.RightButton) {
                                             var p = recent.mapToItem(
@@ -1151,32 +1293,50 @@ GlassWindow {
         confirmLabel: qsTr("Move to Trash")
         onConfirmed: Shot.moveToTrash(trashRecentDialog.path)
     }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: win.undoMark() }
-    Shortcut { sequence: "Ctrl+Shift+Z"; onActivated: win.redoMark() }
+    Shortcut { sequence: "Ctrl+Z"; enabled: !win.textInputFocused()
+               onActivated: win.undoMark() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: !win.textInputFocused()
+               onActivated: win.redoMark() }
+    Shortcut { sequence: "Ctrl+O"; enabled: !win.captureOverlay
+               onActivated: { if (openField.children.length > 0)
+                                  openField.children[0].forceActiveFocus()
+                              else openField.forceActiveFocus() } }
+    Shortcut { sequence: "Escape"
+               enabled: !win.captureOverlay && !optionsPopover.shown
+                        && win.textDraft === null && win.tool !== "crop"
+               onActivated: { if (win.currentStroke) {
+                                  win.currentStroke = null; win.redraw() }
+                              else win.contentItem.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+S"
                enabled: Shot.lastFile.length > 0 && win.strokes.length > 0
                onActivated: win.saveAnnotated(false) }
     Shortcut { sequence: "Ctrl+C"
-               enabled: Shot.lastFile.length > 0 && win.textDraft === null
+               enabled: win.imageReady && win.textDraft === null
+                        && !win.textInputFocused()
                onActivated: win.copyCurrent() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = "full" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "monitor" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "window" }
-    Shortcut { sequence: "Ctrl+4"; onActivated: win.mode = "cursor" }
-    Shortcut { sequence: "Ctrl+5"; onActivated: win.mode = "region" }
+    Shortcut { sequence: "Ctrl+1"; enabled: win.captureOverlay
+               onActivated: win.mode = "full" }
+    Shortcut { sequence: "Ctrl+2"; enabled: win.captureOverlay
+               onActivated: win.mode = "monitor" }
+    Shortcut { sequence: "Ctrl+3"; enabled: win.captureOverlay
+               onActivated: win.mode = "window" }
+    Shortcut { sequence: "Ctrl+4"; enabled: win.captureOverlay
+               onActivated: win.mode = "cursor" }
+    Shortcut { sequence: "Ctrl+5"; enabled: win.captureOverlay
+               onActivated: win.mode = "region" }
     Shortcut { sequence: "Return"
                enabled: !Shot.busy && Shot.available
                         && win.textDraft === null && openField.text.length === 0
                         && win.tool !== "crop" && !optionsPopover.shown
-                        && win.focusIsBare()
-               onActivated: win.startCapture() }
+                        && !win.captureOverlay && win.focusIsBare()
+               onActivated: win.openOverlay(false) }
     // Keypad Enter is a distinct key from Return in Qt.
     Shortcut { sequence: "Enter"
                enabled: !Shot.busy && Shot.available
                         && win.textDraft === null && openField.text.length === 0
                         && win.tool !== "crop" && !optionsPopover.shown
-                        && win.focusIsBare()
-               onActivated: win.startCapture() }
+                        && !win.captureOverlay && win.focusIsBare()
+               onActivated: win.openOverlay(false) }
 
     // ---- Capture overlay (Spectacle grammar, Vision design) ----
     // Fullscreen + transparent body: the real screen stays visible
@@ -1186,9 +1346,16 @@ GlassWindow {
     Item { id: overlay; anchors.fill: parent; z: 50000
            visible: win.captureOverlay
            focus: visible
-           Keys.onEscapePressed: win.closeOverlay()
-           Keys.onReturnPressed: win.startCapture()
-           Keys.onEnterPressed: win.startCapture()
+           Accessible.role: Accessible.Grouping
+           Accessible.name: qsTr("Capture overlay")
+           Keys.onEscapePressed: optionsPopover.shown
+                                 ? optionsPopover.close() : win.closeOverlay()
+           Keys.onReturnPressed: if (!Shot.busy && Shot.available
+                                     && !optionsPopover.shown)
+                                     win.startCapture()
+           Keys.onEnterPressed: if (!Shot.busy && Shot.available
+                                    && !optionsPopover.shown)
+                                    win.startCapture()
         // Entrance driver: 0 -> 1 when the overlay opens.
         property real anim: 0
         onVisibleChanged: if (visible) { overlay.anim = 0
@@ -1204,18 +1371,24 @@ GlassWindow {
         // its toolbar until Capture/Esc); crosshair in region mode
         // signals the drag that follows Capture.
         MouseArea { anchors.fill: parent
-                    cursorShape: win.mode === "region"
-                                 ? Qt.CrossCursor : Qt.ArrowCursor
-                    onClicked: overlay.forceActiveFocus() }
+                    cursorShape: Qt.ArrowCursor
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function(mouse) {
+                        if (mouse.button === Qt.RightButton) win.closeOverlay()
+                        else overlay.forceActiveFocus() } }
         // Mode hint above the pill, crossfades on mode change.
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: pill.top; anchors.bottomMargin: 14
-                    width: hintText.implicitWidth + 28; height: 32
+                    width: Math.min(hintText.implicitWidth + 28,
+                                    parent.width - 32); height: 32
                     radius: 16; opacity: overlay.anim
-                    color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.92)
-                                      : Qt.rgba(1, 1, 1, 0.92)
+                    color: Theme.sidebarGlass
                     border.color: Theme.hairline; border.width: 1
             Text { id: hintText; anchors.centerIn: parent
+                   width: parent.width - 28; elide: Text.ElideRight
+                   horizontalAlignment: Text.AlignHCenter
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: win.modeHint()
                    text: win.modeHint()
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -1232,8 +1405,10 @@ GlassWindow {
                     opacity: overlay.anim
                     width: pillRow.implicitWidth + 24; height: 56
                     radius: 28
-                    color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.92)
-                                      : Qt.rgba(1, 1, 1, 0.92)
+                    scale: Math.min(1, (parent.width - 24)
+                                    / Math.max(1, width))
+                    transformOrigin: Item.Bottom
+                    color: Theme.sidebarGlass
                     border.color: Theme.hairline; border.width: 1
             Row { id: pillRow; anchors.centerIn: parent; spacing: 10
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
@@ -1291,6 +1466,8 @@ GlassWindow {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: locRow.modelData.label
                     Accessible.checked: locRow.modelData.checked
+                    Keys.onUpPressed: win.focusSibling(locRow, -1)
+                    Keys.onDownPressed: win.focusSibling(locRow, 1)
                     Keys.onSpacePressed: Shot.setSaveLocation(locRow.modelData.key)
                     Keys.onReturnPressed: Shot.setSaveLocation(locRow.modelData.key)
                     Keys.onEnterPressed: Shot.setSaveLocation(locRow.modelData.key)
@@ -1362,7 +1539,8 @@ GlassWindow {
                             onClicked: otherFolderRow.pick() } }
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
-            Text { text: qsTr("Timer"); color: Theme.muted
+            Text { visible: !Shot.onClick
+                   text: qsTr("Timer"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }
             Repeater { model: [ { label: qsTr("None"), value: 0 },
@@ -1370,12 +1548,15 @@ GlassWindow {
                                 { label: qsTr("5 Seconds"), value: 5 },
                                 { label: qsTr("10 Seconds"), value: 10 } ]
                 delegate: Rectangle { id: timerRow
+                    visible: !Shot.onClick
                     required property var modelData
                     width: parent.width; height: 34; radius: Theme.radiusRow
                     objectName: "localFocus"; activeFocusOnTab: true
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: timerRow.modelData.label
                     Accessible.checked: win.delay === timerRow.modelData.value
+                    Keys.onUpPressed: win.focusSibling(timerRow, -1)
+                    Keys.onDownPressed: win.focusSibling(timerRow, 1)
                     Keys.onSpacePressed: win.delay = timerRow.modelData.value
                     Keys.onReturnPressed: win.delay = timerRow.modelData.value
                     Accessible.onPressAction: win.delay = timerRow.modelData.value
@@ -1435,6 +1616,7 @@ GlassWindow {
                               on: Shot.onClick
                               onToggled: v => Shot.setOnClick(v) } }
             Item { width: parent.width; height: 38
+                   visible: win.mode === "window" || win.mode === "cursor"
                 Text { anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Include Window Decorations")
@@ -1447,6 +1629,7 @@ GlassWindow {
                               on: Shot.includeDecorations
                               onToggled: v => Shot.setIncludeDecorations(v) } }
             Item { width: parent.width; height: 38
+                   visible: win.mode === "window" || win.mode === "cursor"
                 Text { anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Include Pop-up Parents")
@@ -1463,7 +1646,7 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    text: Shot.available
-                         ? qsTr("Wait for a Click replaces the timer. Annotated copies stay beside their source image.")
+                         ? qsTr("Annotated copies stay beside their source image.")
                          : qsTr("Capture is unavailable on this system.") }
         } }
     }
@@ -1482,8 +1665,13 @@ GlassWindow {
                     duration: Theme.reduceMotion ? 0 : 260
                     easing.type: Easing.OutCubic } }
                 width: 196; height: 138; radius: 14
-                color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.95)
-                                  : Qt.rgba(1, 1, 1, 0.95)
+                color: Theme.sidebarGlass
+                objectName: "localFocus"; activeFocusOnTab: visible
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Dismiss preview of %1").arg(Shot.lastName)
+                Keys.onSpacePressed: win.thumbVisible = false
+                Keys.onReturnPressed: win.thumbVisible = false
+                Accessible.onPressAction: win.thumbVisible = false
                 border.color: Theme.hairline; border.width: 1
         Column { anchors.fill: parent; anchors.margins: 8; spacing: 6
             Image { width: parent.width; height: 96
@@ -1512,6 +1700,8 @@ GlassWindow {
                anchors.right: parent.right; anchors.rightMargin: 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight; text: Shot.status
+               Accessible.role: Accessible.AlertMessage
+               Accessible.name: Shot.status
                color: Shot.isError ? Theme.dangerText : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout } }
 }

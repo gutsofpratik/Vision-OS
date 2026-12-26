@@ -5484,9 +5484,23 @@ bool TranslateBackend::translateOnline(const QString& text,
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("VisionOS-Translate"));
     request.setTransferTimeout(15000);
+    // Never downgrade the https request on a redirect, and
+    // abort a reply that grows past the body bound instead of
+    // buffering it whole (security batch651).
+    request.setAttribute(
+        QNetworkRequest::RedirectPolicyAttribute,
+        QNetworkRequest::NoLessSafeRedirectPolicy);
     m_onlineFrom = from;
     m_onlineTo = to;
     m_onlineReply = m_net->get(request);
+    QNetworkReply* onlineReply = m_onlineReply;
+    connect(onlineReply, &QNetworkReply::downloadProgress,
+            onlineReply,
+            [onlineReply](qint64 received, qint64) {
+                if (received
+                    > GlassLanguages::kMaxOnlineBodyBytes)
+                    onlineReply->abort();
+            });
     emit onlineChanged();
     connect(m_onlineReply, &QNetworkReply::finished, this, [this] {
         QNetworkReply* reply = m_onlineReply;
@@ -5494,7 +5508,10 @@ bool TranslateBackend::translateOnline(const QString& text,
         m_onlineReply = nullptr;
         const QString from = m_onlineFrom;
         const QString to = m_onlineTo;
-        const QByteArray body = reply->readAll();
+        const QByteArray body =
+            reply->size() > GlassLanguages::kMaxOnlineBodyBytes
+                ? QByteArray()
+                : reply->readAll();
         const QNetworkReply::NetworkError err = reply->error();
         const int status = reply->attribute(
             QNetworkRequest::HttpStatusCodeAttribute).toInt();

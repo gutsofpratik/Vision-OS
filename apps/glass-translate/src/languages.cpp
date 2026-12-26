@@ -233,6 +233,13 @@ QString onlineUrl(const QString& text, const QString& from,
 }
 
 QVariantMap parseOnlineResponse(const QByteArray& body) {
+    if (body.size() > kMaxOnlineBodyBytes)
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("result"), QString()},
+                {QStringLiteral("detected"), QString()},
+                {QStringLiteral("error"),
+                 QStringLiteral("The online translation service "
+                                "sent an unreadable reply.")}};
     const QJsonDocument doc = QJsonDocument::fromJson(body);
     if (!doc.isArray() || doc.array().isEmpty()
         || !doc.array().at(0).isArray())
@@ -258,11 +265,17 @@ QVariantMap parseOnlineResponse(const QByteArray& body) {
                             "sent an unreadable reply.")}};
     };
     QString result;
-    for (const QJsonValue& seg : doc.array().at(0).toArray()) {
+    const QJsonArray segments = doc.array().at(0).toArray();
+    if (segments.size() > kMaxOnlineSegments)
+        return unreadable();
+    for (const QJsonValue& seg : segments) {
         if (!seg.isArray() || seg.toArray().isEmpty()
             || !seg.toArray().at(0).isString())
             return unreadable();
-        result += seg.toArray().at(0).toString();
+        const QString piece = seg.toArray().at(0).toString();
+        if (piece.size() > kMaxOnlineResultChars - result.size())
+            return unreadable();
+        result += piece;
     }
     QString detected;
     if (doc.array().size() > 2) {

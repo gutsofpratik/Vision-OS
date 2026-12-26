@@ -6130,6 +6130,9 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
         const QString zoneinfo = gatedTestRoot(
             "GLASS_SETTINGS_ZONEINFO_ROOT",
             QStringLiteral("/usr/share/zoneinfo"));
+        // Security batch631: curl -q (no ~/.curlrc steering:
+        // insecure/proxy/output) + https-only --proto/
+        // --proto-redir, same pinning as the installer fetches.
         // The script runs as root from the timer, so it trusts
         // nothing from the network: the reply must be a plain
         // zone name that exists in the zoneinfo tree, and it
@@ -6141,7 +6144,8 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
             "/usr/bin:/sbin:/bin; export PATH\n"
             "# Managed by Vision Settings: set the system time "
             "zone\n# from the network (IP) location.\n"
-            "zone=$(\"%1\" -fsS --max-time 10 "
+            "zone=$(\"%1\" -q -fsS --proto '=https' "
+            "--proto-redir '=https' --max-time 10 "
             "https://ipapi.co/timezone/ 2>/dev/null) || exit 0\n"
             "zone=$(printf %s \"$zone\" | tr -d ' \\r\\n\\t')\n"
             "case \"$zone\" in ''|*[!A-Za-z/_+-]*|/*|*..*) "
@@ -6381,13 +6385,30 @@ void PersonalInputBackend::installProfile(const QString& path) {
     QString out, err;
     // The exact validated bytes travel on stdin; root writes a
     // mktemp sibling in the destination directory and renames.
+    // Security batch636: a profile can carry Wi-Fi passwords,
+    // VPN shared secrets and PKCS#12 private keys, so the
+    // installed copy must never be world-readable (it was chmod
+    // 0644 in a default-umask folder: every other local account
+    // could read those secrets). File 0640 + folder 0750, grouped
+    // to the installing user's primary group (pkexec sets
+    // PKEXEC_UID) so Settings can still list profiles and read
+    // the organisation name; no PKEXEC_UID fails closed to the
+    // root group. Tightening the folder also protects profiles
+    // installed world-readable by older builds.
     if (!runCaptureStdin(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
              QStringLiteral(
-                 "d=$1; mkdir -p \"$(dirname \"$d\")\" || exit 1; "
+                 "d=$1; dir=$(dirname \"$d\"); g=0; "
+                 "case \"$PKEXEC_UID\" in ''|*[!0-9]*) ;; *) "
+                 "gg=$(id -g \"$PKEXEC_UID\" 2>/dev/null) "
+                 "&& g=$gg;; esac; "
+                 "mkdir -p \"$dir\" || exit 1; "
+                 "chgrp \"$g\" \"$dir\" && chmod 0750 \"$dir\" "
+                 "|| exit 1; "
                  "t=$(mktemp \"$d.vision.XXXXXX\") || exit 1; "
-                 "cat > \"$t\" && chmod 0644 \"$t\" "
+                 "cat > \"$t\" && chgrp \"$g\" \"$t\" "
+                 "&& chmod 0640 \"$t\" "
                  "&& mv -f \"$t\" \"$d\" "
                  "|| { rm -f \"$t\"; exit 1; }"),
              QStringLiteral("sh"), dest},

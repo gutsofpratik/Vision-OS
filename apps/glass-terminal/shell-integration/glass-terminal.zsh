@@ -9,12 +9,31 @@
 typeset -g _glass_terminal_integration=1
 
 autoload -Uz add-zsh-hook
+# Percent-encode a path/host for the OSC 7 file:// URL
+# (security batch656, see the bash integration): a directory
+# name carrying BEL/ESC printed raw terminated the OSC 7
+# early and injected the rest as terminal escape sequences
+# at every prompt. Unreserved bytes and '/' stay literal.
+__glass_terminal_encode() {
+    emulate -L zsh
+    setopt nomultibyte
+    local s=$1 i c
+    for ((i = 1; i <= ${#s}; i++)); do
+        c=${s[i]}
+        case $c in
+            [a-zA-Z0-9/._~-]) printf %s "$c" ;;
+            *) printf '%%%02X' "'$c" ;;
+        esac
+    done
+}
 __glass_terminal_precmd() {
     local exit_code=$?
     # D: previous command finished, with its exit status; then
     # OSC 7 cwd, then A: prompt starts here.
     printf '\033]133;D;%s\a' "$exit_code"
-    printf '\033]7;file://%s%s\a' "${HOST:-localhost}" "$PWD"
+    printf '\033]7;file://%s%s\a' \
+        "$(__glass_terminal_encode "${HOST:-localhost}")" \
+        "$(__glass_terminal_encode "$PWD")"
     printf '\033]133;A\a'
 }
 __glass_terminal_preexec() {

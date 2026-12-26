@@ -282,6 +282,58 @@ int main(int argc, char* argv[]) {
         expect("ISO as LONG", get(m, "iso"), "12800");
     }
 
+    // 7. Backend batch638: file-controlled rationals are range-
+    // checked before formatting. An extreme exposure denominator
+    // used to qRound-overflow into "1/-2147483648 s"; absurd
+    // aperture/focal/altitude/ISO values and GPS minutes past 59
+    // were shown as fact instead of being omitted.
+    {
+        Builder b(true);
+        const QByteArray t = b.tiff(
+            {b.ascii(0x0110, "Cam")},
+            {b.rationals(0x829A, {{1, 4294967295u}}),
+             b.rationals(0x829D, {{4294967295u, 1}}),
+             b.longs(0x8827, {4294967295u}),
+             b.rationals(0x920A, {{4294967295u, 1}}),
+             b.longs(0xA405, {4294967295u})},
+            {b.ascii(0x0001, "N"),
+             b.rationals(0x0002, {{80, 1}, {90, 1}, {0, 1}}),
+             b.ascii(0x0003, "E"),
+             b.rationals(0x0004, {{72, 1}, {52, 1}, {60, 1}}),
+             b.bytes(0x0005, {0}),
+             b.rationals(0x0006, {{4294967295u, 1}})});
+        const QVariantMap m = GlassExif::readExif(writeFile(dir, "extreme.jpg", jpeg(t)));
+        expect("extreme exposure denominator", get(m, "exposure"),
+               "1/4294967295 s");
+        expectTrue("absurd aperture omitted", !m.contains("aperture"));
+        expectTrue("absurd ISO omitted", !m.contains("iso"));
+        expectTrue("absurd focal omitted", !m.contains("focalLength"));
+        expectTrue("absurd focal35 omitted", !m.contains("focalLength35"));
+        expectTrue("GPS minutes/seconds past 59 omitted",
+                   !m.contains("location") && !m.contains("latitude"));
+        expectTrue("absurd altitude omitted", !m.contains("altitude"));
+        // Generous-but-real values still show.
+        const QByteArray t2 = b.tiff(
+            {b.ascii(0x0110, "Cam")},
+            {b.rationals(0x829A, {{1, 32000}}),
+             b.rationals(0x829D, {{64, 1}}),
+             b.longs(0x8827, {409600}),
+             b.rationals(0x920A, {{1200, 1}})},
+            {b.ascii(0x0001, "N"),
+             b.rationals(0x0002, {{89, 1}, {59, 1}, {5999, 100}}),
+             b.ascii(0x0003, "E"),
+             b.rationals(0x0004, {{179, 1}, {59, 1}, {5999, 100}}),
+             b.bytes(0x0005, {0}), b.rationals(0x0006, {{8848, 1}})});
+        const QVariantMap m2 = GlassExif::readExif(writeFile(dir, "real.jpg", jpeg(t2)));
+        expect("fast real exposure", get(m2, "exposure"), "1/32000 s");
+        expect("small real aperture", get(m2, "aperture"),
+               QString::fromUtf8("ƒ/64"));
+        expect("high real ISO", get(m2, "iso"), "409600");
+        expect("long real focal", get(m2, "focalLength"), "1200 mm");
+        expectTrue("edge-of-range GPS kept", m2.contains("location"));
+        expect("Everest altitude", get(m2, "altitude"), "8848 m");
+    }
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

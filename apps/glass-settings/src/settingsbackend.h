@@ -489,6 +489,7 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool vpnDisconnectOnSwitchKnown READ vpnDisconnectOnSwitchKnown NOTIFY networkChanged)
     Q_PROPERTY(bool screenSharing READ screenSharing NOTIFY networkChanged)
     Q_PROPERTY(bool screenSharingKnown READ screenSharingKnown NOTIFY networkChanged)
+    Q_PROPERTY(QString screenSharingPassword READ screenSharingPassword NOTIFY networkChanged)
     Q_PROPERTY(bool remoteManagement READ remoteManagement NOTIFY networkChanged)
     Q_PROPERTY(bool remoteManagementKnown READ remoteManagementKnown NOTIFY networkChanged)
     Q_PROPERTY(bool diskSleep READ diskSleep NOTIFY wiredChanged)
@@ -1352,6 +1353,12 @@ public:
     Q_INVOKABLE void setVpnDisconnectOnSwitch(bool on);
     bool screenSharing() const { return m_screenSharing; }
     bool screenSharingKnown() const { return m_screenSharingKnown; }
+    // Generated wayvnc password (batch621), read back from the
+    // owner-only config so the Sharing row can show it like the
+    // hotspot password; empty until Screen Sharing first runs
+    // on the wayvnc fallback.
+    QString screenSharingPassword() const {
+        return m_screenSharingPassword; }
     // gnome-remote-desktop user service when installed, else a
     // Vision user unit running wayvnc when that binary exists;
     // neither present = honest install error, never a fake on.
@@ -1897,6 +1904,7 @@ private:
     bool m_fwLid = false, m_fwLidKnown = false;
     bool m_vpnDiscSwitch = false, m_vpnDiscSwitchKnown = false;
     bool m_screenSharing = false, m_screenSharingKnown = false;
+    QString m_screenSharingPassword;
     bool m_remoteMgmt = false, m_remoteMgmtKnown = false;
     bool m_diskSleep = false, m_diskSleepKnown = false;
     QString m_wakeSchedule = QStringLiteral("Not read yet");

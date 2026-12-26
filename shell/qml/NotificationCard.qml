@@ -34,10 +34,48 @@ Rectangle {
     signal dismissClicked()
     signal snoozeClicked()
     signal closeClicked()
+    signal optionsClicked() // banner Options pill -> centre (F3)
+    signal hoverHeldChanged(bool held) // F1 expiry hold
+    // Batch652: hovered for BannerToasts hold wiring.
+    readonly property bool hovered: cardHover.hovered
+    readonly property bool rtl: Qt.application.layoutDirection
+                                === Qt.RightToLeft
+    LayoutMirroring.enabled: root.rtl
+    LayoutMirroring.childrenInherit: true
+    // F7: one activation per banner identity.
+    property bool _activated: false
+    property var _seenItemId: null
+    onItemChanged: if (root.item && root.item.id !== root._seenItemId) {
+                       root._seenItemId = root.item.id
+                       root._activated = false }
+    function activate() {
+        if (root.bannerMode && root._activated) return
+        root._activated = true
+        root.cardClicked()
+    }
+    function fireAction(key) {
+        if (root.bannerMode && root._activated) return
+        root._activated = true
+        root.actionClicked(key)
+    }
+    // F3/F4: banner shows at most 2 action pills + Options;
+    // the row height is reserved so hover never shoves the
+    // stack (pills fade in place, mac grammar).
+    readonly property var bannerActions:
+        (root.item.actions || []).filter(
+            function(a) { return a.key !== "default" })
+    readonly property var visibleActions: root.bannerMode
+        ? root.bannerActions.slice(0, 2) : (root.item.actions || [])
+    readonly property bool actionsShown: cardHover.hovered
+        || root.activeFocus || root.qaBannerHover
+    readonly property bool reserveActionRow: root.bannerMode
+        && root.bannerActions.length > 0
+    property real dragX: 0 // F6 swipe-to-dismiss offset
     property int staggerIndex: -1
     property real entered: staggerIndex >= 0 ? 0 : 1
     opacity: entered
-    transform: [ Translate { y: (1 - root.entered) * 10 },
+    transform: [ Translate { x: root.dragX },
+                 Translate { y: (1 - root.entered) * 10 },
                  Translate { y: cardHover.hovered && !root.bannerMode
                                 ? -1 : 0
                      Behavior on y { enabled: !Theme.reduceMotion
@@ -52,7 +90,9 @@ Rectangle {
             duration: Theme.reduceMotion ? 0 : 220
             easing.type: Easing.OutQuint }
         running: root.staggerIndex >= 0 }
-    HoverHandler { id: cardHover }
+    HoverHandler { id: cardHover
+        onHoveredChanged: if (root.bannerMode)
+                              root.hoverHeldChanged(hovered) }
     // QA only (batch68/69): qa/banner-hover renders the
     // hover state (banner close badge + action pills; NC
     // snooze/dismiss pills) so the proof harness can judge
@@ -133,19 +173,19 @@ Rectangle {
          + (root.hasDefaultAction
                 ? ((root.item.body ? ". " : "")
                    + "Opens the app.") : ""))
-    Accessible.onPressAction: root.cardClicked()
+    Accessible.onPressAction: root.activate()
     // Guard on activeFocus: the action pills inside handle
     // Space/Return without accepting the event, so it reaches
     // here too -- a focused pill must not also fire the card.
     Keys.onSpacePressed: event => {
         if (root.activeFocus) {
-            root.cardClicked(); event.accepted = true } }
+            root.activate(); event.accepted = true } }
     Keys.onReturnPressed: event => {
         if (root.activeFocus) {
-            root.cardClicked(); event.accepted = true } }
+            root.activate(); event.accepted = true } }
     Keys.onEnterPressed: event => { // keypad Enter
         if (root.activeFocus) {
-            root.cardClicked(); event.accepted = true } }
+            root.activate(); event.accepted = true } }
     border.color: root.activeFocus
         ? (root.captionClassic ? Theme.accentInk : Theme.focusRing)
         : Theme.hairline
@@ -256,7 +296,7 @@ Rectangle {
             if (Theme.dwellControl && !ShellState.locked
                     && (root.bannerMode
                         || ShellState.notificationsOpen))
-                root.cardClicked() } }
+                root.activate() } }
     function dwellStart(x, y) {
         root.dwellX = x; root.dwellY = y
         if (Theme.dwellControl && !root.dwellDone)
@@ -274,14 +314,86 @@ Rectangle {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 5
         width: (parent.width - 28) * root.dwellProgress
         visible: root.dwellProgress > 0 && !root.dwellDone }
-    MouseArea { anchors.fill: parent; hoverEnabled: true
+    // F12 pressed shade on the card body (pills already had
+    // it); RM keeps the shade, drops only motion elsewhere.
+    Rectangle { anchors.fill: parent; radius: root.radius; z: 1
+        color: Theme.pressedShade
+        visible: cardArea.pressed && cardArea.pressedButtons
+                 === Qt.LeftButton }
+    MouseArea { id: cardArea; anchors.fill: parent; hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                 | Qt.MiddleButton
                 onEntered: root.dwellStart(mouseX, mouseY)
                 onExited: root.dwellCancel()
+                onPressed: mouse => {
+                    if (root.bannerMode)
+                        root.hoverHeldChanged(true) }
+                onReleased: mouse => {
+                    if (root.bannerMode && !cardHover.hovered)
+                        root.hoverHeldChanged(false) }
                 onPositionChanged: mouse => {
                     if (Math.abs(mouse.x - root.dwellX) > 8
                             || Math.abs(mouse.y - root.dwellY) > 8)
                         root.dwellStart(mouse.x, mouse.y) }
-                onClicked: root.cardClicked() }
+                onClicked: mouse => {
+                    if (mouse.button === Qt.RightButton) {
+                        if (root.bannerMode) {
+                            var pt = root.mapToItem(null, mouse.x,
+                                                    mouse.y)
+                            bannerMenu.openAt(pt.x, pt.y)
+                        }
+                    } else if (mouse.button === Qt.MiddleButton) {
+                        if (root.bannerMode) root.closeClicked()
+                    } else if (Math.abs(root.dragX) < 4) {
+                        root.activate()
+                    } } }
+    // F6 swipe/drag to dismiss (toward the trailing edge;
+    // mirrored in RTL), spring back under the threshold.
+    DragHandler { id: dragDismiss; target: null
+        enabled: root.bannerMode
+        xAxis.enabled: true; yAxis.enabled: false
+        onActiveChanged: {
+            if (!active) {
+                var away = root.rtl ? -root.dragX : root.dragX
+                if (away > 72) root.closeClicked()
+                root.dragX = 0
+            } }
+        onTranslationChanged: {
+            var t = translation.x
+            root.dragX = root.rtl ? Math.min(0, t)
+                                  : Math.max(0, t) } }
+    Behavior on dragX { enabled: !dragDismiss.active
+                                   && !Theme.reduceMotion
+        NumberAnimation { duration: Theme.popOutMs
+                          easing.type: Easing.OutQuint } }
+    // F6 horizontal wheel over the banner dismisses it;
+    // vertical wheel is left alone (nothing to scroll).
+    WheelHandler { enabled: root.bannerMode
+        acceptedDevices: PointerDevice.Mouse
+                         | PointerDevice.TouchPad
+        onWheel: event => {
+            if (Math.abs(event.angleDelta.x) >= 40)
+                root.closeClicked()
+            else
+                event.accepted = false } }
+    // F6 right-click Options (mac grammar: the banner's
+    // actions, then Snooze / Close; nothing invented).
+    GlassUI.GlassContextMenu { id: bannerMenu
+        model: {
+            var rows = []
+            var acts = root.bannerActions
+            for (var i = 0; i < acts.length; ++i)
+                rows.push({ label: acts[i].label,
+                            id: "action:" + acts[i].key })
+            if (rows.length > 0) rows.push({ separator: true })
+            rows.push({ label: "Snooze 15m", id: "snooze" })
+            rows.push({ label: "Close", id: "close" })
+            return rows }
+        onTriggered: (index, id) => {
+            if (id === "close") root.closeClicked()
+            else if (id === "snooze") root.snoozeClicked()
+            else if (id.indexOf("action:") === 0)
+                root.fireAction(id.substring(7)) } }
     // Banner close: hover-only × badge overlapping the corner
     // (mac grammar), never a resting Close pill. Batch113: it
     // popped in/out in one frame on hover enter/leave while
@@ -290,7 +402,7 @@ Rectangle {
     // badge identical, click gated until mostly shown so a
     // fading-out badge cannot swallow a card click.
     Rectangle { id: badge; z: 3; width: 22; height: 22; radius: 11
-        x: -6; y: -6
+        x: root.rtl ? root.width - 16 : -6; y: -6
         readonly property bool shown: root.bannerMode
             && (cardHover.hovered || root.qaBannerHover)
         property real closeEnter: 0
@@ -305,14 +417,14 @@ Rectangle {
         color: Theme.glassStrong
         border.color: Theme.hairline; border.width: 1
         Accessible.role: Accessible.Button
-        Accessible.ignored: badge.opacity <= 0.5
+        Accessible.ignored: !root.bannerMode // F2: AT reaches Close unhovered
         Accessible.name: "Close: " + (root.item.summary
                                        || "notification")
         Accessible.onPressAction: root.closeClicked()
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "x"
             width: 11; height: 11; color: Theme.text
             haloColor: root.badgeHalo }
-        MouseArea { anchors.fill: parent; anchors.margins: -6
+        MouseArea { anchors.fill: parent; anchors.margins: -10
             enabled: badge.opacity > 0.5
             onClicked: root.closeClicked() } }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
@@ -336,7 +448,7 @@ Rectangle {
         Column { width: content.width - 48; spacing: 2
             Row { width: parent.width; spacing: 6
                   visible: !root.bannerMode
-                Text { text: ""; color: root.inkMuted; elide: Text.ElideRight
+                Text { text: root.item.app || ""; color: root.inkMuted; elide: Text.ElideRight
                        Accessible.ignored: true // card name carries it
                        width: parent.width - timeText.implicitWidth - 19
                        font.family: Theme.font; font.pixelSize: Theme.subhead; font.bold: true }
@@ -357,6 +469,40 @@ Rectangle {
                        style: root.inkTextStyle
                        styleColor: root.inkHalo
                        font.family: Theme.font; font.pixelSize: Theme.subhead
+                       font.weight: root.inkMutedWeight } }
+            // F5 slim banner header: app - now (+ Critical
+            // word), mac banner grammar; centre keeps its row.
+            Row { id: bannerHeader; width: parent.width; spacing: 6
+                  visible: root.bannerMode
+                Text { text: root.item.app || ""; color: root.inkMuted
+                       elide: Text.ElideRight
+                       Accessible.ignored: true
+                       width: Math.min(implicitWidth,
+                           parent.width - bannerWhen.implicitWidth
+                           - bannerUrgency.implicitWidth - 12)
+                       style: root.inkTextStyle
+                       styleColor: root.inkHalo
+                       font.family: Theme.font
+                       font.pixelSize: Theme.caption
+                       font.weight: root.inkMutedWeight }
+                Text { id: bannerUrgency
+                       visible: root.item.urgency >= 2
+                           || (Theme.differentiateWithoutColour
+                               && root.item.urgency === 0)
+                       text: root.item.urgency >= 2 ? "Critical" : "Low"
+                       color: root.item.urgency >= 2
+                              ? Theme.danger : root.inkMuted
+                       Accessible.ignored: true
+                       font.family: Theme.font
+                       font.pixelSize: Theme.caption
+                       font.bold: true }
+                Text { id: bannerWhen; text: "now"
+                       color: root.inkMuted
+                       Accessible.ignored: true
+                       style: root.inkTextStyle
+                       styleColor: root.inkHalo
+                       font.family: Theme.font
+                       font.pixelSize: Theme.caption
                        font.weight: root.inkMutedWeight } }
             Text { text: root.item.summary || ""; color: root.ink; width: parent.width
                    Accessible.ignored: true
@@ -380,23 +526,42 @@ Rectangle {
                    font.pixelSize: root.captionLarge
                        ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
-                visible: cardHover.hovered || root.activeFocus
-                         || root.qaBannerHover
-                Repeater { model: root.item.actions || []
+                // F4: banner row height reserved (opacity
+                // fade in place); centre keeps show-on-hover.
+                // F2: pills stay AT-visible while faded.
+                visible: root.reserveActionRow || root.actionsShown
+                opacity: root.actionsShown ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : Theme.popInMs
+                    easing.type: Easing.OutQuint } }
+                Repeater { model: root.visibleActions
                     PillButton { id: actionPill
                         required property var modelData
                         label: actionPill.modelData.label
+                        maxWidth: 150
+                        inputEnabled: root.actionsShown
                         accessibleName: actionPill.modelData.label + ": "
                             + (root.item.summary || "notification")
                         visible: actionPill.modelData.key !== "default"
-                        onClicked: root.actionClicked(
+                        onClicked: root.fireAction(
                             actionPill.modelData.key) } }
+                PillButton { label: "Options"
+                             maxWidth: 110
+                             inputEnabled: root.actionsShown
+                             visible: root.bannerMode
+                                 && root.bannerActions.length > 2
+                             accessibleName: "Options: "
+                                 + (root.item.summary
+                                    || "notification")
+                             onClicked: root.optionsClicked() }
                 PillButton { label: "Snooze 15m"; visible: !root.bannerMode
+                             inputEnabled: root.actionsShown
                              accessibleName: "Snooze 15 minutes: "
                                  + (root.item.summary
                                     || "notification")
                              onClicked: root.snoozeClicked() }
                 PillButton { label: "Dismiss"
+                             inputEnabled: root.actionsShown
                              visible: !root.bannerMode
                              accessibleName: "Dismiss: "
                                  + (root.item.summary

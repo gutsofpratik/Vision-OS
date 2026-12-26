@@ -1231,6 +1231,7 @@ GlassWindow {
         anchors.right: parent.right
         height: Theme.toolbarHeight; z: 10
         GlassNavButtons { visible: !!win.current; showForward: false
+            canBack: !!win.current
             backLabel: qsTr("Back to grid")
             anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter
@@ -4026,6 +4027,8 @@ GlassWindow {
                         && win.focusIsBare()
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+R"; onActivated: Photos.refresh() }
+    Shortcut { sequence: "Ctrl+["; enabled: !!win.current // batch642 F1
+               onActivated: win.current = "" }
     Shortcut { sequence: "Left"
                enabled: !win.current && win.gridSection
                         && !searchPill.focused && win.focusIsBare()

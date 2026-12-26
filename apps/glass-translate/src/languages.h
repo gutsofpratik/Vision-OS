@@ -47,6 +47,14 @@ QVariantList search(const QString& query);
 QString onlineUrl(const QString& text, const QString& from,
                   const QString& to);
 
+// Reply bounds (security batch651): the request text is capped
+// at 2000 chars by the caller, so a real reply is far below
+// these. Anything larger is a hostile/broken service reply and
+// is refused whole, never buffered or joined unbounded.
+inline constexpr qsizetype kMaxOnlineBodyBytes = 1024 * 1024;
+inline constexpr qsizetype kMaxOnlineResultChars = 64 * 1024;
+inline constexpr qsizetype kMaxOnlineSegments = 8192;
+
 // Parse the service response. Returns {ok, result, detected,
 // error}: result is the joined translated segments, detected is
 // the source language the service reports ("" when it reports

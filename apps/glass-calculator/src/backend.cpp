@@ -72,7 +72,14 @@ struct Parser {
     // Power binds tighter than unary minus: -2^2 = -(2^2) = -4, while
     // the exponent itself may be signed (2^-2) and right-associative.
     double power() { double v = postfix(); if (peek() == '^') { pctFlag = false; i++;
-        double e = unary(); double r = std::pow(v, e);
+        double e = unary();
+        // Backend batch633: a percent inside the exponent
+        // (2^50%) was consumed there; it is not the trailing
+        // percent of the whole term, so expr() must not turn
+        // it into a percent of the left operand (200 + 2^50%
+        // gave 300 instead of 201.414...).
+        pctFlag = false;
+        double r = std::pow(v, e);
         if (!std::isfinite(r)) fail(QStringLiteral("that power is out of range"));
         return r; } return v; }
     double unary() { Guard g(*this); if (!ok) return 0; QChar c = peek();
@@ -249,7 +256,9 @@ struct Parser {
         if (peekWord(w, we) && w == QStringLiteral("of")
                 && !vars.contains(w) && operandFollows(we)) {
             i = we;
-            return frac * unary();
+            const double operand = unary();
+            pctFlag = false; // batch633: operand percent, as in power()
+            return frac * operand;
         }
         return frac;
     }
@@ -409,6 +418,7 @@ struct Parser {
                 n == '(' || n == QChar(0x03C0)) {
                 pctFlag = true; pctRaw = v; v /= 100.0;
             } else { pctFlag = false; double r = power();
+                pctFlag = false; // batch633: modulo-rhs percent
                 if (r == 0) { fail(QStringLiteral("modulo by zero")); return 0; }
                 v = std::fmod(v, r); }
             (void)save;
@@ -420,6 +430,7 @@ struct Parser {
             return v; }
         if (c == QChar(0x03C0)) { i++; return M_PI; }
         if (c == QChar(0x221A)) { i++; double a = unary();
+            pctFlag = false; // batch633: radical-operand percent
             if (a < 0) fail(QStringLiteral("square root of a negative number"));
             return std::sqrt(a); }
         if (c.isDigit() || c == '.') { int st = i; bool dot = false;

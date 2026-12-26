@@ -61,6 +61,10 @@ struct Request {
     QString initialName;
     QStringList saveNames;     // savefiles: names to place
     QStringList nameFilters;   // globs, may be empty
+    // Filter groups for the Format chooser (batch644 F12):
+    // label + globs per app-supplied filter, in app order.
+    QList<QPair<QString, QStringList>> filterGroups;
+    int initialFilterIndex = 0;
     bool multiple = false;
     bool directory = false;
     bool modal = true;
@@ -115,6 +119,55 @@ QStringList globsFromFilters(const QVariant& v) {
     return globs;
 }
 
+// a(sa(us)) filters -> labelled groups for the chooser. Same
+// glob/MIME mapping as globsFromFilters, per group; a group
+// whose patterns map to nothing is dropped (never a chooser
+// entry that hides every file).
+QList<QPair<QString, QStringList>> groupsFromFilters(const QVariant& v) {
+    QList<QPair<QString, QStringList>> groups;
+    const QDBusArgument arg = v.value<QDBusArgument>();
+    if (arg.currentType() != QDBusArgument::ArrayType) return groups;
+    arg.beginArray();
+    while (!arg.atEnd()) {
+        arg.beginStructure();
+        QString name; arg >> name;
+        QStringList globs;
+        arg.beginArray();
+        while (!arg.atEnd()) {
+            arg.beginStructure();
+            uint type = 0; QString pattern;
+            arg >> type >> pattern;
+            arg.endStructure();
+            if (globs.size() >= portalnames::kMaxFilters) continue;
+            if (type == 0 && !pattern.isEmpty()
+                && pattern.size() <= portalnames::kMaxNameBytes) {
+                globs << pattern;
+            } else if (type == 1) {
+                if (pattern == QLatin1String("image/*"))
+                    globs << QStringLiteral("*.png") << QStringLiteral("*.jpg")
+                          << QStringLiteral("*.jpeg") << QStringLiteral("*.gif")
+                          << QStringLiteral("*.webp") << QStringLiteral("*.svg")
+                          << QStringLiteral("*.bmp") << QStringLiteral("*.avif");
+                else if (pattern == QLatin1String("text/*"))
+                    globs << QStringLiteral("*.txt") << QStringLiteral("*.md");
+                else if (pattern == QLatin1String("application/pdf"))
+                    globs << QStringLiteral("*.pdf");
+            }
+        }
+        arg.endArray();
+        arg.endStructure();
+        globs.removeDuplicates();
+        if (!globs.isEmpty()
+            && groups.size() < portalnames::kMaxFilters)
+            groups.append({name.isEmpty()
+                               ? globs.join(QStringLiteral(", "))
+                               : portalnames::boundedLabel(name),
+                           globs});
+    }
+    arg.endArray();
+    return groups;
+}
+
 } // namespace
 
 // One in-flight request at a time; further calls queue in order
@@ -131,6 +184,9 @@ class FileChooserPortal : public QObject, protected QDBusContext {
     Q_PROPERTY(QStringList nameFilters READ nameFilters NOTIFY changed)
     Q_PROPERTY(bool multiple READ multiple NOTIFY changed)
     Q_PROPERTY(bool directory READ directory NOTIFY changed)
+    Q_PROPERTY(QStringList saveNames READ saveNames NOTIFY changed)
+    Q_PROPERTY(QVariantList filterGroups READ filterGroups NOTIFY changed)
+    Q_PROPERTY(int initialFilterIndex READ initialFilterIndex NOTIFY changed)
 public:
     explicit FileChooserPortal(QObject* parent = nullptr) : QObject(parent) {}
 
@@ -159,27 +215,57 @@ public:
     }
     bool multiple() const { return m_current && m_current->multiple; }
     bool directory() const { return m_current && m_current->directory; }
+    // SaveFiles names being placed, so the picker can show
+    // them (and collisions) before committing (batch644 F5).
+    QStringList saveNames() const {
+        return m_current ? m_current->saveNames : QStringList();
+    }
+    QVariantList filterGroups() const {
+        QVariantList out;
+        if (!m_current) return out;
+        for (const auto& g : m_current->filterGroups) {
+            QVariantMap m;
+            m[QStringLiteral("label")] = g.first;
+            m[QStringLiteral("globs")] = g.second;
+            out << m;
+        }
+        return out;
+    }
+    int initialFilterIndex() const {
+        return m_current ? m_current->initialFilterIndex : 0;
+    }
 
     // Sidebar places for the picker: label + path, only places
     // that exist on this machine (never a dead row).
     Q_INVOKABLE QVariantList places() const {
         QVariantList out;
-        const struct { const char* label; QStandardPaths::StandardLocation loc; }
+        // Icon names are GlassIcon/IconMap names (vendored
+        // MacTahoe symbolic set), never hand-drawn glyphs.
+        const struct { const char* label; const char* icon;
+                       QStandardPaths::StandardLocation loc; }
         rows[] = {
-            {"Home", QStandardPaths::HomeLocation},
-            {"Desktop", QStandardPaths::DesktopLocation},
-            {"Documents", QStandardPaths::DocumentsLocation},
-            {"Downloads", QStandardPaths::DownloadLocation},
-            {"Pictures", QStandardPaths::PicturesLocation},
-            {"Music", QStandardPaths::MusicLocation},
-            {"Videos", QStandardPaths::MoviesLocation},
+            {"Home", "home", QStandardPaths::HomeLocation},
+            {"Desktop", "display", QStandardPaths::DesktopLocation},
+            {"Documents", "document", QStandardPaths::DocumentsLocation},
+            {"Downloads", "downloads", QStandardPaths::DownloadLocation},
+            {"Pictures", "gallery", QStandardPaths::PicturesLocation},
+            {"Music", "music", QStandardPaths::MusicLocation},
+            {"Videos", "film", QStandardPaths::MoviesLocation},
         };
+        // Coinciding XDG dirs (Downloads == Home on a bare
+        // profile) must not paint two selected rows (F10).
+        QStringList seenPaths;
         for (const auto& r : rows) {
             const QString p = QStandardPaths::writableLocation(r.loc);
             if (p.isEmpty() || !QFileInfo(p).isDir()) continue;
+            const QString canon = QFileInfo(p).canonicalFilePath();
+            const QString key = canon.isEmpty() ? p : canon;
+            if (seenPaths.contains(key)) continue;
+            seenPaths << key;
             QVariantMap m;
             m[QStringLiteral("label")] = tr(r.label);
             m[QStringLiteral("path")] = p;
+            m[QStringLiteral("icon")] = QString::fromLatin1(r.icon);
             out << m;
         }
         return out;
@@ -188,25 +274,85 @@ public:
     Q_INVOKABLE bool exists(const QString& path) const {
         return QFileInfo::exists(path);
     }
+    Q_INVOKABLE bool isDir(const QString& path) const {
+        return QFileInfo(path).isDir();
+    }
+    // ok | missing | unreadable | readonly, for the empty/
+    // error states and the disabled-accept reason (F9/F12).
+    Q_INVOKABLE QString folderState(const QString& path) const {
+        const QFileInfo fi(path);
+        if (!fi.exists() || !fi.isDir())
+            return QStringLiteral("missing");
+        if (!fi.isReadable() || !fi.isExecutable())
+            return QStringLiteral("unreadable");
+        if (!fi.isWritable())
+            return QStringLiteral("readonly");
+        return QStringLiteral("ok");
+    }
+    // Go-to-folder (Cmd+Shift+G): ~, file:// and plain paths;
+    // a file resolves to its folder. Empty = does not exist.
+    Q_INVOKABLE QString expandPath(const QString& raw) const {
+        QString p = raw.trimmed();
+        if (p.startsWith(QLatin1String("file://")))
+            p = QUrl(p).toLocalFile();
+        if (p == QLatin1String("~"))
+            p = QDir::homePath();
+        else if (p.startsWith(QLatin1String("~/")))
+            p = QDir::homePath() + p.mid(1);
+        if (!p.startsWith(QLatin1Char('/'))) return QString();
+        const QFileInfo fi(p);
+        if (fi.isDir()) return fi.absoluteFilePath();
+        if (fi.isFile()) return fi.absolutePath();
+        return QString();
+    }
+    // New Folder in save mode: one plain name inside the shown
+    // folder, never an existing path (F6).
+    Q_INVOKABLE bool makeFolder(const QString& parent,
+                                 const QString& rawName) const {
+        const QString target =
+            portalnames::saveTarget(parent, rawName);
+        if (target.isEmpty() || QFileInfo::exists(target))
+            return false;
+        return QDir(parent).mkdir(QFileInfo(target).fileName());
+    }
 
     // QML accept: absolute paths chosen in the picker. For
     // savefiles the picker returns the chosen folder and the
     // requested names are placed inside it here.
-    Q_INVOKABLE void accept(const QStringList& paths) {
-        if (!m_current || paths.isEmpty()) { cancel(); return; }
+    // Returns false (request stays open, picker shows why)
+    // when the chosen paths no longer validate: stale open
+    // selection, save name escaping the folder, read-only or
+    // deleted target folder (batch644 F3/F9).
+    Q_INVOKABLE bool accept(const QStringList& paths) {
+        if (!m_current || paths.isEmpty()) return false;
         QStringList uris;
-        if (m_current->mode == QLatin1String("savefiles")) {
+        if (m_current->mode == QLatin1String("save")) {
+            const QFileInfo fi(paths.first());
+            const QString target = portalnames::saveTarget(
+                fi.absolutePath(), fi.fileName());
+            if (target.isEmpty() || target != paths.first()
+                || !QFileInfo(fi.absolutePath()).isDir()
+                || fi.isDir())
+                return false;
+            uris << QUrl::fromLocalFile(target).toString();
+        } else if (m_current->mode == QLatin1String("savefiles")) {
+            if (!QFileInfo(paths.first()).isDir()) return false;
             // Names are app-supplied: re-validate at the join so
             // ".." / "." can never turn the picked folder into a
             // grant on its parent or itself (batch431).
             uris = portalnames::saveFileUris(paths.first(),
                                              m_current->saveNames);
-            if (uris.isEmpty()) { finish(2, {}); return; }
+            if (uris.isEmpty()) return false;
         } else {
-            for (const QString& p : paths)
+            for (const QString& p : paths) {
+                if (!QFileInfo::exists(p)) return false;
+                if (m_current->directory && !QFileInfo(p).isDir())
+                    return false;
                 uris << QUrl::fromLocalFile(p).toString();
+            }
         }
         finish(0, uris);
+        return true;
     }
 
     Q_INVOKABLE void cancel() { finish(1, {}); }
@@ -292,8 +438,9 @@ private:
         r.title = title.isEmpty()
             ? (mode == QLatin1String("open") ? tr("Open") : tr("Save"))
             : portalnames::boundedLabel(title);
-        r.acceptLabel = portalnames::boundedLabel(
-            options.value(QStringLiteral("accept_label")).toString());
+        r.acceptLabel = options.value(
+            QStringLiteral("accept_label")).toString()
+            .left(portalnames::kMaxAcceptLabelChars);
         r.multiple = options.value(QStringLiteral("multiple")).toBool();
         r.directory = options.value(QStringLiteral("directory")).toBool();
         r.modal = options.value(QStringLiteral("modal"), true).toBool();
@@ -324,13 +471,25 @@ private:
                     break;
             }
         }
-        if (options.contains(QStringLiteral("current_filter")))
+        if (options.contains(QStringLiteral("filters")))
+            r.filterGroups = groupsFromFilters(
+                options.value(QStringLiteral("filters")));
+        if (options.contains(QStringLiteral("current_filter"))) {
             r.nameFilters = globsFromFilters(
                 options.value(QStringLiteral("current_filter")));
-        if (r.nameFilters.isEmpty()
-            && options.contains(QStringLiteral("filters")))
-            r.nameFilters = globsFromFilters(
-                options.value(QStringLiteral("filters")));
+            // Preselect the chooser group the app asked for.
+            for (int i = 0; i < r.filterGroups.size(); ++i) {
+                if (r.filterGroups[i].second == r.nameFilters) {
+                    r.initialFilterIndex = i;
+                    break;
+                }
+            }
+            if (r.filterGroups.isEmpty() && !r.nameFilters.isEmpty())
+                r.filterGroups.append(
+                    {tr("Format"), r.nameFilters});
+        }
+        if (r.nameFilters.isEmpty() && !r.filterGroups.isEmpty())
+            r.nameFilters = r.filterGroups.first().second;
         // Export the Request object so the portal can Close us.
         r.handleRegistered =
             QDBusConnection::sessionBus().registerObject(

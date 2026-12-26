@@ -60,6 +60,19 @@ int main(int argc, char* argv[]) {
     expect("Buy milk tomorrow", "Buy milk", "2026-12-20"); // date-only
     expect("Call mom today", "Call mom", "2026-12-19");
     expect("Call mom tonight", "Call mom", "2026-12-19 20:00");
+    // Backend batch653: "tonight" is a date with a default time,
+    // not an explicit 20:00 -- an explicit time beside it wins in
+    // either order, and the date stays today even once that time
+    // has passed (never rolled to tomorrow like a bare time).
+    expect("Call mom tonight 9pm", "Call mom", "2026-12-19 21:00");
+    expect("Call mom 9pm tonight", "Call mom", "2026-12-19 21:00");
+    expect("Call mom tonight at 21:30", "Call mom",
+           "2026-12-19 21:30");
+    expect("Tonight: call mom 9pm", "call mom", "2026-12-19 21:00");
+    expectAt("Call mom tonight 9pm", "2026-12-19T22:00:00",
+             "Call mom", "2026-12-19 21:00");
+    expectAt("Call mom 9pm tonight", "2026-12-19T22:00:00",
+             "Call mom", "2026-12-19 21:00");
     expect("Submit report day after tomorrow", "Submit report",
            "2026-12-21");
     expect("Dentist next Friday 3:30pm", "Dentist", "2026-12-25 15:30");

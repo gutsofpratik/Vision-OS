@@ -22,13 +22,17 @@ public:
     QString error() const { return m_error; }
     Q_INVOKABLE QString accountField(const QString& key) const {
         return m_account.value(key).toString(); }
+    // batch622: saves report failure honestly -- saveDraft
+    // returns an empty id and saveAccount/removeDraft return
+    // false on validation or write failure (in-memory state
+    // rolled back), so the UI never fakes success (F2/F7/F8).
     Q_INVOKABLE QString saveDraft(const QString& id, const QString& to,
         const QString& subject, const QString& body);
-    Q_INVOKABLE void removeDraft(const QString& id);
-    Q_INVOKABLE void saveAccount(const QString& name, const QString& email,
+    Q_INVOKABLE bool removeDraft(const QString& id);
+    Q_INVOKABLE bool saveAccount(const QString& name, const QString& email,
         const QString& imapHost, const QString& smtpHost);
 signals: void changed();
 private:
-    void persist();
+    bool persist();
     QVariantList m_drafts; QVariantMap m_account; QString m_error;
 };

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unistd.h>
 
 static const int kAnsi[16] = {
     0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd,
@@ -1551,8 +1552,40 @@ void VtGrid::oscDispatch(const QString& osc) {
     if ((code == QStringLiteral("0") || code == QStringLiteral("2"))
         && !payload.trimmed().isEmpty())
         m_events.titles.append(payload.trimmed());
-    else if (code == QStringLiteral("7"))
-        m_events.cwds.append(QUrl(payload).toLocalFile());
+    else if (code == QStringLiteral("7")) {
+        // Security batch646: OSC 7 is printed by whatever runs in
+        // the pane -- an ssh session or a hostile file cat'ed to
+        // the terminal can emit it too. The reported cwd steers
+        // where the next tab/split spawns its local shell, so
+        // only a local report counts: file scheme, absolute path,
+        // and an empty/localhost/this-host authority. A foreign
+        // host's path must never become the local cwd (the shell
+        // integration reports file://$HOSTNAME$PWD).
+        const QUrl url(payload);
+        const QString host = url.host();
+        bool local = host.isEmpty()
+            || host.compare(QStringLiteral("localhost"),
+                            Qt::CaseInsensitive) == 0;
+        if (!local) {
+            char name[256] = {};
+            if (::gethostname(name, sizeof(name) - 1) == 0
+                && name[0]) {
+                const QString self = QString::fromLocal8Bit(name);
+                // Exact name, or its short form when this host
+                // is FQDN-named -- never host==<self>.evil.example,
+                // whose first label a remote peer can copy from a
+                // prompt.
+                local = host.compare(self, Qt::CaseInsensitive) == 0
+                    || host.compare(
+                           self.section(QLatin1Char('.'), 0, 0),
+                           Qt::CaseInsensitive) == 0;
+            }
+        }
+        const QString path = url.toLocalFile();
+        if (url.scheme() == QStringLiteral("file") && local
+            && path.startsWith(QLatin1Char('/')))
+            m_events.cwds.append(path);
+    }
     else if (code == QStringLiteral("133"))
         shellMark(payload);
 }

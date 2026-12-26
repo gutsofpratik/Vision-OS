@@ -16,6 +16,16 @@
 //    RSS <image><title> that happens to come first.
 //  - Atom <published> (RSS <pubDate>) wins over <updated>
 //    regardless of element order.
+//  - Extension-namespace elements sharing a local name with a
+//    core field (itunes:title/summary/subtitle, media:title/
+//    description, dc:title) never beat the core RSS/Atom field
+//    whatever their order (batch618: the parser matched local
+//    names only, so a later itunes:title replaced the episode
+//    title, an earlier itunes:summary blocked the description,
+//    and an empty core title erased an itunes one and dropped
+//    the episode). Extension values are a fallback only, used
+//    when the core field is absent or empty; an empty core
+//    summary likewise does not block a later real one.
 // Episode cap (100), title-required, summary strip/truncate and
 // first-summary-wins are unchanged. Harness NOT VM.
 #include <QRegularExpression>
@@ -64,18 +74,32 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
     QVariantMap ep;
     QString publishedDate;
     QString updatedDate;
+    // Extension-namespace fallbacks (batch618), per episode and
+    // for the feed title; core fields always win over these.
+    QString epFallbackTitle;
+    QString epFallbackSummary;
+    QString feedFallbackTitle;
     while (!xml.atEnd()) {
         xml.readNext();
         if (xml.isStartElement()) {
             const QString name = xml.name().toString();
             const QString parent =
                 stack.isEmpty() ? QString() : stack.last();
+            // Core = no namespace (RSS 2.0), Atom, or RSS 1.0.
+            // Anything else (itunes/media/dc/...) is an extension
+            // whose local names collide with core fields.
+            const QString ns = xml.namespaceUri().toString();
+            const bool core = ns.isEmpty()
+                || ns == QStringLiteral("http://www.w3.org/2005/Atom")
+                || ns == QStringLiteral("http://purl.org/rss/1.0/");
             if (name == QStringLiteral("item")
                 || name == QStringLiteral("entry")) {
                 inItem = true;
                 ep.clear();
                 publishedDate.clear();
                 updatedDate.clear();
+                epFallbackTitle.clear();
+                epFallbackSummary.clear();
             } else if (name == QStringLiteral("enclosure") && inItem) {
                 const QString audio = openableUrl(
                     feedUrl,
@@ -107,12 +131,23 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                 const QString text = xml.readElementText().trimmed();
                 if (inItem
                     && (parent == QStringLiteral("item")
-                        || parent == QStringLiteral("entry")))
-                    ep[QStringLiteral("title")] = text;
-                else if (!inItem && result.feedTitle.isEmpty()
-                         && (parent == QStringLiteral("channel")
-                             || parent == QStringLiteral("feed")))
-                    result.feedTitle = text;
+                        || parent == QStringLiteral("entry"))) {
+                    if (core) {
+                        if (!text.isEmpty())
+                            ep[QStringLiteral("title")] = text;
+                    } else if (epFallbackTitle.isEmpty()) {
+                        epFallbackTitle = text;
+                    }
+                } else if (!inItem
+                           && (parent == QStringLiteral("channel")
+                               || parent == QStringLiteral("feed"))) {
+                    if (core) {
+                        if (result.feedTitle.isEmpty())
+                            result.feedTitle = text;
+                    } else if (feedFallbackTitle.isEmpty()) {
+                        feedFallbackTitle = text;
+                    }
+                }
                 continue;
             } else if ((name == QStringLiteral("pubDate")
                         || name == QStringLiteral("published"))
@@ -124,14 +159,23 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                 if (updatedDate.isEmpty())
                     updatedDate = xml.readElementText().trimmed();
                 continue;
-            } else if ((name == QStringLiteral("description")
-                        || name == QStringLiteral("summary"))
+            } else if (((name == QStringLiteral("description")
+                         || name == QStringLiteral("summary"))
+                        || (!core
+                            && name == QStringLiteral("subtitle")))
                        && inItem) {
-                if (!ep.contains(QStringLiteral("summary")))
-                    ep[QStringLiteral("summary")] =
-                        stripHtml(xml.readElementText());
-                else
-                    xml.readElementText();
+                const QString text =
+                    stripHtml(xml.readElementText());
+                if (core) {
+                    // First non-empty core summary wins; an empty
+                    // one must not block a later real description.
+                    if (!text.isEmpty()
+                        && ep.value(QStringLiteral("summary"))
+                               .toString().isEmpty())
+                        ep[QStringLiteral("summary")] = text;
+                } else if (epFallbackSummary.isEmpty()) {
+                    epFallbackSummary = text;
+                }
                 continue;
             }
             stack << name;
@@ -147,12 +191,22 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                     ? publishedDate : updatedDate;
                 if (!date.isEmpty())
                     ep[QStringLiteral("date")] = date;
+                if (ep.value(QStringLiteral("title"))
+                        .toString().isEmpty()
+                    && !epFallbackTitle.isEmpty())
+                    ep[QStringLiteral("title")] = epFallbackTitle;
+                if (ep.value(QStringLiteral("summary"))
+                        .toString().isEmpty()
+                    && !epFallbackSummary.isEmpty())
+                    ep[QStringLiteral("summary")] = epFallbackSummary;
                 if (!ep.value(QStringLiteral("title")).toString().isEmpty())
                     result.episodes << ep;
                 if (result.episodes.size() >= 100) break;
             }
         }
     }
+    if (result.feedTitle.isEmpty())
+        result.feedTitle = feedFallbackTitle;
     result.hasError = xml.hasError();
     result.errorString = xml.errorString();
     return result;

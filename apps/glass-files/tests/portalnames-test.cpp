@@ -43,6 +43,26 @@ int main(int argc, char* argv[]) {
     check(saveFileUris(QStringLiteral("/home/user/Downloads"),
                        {QStringLiteral("..")}).isEmpty(),
           "all-invalid savefiles yields no grant");
+    // batch644 F3: user-typed save name must be one plain name
+    // inside the shown folder, refused (not reduced) otherwise.
+    check(saveTarget("/home/user/Downloads", "photo.png")
+              == "/home/user/Downloads/photo.png",
+          "saveTarget plain name joins shown folder");
+    check(saveTarget("/", "photo.png") == "/photo.png",
+          "saveTarget root folder");
+    check(saveTarget("/home/user/Downloads",
+                     "../../.config/autostart/x.desktop").isEmpty(),
+          "saveTarget traversal refused");
+    check(saveTarget("/home/user/Downloads",
+                     "sub/dir/file.txt").isEmpty(),
+          "saveTarget subdir refused");
+    check(saveTarget("/home/user/Downloads", "..").isEmpty(),
+          "saveTarget dotdot refused");
+    check(saveTarget("/home/user/Downloads", ".").isEmpty(),
+          "saveTarget dot refused");
+    check(saveTarget("/home/user/Downloads", "  ").isEmpty(),
+          "saveTarget blank refused");
+    check(kMaxAcceptLabelChars == 64, "accept label bound");
     check(boundedLabel(QString(5000, QLatin1Char('x'))).size()
               == kMaxLabelChars,
           "label bounded");

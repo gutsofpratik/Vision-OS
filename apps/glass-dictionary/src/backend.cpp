@@ -74,11 +74,23 @@ QVariantList loadList(const QString& name) {
     if (e.error != QJsonParseError::NoError || !doc.isArray()) return {};
     return normalizeStoredUserWords(doc.array().toVariantList());
 }
+// Backend batch643: the loader refuses a store past
+// kMaxUserWordsBytes whole, but addWord had no size check --
+// one pasted definition past 8 MiB saved "successfully" and
+// every user word vanished on the next launch. The invariant
+// belongs at write time: never persist a store the loader
+// would refuse. Serialise compact (the indented form could
+// also expand a near-bound store past the bound on re-save).
+QByteArray serializeList(const QVariantList& list) {
+    return QJsonDocument(QJsonArray::fromVariantList(list))
+        .toJson(QJsonDocument::Compact);
+}
 bool saveList(const QString& name, const QVariantList& list) {
+    const QByteArray raw = serializeList(list);
+    if (raw.size() > kMaxUserWordsBytes) return false;
     QFile f(dataFile(name));
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
-    return true;
+    return f.write(raw) == raw.size();
 }
 } // namespace
 
@@ -134,9 +146,16 @@ void DictionaryBackend::addWord(const QString& word, const QString& definition) 
         m_error = QStringLiteral("Your word list is full.");
         emit changed(); return;
     }
-    m_userWords.prepend(QVariantMap{{QStringLiteral("id"), newId()},
+    QVariantList candidate = m_userWords;
+    candidate.prepend(QVariantMap{{QStringLiteral("id"), newId()},
         {QStringLiteral("word"), word.trimmed()},
         {QStringLiteral("definition"), definition.trimmed()}});
+    if (serializeList(candidate).size() > kMaxUserWordsBytes) {
+        m_error = QStringLiteral(
+            "That word or definition is too long to save.");
+        emit changed(); return;
+    }
+    m_userWords = candidate;
     persist();
 }
 void DictionaryBackend::removeWord(const QString& id) {

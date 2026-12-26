@@ -58,6 +58,7 @@ Rectangle {
     function cut() { input.cut() }
     function paste() { input.paste() }
     function selectAll() { input.selectAll() }
+    function select(start, end) { input.select(start, end) }
     function undo() { input.undo() }
     function redo() { input.redo() }
     function clear() { input.text = "" }

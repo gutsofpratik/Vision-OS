@@ -34,6 +34,12 @@ class FilesModel : public QAbstractListModel {
                NOTIFY tagScanRunningChanged)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY pathChanged)
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY pathChanged)
+    // batch642 F4/F6: history for long-press menu + destination
+    // naming, nearest first [{label,id}]; capped (trimHistory).
+    Q_PROPERTY(QVariantList backHistory READ backHistory NOTIFY pathChanged)
+    Q_PROPERTY(QVariantList forwardHistory READ forwardHistory NOTIFY pathChanged)
+    Q_PROPERTY(QString backDestination READ backDestination NOTIFY pathChanged)
+    Q_PROPERTY(QString forwardDestination READ forwardDestination NOTIFY pathChanged)
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     // Finder Group by (src/grouping.*): "none" (default) / "name" /
@@ -200,6 +206,12 @@ public:
     Q_INVOKABLE bool showSavedSearch(const QString& name);
     Q_INVOKABLE void goBack();
     Q_INVOKABLE void goForward();
+    Q_INVOKABLE void jumpBack(int index);
+    Q_INVOKABLE void jumpForward(int index);
+    QVariantList backHistory() const;
+    QVariantList forwardHistory() const;
+    QString backDestination() const;
+    QString forwardDestination() const;
     Q_INVOKABLE void showRecents();
     Q_INVOKABLE void showAllTags(); // every tagged item (Finder "All Tags…")
     Q_INVOKABLE QString uniqueName(const QString& base) const;
@@ -456,6 +468,7 @@ private:
     QString m_tagFilter;
     QStringList m_allTags;
     QStringList m_back, m_forward;
+    void trimHistory(); // batch642 F12 cap 50 each way
     QString m_sortKey = QStringLiteral("name");
     bool m_sortAscending = true;
     QString m_groupBy = QStringLiteral("none");

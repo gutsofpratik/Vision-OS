@@ -73,7 +73,8 @@ GlassWindow {
         else if (actionId === "clear" && win.pane)
             win.clearPane(win.pane.sid)
         else if (actionId === "profile") { win.findOpen = false
-                                           win.profileOpen = !win.profileOpen }
+                                           win.profileOpen = !win.profileOpen
+                                           if (win.profileOpen) doneBtn.forceActiveFocus() }
         else if (actionId === "prev-prompt") win.jumpPrompt(-1)
         else if (actionId === "next-prompt") win.jumpPrompt(1)
         else if (actionId === "copy") win.copySelection()
@@ -110,6 +111,7 @@ GlassWindow {
     // Glass Light) until the user picks one; a saved profile below
     // always wins over appearance.
     property string profileId: "graphite"
+    property bool profileSaved: false // batch637 F14: unsaved follows appearance flips
     readonly property var profile: {
         for (var i = 0; i < win.profiles.length; i++)
             if (win.profiles[i].id === win.profileId) return win.profiles[i]
@@ -147,32 +149,42 @@ GlassWindow {
     // hardcoded Midnight blue, so Paper/Forest/Glass Light chrome
     // wore a foreign accent.
     readonly property color profileAccent: win.profile.accent
-    readonly property color panelBg: Theme.reduceTransparency
+    // batch637 F14: alpha follows Theme.glassAlpha (Clear truly
+    // clear, Tinted firmer, never a slab); IC firms muted/hairline.
+    readonly property real glassA: Math.max(0.55, Math.min(0.97,
+        0.72 + Theme.glassAlpha * 0.30))
+    readonly property color panelBg: Theme.solidGlass
         ? (win.profileLight ? "#ffffff" : "#1c1c20")
         : win.profileLight
-        ? Qt.rgba(1, 1, 1, 0.94) : Qt.rgba(0.11, 0.11, 0.12, 0.92)
+        ? Qt.rgba(1, 1, 1, win.glassA + 0.04)
+        : Qt.rgba(0.11, 0.11, 0.12, win.glassA + 0.02)
     readonly property color panelText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
     readonly property color panelMuted: win.profileLight
-        ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(1, 1, 1, 0.6)
+        ? Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.85 : 0.55)
+        : Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.92 : 0.6)
     readonly property color panelChip: win.profileLight
         ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.08)
     readonly property color panelHairline: win.profileLight
-        ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.20)
+        ? Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.45 : 0.14)
+        : Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.55 : 0.20)
     // Hover capsule follows the profile too: a navy slab over a
     // Paper / Glass Light terminal read as a foreign window.
-    readonly property color capsuleBg: Theme.reduceTransparency
+    readonly property color capsuleBg: Theme.solidGlass
         ? (win.profileLight ? "#ffffff" : "#1c1c20")
         : win.profileLight
-        ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0.11, 0.11, 0.12, 0.86)
+        ? Qt.rgba(1, 1, 1, win.glassA)
+        : Qt.rgba(0.11, 0.11, 0.12, win.glassA - 0.02)
     readonly property color capsuleText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
     readonly property color capsuleMuted: win.profileLight
-        ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(1, 1, 1, 0.55)
+        ? Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.85 : 0.55)
+        : Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.92 : 0.55)
     readonly property color capsuleChip: win.profileLight
         ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(1, 1, 1, 0.08)
     readonly property color capsuleHairline: win.profileLight
-        ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.20)
+        ? Qt.rgba(0, 0, 0, Theme.increaseContrast ? 0.45 : 0.14)
+        : Qt.rgba(1, 1, 1, Theme.increaseContrast ? 0.55 : 0.20)
     property bool profileOpen: false
     property bool findOpen: false
     property string findStatus: ""
@@ -182,7 +194,13 @@ GlassWindow {
     property bool chromeHover: false
     readonly property bool chromeShown: win.chromeHover
         || win.profileOpen || win.findOpen
-    function pokeChrome() { win.chromeHover = true; chromeTimer.restart() }
+    function pokeChrome(holdMs) { win.chromeHover = true
+        chromeTimer.interval = holdMs || 800; chromeTimer.restart() }
+    // batch637 F2: every status (paste warning above all) pokes
+    // the capsule open long enough to read -- keyboard/menu
+    // actions must not warn into a hidden capsule.
+    function showStatus(msg) { win.statusText = msg
+        statusTimer.restart(); win.pokeChrome(6000) }
     Timer { id: chromeTimer; interval: 800
             onTriggered: win.chromeHover = false }
 
@@ -190,6 +208,7 @@ GlassWindow {
     property var tabs: []
     property int current: -1
     property int nextTid: 1
+    property int nextFakeSid: -1 // batch637 F13: failed panes never collide
     property var paneViews: ({}) // sid -> delegate item (find/focus)
     // Pane/tab objects are mutated in place and revision bumped, so output
     // chunks never recreate pane delegates (which would eat typed input).
@@ -205,7 +224,7 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         var saved = Term.setting("profile", "")
-        if (saved) win.profileId = saved
+        if (saved) { win.profileId = saved; win.profileSaved = true }
         else win.profileId = Theme.dark ? "graphite" : "glass-light"
         win.fontSize = Math.max(11, Math.min(18,
             parseInt(Term.setting("fontSize", "13")) || 13))
@@ -215,29 +234,51 @@ GlassWindow {
         win.newTab()
     }
     function setProfile(id) {
-        win.profileId = id; Term.setSetting("profile", id)
+        win.profileId = id; win.profileSaved = true
+        Term.setSetting("profile", id)
         Term.setProfileColors(win.profile.fg, win.profile.bg) }
+    // batch637 F14: live appearance/accessibility flips.
+    Connections { target: Prefs
+        function onDarkChanged() { Theme.dark = Prefs.dark
+            if (!win.profileSaved) {
+                win.profileId = Theme.dark ? "graphite" : "glass-light"
+                Term.setProfileColors(win.profile.fg, win.profile.bg) } }
+        function onAccentChanged() { Theme.accent = Prefs.accent }
+        function onGlassAlphaChanged() { Theme.glassAlpha = Prefs.glassAlpha }
+        function onReduceTransparencyChanged() {
+            Theme.reduceTransparency = Prefs.reduceTransparency }
+        function onIncreaseContrastChanged() {
+            Theme.increaseContrast = Prefs.increaseContrast }
+        function onReduceMotionChanged() {
+            Theme.reduceMotion = Prefs.reduceMotion } }
     function setFontSize(n) {
         win.fontSize = Math.max(11, Math.min(18, n))
         Term.setSetting("fontSize", String(win.fontSize)); win.resizeAll() }
-    function gridCols() {
-        return win.tab && win.tab.split === "right" ? win.tab.panes.length : 1 }
-    function gridRows() {
-        return win.tab && win.tab.split === "below" ? win.tab.panes.length : 1 }
-    function paneCols() {
-        var w = win.width / win.gridCols() - 24
+    // batch637 F3/F6: geometry is per-tab (cols x rows kept on
+    // the tab, so right-then-below is a 2x2 grid, never a
+    // reshuffle of every pane into one stack).
+    function colsFor(t) { return t ? (t.cols || 1) : 1 }
+    function rowsFor(t) { return t ? (t.rows || 1) : 1 }
+    function gridCols() { return win.colsFor(win.tab) }
+    function gridRows() { return win.rowsFor(win.tab) }
+    function paneColsFor(t) {
+        var w = win.width / win.colsFor(t) - 24
         return Math.max(20, Math.floor(w / (win.fontSize * 0.62))) }
-    function paneRows() {
-        var h = (win.height - win.titlebarH) / win.gridRows() - 20
+    function paneRowsFor(t) {
+        var h = (win.height - win.titlebarH) / win.rowsFor(t) - 20
         return Math.max(5, Math.floor(h / (win.fontSize * 1.35))) }
+    function paneCols() { return win.paneColsFor(win.tab) }
+    function paneRows() { return win.paneRowsFor(win.tab) }
     function resizeAll() {
         for (var i = 0; i < win.tabs.length; i++)
             for (var j = 0; j < win.tabs[i].panes.length; j++)
-                if (win.tabs[i].panes[j].alive)
+                if (win.tabs[i].panes[j].alive) {
                     Term.setCellPixelSize(win.tabs[i].panes[j].sid,
                         Math.round(win.fontSize * 0.62),
                         Math.round(win.fontSize * 1.35))
-                    Term.resize(win.tabs[i].panes[j].sid, win.paneCols(), win.paneRows()) }
+                    Term.resize(win.tabs[i].panes[j].sid,
+                        win.paneColsFor(win.tabs[i]),
+                        win.paneRowsFor(win.tabs[i])) } }
     onWidthChanged: win.resizeAll()
     onHeightChanged: win.resizeAll()
 
@@ -268,7 +309,8 @@ GlassWindow {
     function makePane(cwd) {
         var sid = Term.createSessionIn(win.paneCols(), win.paneRows(),
                                        cwd || (win.tab && win.tab.cwd) || "")
-        return { sid: sid, alive: sid > 0, history: [], histIdx: -1,
+        return { sid: sid > 0 ? sid : win.nextFakeSid--,
+                 alive: sid > 0, history: [], histIdx: -1,
                  marks: [], markIdx: -1, // OSC 133 prompts; -1 = live end
                  mouseMode: 0, bracketed: false, focusRep: false,
                  scrollback: 0,
@@ -276,7 +318,7 @@ GlassWindow {
     function newTab(cwd) {
         var p = win.makePane(cwd)
         var t = { tid: win.nextTid++, title: qsTr("Shell %1").arg(win.tabs.length + 1),
-                  cwd: "", split: "none", active: 0, panes: [p] }
+                  cwd: "", split: "none", cols: 1, rows: 1, active: 0, panes: [p] }
         win.tabs = win.tabs.concat([t]); win.current = win.tabs.length - 1
         win.focusActive() }
     function cycleTab(dir) {
@@ -285,27 +327,38 @@ GlassWindow {
                        + win.tabs.length) % win.tabs.length
         win.focusActive() }
     function splitPane(dir) {
-        if (!win.tab || win.tab.panes.length >= 4) return
+        if (!win.tab) return
+        if (win.tab.panes.length >= 4) { // batch637 F6: say why
+            win.showStatus(qsTr("Four panes is the limit for one tab"))
+            return }
         var p = win.makePane()
         var copy = win.tabs.slice()
         var t = Object.assign({}, copy[win.current])
-        t.panes = t.panes.concat([p]); t.split = dir; t.active = t.panes.length - 1
+        t.panes = t.panes.concat([p]); t.split = dir
+        // Grow only the split axis; existing panes keep geometry.
+        if (dir === "right") t.cols = Math.min(4, (t.cols || 1) + 1)
+        else t.rows = Math.min(4, (t.rows || 1) + 1)
+        while (t.cols * t.rows < t.panes.length)
+            if (dir === "right") t.cols++; else t.rows++
+        t.active = t.panes.length - 1
         copy[win.current] = t; win.tabs = copy
         win.resizeAll(); win.focusActive() }
     function closePaneAt(tabIdx, paneIdx) {
         if (tabIdx < 0 || tabIdx >= win.tabs.length) return
         var t = win.tabs[tabIdx]
         if (paneIdx < 0 || paneIdx >= t.panes.length) return
+        if (t.panes.length === 1) { // last pane: same path as
+            win.closeTab(tabIdx); return } // closeTab (records cwd, F5)
         if (t.panes[paneIdx].alive) Term.closeSession(t.panes[paneIdx].sid)
-        if (t.panes.length === 1) { // last pane closes the tab
-            var rest = win.tabs.slice(); rest.splice(tabIdx, 1); win.tabs = rest
-            win.current = Math.min(win.current, win.tabs.length - 1)
-            if (win.tabs.length === 0) win.newTab(); else win.focusActive()
-            return }
         var copy = win.tabs.slice()
         var nt = Object.assign({}, copy[tabIdx])
         nt.panes = nt.panes.slice(); nt.panes.splice(paneIdx, 1)
-        if (nt.panes.length === 1) nt.split = "none"
+        if (nt.panes.length === 1) { nt.split = "none"; nt.cols = 1; nt.rows = 1 }
+        else { // shrink the axis that no longer needs cells
+            while (nt.cols > 1 && (nt.cols - 1) * nt.rows >= nt.panes.length) nt.cols--
+            while (nt.rows > 1 && nt.cols * (nt.rows - 1) >= nt.panes.length) nt.rows-- }
+        // F5: closing before the active pane keeps focus on it.
+        if (paneIdx < nt.active) nt.active--
         nt.active = Math.min(nt.active, nt.panes.length - 1)
         copy[tabIdx] = nt; win.tabs = copy
         win.resizeAll(); win.focusActive() }
@@ -316,6 +369,7 @@ GlassWindow {
                 Term.closeSession(win.tabs[idx].panes[i].sid)
         if (win.tabs[idx].cwd) win.closedCwds = win.closedCwds.concat([win.tabs[idx].cwd])
         var rest = win.tabs.slice(); rest.splice(idx, 1); win.tabs = rest
+        if (idx < win.current) win.current-- // F5: same tab stays focused
         win.current = Math.min(win.current, win.tabs.length - 1)
         if (win.tabs.length === 0) win.newTab(); else win.focusActive() }
     function reopenTab() {
@@ -327,9 +381,8 @@ GlassWindow {
         if (!win.pane) return
         var path = Term.saveTranscript(win.pane.log,
                                        (win.tab ? win.tab.title : "terminal"))
-        win.statusText = path ? qsTr("Saved %1").arg(path)
-                              : qsTr("Could not save transcript")
-        statusTimer.restart() }
+        win.showStatus(path ? qsTr("Saved %1").arg(path)
+                            : qsTr("Could not save transcript")) }
     Timer { id: statusTimer; interval: 4000; onTriggered: win.statusText = "" }
     // Paste-warning: multi-line clipboard into a shell that has
     // not enabled bracketed paste runs line by line. First Paste
@@ -347,10 +400,9 @@ GlassWindow {
         var view = win.pane ? win.paneViews[win.pane.sid] : null
         var sel = view ? view.selectedText() : ""
         if (sel.length > 0 && Term.copyText(sel)) {
-            win.statusText = qsTr("Copied"); statusTimer.restart() }
+            win.showStatus(qsTr("Copied")) }
         else {
-            win.statusText = qsTr("Select text first (Shift-drag while an app captures the mouse)")
-            statusTimer.restart() } }
+            win.showStatus(qsTr("Select text first (Shift-drag while an app captures the mouse)")) } }
     function selectAllTranscript() {
         var view = win.pane ? win.paneViews[win.pane.sid] : null
         if (view) view.selectAll() }
@@ -358,8 +410,7 @@ GlassWindow {
         if (!win.pane || !win.pane.alive) return
         var text = Term.clipboardText()
         if (text.length === 0) {
-            win.statusText = qsTr("Clipboard is empty")
-            statusTimer.restart(); return }
+            win.showStatus(qsTr("Clipboard is empty")); return }
         // CR counts too: encodePaste normalises \r (and \r\n) to
         // \n, so a CR-only paste runs line by line exactly like
         // an LF one and must warn the same way.
@@ -371,8 +422,7 @@ GlassWindow {
             win.pasteArmedText = text
             win.pasteArmedSid = win.pane.sid
             pasteArmTimer.restart()
-            win.statusText = qsTr("Multi-line paste will run line by line — Paste again to send")
-            statusTimer.restart(); return }
+            win.showStatus(qsTr("Multi-line paste will run line by line — Paste again to send")); return }
         win.pasteArmedText = ""; win.pasteArmedSid = -1
         pasteArmTimer.stop()
         Term.pasteText(win.pane.sid, text)
@@ -387,13 +437,26 @@ GlassWindow {
             for (var j = 0; j < win.tabs[i].panes.length; j++)
                 if (win.tabs[i].panes[j].sid === sid) {
                     fn(win.tabs[i]); win.revision++; return } }
+    function resetFind() { win.findIndex = -1; win.findStatus = "" }
+    onCurrentChanged: win.resetFind()
     function setActivePane(idx) {
         if (!win.tab || win.tab.active === idx) return
-        win.tab.active = idx; win.revision++ }
+        win.tab.active = idx; win.revision++; win.resetFind() }
     Timer { id: focusTimer; interval: 0; onTriggered: {
         if (win.pane && win.paneViews[win.pane.sid])
             win.paneViews[win.pane.sid].focusInput() } }
     function focusActive() { focusTimer.restart() }
+    // batch637 F1: typed input honours Broadcast -- every
+    // keystroke path goes through here, not Term.write directly.
+    function writePane(sid, data) {
+        if (win.broadcast && win.tab && win.tab.panes.length > 1) {
+            var sent = false
+            for (var k = 0; k < win.tab.panes.length; k++)
+                if (win.tab.panes[k].alive) {
+                    Term.write(win.tab.panes[k].sid, data); sent = true }
+            if (sent) return
+        }
+        Term.write(sid, data) }
     function sendLine(sid, line) {
         var p = null
         for (var i = 0; i < win.tabs.length && !p; i++)
@@ -404,11 +467,7 @@ GlassWindow {
         if (line.trim().length > 0) {
             var h = p.history.concat([line])
             win.patchPane(sid, function(t) { t.history = h; t.histIdx = -1 }) }
-        if (win.broadcast && win.tab && win.tab.panes.length > 1) {
-            for (var k = 0; k < win.tab.panes.length; k++)
-                if (win.tab.panes[k].alive)
-                    Term.write(win.tab.panes[k].sid, line + "\n")
-        } else Term.write(sid, line + "\n") }
+        win.writePane(sid, line + "\n") }
     function historyStep(sid, dir) {
         var view = win.paneViews[sid]; if (!view) return null
         var p = null
@@ -433,8 +492,7 @@ GlassWindow {
         if (!win.pane) return
         var marks = win.pane.marks || []
         if (marks.length === 0) {
-            win.statusText = qsTr("No prompt marks — enable shell integration (see Terminal README)")
-            statusTimer.restart(); return }
+            win.showStatus(qsTr("No prompt marks — enable shell integration (see Terminal README)")); return }
         var idx = win.pane.markIdx === undefined ? -1 : win.pane.markIdx
         idx = dir < 0 ? (idx < 0 ? marks.length - 1 : Math.max(0, idx - 1))
                       : (idx < 0 ? -1 : idx + 1)
@@ -442,8 +500,7 @@ GlassWindow {
         if (idx < 0 || idx >= marks.length) {
             win.patchPane(win.pane.sid, function(t) { t.markIdx = -1 })
             if (view) view.scrollEnd()
-            win.statusText = qsTr("Latest output")
-            statusTimer.restart(); return }
+            win.showStatus(qsTr("Latest output")); return }
         win.patchPane(win.pane.sid, function(t) { t.markIdx = idx })
         if (view) view.showLine(marks[idx].line)
         var m = marks[idx]
@@ -463,7 +520,12 @@ GlassWindow {
         if (!win.pane) return
         var needle = findField.text
         if (!needle) { win.findStatus = qsTr("Type something to find"); return }
-        var hay = win.pane.log.toLowerCase(), ndl = needle.toLowerCase()
+        // F4: search the rendered plain text (TextEdit document
+        // positions), not pane.log -- one coordinate space even
+        // under SGR rich spans.
+        var view0 = win.paneViews[win.pane.sid]
+        var plain = view0 && view0.plainText ? view0.plainText() : win.pane.log
+        var hay = plain.toLowerCase(), ndl = needle.toLowerCase()
         var hits = [], at = hay.indexOf(ndl)
         while (at >= 0) { hits.push(at); at = hay.indexOf(ndl, at + 1) }
         if (hits.length === 0) {
@@ -490,9 +552,14 @@ GlassWindow {
         border.width: activeFocus && btn.enabled ? 1 : 0
         border.color: win.profileAccent
         activeFocusOnTab: btn.enabled
-        Keys.onSpacePressed: if (btn.enabled) btn.clicked()
-        Keys.onReturnPressed: if (btn.enabled) btn.clicked()
-        Keys.onEnterPressed: if (btn.enabled) btn.clicked()
+        // F8: no auto-repeat activation (holding Space must
+        // not spawn tabs); macOS activates once per press.
+        Keys.onSpacePressed: function(event) {
+            if (!event.isAutoRepeat && btn.enabled) btn.clicked() }
+        Keys.onReturnPressed: function(event) {
+            if (!event.isAutoRepeat && btn.enabled) btn.clicked() }
+        Keys.onEnterPressed: function(event) {
+            if (!event.isAutoRepeat && btn.enabled) btn.clicked() }
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         color: btn.selected && btn.enabled
                ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
@@ -538,7 +605,7 @@ GlassWindow {
             else { tipTimer.stop()
                    if (win.tipOwner === btn) win.tipShown = false } }
         onClicked: win.tipShown = false
-        Timer { id: tipTimer; interval: 150
+        Timer { id: tipTimer; interval: 450 // F14: comment was right, value was not
                 onTriggered: if (btn._tipWanted) {
                     var p = btn.mapToItem(null, btn.width / 2,
                                           btn.height)
@@ -588,6 +655,7 @@ GlassWindow {
                     function showLine(line) { out.scrollToLine(line) }
                     function scrollEnd() { out.scrollToEnd() }
                     function selectedText() { return out.selectedText }
+                    function plainText() { return out.plainText() }
                     function selectAll() { out.selectAll() }
                     Component.onCompleted: {
                         win.paneViews[paneItem.modelData.sid] = paneItem
@@ -665,9 +733,24 @@ GlassWindow {
                     // passwords showed in clear, Tab completion /
                     // arrows / Ctrl keys never reached the shell,
                     // and Enter was the only thing sent.
-                    Item { id: cmd
+                    // F11: TextInput (not plain Item) so IME
+                    // composition/dead keys work; invisible, the
+                    // VT grid is the display. Keys handler below
+                    // accepts ordinary keys before insertion;
+                    // composed text lands in onTextChanged.
+                    TextInput { id: cmd
                         anchors.fill: parent; z: 4
-                        focus: true
+                        focus: true; color: "transparent"
+                        selectionColor: "transparent"
+                        selectedTextColor: "transparent"
+                        cursorVisible: false
+                        inputMethodHints: Qt.ImhNoPredictiveText
+                                          | Qt.ImhNoAutoUppercase
+                        onTextChanged: if (cmd.text.length > 0
+                                          && !cmd.inputMethodComposing) {
+                            var t = cmd.text; cmd.text = ""
+                            win.writePane(paneItem.modelData.sid, t)
+                            out.scrollToEnd() }
                         // Cursor cell, pushed from the live pane by
                         // placeInput() on every screen change.
                         property real cursorX: 9
@@ -703,6 +786,38 @@ GlassWindow {
                             if (shift && event.key === Qt.Key_PageDown) {
                                 out.scrollBy(out.height * 0.9)
                                 event.accepted = true; return }
+                            // F11: Shift+arrows/Home/End scroll
+                            // locally (selection-scroll grammar).
+                            if (shift && event.key === Qt.Key_Up) {
+                                out.scrollBy(-out.lineHeight * 3)
+                                event.accepted = true; return }
+                            if (shift && event.key === Qt.Key_Down) {
+                                out.scrollBy(out.lineHeight * 3)
+                                event.accepted = true; return }
+                            if (shift && event.key === Qt.Key_Home) {
+                                out.scrollBy(-1e9)
+                                event.accepted = true; return }
+                            if (shift && event.key === Qt.Key_End) {
+                                out.scrollToEnd()
+                                event.accepted = true; return }
+                            if (alt && event.key === Qt.Key_Backspace) {
+                                win.writePane(sid, "\u001b\u007f")
+                                event.accepted = true; return }
+                            // F11: Ctrl+[ ] \ ^ _ / @ (xterm):
+                            // ESC, GS, FS, RS, US, DEL-ish, NUL.
+                            if (ctrl) {
+                                var punct = {}
+                                punct[Qt.Key_BracketLeft] = "\u001b"
+                                punct[Qt.Key_BracketRight] = "\u001d"
+                                punct[Qt.Key_Backslash] = "\u001c"
+                                punct[Qt.Key_AsciiCircum] = "\u001e"
+                                punct[Qt.Key_Underscore] = "\u001f"
+                                punct[Qt.Key_Slash] = "\u001f"
+                                punct[Qt.Key_At] = "\u0000"
+                                if (punct[event.key] !== undefined) {
+                                    win.writePane(sid, punct[event.key])
+                                    out.scrollToEnd()
+                                    event.accepted = true; return } }
                             var seq = ""
                             switch (event.key) {
                             case Qt.Key_Return:
@@ -736,20 +851,20 @@ GlassWindow {
                             }
                             if (seq.length > 0) {
                                 if (alt) seq = "\u001b" + seq
-                                Term.write(sid, seq)
+                                win.writePane(sid, seq)
                                 out.scrollToEnd()
                                 event.accepted = true; return }
                             if (ctrl && event.key >= Qt.Key_A
                                     && event.key <= Qt.Key_Z) {
-                                Term.write(sid, String.fromCharCode(
+                                win.writePane(sid, String.fromCharCode(
                                     event.key - Qt.Key_A + 1))
                                 out.scrollToEnd()
                                 event.accepted = true; return }
                             if (ctrl && event.key === Qt.Key_Space) {
-                                Term.write(sid, "\u0000")
+                                win.writePane(sid, "\u0000")
                                 event.accepted = true; return }
                             if (event.text.length > 0) {
-                                Term.write(sid, alt
+                                win.writePane(sid, alt
                                     ? "\u001b" + event.text : event.text)
                                 out.scrollToEnd()
                                 event.accepted = true } }
@@ -775,16 +890,37 @@ GlassWindow {
                             loops: Animation.Infinite
                             NumberAnimation { from: 0.85; to: 0.15; duration: 530 }
                             NumberAnimation { from: 0.15; to: 0.85; duration: 530 } } }
-                    Text { visible: !(win.revision >= 0 && paneItem.modelData.alive)
-                           x: 9; y: 6
-                           height: Math.round(win.fontSize * 1.35)
-                           width: Math.max(40, paneItem.width - 21)
+                    // F13: dead-pane note is a bottom pill, never
+                    // painted over the first log line.
+                    Rectangle { visible: !(win.revision >= 0 && paneItem.modelData.alive)
+                           anchors.left: parent.left; anchors.leftMargin: 9
+                           anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+                           width: Math.min(parent.width - 18, 360); height: 24
+                           radius: 12; color: win.capsuleBg
+                           border.color: win.capsuleHairline; border.width: 1
+                    Text { anchors.fill: parent; anchors.leftMargin: 10
+                           anchors.rightMargin: 10
                            elide: Text.ElideRight
                            verticalAlignment: Text.AlignVCenter
                            text: qsTr("Shell exited — Ctrl+T for a new tab")
                            color: win.profile.muted
                            font.family: Theme.monoFont
-                           font.pixelSize: win.fontSize }
+                           font.pixelSize: win.fontSize } }
+                    // F10: right-click menu + middle-click paste
+                    // when the app has not captured the mouse
+                    // (mouseCapture below owns it then; Shift
+                    // still selects). Left button untouched, so
+                    // TextEdit word/line selection survives.
+                    MouseArea { anchors.fill: parent; z: 7
+                        visible: !(win.revision,
+                                   paneItem.modelData.mouseMode > 0)
+                        acceptedButtons: Qt.RightButton | Qt.MiddleButton
+                        onClicked: function(mouse) {
+                            win.setActivePane(paneItem.index)
+                            if (mouse.button === Qt.MiddleButton) {
+                                win.pasteClipboard(); return }
+                            var pt = paneItem.mapToItem(null, mouse.x, mouse.y)
+                            paneMenu.openAt(pt.x, pt.y) } }
                     MouseArea { anchors.fill: parent; z: -1
                                 onClicked: { win.setActivePane(paneItem.index)
                                     cmd.forceActiveFocus() } }
@@ -859,6 +995,8 @@ GlassWindow {
 
     // ---- Slim titlebar: traffic left, folder + title beside it (f-0878) ----
     Item { id: titlebar; z: 10
+                LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
            anchors.top: parent.top; anchors.left: parent.left
            anchors.right: parent.right; height: win.titlebarH
         Rectangle { anchors.fill: parent; color: win.titlebarBg
@@ -909,6 +1047,8 @@ GlassWindow {
                          : capsule.opacity * 0.55
                 visible: capsule.visible }
     Rectangle { id: capsule; z: 30
+                LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                 anchors.top: parent.top
                 anchors.topMargin: win.titlebarH + 8
                 anchors.right: parent.right; anchors.rightMargin: 12
@@ -947,7 +1087,9 @@ GlassWindow {
                           : Qt.lighter(win.profileAccent, 1.6)
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideMiddle
-                   width: Math.min(implicitWidth, win.width < 780 ? 140 : 260)
+                   width: Math.min(implicitWidth, Math.max(180, win.width * 0.45))
+                   Accessible.role: Accessible.AlertMessage // F14 live
+                   Accessible.name: win.statusText
                    anchors.verticalCenter: parent.verticalCenter }
             Text { visible: win.statusText.length === 0
                             && (win.revision, win.lastExit() >= 0)
@@ -967,25 +1109,38 @@ GlassWindow {
                    elide: Text.ElideMiddle
                    width: Math.min(implicitWidth, 170)
                    anchors.verticalCenter: parent.verticalCenter }
-            Row { visible: win.tabs.length > 1; spacing: 4
+            // F12: tab strip scrolls horizontally; every tab
+            // stays reachable at min width, current scrolled in.
+            Flickable { id: tabFlick; visible: win.tabs.length > 1
                   anchors.verticalCenter: parent.verticalCenter
+                  height: 26; clip: true
+                  width: Math.min(tabRow.implicitWidth,
+                                  Math.max(120, win.width - 420))
+                  contentWidth: tabRow.implicitWidth; contentHeight: 26
+                  boundsBehavior: Flickable.StopAtBounds
+                  Connections { target: win
+                      function onCurrentChanged() {
+                          var x = win.current * 90
+                          tabFlick.contentX = Math.max(0, Math.min(x,
+                              Math.max(0, tabFlick.contentWidth - tabFlick.width))) } }
+            Row { id: tabRow; spacing: 4
                 Repeater { model: win.tabs
                     delegate: Rectangle {
                         id: tabPill; required property var modelData
                         required property int index
                         width: tabLabel.width + 40; height: 26; radius: 13
                         anchors.verticalCenter: parent.verticalCenter
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: { win.current = tabPill.index
+                        activeFocusOnTab: win.chromeShown // F9
+                        Keys.onSpacePressed:function(event) { if (!event.isAutoRepeat) { win.current = tabPill.index }
                                                win.focusActive() }
-                        Keys.onReturnPressed: { win.current = tabPill.index
+                        Keys.onReturnPressed:function(event) { if (!event.isAutoRepeat) { win.current = tabPill.index }
                                                 win.focusActive() }
-                        Keys.onEnterPressed: { win.current = tabPill.index
+                        Keys.onEnterPressed:function(event) { if (!event.isAutoRepeat) { win.current = tabPill.index }
                                                win.focusActive() }
                         Accessible.role: Accessible.PageTab
                         Accessible.name: tabLabel.text
                         Accessible.checked: tabPill.index === win.current
-                        Accessible.focusable: true
+                        Accessible.focusable: win.chromeShown
                         Accessible.onPressAction: {
                             win.current = tabPill.index; win.focusActive() }
                         scale: tabArea.pressed && !Theme.reduceMotion
@@ -1054,17 +1209,17 @@ GlassWindow {
                                            : "transparent"
                                     border.width: activeFocus ? 1 : 0
                                     border.color: win.profileAccent
-                                    activeFocusOnTab: true
+                                    activeFocusOnTab: win.chromeShown // F9
                                     Keys.onSpacePressed:
-                                        win.closeTab(tabPill.index)
+                                        function(event) { if (!event.isAutoRepeat) win.closeTab(tabPill.index) }
                                     Keys.onReturnPressed:
-                                        win.closeTab(tabPill.index)
+                                        function(event) { if (!event.isAutoRepeat) win.closeTab(tabPill.index) }
                                     Keys.onEnterPressed:
-                                        win.closeTab(tabPill.index)
+                                        function(event) { if (!event.isAutoRepeat) win.closeTab(tabPill.index) }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Close tab %1")
                                         .arg(tabLabel.text)
-                                    Accessible.focusable: true
+                                    Accessible.focusable: win.chromeShown
                                     Accessible.onPressAction:
                                         win.closeTab(tabPill.index)
                                     Behavior on color { ColorAnimation {
@@ -1079,7 +1234,7 @@ GlassWindow {
                         MouseArea { id: tabArea; anchors.fill: parent; z: -1
                                     hoverEnabled: true
                                     onClicked: { win.current = tabPill.index
-                                                 win.focusActive() } } } } }
+                                                 win.focusActive() } } } } } }
             Rectangle { visible: win.tabs.length > 1
                         width: 1; height: 18
                         anchors.verticalCenter: parent.verticalCenter
@@ -1115,7 +1270,8 @@ GlassWindow {
             ToolBtn { fg: win.capsuleText; icon: "gear"; label: qsTr("Profile (Ctrl+Shift+P)")
                       checkable: true; selected: win.profileOpen
                       onClicked: { win.findOpen = false
-                                   win.profileOpen = !win.profileOpen } } }
+                                   win.profileOpen = !win.profileOpen
+                                   if (win.profileOpen) doneBtn.forceActiveFocus() } } }
     }
 
     // ---- Preferences: floating glass panel, top-right under the
@@ -1130,6 +1286,8 @@ GlassWindow {
                          : profilePanel.opacity * 0.55
                 visible: profilePanel.visible }
     Rectangle { id: profilePanel; z: 31
+                LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                 enabled: win.profileOpen
                 visible: opacity > 0.01
                 opacity: win.profileOpen ? 1 : 0
@@ -1232,10 +1390,10 @@ GlassWindow {
                                font.weight: chip.chosen
                                    ? Font.DemiBold : Font.Normal }
                         border.width: chip.activeFocus ? 1 : 1
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: win.setProfile(chip.modelData.id)
-                        Keys.onReturnPressed: win.setProfile(chip.modelData.id)
-                        Keys.onEnterPressed: win.setProfile(chip.modelData.id)
+                        activeFocusOnTab: win.profileOpen // F9
+                        Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) win.setProfile(chip.modelData.id) }
+                        Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) win.setProfile(chip.modelData.id) }
+                        Keys.onEnterPressed: function(event) { if (!event.isAutoRepeat) win.setProfile(chip.modelData.id) }
                         MouseArea { id: chipArea; anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: { chip.forceActiveFocus()
@@ -1245,7 +1403,7 @@ GlassWindow {
                         Accessible.name: chip.modelData.name
                         Accessible.checkable: true
                         Accessible.checked: chip.chosen
-                        Accessible.focusable: true
+                        Accessible.focusable: win.profileOpen
                         Accessible.onPressAction:
                             win.setProfile(chip.modelData.id) } } }
             Rectangle { width: parent.width; height: 1
@@ -1285,7 +1443,7 @@ GlassWindow {
                             border.width: activeFocus ? 1 : 1
                             border.color: activeFocus ? win.profileAccent
                                                       : win.panelHairline
-                            activeFocusOnTab: true
+                            activeFocusOnTab: win.profileOpen // F9
                             scale: fontChipArea.pressed
                                    && !Theme.reduceMotion
                                    ? Theme.pressScale : 1
@@ -1293,9 +1451,9 @@ GlassWindow {
                                 duration: Theme.reduceMotion ? 0
                                           : Theme.pressMs
                                 easing.type: Easing.OutCubic } }
-                            Keys.onSpacePressed: fontChipArea.cycle()
-                            Keys.onReturnPressed: fontChipArea.cycle()
-                            Keys.onEnterPressed: fontChipArea.cycle()
+                            Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) fontChipArea.cycle() }
+                            Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) fontChipArea.cycle() }
+                            Keys.onEnterPressed: function(event) { if (!event.isAutoRepeat) fontChipArea.cycle() }
                             anchors.verticalCenter: parent.verticalCenter
                     GlassIcon { anchors.right: parent.right
                                 anchors.rightMargin: 6
@@ -1322,7 +1480,7 @@ GlassWindow {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cycle monospace font")
                     Accessible.description: win.effectiveFont
-                    Accessible.focusable: true
+                    Accessible.focusable: win.profileOpen
                     Accessible.onPressAction: fontChipArea.cycle() } }
             Row { spacing: 8
                 Text { text: qsTr("Cursor"); width: 76
@@ -1350,15 +1508,15 @@ GlassWindow {
                         border.color: curChip.activeFocus ? win.profileAccent
                                : curChip.chosen
                                ? win.profileAccent : win.panelHairline
-                        activeFocusOnTab: true
+                        activeFocusOnTab: win.profileOpen // F9
                         scale: curChipArea.pressed && !Theme.reduceMotion
                                ? Theme.pressScale : 1
                         Behavior on scale { NumberAnimation {
                             duration: Theme.reduceMotion ? 0 : Theme.pressMs
                             easing.type: Easing.OutCubic } }
-                        Keys.onSpacePressed: curChipArea.pick()
-                        Keys.onReturnPressed: curChipArea.pick()
-                        Keys.onEnterPressed: curChipArea.pick()
+                        Keys.onSpacePressed: function(event) { if (!event.isAutoRepeat) curChipArea.pick() }
+                        Keys.onReturnPressed: function(event) { if (!event.isAutoRepeat) curChipArea.pick() }
+                        Keys.onEnterPressed: function(event) { if (!event.isAutoRepeat) curChipArea.pick() }
                         Behavior on border.color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         Text { id: curLabel; anchors.centerIn: parent
@@ -1380,7 +1538,7 @@ GlassWindow {
                         Accessible.name: curLabel.text
                         Accessible.checkable: true
                         Accessible.checked: curChip.chosen
-                        Accessible.focusable: true
+                        Accessible.focusable: win.profileOpen
                         Accessible.onPressAction: curChipArea.pick()
                         } } }
             Text { width: parent.width; wrapMode: Text.Wrap
@@ -1397,6 +1555,8 @@ GlassWindow {
                 opacity: Theme.reduceTransparency ? 0
                          : findBar.opacity * 0.55; visible: findBar.visible }
     Rectangle { id: findBar; z: 32
+                LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
                 enabled: win.findOpen
                 visible: opacity > 0.01
                 opacity: win.findOpen ? 1 : 0
@@ -1457,8 +1617,23 @@ GlassWindow {
                color: win.panelText; font.family: Theme.font
                font.pixelSize: Theme.callout } }
 
+    GlassContextMenu { id: paneMenu // F10 macOS Terminal menu
+        model: [ { label: qsTr("Copy"), id: "copy", shortcut: "Ctrl+Shift+C" },
+                 { label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+Shift+V" },
+                 { label: qsTr("Select All"), id: "select-all" },
+                 { separator: true },
+                 { label: qsTr("Clear Scrollback"), id: "clear", shortcut: "Ctrl+K" } ]
+        onTriggered: function(index, id) {
+            if (id === "copy") win.copySelection()
+            else if (id === "paste") win.pasteClipboard()
+            else if (id === "select-all") win.selectAllTranscript()
+            else if (id === "clear" && win.pane) win.clearPane(win.pane.sid)
+            win.focusActive() }
+        onDismissed: win.focusActive() }
     Rectangle { id: bellFlash; anchors.fill: parent; z: 40
                 color: win.profile.fg; opacity: 0; visible: opacity > 0.01
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: qsTr("Bell")
         SequentialAnimation { id: bellAnim
             NumberAnimation { target: bellFlash; property: "opacity"
                               to: 0.16; duration: Theme.reduceMotion ? 0 : 70 }
@@ -1467,6 +1642,8 @@ GlassWindow {
     Connections { target: Term
         function onBell(id) { if (!Theme.reduceMotion) bellAnim.restart() }
         function onScreenChanged(id, rich, plain, cursorLine, cursorCol, alt, scrollback) {
+            if (win.findOpen && win.pane && id === win.pane.sid)
+                win.findIndex = -1 // F4: offsets moved under us
             win.patchPane(id, function(p) {
                 p.rich = rich; p.log = plain
                 p.cursorLine = cursorLine; p.cursorCol = cursorCol
@@ -1495,35 +1672,38 @@ GlassWindow {
                enabled: win.profileOpen || win.findOpen
                onActivated: { win.profileOpen = false; win.findOpen = false
                               win.focusActive() } }
-    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab() }
-    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.cycleTab(1) }
-    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.cycleTab(-1) }
-    Shortcut { sequence: "Ctrl+PageDown"; onActivated: win.cycleTab(1) }
-    Shortcut { sequence: "Ctrl+PageUp"; onActivated: win.cycleTab(-1) }
-    Shortcut { sequence: "Ctrl+W"
+    readonly property bool textFieldFocused: findField.activeFocus // F7
+    Shortcut { sequence: "Ctrl+T"; enabled: !win.textFieldFocused; onActivated: win.newTab() }
+    Shortcut { sequence: "Ctrl+Tab"; enabled: !win.textFieldFocused; onActivated: win.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: !win.textFieldFocused; onActivated: win.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+PageDown"; enabled: !win.textFieldFocused; onActivated: win.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+PageUp"; enabled: !win.textFieldFocused; onActivated: win.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+W"; enabled: !win.textFieldFocused
                onActivated: if (win.tab) win.closePaneAt(win.current, win.tab.active) }
-    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.splitPane("right") }
-    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.splitPane("below") }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { win.profileOpen = false
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: !win.textFieldFocused; onActivated: win.splitPane("right") }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: !win.textFieldFocused; onActivated: win.splitPane("below") }
+    Shortcut { sequence: "Ctrl+F"; enabled: !win.textFieldFocused; onActivated: { win.profileOpen = false
                                                   win.findOpen = true
                                                   findField.forceActiveFocus() } }
-    Shortcut { sequence: "Ctrl+Shift+P"
+    Shortcut { sequence: "Ctrl+Shift+P"; enabled: !win.textFieldFocused
                onActivated: { win.findOpen = false
-                              win.profileOpen = !win.profileOpen } }
-    Shortcut { sequence: "Ctrl+K"
+                              win.profileOpen = !win.profileOpen
+                              if (win.profileOpen) doneBtn.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+K"; enabled: !win.textFieldFocused
                onActivated: if (win.pane) win.clearPane(win.pane.sid) }
     Shortcut { sequences: ["Ctrl++", "Ctrl+="] // = needs no Shift
+               enabled: !win.textFieldFocused
                onActivated: win.setFontSize(win.fontSize + 1) }
-    Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
-    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.exportTranscript() }
+    Shortcut { sequence: "Ctrl+-"; enabled: !win.textFieldFocused; onActivated: win.setFontSize(win.fontSize - 1) }
+    Shortcut { sequence: "Ctrl+0"; enabled: !win.textFieldFocused; onActivated: win.setFontSize(13) }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: !win.textFieldFocused; onActivated: win.exportTranscript() }
     Shortcut { sequence: "Ctrl+Shift+Up"; onActivated: win.jumpPrompt(-1) }
     Shortcut { sequence: "Ctrl+Shift+Down"; onActivated: win.jumpPrompt(1) }
-    Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenTab() }
-    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: win.copySelection() }
-    Shortcut { sequence: "Ctrl+Shift+V"; onActivated: win.pasteClipboard() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: if (win.tabs.length > 0) { win.current = 0; win.focusActive() } }
-    Shortcut { sequence: "Ctrl+2"; onActivated: if (win.tabs.length > 1) { win.current = 1; win.focusActive() } }
-    Shortcut { sequence: "Ctrl+3"; onActivated: if (win.tabs.length > 2) { win.current = 2; win.focusActive() } }
-    Shortcut { sequence: "Ctrl+4"; onActivated: if (win.tabs.length > 3) { win.current = 3; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+Shift+T"; enabled: !win.textFieldFocused; onActivated: win.reopenTab() }
+    Shortcut { sequence: "Ctrl+Shift+C"; enabled: !win.textFieldFocused; onActivated: win.copySelection() }
+    Shortcut { sequence: "Ctrl+Shift+V"; enabled: !win.textFieldFocused; onActivated: win.pasteClipboard() }
+    Shortcut { sequence: "Ctrl+1"; enabled: !win.textFieldFocused; onActivated: if (win.tabs.length > 0) { win.current = 0; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+2"; enabled: !win.textFieldFocused; onActivated: if (win.tabs.length > 1) { win.current = 1; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+3"; enabled: !win.textFieldFocused; onActivated: if (win.tabs.length > 2) { win.current = 2; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+4"; enabled: !win.textFieldFocused; onActivated: if (win.tabs.length > 3) { win.current = 3; win.focusActive() } }
 }

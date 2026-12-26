@@ -25,7 +25,23 @@ Window {
     property bool surfaceVisible: false
     visible: surfaceVisible && !ShellState.locked
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 384 // card 360 + margins; right edge = NC/CC column
+    // F11: narrow outputs shrink the surface instead of
+    // clipping the card; RTL mirrors the stack (surfacehost
+    // anchors top-left then). 384 = card 360 + margins.
+    readonly property bool rtl: Qt.application.layoutDirection
+                                === Qt.RightToLeft
+    LayoutMirroring.enabled: win.rtl
+    LayoutMirroring.childrenInherit: true
+    width: Math.min(384, Screen.width - 24)
+    readonly property int maxStackHeight:
+        Math.max(120, Screen.height - 120)
+    // F8: expiry holds while locked, resumes on unlock.
+    Connections { target: ShellState
+        function onLockedChanged() {
+            Notifications.setBannersLocked(ShellState.locked) } }
+    Component.onCompleted: {
+        Notifications.setBannersLocked(ShellState.locked)
+        win.syncBanners(); win.bannersReady = true }
     // Grow instantly (an animated grow clips the incoming banner at
     // the surface edge), shrink animated (an instant shrink clips
     // the outgoing banner's exit). Cards are top-anchored either way,
@@ -55,6 +71,11 @@ Window {
         var incomingIds = {}
         for (j = 0; j < incoming.length; ++j)
             incomingIds[incoming[j].id] = true
+        // F9: ids already in the model (reorder/replace)
+        // must not replay the alert earcon.
+        var previousIds = {}
+        for (j = 0; j < bannerModel.count; ++j)
+            previousIds[bannerModel.get(j).bannerId] = true
         for (i = bannerModel.count - 1; i >= 0; --i)
             if (!incomingIds[bannerModel.get(i).bannerId])
                 bannerModel.remove(i)
@@ -77,7 +98,8 @@ Window {
                 // New banner: alert earcon (Settings > Sound gates
                 // it inside System.playEarcon; the per-app Play
                 // sound row gates it here).
-                if (win.bannersReady && incoming[i].sound !== false)
+                if (win.bannersReady && !previousIds[incoming[i].id]
+                        && incoming[i].sound !== false)
                     System.playEarcon("alert")
             }
         }
@@ -129,7 +151,6 @@ Window {
                         ShellPrefs.publishGlassRects(
                             "banners", []) } } } }
     onHeightChanged: win.trackRects()
-    Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.
     Timer { id: hideTimer; interval: 180
             onTriggered: if (win.bannerCount === 0)
@@ -138,10 +159,15 @@ Window {
     ListView { id: toastList
         anchors.top: parent.top; anchors.topMargin: 40
         anchors.right: parent.right; anchors.rightMargin: 12
-        width: 360; height: contentHeight; spacing: 8
+        width: win.width - 24
+        // F11: stack capped to the output; overflow stays
+        // in the centre instead of running off-screen.
+        height: Math.min(contentHeight, win.maxStackHeight)
+        spacing: 8
         model: bannerModel
         onContentHeightChanged: {
-            var target = Math.max(52, contentHeight + 52)
+            var target = Math.max(52, Math.min(contentHeight,
+                                  win.maxStackHeight) + 52)
             if (target > win.displayHeight) {
                 heightBehavior.enabled = false
                 win.displayHeight = target
@@ -151,7 +177,7 @@ Window {
             }
         }
         interactive: false
-        clip: false
+        clip: contentHeight > win.maxStackHeight
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
         // Slide distance stays inside the surface (384 wide, card
@@ -216,6 +242,12 @@ Window {
                 }
                 onActionClicked: key =>
                     Notifications.invokeAction(slot.bannerId, key)
+                onHoverHeldChanged: held =>
+                    Notifications.setBannerHeld(slot.bannerId, held)
+                onSnoozeClicked: Notifications.snooze(slot.bannerId, 15)
+                onOptionsClicked: {
+                    Notifications.dismissBanner(slot.bannerId)
+                    ShellState.showPanel("notifications") }
                 onCloseClicked: Notifications.dismissBanner(slot.bannerId) }
         }
     }

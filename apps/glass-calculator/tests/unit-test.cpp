@@ -34,7 +34,16 @@ static bool valueIs(const QString& answer, double expected,
     if (!answer.startsWith(QStringLiteral("= "))) return false;
     const QString rest = answer.mid(2);
     const int sp = rest.indexOf(' ');
-    if (sp < 0) return unit.isEmpty();
+    // Backend batch633: an integer answer has no space, and the
+    // old early return accepted ANY integer (200 + 2^50% = 300
+    // passed a check expecting 201.414...). Compare the value.
+    if (sp < 0) {
+        if (!unit.isEmpty()) return false;
+        bool okInt = false;
+        const double vInt = QString(rest).remove(',').toDouble(&okInt);
+        return okInt && std::fabs(vInt - expected)
+            <= relTol * qMax(1.0, std::fabs(expected));
+    }
     bool ok = false;
     const double v = QString(rest.left(sp)).remove(',').toDouble(&ok);
     if (!ok || rest.mid(sp + 1) != unit) return false;
@@ -268,6 +277,34 @@ int main(int argc, char* argv[]) {
     check(valueIs(ans1(calc, "85000 × 15%"), 12750, ""), "85000 × 15%");
     check(valueIs(ans1(calc, "200 + 10%"), 220, ""), "200 + 10% = 220");
     check(valueIs(ans1(calc, "10 % 3"), 1, ""), "10 % 3 modulo");
+    // Backend batch633: a percent consumed inside an exponent /
+    // radical / fraction operand is not the trailing percent of
+    // the whole additive term, so it must not become a percent
+    // of the left operand (200 + 2^50% was 300, not 201.414...).
+    check(valueIs(ans1(calc, "200 + 2^50%"), 201.4142135623731, "", 1e-6),
+          "200 + 2^50% exponent percent");
+    check(valueIs(ans1(calc, "200 - 2^50%"), 198.5857864376269, "", 1e-6),
+          "200 - 2^50% exponent percent");
+    check(valueIs(ans1(calc, "200 + -2^50%"), 198.5857864376269, "", 1e-6),
+          "200 + -2^50% exponent percent");
+    check(valueIs(ans1(calc, "200 + 2^50 percent"), 201.4142135623731, "", 1e-6),
+          "200 + 2^50 percent word exponent");
+    check(valueIs(ans1(calc, QStringLiteral("200 + \u221a50%")),
+                  200.70710678118655, "", 1e-6),
+          "200 + radical 50% operand percent");
+    check(valueIs(ans1(calc, "200 + half of 10%"), 200.05, "", 1e-6),
+          "200 + half of 10% operand percent");
+    check(valueIs(ans1(calc, "200 + 10%3%"), 200.01, "", 1e-6),
+          "200 + 10%3% modulo-rhs percent");
+    // The percent-of-base rule itself is preserved when the
+    // percent really is the outermost trailing postfix.
+    check(valueIs(ans1(calc, "200 + sqrt(2)%"), 202.8284271247462, "", 1e-6),
+          "200 + sqrt(2)% percent of base");
+    check(valueIs(ans1(calc, "200 + 3!%"), 212, "", 1e-6),
+          "200 + 3!% percent of base");
+    check(valueIs(ans1(calc, "200 - 10%"), 180, ""), "200 - 10% = 180");
+    check(valueIs(ans1(calc, "2^50%"), 1.4142135623730951, "", 1e-6),
+          "2^50% standalone");
     check(valueIs(ans1(calc, "2π"), 2 * M_PI, ""), "2π implicit");
     check(valueIs(ans1(calc, "5!"), 120, ""), "5! factorial");
     check(valueIs(ans1(calc, "sin(90)", true), 1, ""), "sin(90) DEG");

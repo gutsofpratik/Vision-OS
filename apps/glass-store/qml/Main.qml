@@ -37,6 +37,8 @@ GlassWindow {
     // (Discover/categories) exclude already-installed apps;
     // search still shows them, pill disabled (Dec 22).
     property bool searching: false
+    Shortcut { sequence: "Ctrl+["; enabled: win.page === "detail" // batch642 F1
+               onActivated: win.closeDetail() }
     Connections { target: Store
         function onChanged() {
             if (win.installing && !Store.busy) {
@@ -762,6 +764,14 @@ GlassWindow {
         Column { id: header; x: Theme.pageMargin; y: 20
                  width: parent.width - Theme.pageMargin * 2; spacing: 4
             Row { width: parent.width; spacing: 12
+                // batch642 F5: Back pinned in header, never
+                // scrolls away with the detail page.
+                GlassNavButtons { showForward: false
+                    visible: win.page === "detail"
+                    canBack: win.page === "detail"
+                    backDestination: win.detailFrom
+                    anchors.verticalCenter: parent.verticalCenter
+                    onBack: win.closeDetail() }
                 GlassTitle { title: win.pageTitle; size: Theme.largeTitle
                              subtitle: win.pageSubtitle
                              width: parent.width
@@ -1042,8 +1052,6 @@ GlassWindow {
                 // ---------- App detail page ----------
                 Column { visible: win.page === "detail" && win.detailApp !== null
                          width: parent.width; spacing: 14
-                    GlassNavButtons { showForward: false
-                        onBack: win.closeDetail() }
                     Row { width: parent.width; spacing: 16
                         AppTile { width: 88; height: 88
                                   name: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""

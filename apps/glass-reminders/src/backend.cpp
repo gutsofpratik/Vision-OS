@@ -187,6 +187,7 @@ struct QuickParse {
     QTime time;          // invalid = date-only
     bool timeOnly = false;   // bare time: roll to tomorrow once past
     bool repeatWeekday = false; // "every Friday": roll a week if past
+    bool tonight = false; // date is today; 20:00 only if no time said
     QString repeat;      // Daily|Weekly|Monthly|Yearly|""
     bool flagged = false;
     int priority = -1;   // -1 = not said
@@ -362,9 +363,15 @@ int peelSuffix(QString& work, QuickParse& qp, const QDateTime& now) {
         if (w.contains(QLatin1String("after"))) qp.date = today.addDays(2);
         else if (w.contains(QLatin1String("tomorrow"))) qp.date = today.addDays(1);
         else if (w.contains(QLatin1String("tonight"))) {
-            if (qp.time.isValid()) return -1;
+            // Backend batch653: tonight anchors the date to today
+            // and only defaults the time (20:00, applied in
+            // parseQuick). Stamping 20:00 here made it look like
+            // an explicit time, so "tonight 9pm" kept "tonight"
+            // in the title and rolled the bare 9pm to tomorrow
+            // once past, and "9pm tonight" kept "9pm" in the
+            // title at 20:00. An explicit time either side wins.
             qp.date = today;
-            qp.time = QTime(20, 0);
+            qp.tonight = true;
         } else if (w.contains(QLatin1String("today"))) qp.date = today;
         else if (w.contains(QLatin1String("weekend")))
             qp.date = nextWeekday(today, 6, false); // Saturday
@@ -501,6 +508,7 @@ QuickParse parseQuick(const QString& text, const QDateTime& now) {
                 && probe.date.isValid()) {
                 qp.date = probe.date;
                 qp.time = probe.time;
+                qp.tonight = probe.tonight;
                 qp.matched = true;
                 work = work.mid(m.capturedEnd()).trimmed();
             }
@@ -514,6 +522,8 @@ QuickParse parseQuick(const QString& text, const QDateTime& now) {
     qp.title = work.trimmed();
 
     // Resolve date/time into the stored due string.
+    if (qp.tonight && !qp.time.isValid())
+        qp.time = QTime(20, 0); // tonight's default, explicit wins
     if (!qp.date.isValid() && qp.time.isValid()) {
         qp.date = now.date();
         qp.timeOnly = true;

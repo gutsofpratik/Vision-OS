@@ -158,11 +158,11 @@ GlassWindow {
             { label: qsTr("Back"), action: "app:go-back",
               enabled: win.activeModel.canGoBack,
               detail: win.activeModel.canGoBack
-                      ? "" : qsTr("Nowhere to go back to") },
+                      ? "Ctrl+[" : qsTr("Nowhere to go back to") },
             { label: qsTr("Forward"), action: "app:go-forward",
               enabled: win.activeModel.canGoForward,
               detail: win.activeModel.canGoForward
-                      ? "" : qsTr("Nowhere to go forward to") },
+                      ? "Ctrl+]" : qsTr("Nowhere to go forward to") },
             { sep: true },
             { label: qsTr("Home"), action: "app:go-home" },
             { label: qsTr("Desktop"), action: "app:go-desktop" },
@@ -574,8 +574,14 @@ GlassWindow {
             GlassNavButtons {
                 canBack: win.activeModel.canGoBack
                 canForward: win.activeModel.canGoForward
+                backDestination: win.activeModel.backDestination
+                forwardDestination: win.activeModel.forwardDestination
+                backHistory: win.activeModel.backHistory
+                forwardHistory: win.activeModel.forwardHistory
                 onBack: win.activeModel.goBack()
-                onForward: win.activeModel.goForward() }
+                onForward: win.activeModel.goForward()
+                onBackHistoryChosen: index => win.activeModel.jumpBack(index)
+                onForwardHistoryChosen: index => win.activeModel.jumpForward(index) }
             Text { anchors.verticalCenter: parent.verticalCenter
                 text: win.folderTitle(); color: Theme.text
                     // Title gets what the right groups + search
@@ -2377,6 +2383,12 @@ GlassWindow {
     Shortcut { sequence: "Backspace"; enabled: win.bareKeysLive
                onActivated: win.activeModel.goUp() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
+    // batch642 F1: Cmd-[/] grammar (Ctrl on this keyboard),
+    // works from the search field too, gated on real history.
+    Shortcut { sequence: "Ctrl+["; enabled: win.activeModel.canGoBack
+               onActivated: win.activeModel.goBack() }
+    Shortcut { sequence: "Ctrl+]"; enabled: win.activeModel.canGoForward
+               onActivated: win.activeModel.goForward() }
     Shortcut { sequence: "Ctrl+Z"; onActivated: { win.activeModel.undoLast(); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
     Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPathText(win.selectedPaths()) }

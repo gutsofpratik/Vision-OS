@@ -2538,6 +2538,25 @@ int main(int argc, char** argv) {
                   "[[[\"Hello\",\"Bonjour\"]],null,null]")
                   .value("ok").toBool(),
               "batch553 null detected still accepted");
+        // batch651: the online reply body/result is bounded.
+        // Input is capped at 2000 chars, so a >1 MiB body or a
+        // >64 Ki-char joined result is a hostile/broken service
+        // reply, never a real translation -- refuse it whole
+        // instead of buffering/joining it unbounded.
+        {
+            const QByteArray huge = "[[[\"" + QByteArray(1100000, 'x')
+                + "\",\"y\"]],null,\"en\"]";
+            check(!parseOnlineResponse(huge).value("ok").toBool(),
+                  "batch651 oversized online body refused");
+            QByteArray many = "[[";
+            for (int i = 0; i < 2000; ++i) {
+                if (i) many += ",";
+                many += "[\"" + QByteArray(100, 'a') + "\",\"b\"]";
+            }
+            many += "],null,\"en\"]";
+            check(!parseOnlineResponse(many).value("ok").toBool(),
+                  "batch651 oversized joined result refused");
+        }
         check(!parseOnlineResponse("not json").value("ok").toBool()
                   && !parseOnlineResponse("{}").value("ok").toBool()
                   && !parseOnlineResponse("[]").value("ok").toBool()

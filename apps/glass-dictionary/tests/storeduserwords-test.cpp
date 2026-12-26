@@ -206,6 +206,37 @@ int main(int argc, char* argv[]) {
         check(b.userWords().isEmpty(), "remove added word works");
     }
 
+    // Backend batch643: addWord must never persist a store the
+    // loader would refuse whole. One pasted definition past the
+    // 8 MiB load bound used to save "successfully", then every
+    // user word vanished on the next launch.
+    seed("[{\"id\":\"a1\",\"word\":\"alpha\",\"definition\":\"first\"}]");
+    {
+        DictionaryBackend b;
+        const QByteArray before = readStore();
+        b.addWord("huge", QString(9 * 1024 * 1024, QLatin1Char('x')));
+        check(b.userWords().size() == 1
+                  && byWord(b.userWords(), "alpha").value("id") == "a1",
+              "batch643 oversize definition rejected, words kept");
+        check(!b.error().isEmpty(),
+              "batch643 oversize add surfaces an honest error");
+        check(readStore() == before,
+              "batch643 oversize add leaves store byte-exact");
+        b.addWord(QString(9 * 1024 * 1024, QLatin1Char('w')), "def");
+        check(b.userWords().size() == 1 && readStore() == before,
+              "batch643 oversize word rejected, store byte-exact");
+        // A large but loadable definition still saves + reloads.
+        b.addWord("longword", QString(100000, QLatin1Char('y')));
+        check(b.userWords().size() == 2 && b.error().isEmpty(),
+              "batch643 large loadable definition accepted");
+        DictionaryBackend b2;
+        check(b2.userWords().size() == 2
+                  && byWord(b2.userWords(), "longword")
+                             .value("definition").toString().size()
+                         == 100000,
+              "batch643 large definition reloads exact");
+    }
+
     // FIFO store: constructor must refuse promptly, not block
     // (runner timeout catches a hang).
     QFile::remove(storePath());

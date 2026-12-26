@@ -98,14 +98,51 @@ QVariantMap meetingTimes(const QStringList& zoneIds,
             "Pick a real date, time and city first."));
     QString sourceCity, sourceRegion;
     splitZone(sourceId, sourceCity, sourceRegion);
-    // The instant Qt picks for this wall time in the source
-    // zone. In a spring-forward gap that instant's wall time
-    // differs from the request -- the requested time never
-    // happens there, so refuse instead of converting a
-    // different time than the one typed.
-    const QDateTime picked(date, time, source);
-    const QDateTime roundTrip = picked.toTimeZone(source);
-    if (roundTrip.date() != date || roundTrip.time() != time)
+    // Resolve the wall time ourselves (batch623): Qt's
+    // QDateTime(date, time, zone) is invalid inside a
+    // spring-forward gap -- and converting that invalid value
+    // back kept the typed components, so the old round-trip
+    // check never refused and every row converted a fabricated
+    // instant -- and in a fall-back overlap Qt picks the
+    // SECOND occurrence while the note promised the first.
+    // Collect every offset in force near the wall time (probes
+    // plus both sides of each nearby transition, so a whole
+    // skipped day and half-hour steps are covered), keep the
+    // candidate instants whose wall time in the source zone is
+    // exactly the one typed, and convert the earliest. No
+    // candidate means the time never occurs there: refuse
+    // instead of converting a different time than typed.
+    const QDateTime wallAsUtc(date, time, QTimeZone::utc());
+    QList<int> offsets;
+    auto addOffset = [&offsets](int offset) {
+        if (!offsets.contains(offset)) offsets << offset;
+    };
+    for (int probe = -48 * 3600; probe <= 48 * 3600; probe += 3 * 3600)
+        addOffset(source.offsetFromUtc(wallAsUtc.addSecs(probe)));
+    QDateTime cursor = wallAsUtc.addSecs(-48 * 3600);
+    for (int i = 0; i < 16; ++i) {
+        const QTimeZone::OffsetData next = source.nextTransition(cursor);
+        if (!next.atUtc.isValid()
+            || next.atUtc > wallAsUtc.addSecs(48 * 3600))
+            break;
+        addOffset(next.offsetFromUtc);
+        addOffset(source.offsetFromUtc(next.atUtc.addSecs(-1)));
+        cursor = next.atUtc;
+    }
+    QDateTime picked;
+    bool ambiguous = false;
+    for (const int offset : offsets) {
+        const QDateTime candidate = wallAsUtc.addSecs(-offset);
+        const QDateTime there = candidate.toTimeZone(source);
+        if (there.date() != date || there.time() != time) continue;
+        if (!picked.isValid() || candidate < picked) {
+            if (picked.isValid()) ambiguous = true;
+            picked = candidate;
+        } else if (candidate != picked) {
+            ambiguous = true;
+        }
+    }
+    if (!picked.isValid())
         return refuse(QStringLiteral(
             "%1 does not occur in %2 on %3 -- clocks jump over "
             "it. Pick another time.")
@@ -113,21 +150,6 @@ QVariantMap meetingTimes(const QStringList& zoneIds,
                                sourceCity,
                                date.toString(
                                    QStringLiteral("ddd d MMM yyyy"))));
-    // Fall-back overlap: another UTC instant carries the same
-    // wall time in the source zone. Probe the offsets in force
-    // around the picked instant and test each candidate.
-    const QDateTime wallAsUtc(date, time, QTimeZone::utc());
-    bool ambiguous = false;
-    for (int probe = -3 * 3600; probe <= 3 * 3600; probe += 1800) {
-        const int offset = source.offsetFromUtc(
-            picked.toUTC().addSecs(probe));
-        const QDateTime candidate = wallAsUtc.addSecs(-offset);
-        if (candidate != picked.toUTC()) {
-            const QDateTime there = candidate.toTimeZone(source);
-            if (there.date() == date && there.time() == time)
-                ambiguous = true;
-        }
-    }
     QVariantList rows;
     QStringList seen;
     for (const QString& id : zoneIds) {
